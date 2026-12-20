@@ -9,6 +9,10 @@ under one policy and audit log.
 browser: ready-made tasks (biggest files, full disks, memory per program), results as tables,
 nothing changed on your computer.
 
+![gvnix find --sql: space per file type, in MB](docs/demo/03-space-by-type.gif)
+
+More short recordings: [gvnix in action](docs/DEMO.md).
+
 ```sh
 gvnix ls -l                                   # GNU ls -l, byte for byte
 gvnix ls -l --sql "WHERE size > 1M ORDER BY size DESC LIMIT 5"
@@ -49,6 +53,7 @@ cargo build --release -p gvnix-cli    # target/release/gvnix
 
 ## Read more
 
+- [gvnix in action](docs/DEMO.md): short recordings of real runs
 - [The playground page](docs/PLAYGROUND.md): gvnix in your browser, no commands to learn
 - [What every command can do](applets/USAGE.md): rows, `--sql`, `--select`, `--emit`, ports, snapshots and diffs, `explain`
 - [Try gvnix on your own files](docs/TRY.md): read-only mounts on Linux, WSL, Windows and macOS

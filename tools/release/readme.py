@@ -33,6 +33,11 @@ def link(path: str) -> str:
     return f"{a.repo}/blob/{a.ref}/{path}" if a.absolute else path
 
 
+def raw(path: str) -> str:
+    """An image: the file itself (raw), so a page outside GitHub can show it."""
+    return f"{a.repo}/raw/{a.ref}/{path}" if a.absolute else path
+
+
 def version(name: str) -> str:
     m = re.search(r'^version\s*=\s*"([^"]+)"', (root / "applets" / name / "Cargo.toml").read_text(), re.M)
     return m.group(1) if m else "?"
@@ -145,6 +150,10 @@ w(f"**Rather click than type?** `gvnix serve --open` opens [the playground page]
 w("browser: ready-made tasks (biggest files, full disks, memory per program), results as tables,")
 w("nothing changed on your computer.")
 w("")
+w(f"![gvnix find --sql: space per file type, in MB]({raw('docs/demo/03-space-by-type.gif')})")
+w("")
+w(f"More short recordings: [gvnix in action]({link('docs/DEMO.md')}).")
+w("")
 if a.absolute:  # the registry's page: its readers start from the image
     w("From this image, on Linux (then open the printed address in your browser):")
     w("")
@@ -192,6 +201,7 @@ w("```")
 w("")
 w("## Read more")
 w("")
+w(f"- [gvnix in action]({link('docs/DEMO.md')}): short recordings of real runs")
 w(f"- [The playground page]({link('docs/PLAYGROUND.md')}): gvnix in your browser, no commands to learn")
 w(f"- [What every command can do]({link('applets/USAGE.md')}): rows, `--sql`, `--select`, `--emit`, ports, snapshots and diffs, `explain`")
 w(f"- [Try gvnix on your own files]({link('docs/TRY.md')}): read-only mounts on Linux, WSL, Windows and macOS")
