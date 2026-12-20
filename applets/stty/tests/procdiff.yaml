@@ -1,0 +1,153 @@
+# `stty`'s GNU comparison (spec card §9). Every case runs on a fresh pseudo-terminal of
+# its own (`pty: true`, 24 rows by 80 columns): GNU coreutils 9.4's `/usr/bin/stty` and
+# `gvnix stty` each on theirs, and GNU's `stty -g` / `stty size` read what the command
+# left, as the last line `[pty] SETTINGS ROWS COLS`. `cargo xtask procdiff stty` must
+# report `0 different`.
+#
+# The harness fits about 75 of these cases (one container, one shell argument, the
+# kernel's 128 KiB per-argument limit), so spec card §9's "every mode of §2" is covered
+# per flag group with representatives of every group rather than all 67 modes, and the
+# control characters get all five spellings on `intr` and representatives on the rest.
+# Everything the card lists that fits is here; the rest is covered by the golden suites.
+#
+# §3's refusals (setting a speed, `evenp` and the old combinations) are not cases: GNU
+# accepts them and gvnix 0.1 refuses them by design (NOTES.md).
+#
+# `extproc` is a case like any other: glibc defines no `TIOCEXT`, so GNU 9.4 on Linux
+# sets the EXTPROC bit in `c_lflag` through `tcsetattr` (stty.c:348's `#elif defined
+# EXTPROC`, without NO_SETATTR), exactly as gvnix does.
+cases:
+  - { id: show-changed, args: [], pty: true }
+  - { id: show-all, args: ["-a"], pty: true }
+  - { id: save, args: ["-g"], pty: true }
+  - { id: size, args: ["size"], pty: true }
+  - { id: speed, args: ["speed"], pty: true }
+  - { id: drain, args: ["drain"], pty: true }
+  - { id: drain-neg, args: ["-drain"], pty: true }
+  - { id: version, args: ["--version"], version: true }
+  - { id: mode-parenb, args: ["parenb"], pty: true }
+  - { id: mode-parodd, args: ["parodd"], pty: true }
+  - { id: mode-cmspar, args: ["cmspar"], pty: true }
+  - { id: mode-cs8, args: ["cs8"], pty: true }
+  - { id: mode-cstopb, args: ["cstopb"], pty: true }
+  - { id: mode-cread, args: ["cread"], pty: true }
+  - { id: mode-clocal, args: ["clocal"], pty: true }
+  - { id: mode-crtscts, args: ["crtscts"], pty: true }
+  - { id: mode-icrnl, args: ["icrnl"], pty: true }
+  - { id: mode-ixon, args: ["ixon"], pty: true }
+  - { id: mode-ixoff, args: ["ixoff"], pty: true }
+  - { id: mode-imaxbel, args: ["imaxbel"], pty: true }
+  - { id: mode-istrip, args: ["istrip"], pty: true }
+  - { id: mode-iuclc, args: ["iuclc"], pty: true }
+  - { id: mode-iutf8, args: ["iutf8"], pty: true }
+  - { id: mode-opost, args: ["opost"], pty: true }
+  - { id: mode-onlcr, args: ["onlcr"], pty: true }
+  - { id: mode-ofill, args: ["ofill"], pty: true }
+  - { id: mode-isig, args: ["isig"], pty: true }
+  - { id: mode-icanon, args: ["icanon"], pty: true }
+  - { id: mode-iexten, args: ["iexten"], pty: true }
+  - { id: mode-echo, args: ["echo"], pty: true }
+  - { id: mode-echoe, args: ["echoe"], pty: true }
+  - { id: mode-echok, args: ["echok"], pty: true }
+  - { id: mode-noflsh, args: ["noflsh"], pty: true }
+  - { id: mode-tostop, args: ["tostop"], pty: true }
+  - { id: mode-echoctl, args: ["echoctl"], pty: true }
+  - { id: mode-flusho, args: ["flusho"], pty: true }
+  - { id: mode-neg-parenb, args: ["-parenb"], pty: true }
+  - { id: mode-neg-clocal, args: ["-clocal"], pty: true }
+  - { id: mode-neg-crtscts, args: ["-crtscts"], pty: true }
+  - { id: mode-neg-icrnl, args: ["-icrnl"], pty: true }
+  - { id: mode-neg-ixon, args: ["-ixon"], pty: true }
+  - { id: mode-neg-imaxbel, args: ["-imaxbel"], pty: true }
+  - { id: mode-neg-istrip, args: ["-istrip"], pty: true }
+  - { id: mode-neg-opost, args: ["-opost"], pty: true }
+  - { id: mode-neg-isig, args: ["-isig"], pty: true }
+  - { id: mode-neg-icanon, args: ["-icanon"], pty: true }
+  - { id: mode-neg-iexten, args: ["-iexten"], pty: true }
+  - { id: mode-neg-echo, args: ["-echo"], pty: true }
+  - { id: alias-crterase, args: ["crterase"], pty: true } # GNU's alias of echoe (stty.c:323)
+  - { id: mode-neg-tostop, args: ["-tostop"], pty: true }
+  - { id: cc-intr-caret, args: ["intr", "^I"], pty: true }
+  - { id: cc-intr-del, args: ["intr", "^?"], pty: true }
+  - { id: cc-intr-undef, args: ["intr", "undef"], pty: true }
+  - { id: cc-intr-dash, args: ["intr", "^-"], pty: true } # the other disable spelling (stty.c:1703)
+  - { id: cc-intr-literal, args: ["intr", "q"], pty: true }
+  - { id: cc-intr-int, args: ["intr", "23"], pty: true }
+  - { id: cc-erase-ctrl-h, args: ["erase", "^H"], pty: true }
+  - { id: cc-erase-undef, args: ["erase", "undef"], pty: true }
+  - { id: cc-kill-undef, args: ["kill", "undef"], pty: true }
+  - { id: cc-eof-undef, args: ["eof", "undef"], pty: true }
+  - { id: cc-susp-undef, args: ["susp", "undef"], pty: true }
+  - { id: cc-start-caret, args: ["start", "^S"], pty: true }
+  - { id: cc-stop-caret, args: ["stop", "^Q"], pty: true }
+  - { id: cc-min-time, args: ["min", "5", "time", "2"], pty: true }
+  - { id: cc-min-max, args: ["min", "255", "time", "255"], pty: true }
+  - { id: combo-raw, args: ["raw"], pty: true }
+  - { id: combo-raw-neg, args: ["-raw"], pty: true }
+  - { id: combo-cooked, args: ["cooked"], pty: true }
+  - { id: combo-cooked-neg, args: ["-cooked"], pty: true }
+  - { id: combo-cbreak, args: ["cbreak"], pty: true }
+  - { id: combo-cbreak-neg, args: ["-cbreak"], pty: true }
+  - { id: combo-nl, args: ["nl"], pty: true }
+  - { id: combo-nl-neg, args: ["-nl"], pty: true }
+  - { id: combo-ek, args: ["ek"], pty: true }
+  - { id: combo-raw-echo-sane, args: ["raw", "-echo", "sane"], pty: true } # the golden's stty-raw-then-sane
+  - { id: combo-sane, args: ["sane"], pty: true }
+  - { id: rows, args: ["rows", "50"], pty: true }
+  - { id: cols, args: ["cols", "100"], pty: true }
+  - { id: columns, args: ["columns", "77"], pty: true }
+  - { id: rows-and-cols, args: ["rows", "50", "cols", "100"], pty: true }
+  - { id: line, args: ["line", "1"], pty: true }
+  - { id: restore-after-raw, args: ["0:4:bf:a30:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"], pty: true }
+  - { id: bad-setting, args: ["nonsense"], pty: true }
+  - { id: bad-long-option, args: ["--foo"], pty: true }
+  - { id: bad-g-string, args: ["1:2:3"], pty: true }
+  - { id: missing-erase, args: ["erase"], pty: true }
+  - { id: missing-rows, args: ["rows"], pty: true }
+  - { id: bad-integer, args: ["min", "x"], pty: true }
+  - { id: integer-range, args: ["min", "300"], pty: true }
+  - { id: all-and-save, args: ["-a", "-g"], pty: true }
+  - { id: save-and-setting, args: ["-g", "echo"], pty: true }
+  - { id: one-device, args: ["-F", "/dev/null", "-F", "/dev/null"], pty: true }
+  # GNU refuses a dashed word right after the mode table (stty.c:1149):
+  # `invalid argument ‘-WORD’` + the Try line, exit 1, nothing changed.
+  - { id: neg-rows, args: ["-rows", "5"], pty: true }
+  - { id: neg-cols, args: ["-cols", "5"], pty: true }
+  - { id: neg-columns, args: ["-columns", "5"], pty: true }
+  - { id: neg-intr, args: ["-intr", "^X"], pty: true }
+  - { id: neg-erase, args: ["-erase", "^H"], pty: true }
+  - { id: neg-flush, args: ["-flush", "^X"], pty: true }
+  - { id: neg-min, args: ["-min", "5"], pty: true }
+  - { id: neg-time, args: ["-time", "5"], pty: true }
+  - { id: neg-line, args: ["-line", "1"], pty: true }
+  - { id: neg-size, args: ["-size"], pty: true }
+  - { id: neg-speed, args: ["-speed"], pty: true }
+  - { id: neg-ispeed, args: ["-ispeed", "9600"], pty: true }
+  - { id: neg-baud, args: ["-9600"], pty: true }
+  # GNU's crt and dec are not REV, so `-crt`/`-dec` are invalid arguments, not §3 refusals.
+  - { id: neg-crt, args: ["-crt"], pty: true }
+  - { id: neg-dec, args: ["-dec"], pty: true }
+  # G12 #4: line above 255 — GNU warns `invalid line discipline ‘256’` in both parse
+  # passes (no `checking` guard, stty.c:1251) and then sets the truncated value, exit 0.
+  - { id: line-256, args: ["line", "256"], pty: true }
+  # G12 round 2: GNU's apply_settings runs twice, and `line` warns in both passes, so the
+  # warnings of the whole line come out in the checking pass's order first, then again in
+  # the applying pass's; an error later on the line comes after the warnings before it.
+  - { id: line-256-line-300, args: ["line", "256", "line", "300"], pty: true }
+  - { id: line-300-line-1, args: ["line", "300", "line", "1"], pty: true }
+  - { id: line-256-bogus, args: ["line", "256", "bogus"], pty: true }
+  - { id: line-256-missing-line, args: ["line", "256", "line"], pty: true }
+  # The error first: no warning was printed before it, so none comes with it.
+  - { id: bogus-line-256, args: ["bogus", "line", "256"], pty: true }
+  # G12 #5: the `-g` words are GNU's `strtoul (s, 16)`: leading whitespace, an optional
+  # sign and the 0x/0X prefix parse; a flag wider than 32 bits is an invalid argument.
+  - { id: g-0x-prefix, args: ["0x500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"], pty: true }
+  - { id: g-leading-space, args: [" 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"], pty: true }
+  - { id: g-plus-sign, args: ["+500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"], pty: true }
+  - { id: g-flag-too-wide, args: ["ffffffffff:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"], pty: true }
+  - { id: g-hex-33-bit, args: ["100000000:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"], pty: true }
+  # G12 #7: glibc defines neither CDTRDSR nor TIOCEXT, so on Linux GNU sets extproc
+  # through c_lflag (stty.c:348's `#elif defined EXTPROC`, no NO_SETATTR) exactly as
+  # gvnix does — it is a case like any other.
+  - { id: extproc, args: ["extproc"], pty: true }
+  - { id: extproc-neg, args: ["-extproc"], pty: true }

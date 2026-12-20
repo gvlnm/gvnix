@@ -1,0 +1,29 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file, and `stdin:` names a file fed to
+# **both** commands (api-0.16: hyperfine `--input` for the timings, a redirect for the RSS
+# run) — `tr` has no file operands, so the card's `<` is the `stdin:` key.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: tr a-z A-Z < {corpus:random-1mib}x100
+  - id: tr-1
+    args: ["a-z", "A-Z"]
+    stdin: "{corpus:random-1mib-x100}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # from the spec card: tr -d '\n' < {corpus:numbers-1e6}
+  - id: tr-2
+    args: ["-d", "\\n"]
+    stdin: "{corpus:numbers-1e6}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # the stateful half of the applet: `-s` carries its "was this byte the same as the last
+  # one" state across every chunk boundary, and 64 MiB of one character is where a stage
+  # that thought in lines would buffer the whole thing (06 §9: a long line must not grow
+  # memory). The card's rows do not reach it, so it is added here.
+  - id: tr-3-squeeze-long-line
+    args: ["-s", "x"]
+    stdin: "{corpus:long-line-64mib}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

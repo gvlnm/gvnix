@@ -1,0 +1,10 @@
+# Golden cases, suite `edge` (06 §4). `xtask` generates the standard edge cases (empty,
+# no trailing newline, 64 MiB line, invalid UTF-8, NUL bytes, weird names, FIFO, read-only
+# target) and G9 runs them; add fuzz regressions here.
+#
+# The generated set matters for `wc` in two ways the suites above cannot reach: a 64 MiB
+# single line through `-L` (the line column must not allocate) and a name that is not valid
+# UTF-8 (it is counted, and printed quoted). Nothing to add so far.
+applet: wc
+suite: edge
+cases: []

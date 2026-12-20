@@ -1,0 +1,359 @@
+# Known limitations (first public release)
+
+The first release lists these limitations instead of fixing them (owner, 2026-11-26).
+Each one gives an error or a fixed behaviour; none is a silent wrong answer, except time
+zones in the applets not yet moved (§1) and the regex corner cases of §3, whose effects
+are stated. Report anything else that differs from GNU as a bug.
+
+## 1. Time zones
+
+Real time zones are in the core since api-0.92: zone files, `/etc/localtime`, POSIX rules,
+read as glibc reads them (docs/04, `Tz`). Applets move to it one by one; until an applet
+has, it reads only UTC and fixed offsets (`UTC0`, `EST5`, `<+0530>-5:30`) and shows other
+zones as UTC:
+
+| Applet | Real zones |
+|---|---|
+| date | yes, since 0.1.1 (2026-11-27) |
+| du | yes, since 0.1.3 (2026-11-27) |
+| ls | yes, since 0.1.10 (2026-11-27) |
+| stat | yes, since 0.1.1 (2026-11-28) |
+| ps | yes, since 0.1.1 (2026-11-28) |
+| find | yes, since 0.2.3 (2026-11-28) |
+| touch | yes, from its first merge (0.1.2, 2026-11-28) |
+
+Without zone files (api-0.120, owner 2026-12-05): on a host with no `/usr/share/zoneinfo`
+at all (a scratch or gvnix-distro image) and `TZDIR` unset, `TZ=Area/City` uses the zones
+compiled into gvnix (IANA 2026f via `jiff-tzdb`, the release `vendor/tzdata` pins). glibc
+would show such a zone as UTC under its name. That data is IANA's "rearguard" form, so
+`Europe/Dublin` (and the few zones with negative DST) flag winter, not summer, as DST; the
+offsets and abbreviations are the same. `TZ` unset with no `/etc/localtime` is still UTC.
+
+Known differences from glibc, also after the move: leap seconds (`right/` zones) are not
+applied; and with a DST name but no rules (`TZ=CET-1CEST`), GNU `date` may place a DST
+change up to the DST offset differently once it has parsed a date string (glibc re-reads
+the rules with a value left from the first read; gvnix always uses the first).
+
+## 2. Options not implemented yet
+
+These options are listed by `--help` but are refused with `option '…' is not supported
+by gvnix yet` and exit 1 (the spec cards' §3, docs/applets/). The list follows the cards; a
+card is the authority if the two disagree.
+
+| Applet | Not yet supported |
+|---|---|
+| cp | `-i/--interactive`, `-b/--backup`, `--sparse`, `--reflink`, `--attributes-only`, `-x`, `-Z/--context`, `--copy-contents`, `--strip-trailing-slashes` |
+| date | `--debug`; `-d` strings beyond the supported subset (month and weekday names, `next monday`, `1/2/2026`, comments) |
+| env | `--block-signal`, `--default-signal`, `--ignore-signal`, `--list-signal-handling`, `-v/--debug` |
+| find | `-fstype`, `-context`, `-ok`/`-okdir`, `-printf %Z` |
+| grep | `-P` (PCRE), back-references (`\1`), `--color=always`, `-T`, `-U` |
+| hostname | setting the name (any operand, `-F`, `-b`), `-y/--nis` (NIS); `-A` prints an empty line and `-f` the nodename until the core resolver does reverse and canonical lookups |
+| id | `-Z/--context` |
+| install | `-Z/--context`, `--preserve-context` (no SELinux) |
+| ln | `-i`, `-b/--backup`, `-S`, `-d`/`-F` |
+| ls | colour, `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`, `-D/--dired`, `--indicator-style`, `--hide`, `-I/--ignore`, `-B`, `--zero`, `--author`, `--sort=width`; no ACL/context marker after the mode |
+| mkdir | `-Z/--context` |
+| mv | `-i`, `-b/--backup`, `-Z`, `--exchange` |
+| sed | `e` and `s///e`, `--follow-symlinks`, `--debug`, back-references inside a regex |
+| sort | `--compress-program` |
+| split | `--filter=COMMAND` |
+| stat | `%C`, `--cached` |
+| tail | `--max-unchanged-stats` |
+| touch | `-d` strings beyond the supported subset (as date) |
+| sql | subqueries, window functions, CTEs |
+
+`df --sync/--no-sync` are accepted and do nothing, as on Linux GNU.
+
+## 3. Regular expressions: quantified assertions, invalid bytes (owner, 2026-11-30: B1)
+
+gvnix's regex translation (`gnu::posix_regex`, shared by grep, sed, find and nl) gives one
+answer per pattern. GNU grep runs two engines (its DFA and glibc's regex) and picks one by locale, option
+and pattern; in the cases below the two disagree with each other, so
+no single rule reproduces GNU. gvnix does not copy either engine's choices here.
+
+Measured with grep 0.1.3 (main d94b631a) against GNU grep 3.11 on 12,096 combinations
+(every assertion `\b \< \> \B ^ $ \` \'` with every quantifier, alone, in a group, a
+repeated group and an alternation; BRE and ERE; `-n`, `-on`, `-c -w`; C and C.UTF-8).
+A planted difference was caught. Patterns with no quantified assertion matched GNU in
+every case.
+
+| Inputs | Cases that differ | What differs |
+|---|---|---|
+| valid text | 2,538 | Only patterns where a quantifier follows an assertion: `\b*`, `^*`, `\<{0}`, `$?`, `(c\>*)*a`. gvnix drops an assertion whose quantifier allows zero (`*`, `?`, `{0}`, `{,n}`) and keeps it once for `+`, `{n}`, `{n,}` (`repeat_anchor`, `gnu/posix_regex.rs`). GNU's answers depend on the engine: for the line `_a`, `grep -c '_\b*a'` counts it in the C locale while `grep -o` prints nothing for it, and in C.UTF-8 both skip it; gvnix counts and prints `_a` in both. In 432 cases GNU refuses an ERE such as `(^*)a` or `($*)a` with `Unmatched ( or \(` (exit 2), which gvnix accepts. |
+| input with invalid UTF-8 lines added | 2,695, of which 76 have no quantified assertion (all C.UTF-8) | Those 76: an explicit `\b`, `\<`, `\>` or `\B` beside an invalid byte. GNU reads an invalid byte as the Latin-1 letter of the same value (`\xff` as `ÿ`), so `\<a` does not match `\xffab` in GNU; gvnix treats an invalid byte as a non-word character, so it does. `-w` is not affected (it agrees with GNU on such lines). |
+
+Only grep was measured. sed, find and nl use the same translation, so they give gvnix's
+answers above too; how far they differ from GNU sed, find and nl was not measured.
+grep's NOTES.md (`b\<*a`) gives the DFA side of one case.
+
+## 4. Start-up time of millisecond commands (M5 sweep, 2026-11-30)
+
+A command that finishes in a millisecond or two is slower than coreutils' because gvnix
+itself takes longer to start (a 16 MB program: measured 1.34 ms against 0.56 ms for a
+trivial command, 01 N6). In the M5 exit-gate sweep (main d94b631a) this alone failed G10
+(the 1.5× wall-time limit) for `mkdir -p one` (×4.2), `touch` of one file (×2.3), `mktemp
+-d` (×1.9) and the `demo` fixture (×1.8); their larger cases pass, and so do every other
+gate of the four. Memory is within its limit everywhere. For many small commands use
+`gvnix --batch` (one process for all of them: 200 commands in 11 ms) or a gvnix pipeline;
+the resident shell (M7) removes the start-up per command.
+Since 2026-12-01 G10 compares the work and deducts gvnix's measured start-up of the same
+command line (owner; 05 §G10); making the start-up itself shorter is far-future track F20
+(01 §5).
+
+## 5. `--sql` on a path does not prune a walk (owner, 2026-12-05: later)
+
+`find / --sql "WHERE path NOT LIKE '/proc%'"` gives the rows of
+`find / | grep -v '^/proc'`, but the walk still enters `/proc`: the condition filters rows
+after they are read, so the time and the errors of the excluded tree remain
+(`find: '/proc/tty/driver': Permission denied`). To skip a tree, prune it as GNU does:
+
+```bash
+find / \( -path /proc -o -path /sys \) -prune -o -print --sql "WHERE kind = 'file'"
+```
+
+Planned: the core turns a path-prefix condition (`path NOT LIKE 'P%'`,
+`path NOT REGEXP '^P(/|$)'`, `NOT (path LIKE … OR …)`) into a prune for walking applets
+(`find`, `du`, `ls -R`, `updatedb`), so the SQL form is as fast as `-prune`.
+
+## 6. `gvnix sh` (the shell, M7 core; brush 0.5.0 forked at `c10a4238`)
+
+`gvnix sh` runs bash scripts: pipelines, redirections, `$(…)`, `<(…)`, functions, loops,
+`set -e`, `pipefail`, traps, `PIPESTATUS` and signals behave as in bash, and the golden
+suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). What differs:
+
+- **Background jobs** (brush 0.5.0, B9 after the release): `cmd &` runs, and plain `jobs`
+  and `wait` (all jobs) work, but `$!` is empty, so `kill $!` and `wait $!` cannot work
+  (`wait $!` answers 0, not the job's status); `kill %1` fails (`failed to send signal`);
+  `jobs -p` prints nothing and `jobs -l` is refused (`not yet implemented`).
+- **A stage cut off by a closed pipe** (`seq 100000 | head -1`): when the pipeline's applets
+  run together in one worker (the usual case) the cut-off stage's status is 0, so `yes |
+  head` succeeds under `pipefail` (on by default in gvnix); when its stages run as separate
+  processes (an external command in the pipeline, or a redirection other than `<` first and
+  `>` last) it is 141, as in bash. Kept as designed (owner, 2026-12-06: option A; docs/02 §8: a stage
+  whose reader closed stops and succeeds, so `cmd | head` works under gvnix's default
+  `pipefail`).
+- **`type` and `command -v` name the `PATH` program** (`/usr/bin/sort`) for a name that
+  `gvnix sh` actually runs as the gvnix applet.
+- **Messages are brush's:** `error: command not found: nosuchcmd` (bash: `bash: line 1:
+  nosuchcmd: command not found`); the status (127) is bash's. `$0` is `gvnix sh`.
+- An alias defined in a `-c` string takes effect in the same string (bash reads the whole
+  line first).
+- **No memory limit or watchdog per pipeline worker yet** (docs/07 §6.2): a runaway stage is
+  bounded only by the limits the shell itself runs under. A worker that crashes or is killed
+  is reported, and every stage gets its status (128 + N); the shell goes on.
+- **Not in 0.1:** completions from schemas (B10; designed in docs/02 §3.5.3 for 0.1.1:
+  built into `gvnix sh`, `gvnix completion bash|zsh|fish` for the others), the pipe handshake between separate
+  `gvnix` processes under plain bash, the schema cache; the `GVNIX_THREADS=0` golden run.
+
+## 7. Network ports are previews (s3, mqtt, nats; owner 2026-12-06, nats 2026-12-09)
+
+`--port out=s3://…`, `--port in=s3://…` (02 §7.1), `--port out=mqtt[s]://…` (02 §7.1.2) and
+`--port out|in=nats://…` (02 §7.1.3) are in 0.1 as **previews**: their URIs and profile keys may still change in 0.2.
+
+- **TLS on Linux only.** Elsewhere an `https://` endpoint or `mqtts://` broker is refused
+  (`http://`, `mqtt://`, a `nats://` server without TLS work). A private CA is given per endpoint with `ca=PATH`.
+- **S3:** one object per port (no prefixes or listings), no anonymous reads, a fixed 8 MiB part
+  size. A process killed by SIGKILL leaves an incomplete multipart upload behind (a bucket
+  lifecycle rule removes those); Ctrl-C aborts it.
+- **MQTT:** publish only (no subscribing), MQTT 3.1.1, QoS 0 or 1 (no QoS 2), a will only on a
+  topic without `{field}`s, no persistent session: messages not yet acknowledged when the process ends are lost, and after
+  a reconnect some may arrive twice (at-least-once). Error records (`--err_X`) cannot go to an
+  MQTT port.
+- **NATS:** own client: user and password or a token only (no NKEY seeds or JWT `.creds` files),
+  no JetStream consumers, KV reads or watches (the in-port is a core subscription: what is
+  published while gvnix is not connected is lost), no request-reply, no WebSocket, no
+  `handshake_first` TLS; only the server named is used (no cluster failover). Core publishes are
+  at most once to the subscribers present; `js=true`/`kv=` are stored once (duplicate window).
+  Error records cannot go to a NATS port. The bigger build with the official client is F37
+  (gvnix-gw, after 0.1).
+- **None** is reached by `gvnix ports test`. Credentials come from `@cred:NAME` only; the
+  encrypted (TPM-sealed) secrets come after the release.
+
+## 8. Secrets are plain-text files in 0.1 (owner, 2026-12-07)
+
+**gvnix 0.1 does not encrypt secrets.** A credential is either an environment variable
+(`GVNIX_CRED_<NAME>__<FIELD>`) or a plain-text YAML file, `~/.gvnix/creds/<name>.yml`. The only
+protection is that file's permissions: gvnix refuses to read it unless the directory is
+`0700`, the file is `0600`, both are yours, and neither is a symbolic link. Anyone who can
+read your files as you (root, a backup, a copied home directory, a disk taken out of the
+machine) can read the secrets. Keep `~/.gvnix/creds` out of backups and dotfile
+repositories, or use the environment variables.
+
+What 0.1 does do: a command names a secret (`@cred:NAME`), never contains it; a secret bound
+to `hosts:` is sent to those hosts only; every read is the action `secret.read`, which
+`gvnix explain` shows; values never appear in output, errors or `-v`. A policy file can refuse
+it, and the audit log, when one is configured, records it (02 §9.4a; neither is on by
+default). Encrypted (TPM-sealed)
+values and other stores (a keyring, Vault) come after the release.
+
+## 9. Smaller known differences
+
+- **`tac -r` (regex separators) is refused in tac 0.1.0** with a clear error; it comes in 0.1.1 (step 2). Plain separators (`-s`) and `-b` work as GNU's. (2026-12-03.)
+
+- **`pwd` in a deleted working directory** prints `.`-relative results where GNU reports the error: when `getcwd` fails, the core hands the stage `.`, so the applet cannot tell the two apart (core-side; pwd 0.1.0, 2026-12-03).
+
+- **`printenv` with no operand lists the environment sorted by name** (GNU: in `execve` order). A gvnix stage's environment is the session's map (04 §7), so the original order is not kept; every value is the same. (printenv 0.1.0, 2026-12-03.)
+
+- **Two codesets only: UTF-8 and C.** gvnix reads the locale's codeset from `LC_ALL`,
+  `LC_CTYPE` and `LANG`; a UTF-8 locale decodes UTF-8, and every other locale is treated as
+  C/POSIX (each byte one character, only ASCII printable). A Latin-1 or other single-byte
+  locale, where GNU would count `é` (0xE9) as a printable letter, gets the C rules
+  (wc 0.1.3 review, 2026-12-10).
+
+- **A short option written `-X=VALUE` drops the `=`** (the option parser, clap): `install -t=e a`
+  and `cp -t=e a` copy into `e`, where GNU's getopt keeps `=e` as the value and fails. Applets
+  with their own argument scan (ls, cut, head) agree with GNU. A core fix after 0.1
+  (install round-3 review, 2026-12-09).
+
+- **A closed standard output (`cmd >&-`) is not an error**: Rust's runtime reopens a closed
+  standard descriptor on `/dev/null` before gvnix starts, so the output is discarded and the
+  command succeeds, where GNU fails with "write error: Bad file descriptor" (exit 1; `ls` 2).
+  Real write errors are reported as GNU does: `gvnix seq 3 > /dev/full` prints "seq: write
+  error: No space left on device" and exits 1. A core fix (gvnix's own entry point) after 0.1
+  (release sweep, 2026-12-09).
+
+- **`POSIXLY_CORRECT` is not followed.** With it set, GNU stops reading options at the first
+  operand (`cat file --show-all` opens a file named `--show-all`), `du`, `df` and `ls -s`
+  count 512-byte blocks, and `echo` takes no options; gvnix keeps permuting options, 1024-byte
+  blocks and echo's options. Without the variable nothing differs. A core feature after 0.1
+  (release sweep 331, 2026-12-09).
+
+- **An argument that is not valid UTF-8** is quoted with escapes in messages where GNU
+  prints its bytes as they are: `stty $'\xff'` says `invalid argument '\377'`, and a file
+  name prints in shell quoting (`''$'\377''dev'`). Some applets refuse such an argument
+  outright (`sysctl $'a\xffb'`: "invalid UTF-8 was detected in one or more arguments", exit
+  1) where GNU goes on with the bytes. Valid UTF-8 (any language) is unaffected. A core fix
+  after 0.1 (release sweep 12a, 2026-12-11).
+
+- **`sysctl --dry-run` is gvnix's `--dry-run`**: it prints the plan, as for every applet,
+  and reads nothing; procps' `--dry-run` matters only when setting values, which gvnix 0.1
+  does not do (release sweep 12a, 2026-12-11).
+
+- **`ip --help` and `pidof --help` print the help on standard output and exit 0**, as every
+  gvnix command does; iproute2's `ip` prints it on standard error with exit 255, and procps'
+  `pidof` prints nothing and exits 1 (release sweep 324, 2026-12-09).
+
+- **The arm64 image is a musl build** (x86-64: glibc, static). Its directory walks (`du`,
+  `ls -R`, `find`) are 1.5-2 times slower than the x86-64 build's on the same disk (musl's
+  allocator; a core fix after 0.1), and `uname -o` prints `Linux`, as GNU coreutils built on
+  musl does (x86-64: `GNU/Linux`). Error messages use glibc's words on both (2026-12-10).
+
+- **`test` nests `(` at most 256 levels**, then exits 2 with "expression nested more than 256
+  levels deep" (GNU: a syntax error, exit 2, and a crash near 100,000 levels); `test -t FD` for
+  FD 2 and up is not supported yet (test 0.1.0, 2026-12-09).
+
+- **`od -tfL` (80-bit long double) is about 2.8 times slower than GNU's** (`-tfF`/`-tfD` are as
+  fast or faster: a native float formatter, byte-identical on 48 whole dumps); and `od -w0` or a
+  negative width is an error where GNU dumps core (od 0.1.0, 2026-12-09).
+- **Shared options on a sink are checked against text fields.** `--sql`, `--select` and
+  `--out_*` written on `to` see only `line` and `lineno`, even when a `gvnix sh` producer
+  sends other fields: `gvnix sh -c 'find . --select path,size | to csv --sql "WHERE size > 9"'`
+  is refused. Put them on the producer (release sweep 7, 2026-12-11).
+
+Each applet's `NOTES.md` ("Known differences from GNU") lists the rest, with the command
+that shows each one. Examples: SELinux contexts are never set or preserved, and `cp` walks
+very deep trees (hundreds of levels) much more slowly than GNU.
+
+## 10. Policies govern gvnix's commands, not the container (owner, 2026-12-08)
+
+A policy file and the audit log cover gvnix's applets, `gvnix sh` and what the shell opens.
+They cover everything run in a container only when gvnix is the only executable there besides
+the application, nothing else can become executable (read-only root, writable mounts
+`noexec`), no interpreter is installed, the application starts no other program, and the
+policy files cannot be changed (02 §9.4a lists the five conditions and how to set them in
+Docker and Kubernetes). Otherwise any other program — reached by `kubectl exec`, copied in,
+or started by the application — runs outside the policy and the log. Not in 0.1:
+- an allow-list of external programs ("only `/usr/bin/git`"; owner: after 0.1). An `exec`
+  rule with `paths` refuses the file that runs, however it is named (api-0.133), but not a
+  copy of it at another path;
+- a script's `#!` interpreter (started by the kernel) is not checked;
+- a log the user cannot edit (F15).
+- a refusal found while running (a `/proc` file `free`, `vmstat`, `sysctl` or `df` reads
+  after starting) is enforced, but the applet reports it in its own words with exit 1, not
+  126 with the policy's message, and the audit log has only the applet's declared action,
+  as `allow`. An applet refused by name logs `allow` too when it stops at a usage error
+  before declaring anything (release sweep 10, 2026-12-11).
+
+## 11. Snapshot diffs name only the key; `mode` is a number (owner, 2026-12-09)
+
+- **A diff row names the key, not the row.** `ps -e --diff procs` says `added 3612469
+  2026-12-09 10:58:53`: the pid and start time of a new process, not its command (`ps -p PID`
+  shows it while it runs). The same holds for every applet: `added`/`removed` rows carry the
+  key, `changed` rows one field's old and new value. After 0.1 the added and removed rows
+  carry the row's fields, and `ps` is keyed by pid, parent pid and start time (01 F38).
+- **`mode` is a number in rows** (`4755` octal prints as `2541` in text, CSV and JSON), while
+  diff rows show it as octal text (`old 755, new 4755`). Use `octal(mode)` to print it as
+  octal and `has_mode(mode, '4000')` (or `'u+s'`, `'o+w'`, `'/6000'`) to test bits; both read
+  a diff row's octal text too (api-0.142, owner 2026-12-09: option B in 0.1).
+- **Snapshots are not signed.** A snapshot is a plain sqlite file (mode 0600 in a 0700
+  directory): whoever can write its place, root for `s:`, can change a baseline, and a later
+  `--diff` against it reports nothing. For set-uid and checksum baselines that must survive a
+  compromised root, keep a copy off the host. Signing with a TPM-held key is planned (01 F39).
+
+
+## 12. The playground page (`gvnix serve`) is a first version (owner, 2026-12-12)
+
+- **Linux and macOS.** On other systems `gvnix serve` says so and exits 1.
+- **Read-only, one command at a time.** Every command runs under a policy that refuses writes,
+  deletes, running other programs and signals; Effect applets (`rm`, `kill`, `chmod`, …) are
+  not offered. Scripts (several commands) and actions with a confirmation come after 0.1.
+- **Limits:** 5 minutes and 10 000 rows per run. A search over a whole home folder on a big
+  disk can hit the time limit, and a sorted result (`ORDER BY`) appears only when the walk is
+  done: choose a smaller folder. At most 4 commands run at once on one server (each can
+  take a whole CPU); a command stops when its page cancels, closes or reloads.
+- **`locate` needs its index,** made by `gvnix updatedb`, which the page cannot run (it writes).
+- **Off this computer, use an SSH tunnel** (owner 2026-12-13, option C): `ssh -t -L
+  8090:127.0.0.1:8090 you@server gvnix serve` (docs/TRY.md). `--address` with a password is
+  for a closed network you trust (a home, a lab): **one password** for every user of a server,
+  no accounts or per-user rights, and a self-signed certificate; sessions last 12 hours and
+  end when the server stops. Client certificates per user (the connection is refused without
+  one) with a password on top come in 0.1.1; the multi-host console after that (F41).
+- **In a container,** the loopback address is the container's: on Linux use `--network host`
+  (docs/TRY.md). Docker Desktop (Windows, macOS) cannot share the host's loopback this way;
+  there, use the binary, or a password and a certificate.
+
+## 13. macOS is a preview (owner, 2026-12-12)
+
+The macOS binary (universal: Apple silicon and Intel) runs the portable applets, `ps`, `pgrep`,
+`pkill`, `pidof`, `uptime`, `df` (APFS volumes' own use, as macOS's `df`), snapshots and
+`--diff`, `updatedb` and `locate`, `curl` and the S3, MQTT and NATS ports, and `gvnix serve`.
+It is tested on one Mac (macOS 27, Apple silicon) for each release, not in CI.
+
+- **Not on macOS yet:** `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ss`, `netstat`, `ip`,
+  `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. After 0.1.
+- **Other users' processes** (without `sudo`): macOS gives their ids, state, start time and
+  terminal, not their size, CPU time, threads or arguments; `ps` shows their program's path, as
+  macOS's own `ps` does. A session id is not given at all (`sid` is 0).
+- **Signals** (`pkill`, `kill`): macOS has no pidfds; gvnix checks the process's start time just
+  before it sends, which leaves a very short window in which a reused pid could be hit.
+- **Names and formats follow GNU and procps, not BSD:** `ps aux` prints procps's columns,
+  `ls`, `du`, `stat` take GNU's options. That is gvnix's design (docs/COMPARISON.md); on a Mac
+  it means `gvnix ps -A -o pid,comm` and not BSD-only options such as `ps -M`.
+- **Trusted certificates** come from `/etc/ssl/cert.pem` (the roots macOS ships) or
+  `SSL_CERT_FILE`, not from the Keychain: a company CA added only to the Keychain is not
+  trusted. Give it to `curl --cacert`, or to an endpoint's `ca=`.
+- **The binary is not notarized** by Apple: a copy downloaded in a browser is quarantined and
+  macOS refuses to open it the first time (docs/TRY.md: download with `curl`, or remove the
+  quarantine flag).
+
+## 14. WSL is Linux, with Windows' gaps (owner, 2026-12-12)
+
+The x86-64 Linux binary and image run in WSL (Windows Subsystem for Linux). WSL 2 is a real
+Linux kernel in a small virtual machine, so gvnix behaves as on Linux there. WSL 1 translates
+Linux calls to Windows and has less to read. Neither is tested in CI. A Windows tester checks
+each release by hand.
+
+- **Windows' own processes are not shown.** `ps`, `pgrep` and `uptime` see the Linux side
+  only. A Windows program started from the WSL shell (`notepad.exe`, `code .`) does appear,
+  as the Linux process that WSL starts to run it, because that process is a real Linux one.
+  Programs started from Windows do not appear.
+- **Users:** WSL has no login records in most setups, so `uptime` may report 0 users.
+- **WSL 1:** parts of `/proc` are missing or empty, so `ss`, `netstat`, `ip`, `vmstat`,
+  `pmap` and some `ps` columns can be empty or fail. Use WSL 2 (`wsl --set-version NAME 2`).
+- **Windows drives** (`/mnt/c`, …) are reached through a file-sharing layer. Walks are slow
+  (start with one folder), and owners and modes are made up by WSL; names, sizes and times are
+  the real ones. A snapshot of `/mnt/c` can therefore report `mode` or owner changes after
+  WSL's mount options change. Your Linux home (`~`) has none of these problems.
+- **`gvnix serve` in WSL 2:** Windows' browser reaches `http://127.0.0.1:PORT` through WSL's
+  localhost forwarding, which is on by default. If it is turned off, use the address that
+  `hostname -I` prints, with a password and a certificate.

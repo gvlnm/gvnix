@@ -1,0 +1,16 @@
+version: 1
+id: text.search-in-files
+title: Search text in files
+category: text
+help: Lines containing a text, in every file under a folder.
+command: grep -rIn -- {pattern} {path}
+params:
+  - name: pattern
+    label: Text
+    type: pattern
+    default: TODO
+    required: true
+  - name: path
+    label: Folder
+    type: path
+    default: "~"

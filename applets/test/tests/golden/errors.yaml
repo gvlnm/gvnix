@@ -1,0 +1,106 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU test 9.4 with
+# `cargo xtask golden test --record-from-gnu <id>`; the auth and actions cases are
+# gvnix-only (`skip_gnu: true`, reviewed by Claude).
+#
+# A syntax error exits 2 with one line on stderr, `test: <message>`, message operands
+# quoted U+2018/U+2019 under LC_ALL=C.UTF-8 (card §7, UPSTREAM.md 6). A failed file test
+# is never an error — it is the false answer — except under a policy refusal (G8.5).
+applet: test
+suite: errors
+cases:
+  - id: test-missing-arg  # pitfall 2: `a b` is a missing operator, not two operands
+    args: ["a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing argument after ‘b’
+      code: 2
+  - id: test-invalid-int  # pitfall 3: the right side of -eq must be an integer
+    args: ["1", "-eq", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid integer ‘x’
+      code: 2
+  - id: test-lt-not-op  # `<` and `>` are not operators in GNU 9.4 (UPSTREAM.md 1)
+    args: ["a", "<", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘<’: binary operator expected
+      code: 2
+  - id: test-extra-arg  # four words: the second is an extra argument
+    args: ["x", "y", "z", "w"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra argument ‘y’
+      code: 2
+  - id: test-t-not-int  # `-t` takes a number, not a descriptor name (UPSTREAM.md 8)
+    args: ["-t", "stdout"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid integer ‘stdout’
+      code: 2
+  - id: test-paren-unbalanced  # GNU: `)’ expected, found …`
+    args: ["(", "a", "b", "c", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘)’ expected, found ‘b’
+      code: 2
+
+  # G8.5: with the policy DenyAll the core refuses the action, exit 126
+  - id: test-auth-denied
+    args: ["-f", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 126
+
+  # G8.4, one case per row of the spec card's Actions table (§5)
+  - id: test-actions-file  # §5 row 1: always `test.read`, Read, Path(each file operand)
+    actions: ["-f", "f", "-a", "-d", "d"]
+    files:
+      f: { content: "" }
+      d: { dir: true }
+    stdin: null
+    skip_gnu: true
+    expect:
+      actions:
+        - name: test.read
+          class: Read
+          resources:
+            - { path: "f" }
+            - { path: "d" }
+  - id: test-actions-string  # string and integer tests declare nothing
+    actions: ["1", "-eq", "1"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      actions: []
+  - id: test-actions-syntax-error  # a syntax error declares nothing (nothing runs)
+    actions: ["a", "b"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      actions: []

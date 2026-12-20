@@ -1,0 +1,117 @@
+# GNU differential matrix (G5, spec card §9: "the golden set", `-rL`, `-rP`, `-p`,
+# `--preserve=timestamps`). Each row is run with a corpus item as the last operand against
+# the pinned GNU 9.4 and against us in the reference container; stdout, normalized stderr
+# and the exit code must be identical.
+#
+# `stdin: false`: `cp` reads no input port (card: Input = none) — a `-` operand means a file
+# called `-`, which the golden cases and `src/run.rs` tests cover.
+#
+# The rows that ask for a *destination* name put it before the operand and let the operand
+# stand for the source (`cp -v out input` would be the other way round), so the target forms
+# here are `-t DIR` and `--parents … -t .`. `-T` needs two operands and is a golden case.
+#
+# The recursive rows are deliberately **not** `-v`: a recursive copy walks its source in
+# inode order (savedir's SAVEDIR_SORT_FASTREAD), and the order in which two independently
+# built copies of `tree` got their inodes is a property of the filesystem, not of the
+# program. What those rows compare is the walk's *diagnostics* — the mode-000 file, the
+# dangling symlink, the invalid-UTF-8 name, the FIFO — and its exit status. The `-v` rows
+# below run on single files, where there is exactly one line and no order to get wrong. The
+# order itself is pinned by `src/run.rs::the_walk_follows_inode_order` and by the recursive
+# golden cases, whose fixtures are built one entry per level so that both trees have to
+# agree.
+#
+# `--help`/`--version` are not rows: that text is gvnix's, not GNU's (see NOTES.md).
+applet: cp
+operand: true
+stdin: false
+inputs:
+  - empty
+  - one-line
+  - no-trailing-nl
+  - crlf
+  - utf8-multibyte
+  - invalid-utf8
+  - nul-bytes
+  - random-1mib
+  - tree
+matrix:
+  # --- the golden set: one file in, one file out
+  - ["out"]
+  - ["-v", "out"]
+  - ["-v", "-f", "out"]
+  - ["-v", "--remove-destination", "out"]
+  - ["-v", "-n", "out"]
+  - ["-v", "-u", "out"]
+  - ["-v", "--update=older", "out"]
+  - ["-v", "--update=none", "out"]
+  - ["-n", "out"]
+  - ["-u", "out"]
+  - ["-v", "-l", "out"]
+  - ["-v", "-s", "out"]
+  # --- the dereference flags
+  - ["-v", "-P", "out"]
+  - ["-v", "-L", "out"]
+  - ["-v", "-H", "out"]
+  - ["-v", "-d", "out"]
+  - ["-v", "-P", "-L", "out"]
+  - ["-v", "-L", "-P", "out"]
+  # --- preservation (card §9: `-p`, `--preserve=timestamps`)
+  - ["-v", "-p", "out"]
+  - ["-a", "out"]
+  - ["-ap", "out"]
+  - ["-v", "--preserve=timestamps", "out"]
+  - ["-v", "--preserve=mode,ownership,timestamps", "out"]
+  - ["-v", "--preserve=links", "out"]
+  - ["-v", "--preserve=all", "out"]
+  - ["-v", "--preserve=context", "out"]
+  - ["-v", "--preserve=ownership", "--no-preserve=ownership", "out"]
+  - ["-v", "--preserve=mode", "--no-preserve=mode", "out"]
+  - ["-v", "--no-preserve=all", "out"]
+  - ["-v", "--no-preserve=mode", "out"]
+  - ["-v", "--no-preserve=timestamps", "out"]
+  - ["-v", "--preserve", "out"]
+  - ["-vp", "out"]
+  # --- the target-directory forms
+  - ["-t", "."]
+  - ["-v", "-t", "."]
+  - ["-v", "-t", "nodir"]
+  - ["--parents", "-v", "-t", "."]
+  - ["--parents", "-t", "nodir"]
+  - ["-T"]
+  - ["-v", "-T", "-t", "."]
+  # --- argument errors
+  - []
+  - ["-v"]
+  - ["-t"]
+  - ["-t", ".", "-T", "out"]
+  - ["-l", "-s", "out"]
+  - ["-l", "-d", "out"]
+  - ["--preserve=bogus", "out"]
+  - ["--preserve"]
+  - ["--no-preserve=bogus", "out"]
+  - ["--update=bogus", "out"]
+  # `--backup`/`-b`, `--sparse`, `--reflink`, `--attributes-only`, `-i`, `-x`, `-Z`,
+  # `--copy-contents`, `--strip-trailing-slashes`, `--debug` are out of scope (card §3) and
+  # refused by design: the reference accepts them, so they are not rows here. They are
+  # pinned by the `cp-unsupported-*` cases in tests/golden/errors.yaml.
+  # --- the walk (no `-v`: see the header)
+  - ["-r", "-t", "."]
+  - ["-rL", "-t", "."]
+  - ["-rP", "-t", "."]
+  - ["-rH", "-t", "."]
+  - ["-R", "-t", "."]
+  - ["-rp", "-t", "."]
+  - ["-r", "--preserve=timestamps", "-t", "."]
+  - ["-r", "--preserve=all", "-t", "."]
+  - ["-r", "--no-preserve=mode", "-t", "."]
+  - ["-ra", "-t", "."]
+  - ["-rl", "-t", "."]
+  - ["-rs", "-t", "."]
+  - ["-rd", "-t", "."]
+  - ["-r", "-n", "-t", "."]
+  - ["-r", "-u", "-t", "."]
+  - ["-r", "-f", "-t", "."]
+  - ["-r", "--remove-destination", "-t", "."]
+  - ["--parents", "-r", "-t", "."]
+  - ["-r", "-t", "nodir"]
+  - ["-r"]

@@ -1,0 +1,740 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` was recorded from GNU 9.4 with
+# `cargo xtask golden md5sum --record-from-gnu <id>`; nothing here was typed by hand.
+#
+# The digests the `-c` lists hold are the real ones for the fixtures of this file
+# (`printf abc` = 90015098…7f72, `printf 'x\ny\n'` = 1b5bb282…9c57, an empty file =
+# d41d8cd9…427e), so each list is a file GNU itself would have written.
+#
+# The shapes these cases pin, all measured against the reference:
+#
+#   * a digest line is `<hex> <marker><name>`, the marker `' '` or `*`, and `--tag` writes
+#     `MD5 (<name>) = <hex>`;
+#   * `-z` ends the line with NUL and disables the name escaping;
+#   * a name with `\`, `\n` or `\r` is escaped and the line starts with `\`;
+#   * `-c` accepts the GNU form (two spaces or `*`), the one-space form, a tab-separated
+#     form, the `--tag` form with and without the space before `(`, an escaped name, CRLF
+#     line ends, a last line with no terminator, and comments and blank lines;
+#   * `-c` reports `OK`/`FAILED`/`FAILED open or read` on stdout and its `WARNING:` lines
+#     and `no properly formatted checksum lines found` on stderr, with `--quiet`,
+#     `--status`, `-w` and `--strict` changing which of each appear.
+applet: md5sum
+suite: text
+cases:
+  # ---- digests ----
+  - id: md5sum-basic-stdin  # spec card §8: reads stdin
+    args: []
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  -
+      stderr: ''
+      code: 0
+  - id: md5sum-stdin  # the same, naming the stage input `-`
+    args: ["-"]
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  -
+      stderr: ''
+      code: 0
+  - id: md5sum-basic  # one file
+    args: ["a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  a.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-multi  # two files
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  a.txt
+        1b5bb282b8f8792875e3c4203cfa9c57  b.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-multi-operand  # three operands, one named twice, in operand order
+    args: ["b.txt", "a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        1b5bb282b8f8792875e3c4203cfa9c57  b.txt
+        900150983cd24fb0d6963f7d28e17f72  a.txt
+        1b5bb282b8f8792875e3c4203cfa9c57  b.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-empty-operand  # an empty file is still a file
+    args: ["e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |
+        d41d8cd98f00b204e9800998ecf8427e  e.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-binary  # -b: the marker only, the digest is the same
+    args: ["-b", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72 *a.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-text  # -t: the default marker
+    args: ["-t", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  a.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-cluster-bt  # -bt: the last of the cluster writes the marker
+    args: ["-bt", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  a.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-cluster-tb  # -tb: the other way round
+    args: ["-tb", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72 *a.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-tag  # --tag: the BSD form
+    args: ["--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72
+      stderr: ''
+      code: 0
+  - id: md5sum-tag-multi  # --tag with two operands and the stage input
+    args: ["--tag", "a.txt", "-"]
+    files: { a.txt: "abc" }
+    stdin: "x\ny\n"
+    expect:
+      stdout: |
+        MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72
+        MD5 (-) = 1b5bb282b8f8792875e3c4203cfa9c57
+      stderr: ''
+      code: 0
+  - id: md5sum-tag-after-text  # --text then --tag: --tag writes the mode last
+    args: ["--text", "--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72
+      stderr: ''
+      code: 0
+  - id: md5sum-crlf-input  # the digest is of the bytes, CRLF included
+    args: ["c.txt"]
+    files: { c.txt: { hex: "0d0a 6162 630d 0a" } }
+    expect:
+      stdout: |
+        17cc7086ed189611be756237799afbd5  c.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-nul-input  # NUL bytes in the input
+    args: ["n.bin"]
+    files: { n.bin: { hex: "00 01 02 00 ff" } }
+    expect:
+      stdout: |
+        f75ecc42822d0433f0d7bfd62ac57902  n.bin
+      stderr: ''
+      code: 0
+  - id: md5sum-invalid-utf8-input  # bytes that are not a character at all
+    args: ["u.bin"]
+    files: { u.bin: { hex: "666f 80ff 0ac0" } }
+    expect:
+      stdout: |
+        e2265526be45f21bf97f1fc47f60cf21  u.bin
+      stderr: ''
+      code: 0
+  - id: md5sum-name-space  # a name with a space is not quoted
+    args: ["a b.txt"]
+    files: { "a b.txt": "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  a b.txt
+      stderr: ''
+      code: 0
+  - id: md5sum-escaped-name  # §7 pitfall 1: a name with a newline
+    args: ["a\nb"]
+    files: { "a\nb": "abc" }
+    expect:
+      stdout: |
+        \900150983cd24fb0d6963f7d28e17f72  a\nb
+      stderr: ''
+      code: 0
+  - id: md5sum-escaped-name-cr  # a name with a carriage return
+    args: ["a\rb"]
+    files: { "a\rb": "abc" }
+    expect:
+      stdout: |
+        \900150983cd24fb0d6963f7d28e17f72  a\rb
+      stderr: ''
+      code: 0
+  - id: md5sum-escaped-name-backslash  # a name with a backslash
+    args: ["a\\b"]
+    files: { "a\\b": "abc" }
+    expect:
+      stdout: |
+        \900150983cd24fb0d6963f7d28e17f72  a\\b
+      stderr: ''
+      code: 0
+  - id: md5sum-escaped-name-tag  # the same, in the BSD form
+    args: ["--tag", "a\nb"]
+    files: { "a\nb": "abc" }
+    expect:
+      stdout: |
+        \MD5 (a\nb) = 900150983cd24fb0d6963f7d28e17f72
+      stderr: ''
+      code: 0
+  - id: md5sum-z  # §8: -z, NUL line ends and no escaping
+    args: ["-z", "a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: "900150983cd24fb0d6963f7d28e17f72  a.txt\01b5bb282b8f8792875e3c4203cfa9c57  b.txt\0"
+      stderr: ''
+      code: 0
+  - id: md5sum-z-escaped-name  # -z disables the escaping
+    args: ["-z", "a\nb"]
+    files: { "a\nb": "abc" }
+    expect:
+      stdout: "900150983cd24fb0d6963f7d28e17f72  a\nb\0"
+      stderr: ''
+      code: 0
+  - id: md5sum-z-tag  # -z with --tag
+    args: ["-z", "--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\0"
+      stderr: ''
+      code: 0
+  - id: md5sum-dash-dash  # `--` keeps a later `-` an operand
+    args: ["--", "-"]
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  -
+      stderr: ''
+      code: 0
+
+  # ---- -c: a list that checks out ----
+  - id: md5sum-c-ok  # §8: `-c` all OK
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\n1b5bb282b8f8792875e3c4203cfa9c57  b.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-fail  # §8: `-c` mismatch
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "d41d8cd98f00b204e9800998ecf8427e  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: md5sum-c-binary-marker  # a `*` marker in the list
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72 *a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-one-space  # one space: the reversed form, name after the separator
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72 a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-three-spaces  # three spaces: the name keeps one of them
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72   a.txt\n"
+    expect:
+      stdout: |2
+         a.txt: FAILED open or read
+      stderr: |
+        <prog>: ' a.txt': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: md5sum-c-tab-sep  # a tab after the digest is the separator byte
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72\ta.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-leading-blanks  # blanks before the digest are skipped
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "  \t900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-upper  # hex digits of either case compare equal
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983CD24FB0D6963F7D28E17F72  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-tag-form  # §7 pitfall 3: a BSD (--tag) list
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-bsd  # §8: the BSD form and its round trip — a whole `--tag` list, two
+    args: ["-c", "sums.txt"]  # files, checked by the program that wrote it
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nMD5 (b.txt) = 1b5bb282b8f8792875e3c4203cfa9c57\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-openssl-form  # no space before the parenthesis, none after `)`
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "MD5(a.txt)= 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-tag-equals-both-spaces  # spaces either side of `=` are allowed
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "MD5 (a.txt) =900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-other-algo  # a tag this program does not know is not a checksum line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "SHA1 (a.txt) = a9993e364706816aba3e25717850c26c9cd0d89d\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-c-escaped-name  # §7 pitfall 1, in a list: the `\` line names a\nb
+    args: ["-c", "sums.txt"]
+    files:
+      "a\nb": "abc"
+      sums.txt: "\\900150983cd24fb0d6963f7d28e17f72  a\\nb\n"
+    expect:
+      stdout: |
+        \a\nb: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-escaped-bad  # a backslash before anything but `\`, `n`, `r` is no line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "\\900150983cd24fb0d6963f7d28e17f72  a\\qb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-c-unescaped-backslash  # without the leading `\` the backslash is literal
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a\\nb\n"
+    expect:
+      stdout: |
+        \a\\nb: FAILED open or read
+      stderr: |
+        <prog>: 'a\nb': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: md5sum-c-crlf  # a CRLF list checks out (the CR goes with the NL)
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: { hex: "3930 3031 3530 3938 3363 6432 3466 6230 6436 3936 3366 3764 3238 6531 3766 3732 2020 612e 7478 740d 0a" }
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-no-trailing-newline  # a last line with no terminator
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-comments  # comments and blank lines are not checksum lines
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "# a comment\n\n  \t900150983cd24fb0d6963f7d28e17f72  a.txt\n\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-short-digest  # too short a field, and a too short line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "90015098  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-c-long-digest  # 64 hex digits is not an MD5 either
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-c-base64  # a base64 field is `cksum`'s, not this program's
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "1B2M2Y8AsgTpgAmY7PhCfg==  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-c-mixed-forms  # §7 pitfall 3: a list of both forms, one bad line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n1b5bb282b8f8792875e3c4203cfa9c57  b.txt\nnot a checksum line at all, but long enough to try\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: OK
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 0
+  - id: md5sum-c-reversed-then-standard  # one format per list (GNU's bsd_reversed)
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72 a.txt\n900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+         a.txt: FAILED open or read
+      stderr: |
+        <prog>: ' a.txt': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: md5sum-c-standard-then-reversed  # … and the other way round
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\n900150983cd24fb0d6963f7d28e17f72\ta.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 0
+  - id: md5sum-c-two-lists  # two list operands, each reported in turn
+    args: ["-c", "s1.txt", "s2.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      s1.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+      s2.txt: "1b5bb282b8f8792875e3c4203cfa9c57  b.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-stdin-list  # the list on the stage input
+    args: ["-c"]
+    files: { a.txt: "abc" }
+    stdin: "900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-stdin-dash  # a list on the stage input may not name `-`
+    args: ["-c", "-"]
+    files: {}
+    stdin: "900150983cd24fb0d6963f7d28e17f72  -\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'standard input': no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-c-dash-name  # a list in a file may name `-`: that is the stage input
+    args: ["-c", "sums.txt"]
+    files:
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  -\n"
+    stdin: "abc"
+    expect:
+      stdout: |
+        -: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-empty-list  # nothing to check is a failure of its own
+    args: ["-c", "sums.txt"]
+    files: { sums.txt: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-c-missing  # §8: `--ignore-missing`
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\n1b5bb282b8f8792875e3c4203cfa9c57  gone.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: md5sum-c-missing-none  # `--ignore-missing` with nothing to verify
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      sums.txt: "1b5bb282b8f8792875e3c4203cfa9c57  gone.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no file was verified
+      code: 1
+  - id: md5sum-c-status  # §8: `--status`
+    args: ["-c", "--status", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "d41d8cd98f00b204e9800998ecf8427e  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: md5sum-c-quiet  # --quiet: no OK lines
+    args: ["-c", "--quiet", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\n1b5bb282b8f8792875e3c4203cfa9c57  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: md5sum-c-warn  # -w: the line number of each bad line
+    args: ["-c", "-w", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\nnonsense\n# comment\n1b5bb282b8f8792875e3c4203cfa9c57  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        a.txt: FAILED
+      stderr: |
+        <prog>: sums.txt: 2: improperly formatted MD5 checksum line
+        <prog>: WARNING: 1 line is improperly formatted
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: md5sum-c-strict  # --strict: a bad line fails the run
+    args: ["-c", "--strict", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\nnonsense\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 1
+  - id: md5sum-c-warn-strict  # the two together
+    args: ["-c", "-w", "--strict", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "nonsense\n900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: sums.txt: 1: improperly formatted MD5 checksum line
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 1
+  - id: md5sum-c-status-quiet  # the last of the reporting trio wins
+    args: ["-c", "--status", "--quiet", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\nnonsense\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 0
+  - id: md5sum-c-quiet-status  # … in the other order
+    args: ["-c", "--quiet", "--status", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a.txt\nnonsense\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: md5sum-c-missing-status  # --ignore-missing --status
+    args: ["-c", "--ignore-missing", "--status", "sums.txt"]
+    files:
+      sums.txt: "1b5bb282b8f8792875e3c4203cfa9c57  gone.txt\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: md5sum-c-missing-open  # --ignore-missing does not cover a file it cannot read
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      dir: { dir: true }
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  dir\n"
+    expect:
+      stdout: |
+        dir: FAILED open or read
+      stderr: |
+        <prog>: dir: Is a directory
+        <prog>: WARNING: 1 listed file could not be read
+        <prog>: sums.txt: no file was verified
+      code: 1
+  - id: md5sum-c-escaped-missing  # an escaped name that is not there
+    args: ["-c", "-w", "sums.txt"]
+    files:
+      sums.txt: "900150983cd24fb0d6963f7d28e17f72  a\\nb\n"
+    expect:
+      stdout: |
+        \a\\nb: FAILED open or read
+      stderr: |
+        <prog>: 'a\nb': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: md5sum-c-dev-null  # /dev/null as a list: no lines
+    args: ["-c", "/dev/null"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /dev/null: no properly formatted checksum lines found
+      code: 1
+  - id: md5sum-dir  # a directory operand
+    args: ["dir"]
+    files: { dir: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dir: Is a directory
+      code: 1
+  - id: md5sum-dir-then-file  # GNU carries on with the next operand
+    args: ["dir", "a.txt"]
+    files:
+      dir: { dir: true }
+      a.txt: "abc"
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  a.txt
+      stderr: |
+        <prog>: dir: Is a directory
+      code: 1
+  - id: md5sum-help  # every in-scope option, in GNU's wording
+    args: ["--help"]
+    files: {}
+    expect:
+      stdout: |
+        Usage: md5sum [OPTION]... [FILE]...
+        Print or check MD5 (128-bit) checksums.
+      
+        With no FILE, or when FILE is -, read standard input.
+          -b, --binary          read in binary mode
+          -c, --check           read checksums from the FILEs and check them
+              --tag             create a BSD-style checksum
+          -t, --text            read in text mode (default)
+          -z, --zero            end each output line with NUL, not newline,
+                                  and disable file name escaping
+      
+        The following five options are useful only when verifying checksums:
+              --ignore-missing  don't fail or report status for missing files
+              --quiet           don't print OK for each successfully verified file
+              --status          don't output anything, status code shows success
+              --strict          exit non-zero for improperly formatted checksum lines
+          -w, --warn            warn about improperly formatted checksum lines
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        The sums are computed as described in RFC 1321.
+        When checking, the input should be a former output of this program.
+        The default mode is to print a line with: checksum, a space,
+        a character indicating input mode ('*' for binary, ' ' for text
+        or where binary is insignificant), and name for each FILE.
+      
+        Note: There is no difference between binary mode and text mode on GNU systems.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/md5sum>
+        or available locally via: info '(coreutils) md5sum invocation'
+      stderr: ''
+      code: 0

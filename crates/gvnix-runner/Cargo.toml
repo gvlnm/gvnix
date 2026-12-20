@@ -1,0 +1,36 @@
+[package]
+name = "gvnix-runner"
+description = "gvnix runner: argument splitter, config, pipeline parser, stage graph, threads, status (C1.7-C1.10)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-secrets.workspace = true
+gvnix-core.workspace = true
+gvnix-applet-api.workspace = true
+gvnix-ports.workspace = true
+gvnix-s3.workspace = true
+gvnix-mqtt.workspace = true
+gvnix-nats.workspace = true
+secrecy.workspace = true
+gvnix-sys.workspace = true
+gvnix-auth.workspace = true
+gvnix-plan.workspace = true
+gvnix-formats.workspace = true
+gvnix-sql.workspace = true
+serde.workspace = true
+serde_norway.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+bytes.workspace = true
+
+[features]
+# TLS on macOS for the ports (S3, MQTT, NATS)
+mac = ["gvnix-s3/mac"]
+
+[lints]
+workspace = true

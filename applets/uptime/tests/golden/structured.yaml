@@ -1,0 +1,27 @@
+# Golden cases, suite `structured` (06 §4), the one the spec card §8 requires: the rows mode
+# (card §4). Written from gvnix's output over the fixture tree and reviewed by Claude
+# (`skip_gnu`: procps has no rows mode). The six fields of §4.1 are all present, always:
+# `time` is the pinned clock in nanoseconds, `up_secs` the fractional seconds of the fixture's
+# `/proc/uptime`, `users` the fixture utmp's one USER_PROCESS entry with a name, and the
+# three loads the fixture's `/proc/loadavg`.
+applet: uptime
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  utmp: { file: ../fixtures/utmp }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_UTMP: utmp
+  GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+  TZ: UTC
+cases:
+  - id: uptime-structured  # rows mode: one row, the six fields of §4.1
+    args: ["--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"time":1767312000000000000,"up_secs":86400.0,"users":1,"load1":0.42,"load5":0.38,"load15":0.3}
+      stderr: ''
+      code: 0

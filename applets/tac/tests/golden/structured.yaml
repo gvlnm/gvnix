@@ -1,0 +1,86 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: the expectations are hand-written
+# and await Claude's review (`skip_gnu: true`), because the reference has no row model.
+#
+# tac's rows are the text schema (spec card §4): `line` is one record with its separator
+# taken off — the separator is a property of the text rendering, and `src/text.rs` puts it
+# back on the side it was on. `lineno` is absent: the records come out in reverse, so no
+# input numbering survives (spec card §4.1).
+#
+# Not covered here, on purpose: a record whose final separator is missing. `src/run.rs`
+# writes that one with `Output::bytes`, which is what keeps an unterminated last line from
+# gaining a newline (04 §9.1) and what makes `tac f | cat` print GNU's bytes; a structured
+# consumer merges such a write into the row that follows it (`rev --emit jsonl u.txt u.txt`
+# shows the same thing). NOTES.md, "An unterminated record in front of a row".
+
+applet: tac
+suite: structured
+cases:
+  - id: tac-jsonl
+    args: ["--emit", "jsonl", "a.txt"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "de" }
+        - { line: "abc" }
+      absent: [lineno]
+      code: 0
+  - id: tac-describe
+    describe: ["a.txt", "b.txt"]
+    skip_gnu: true
+    expect:
+      present: [line]
+      absent: [lineno]
+  - id: tac-jsonl-separator  # `-s ,`: the rows are the records, the commas are the text's
+    args: ["--emit", "jsonl", "-s", ",", "s.txt"]
+    files: { s.txt: "x,y," }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "y" }
+        - { line: "x" }
+      code: 0
+  - id: tac-jsonl-before  # `-b`: the record after the last separator is the empty one, first
+    args: ["--emit", "jsonl", "-b", "a.txt"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "" }
+        - { line: "de" }
+        - { line: "abc" }
+      code: 0
+  - id: tac-select
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "de" }
+        - { line: "abc" }
+      absent: [lineno]
+      code: 0
+  - id: tac-sql-where  # the predicate sees records, in the order tac prints them
+    args: ["a.txt", "--sql", "WHERE line = 'abc'"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect: { stdout: "abc\n", code: 0 }
+  - id: tac-sql-order  # the query stage re-orders what tac reversed
+    args: ["a.txt", "--sql", "ORDER BY line"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect: { stdout: "abc\nde\n", code: 0 }
+  - id: tac-unknown-field  # a plan-time error: `nope` is not a field of gvnix.text@1
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect: { code: 1 }
+  - id: tac-structured-input  # seq's rows reach a text consumer as their text, and come back
+    pipeline: "seq 9 11 | tac --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "11" }
+        - { line: "10" }
+        - { line: "9" }
+      code: 0

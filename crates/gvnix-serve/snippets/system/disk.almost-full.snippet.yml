@@ -1,0 +1,13 @@
+version: 1
+id: disk.almost-full
+title: Disks almost full
+category: disk
+help: The disks that are fuller than a percentage.
+command: df --sql 'WHERE size > 0 AND use_pct >= {pct} ORDER BY use_pct DESC' --select target,size,used,avail,use_pct
+params:
+  - name: pct
+    label: At least this full (%)
+    type: int
+    default: 80
+    min: 0
+    max: 100

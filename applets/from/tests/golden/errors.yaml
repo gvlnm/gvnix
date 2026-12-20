@@ -1,0 +1,58 @@
+# Golden cases, suite `errors` (06 §4). `from` is gvnix-native: skip_gnu throughout.
+applet: from
+suite: errors
+cases:
+  - id: from-err-missing-file  # reported, the other files still read, exit 1
+    args: ["jsonl", "nope.jsonl", "a.jsonl"]
+    files: { a.jsonl: "{\"n\":1}\n" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"n\":1}\n"
+      stderr: "<prog>: nope.jsonl: No such file or directory\n"
+      code: 1
+  - id: from-err-permission
+    args: ["jsonl", "locked.jsonl"]
+    files: { locked.jsonl: { content: "{}\n", mode: "0000" } }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: locked.jsonl: Permission denied\n"
+      code: 1
+  - id: from-err-usage  # no FORMAT
+    args: []
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: missing format operand\nTry 'from --help' for more information.\n"
+      code: 1
+  - id: from-err-format  # an unknown FORMAT lists the formats
+    args: ["yaml"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: invalid format ‘yaml’ (formats: jsonl, ljsonl, csv, tsv, msgpack, cbor, bson)\nTry 'from --help' for more information.\n"
+      code: 1
+  - id: from-err-m6-flag  # flags of the full card are refused until M6
+    args: ["--flatten", "jsonl"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '--flatten' is not supported by gvnix yet\nTry 'from --help' for more information.\n"
+      code: 1
+  - id: from-auth-denied
+    args: ["jsonl", "a.jsonl"]
+    files: { a.jsonl: "{}\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: from-actions-1  # actions table row 1: from.read on each FILE, `-` skipped
+    actions: ["jsonl", "a.jsonl", "-", "b c.jsonl"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: from.read, class: Read, resources: [{ path: a.jsonl }, { path: "b c.jsonl" }] }
+  - id: from-actions-stdin-only  # standard input needs no action
+    actions: ["jsonl"]
+    skip_gnu: true
+    expect:
+      actions: []

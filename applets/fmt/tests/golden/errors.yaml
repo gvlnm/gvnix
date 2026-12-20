@@ -1,0 +1,86 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden fmt --record-from-gnu <id>`). A `code:` that differs from the
+# reference is the core's own exit status for a usage error, called out in NOTES.md.
+applet: fmt
+suite: errors
+cases:
+  # ---- the case ids spec card §8 requires (G8 checks them by id)
+  - id: fmt-bad-width  # a non-numeric width (pitfall 1)
+    args: ["-w", "x"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid width: ‘x’
+      code: 1
+  - id: fmt-width-not-first  # `-w 30 -40`: -WIDTH is only the first option (pitfall 1)
+    args: ["-w", "30", "-40"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 4; -WIDTH is recognized only when it is the first
+        option; use -w N instead
+        Try 'fmt --help' for more information.
+      code: 1
+  - id: fmt-missing  # a missing file among good ones (pitfall 12)
+    args: ["a.txt", "nope", "b.txt"]
+    files: { a.txt: "aaa bbb ccc\n", b.txt: "ddd eee\n" }
+    stdin: ""
+    expect:
+      stdout: |
+        aaa bbb ccc
+        ddd eee
+      stderr: |
+        <prog>: cannot open 'nope' for reading: No such file or directory
+      code: 1
+  - id: fmt-dir  # a directory operand reads as a read error, with no name (pitfall 12)
+    args: ["d"]
+    files: { d: { dir: true } }
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read error
+      code: 1
+  # ---- the remaining width messages of pitfall 1, each its own case
+  - id: fmt-bad-width-erange  # `-w 2501` (above MAX_WIDTH but under 2^30)
+    args: ["-w", "2501"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid width: ‘2501’: Numerical result out of range
+      code: 1
+  - id: fmt-bad-width-eoverflow  # `-w 1073741824` (2^30 and above)
+    args: ["-w", "1073741824"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid width: ‘1073741824’: Value too large for defined data type
+      code: 1
+  - id: fmt-bad-width-goal  # a goal above the width names the goal
+    args: ["-w", "50", "-g", "51"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid width: ‘51’: Numerical result out of range
+      code: 1
+  - id: fmt-bad-width-goal-default  # `-g 76` with the default width of 75
+    args: ["-g", "76"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid width: ‘76’: Numerical result out of range
+      code: 1
+  - id: fmt-bad-width-negative  # `-w -5` (a leading minus is not a width)
+    args: ["-w", "-5"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid width: ‘-5’
+      code: 1

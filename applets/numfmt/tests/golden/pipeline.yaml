@@ -1,0 +1,26 @@
+# Golden cases, suite `pipeline` (05 §G7). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+applet: numfmt
+suite: pipeline
+cases:
+  - id: numfmt-middle-stage
+    pipeline: "cat a.txt | numfmt --to=si | cat"
+    files:
+      a.txt: |
+        1000
+        1500
+        999
+  - id: numfmt-middle-stage-fields
+    pipeline: "cat a.txt | numfmt --to=si --field=2 | cat"
+    files:
+      a.txt: |
+        a 1000 b
+        c 2000 d
+  - id: numfmt-last-stage
+    pipeline: "cat a.txt | numfmt --from=si | cat"
+    files:
+      a.txt: |
+        1K
+        1.5M

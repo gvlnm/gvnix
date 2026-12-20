@@ -1,0 +1,588 @@
+//! Every platform without a real implementation yet (Windows in the pilot): compiles,
+//! answers what std can answer portably, and returns `Unsupported` for the rest.
+
+use crate::{CanonLinks, CanonMode, FileKind, FileMeta, FsStats, LinkKind, Stream, Sys};
+use std::fs::{File, Metadata};
+use std::io;
+use std::path::Path;
+use std::path::{Component, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
+
+pub struct PlatformSys;
+
+fn unsupported(what: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!("{what} is not supported on {}", crate::OS),
+    )
+}
+
+fn ns(t: io::Result<SystemTime>) -> Option<i64> {
+    t.ok()?
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+}
+
+fn meta(m: &Metadata) -> FileMeta {
+    let t = m.file_type();
+    let kind = if t.is_symlink() {
+        FileKind::Symlink
+    } else if t.is_dir() {
+        FileKind::Dir
+    } else if t.is_file() {
+        FileKind::File
+    } else {
+        FileKind::Other
+    };
+    FileMeta {
+        kind,
+        size: m.len(),
+        mode: None,
+        uid: None,
+        gid: None,
+        nlink: None,
+        inode: None,
+        dev: None,
+        atime: ns(m.accessed()),
+        mtime: ns(m.modified()),
+        ctime: None,
+        btime: ns(m.created()),
+        blocks: None,
+        rdev: None,
+        blksize: None,
+    }
+}
+
+impl Sys for PlatformSys {
+    fn metadata(&self, p: &Path, follow: bool) -> io::Result<FileMeta> {
+        let m = if follow {
+            std::fs::metadata(p)?
+        } else {
+            std::fs::symlink_metadata(p)?
+        };
+        Ok(meta(&m))
+    }
+
+    fn file_metadata(&self, f: &File) -> io::Result<FileMeta> {
+        Ok(meta(&f.metadata()?))
+    }
+
+    fn user_name(&self, _uid: u32) -> Option<String> {
+        None
+    }
+
+    fn group_name(&self, _gid: u32) -> Option<String> {
+        None
+    }
+
+    fn is_terminal(&self, s: Stream) -> bool {
+        use std::io::IsTerminal;
+        match s {
+            Stream::Stdin => io::stdin().is_terminal(),
+            Stream::Stdout => io::stdout().is_terminal(),
+            Stream::Stderr => io::stderr().is_terminal(),
+        }
+    }
+
+    fn stream_identity(&self, _s: Stream) -> Option<(u64, u64)> {
+        None
+    }
+
+    fn stream_is_append(&self, _s: Stream) -> bool {
+        false
+    }
+
+    fn now_ns(&self) -> i64 {
+        ns(Ok(SystemTime::now())).unwrap_or(0)
+    }
+
+    fn umask(&self) -> u32 {
+        0o022
+    }
+}
+
+pub fn errno_name(_n: i32) -> Option<&'static str> {
+    None
+}
+
+pub fn on_interrupt(_flag: Arc<AtomicBool>) -> io::Result<()> {
+    Ok(()) // Ctrl-C terminates the process (the OS default).
+}
+
+pub fn on_stop_signals(_flag: Arc<AtomicBool>) -> io::Result<()> {
+    Ok(()) // Ctrl-C terminates the process (the OS default).
+}
+
+pub fn stop_signal() -> Option<i32> {
+    None
+}
+
+pub fn symlink(_target: &Path, _link: &Path, _kind: LinkKind) -> io::Result<()> {
+    Err(unsupported("symlink"))
+}
+
+pub fn set_mode(_p: &Path, _mode: u32, _follow: bool) -> io::Result<()> {
+    Err(unsupported("chmod"))
+}
+
+pub fn set_owner(_p: &Path, _u: Option<u32>, _g: Option<u32>, _follow: bool) -> io::Result<()> {
+    Err(unsupported("chown"))
+}
+
+pub fn set_times(
+    _p: &Path,
+    _a: crate::SetTime,
+    _m: crate::SetTime,
+    _follow: bool,
+) -> io::Result<()> {
+    Err(unsupported("setting file times"))
+}
+
+pub fn terminal_size(_s: crate::Stream) -> Option<(u16, u16)> {
+    None
+}
+
+pub fn open_tmpfile(_dir: &Path, _mode: u32) -> io::Result<Option<(File, File)>> {
+    Ok(None)
+}
+
+pub fn open_read_nofollow(p: &Path) -> io::Result<File> {
+    if std::fs::symlink_metadata(p)?.file_type().is_symlink() {
+        return Err(unsupported("opening a symbolic link without following it"));
+    }
+    File::open(p)
+}
+
+pub fn mknod(_p: &Path, _kind: crate::FileKind, _mode: u32, _rdev: u64) -> io::Result<()> {
+    Err(unsupported("mknod"))
+}
+
+pub fn xattrs(_p: &Path, _follow: bool) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    Err(unsupported("extended attributes"))
+}
+
+pub fn set_xattr(_p: &Path, _name: &[u8], _value: &[u8], _follow: bool) -> io::Result<()> {
+    Err(unsupported("extended attributes"))
+}
+
+pub fn close_file(f: File) -> io::Result<()> {
+    drop(f);
+    Ok(())
+}
+
+pub fn set_file_mode(_f: &File, _mode: u32) -> io::Result<()> {
+    Err(unsupported("chmod"))
+}
+
+pub fn set_file_owner(_f: &File, _u: Option<u32>, _g: Option<u32>) -> io::Result<()> {
+    Err(unsupported("chown"))
+}
+
+pub fn set_file_times(_f: &File, _a: crate::SetTime, _m: crate::SetTime) -> io::Result<()> {
+    Err(unsupported("setting file times"))
+}
+
+pub fn sized_file(f: &File) -> Option<(u64, u64)> {
+    let m = f.metadata().ok()?;
+    m.file_type().is_file().then(|| (m.len(), 512))
+}
+
+pub fn page_size() -> u64 {
+    4096
+}
+
+/// No OS CSPRNG call without a platform crate here. The standard library's hash keys
+/// are drawn from the OS generator (`ProcessPrng` on Windows), and each `RandomState`
+/// is a fresh key, so SipHash over a counter, under keys the caller cannot see, is the
+/// unpredictable source we can offer.
+pub fn secure_random(buf: &mut [u8]) -> io::Result<()> {
+    use std::hash::{BuildHasher, RandomState};
+    for (i, chunk) in buf.chunks_mut(8).enumerate() {
+        let v = RandomState::new().hash_one(i as u64).to_le_bytes();
+        chunk.copy_from_slice(&v[..chunk.len()]);
+    }
+    Ok(())
+}
+
+pub fn statfs(_p: &Path) -> io::Result<FsStats> {
+    Err(unsupported("statfs"))
+}
+
+pub fn dev_major(_dev: u64) -> Option<u64> {
+    None
+}
+
+pub fn dev_minor(_dev: u64) -> Option<u64> {
+    None
+}
+
+pub fn makedev(_major: u64, _minor: u64) -> Option<u64> {
+    None
+}
+
+pub fn sync_all_filesystems() {}
+
+pub fn open_for_sync(p: &Path) -> io::Result<File> {
+    std::fs::OpenOptions::new().read(true).open(p)
+}
+
+pub fn sync_file_system(f: &File) -> io::Result<()> {
+    f.sync_all()
+}
+
+pub fn create_dir_mode(p: &Path, _mode: Option<u32>) -> io::Result<()> {
+    std::fs::create_dir(p)
+}
+
+pub fn open_write(p: &Path, o: &std::fs::OpenOptions, _mode: Option<u32>) -> io::Result<File> {
+    o.open(p)
+}
+
+pub fn inherit_stream(_s: Stream) -> io::Result<std::process::Stdio> {
+    Ok(std::process::Stdio::inherit())
+}
+
+pub fn create_private(p: &std::path::Path, contents: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(p)?;
+    f.write_all(contents)
+}
+
+pub fn euid() -> Option<u32> {
+    None
+}
+
+pub fn inherited_fd(_n: i32) -> io::Result<File> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "fd: ports are not available on this platform",
+    ))
+}
+
+pub fn stream_file(_s: Stream) -> Option<File> {
+    None
+}
+
+pub fn signal_of(_st: &std::process::ExitStatus) -> Option<u8> {
+    None
+}
+
+pub fn interrupt(child: &mut std::process::Child) -> io::Result<()> {
+    child.kill()
+}
+
+pub fn is_append(_f: &File) -> bool {
+    false
+}
+
+pub fn read_dir_raw(
+    p: &Path,
+) -> io::Result<Box<dyn Iterator<Item = io::Result<crate::RawDirEntry>>>> {
+    // no raw readdir here: the dots first, then std's order
+    let dots = [".", ".."].map(|n| {
+        Ok(crate::RawDirEntry {
+            name: n.into(),
+            kind: Some(FileKind::Dir),
+            inode: None,
+        })
+    });
+    let rest = std::fs::read_dir(p)?.map(|e| {
+        let e = e?;
+        let kind = e.file_type().ok().map(|t| {
+            if t.is_symlink() {
+                FileKind::Symlink
+            } else if t.is_dir() {
+                FileKind::Dir
+            } else if t.is_file() {
+                FileKind::File
+            } else {
+                FileKind::Other
+            }
+        });
+        Ok(crate::RawDirEntry {
+            name: e.file_name(),
+            kind,
+            inode: None,
+        })
+    });
+    Ok(Box::new(dots.into_iter().chain(rest)))
+}
+
+pub fn exit_signal(_st: &std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
+/// Off Unix the pilot keeps its first, simpler resolver: links followed only, and none of
+/// GNU's trailing-`/` rules.
+pub fn canonicalize(
+    cwd: &Path,
+    name: &Path,
+    mode: CanonMode,
+    links: CanonLinks,
+) -> io::Result<PathBuf> {
+    if links != CanonLinks::Follow {
+        return Err(io::Error::from(io::ErrorKind::Unsupported));
+    }
+    if name.as_os_str().is_empty() {
+        return Err(io::Error::from(io::ErrorKind::NotFound));
+    }
+    let abs = cwd.join(name);
+    match mode {
+        CanonMode::Existing => std::fs::canonicalize(abs),
+        CanonMode::AllButLast | CanonMode::Missing => canon_lenient(&abs, mode),
+    }
+}
+
+/// `readlink -f` / `realpath -m`: resolve symlinks of the existing prefix, then append the
+/// rest lexically (`..` pops).
+fn canon_lenient(abs: &Path, mode: CanonMode) -> io::Result<PathBuf> {
+    let comps: Vec<Component<'_>> = abs.components().collect();
+    let mut out = PathBuf::new();
+    let mut i = 0;
+    let mut hops = 0;
+    let mut pending: Vec<std::ffi::OsString> = Vec::new();
+    for c in &comps {
+        match c {
+            Component::Prefix(_) | Component::RootDir => out.push(c),
+            Component::CurDir => {}
+            other => pending.push(other.as_os_str().to_os_string()),
+        }
+    }
+    while i < pending.len() {
+        let name = pending[i].clone();
+        i += 1;
+        if name == ".." {
+            out.pop();
+            continue;
+        }
+        let cand = out.join(&name);
+        match std::fs::symlink_metadata(&cand) {
+            Ok(m) if m.file_type().is_symlink() => {
+                hops += 1;
+                if hops > 40 {
+                    return Err(io::Error::other("Too many levels of symbolic links"));
+                }
+                let target = std::fs::read_link(&cand)?;
+                let mut rest: Vec<std::ffi::OsString> = Vec::new();
+                if target.is_absolute() {
+                    out = PathBuf::new();
+                }
+                for tc in target.components() {
+                    match tc {
+                        Component::Prefix(_) | Component::RootDir => out.push(tc),
+                        Component::CurDir => {}
+                        other => rest.push(other.as_os_str().to_os_string()),
+                    }
+                }
+                rest.extend(pending.drain(i..));
+                pending.truncate(i);
+                pending.extend(rest);
+            }
+            Ok(_) => out.push(&name),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let last = i >= pending.len();
+                if mode == CanonMode::AllButLast && !last {
+                    return Err(e);
+                }
+                out.push(&name);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
+}
+
+// ---- directory handles (api-0.53), by path ------------------------------------------------
+
+/// The same interface as the Unix descriptor, by path: a portable fallback that is **not**
+/// safe against a directory swapped for a link while a walk runs (documented in 04).
+#[derive(Debug)]
+pub struct DirFd(PathBuf);
+
+fn one_name(name: &std::ffi::OsStr) -> io::Result<&std::ffi::OsStr> {
+    let s = name.to_string_lossy(); // lint: allow(lossy) validation only
+    if s.is_empty() || s == "." || s == ".." || s.contains('/') || s.contains('\\') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a single file name",
+        ));
+    }
+    Ok(name)
+}
+
+/// No descriptors are held by a path handle, so nothing needs a budget.
+pub fn open_files_limit() -> Option<u64> {
+    None
+}
+
+/// No `EDQUOT` here: the same words as an `Other` error.
+pub fn quota_exceeded() -> io::Error {
+    io::Error::other("Disk quota exceeded")
+}
+
+/// No affinity call here: `available_parallelism` for both counts.
+pub fn cpu_counts() -> (usize, usize) {
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+    (n, n)
+}
+
+/// No rlimits: nothing to cap.
+pub fn limit_file_size(_bytes: u64) -> io::Result<()> {
+    Ok(())
+}
+
+pub fn open_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
+    let m = if follow {
+        std::fs::metadata(p)?
+    } else {
+        std::fs::symlink_metadata(p)?
+    };
+    if !m.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "not a directory",
+        ));
+    }
+    Ok(DirFd(p.to_path_buf()))
+}
+
+impl DirFd {
+    pub fn stat(&self) -> io::Result<FileMeta> {
+        Ok(meta(&std::fs::metadata(&self.0)?))
+    }
+
+    pub fn stat_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<FileMeta> {
+        let p = self.0.join(one_name(name)?);
+        let m = if follow {
+            std::fs::metadata(p)?
+        } else {
+            std::fs::symlink_metadata(p)?
+        };
+        Ok(meta(&m))
+    }
+
+    pub fn open_dir_at(&self, name: &std::ffi::OsStr) -> io::Result<DirFd> {
+        open_dir(&self.0.join(one_name(name)?), false)
+    }
+
+    pub fn set_child_cwd(&self, c: &mut std::process::Command) -> io::Result<()> {
+        c.current_dir(&self.0);
+        Ok(())
+    }
+
+    pub fn read_link_at(&self, name: &std::ffi::OsStr) -> io::Result<std::ffi::OsString> {
+        Ok(std::fs::read_link(self.0.join(one_name(name)?))?.into_os_string())
+    }
+
+    pub fn open_parent(&self) -> io::Result<DirFd> {
+        match self.0.parent() {
+            Some(p) => open_dir(p, true),
+            None => open_dir(&self.0, true),
+        }
+    }
+
+    pub fn open_dir_at_following(&self, name: &std::ffi::OsStr) -> io::Result<DirFd> {
+        open_dir(&self.0.join(one_name(name)?), true)
+    }
+
+    pub fn set_owner_at(
+        &self,
+        name: &std::ffi::OsStr,
+        uid: Option<u32>,
+        gid: Option<u32>,
+        follow: bool,
+    ) -> io::Result<()> {
+        set_owner(&self.0.join(one_name(name)?), uid, gid, follow)
+    }
+
+    pub fn mkdir_at(&self, name: &std::ffi::OsStr, mode: u32) -> io::Result<()> {
+        let _ = mode;
+        std::fs::create_dir(self.0.join(one_name(name)?))
+    }
+
+    /// Without `faccessat`: the entry must exist, and Write fails on a read-only one.
+    pub fn access_at(&self, name: &std::ffi::OsStr, a: crate::Access) -> io::Result<()> {
+        let m = std::fs::symlink_metadata(self.0.join(one_name(name)?))?;
+        if matches!(a, crate::Access::Write) && m.permissions().readonly() {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        Ok(())
+    }
+
+    pub fn unlink_at(&self, name: &std::ffi::OsStr, dir: bool) -> io::Result<()> {
+        let p = self.0.join(one_name(name)?);
+        if dir {
+            std::fs::remove_dir(p)
+        } else {
+            std::fs::remove_file(p)
+        }
+    }
+
+    pub fn set_mode_at(&self, name: &std::ffi::OsStr, mode: u32) -> io::Result<()> {
+        set_mode(&self.0.join(one_name(name)?), mode, false)
+    }
+
+    pub fn entries_with_dots(&self) -> (Vec<crate::RawDirEntry>, Option<io::Error>) {
+        // the platform's listing has no `.` and `..`: they come first
+        let mut v: Vec<crate::RawDirEntry> = [".", ".."]
+            .iter()
+            .map(|n| crate::RawDirEntry {
+                name: std::ffi::OsString::from(n),
+                kind: Some(FileKind::Dir),
+                inode: None,
+            })
+            .collect();
+        let (rest, e) = self.entries();
+        v.extend(rest);
+        (v, e)
+    }
+
+    pub fn entries(&self) -> (Vec<crate::RawDirEntry>, Option<io::Error>) {
+        let mut v = Vec::new();
+        let it = match std::fs::read_dir(&self.0) {
+            Ok(it) => it,
+            Err(e) => return (v, Some(e)),
+        };
+        for e in it {
+            match e {
+                Ok(e) => v.push(crate::RawDirEntry {
+                    name: e.file_name(),
+                    kind: e.file_type().ok().map(|t| {
+                        if t.is_symlink() {
+                            FileKind::Symlink
+                        } else if t.is_dir() {
+                            FileKind::Dir
+                        } else if t.is_file() {
+                            FileKind::File
+                        } else {
+                            FileKind::Other
+                        }
+                    }),
+                    inode: None,
+                }),
+                Err(e) => return (v, Some(e)),
+            }
+        }
+        (v, None)
+    }
+}
+
+pub fn launch_guard() -> impl Drop {
+    struct NoGuard;
+    impl Drop for NoGuard {
+        fn drop(&mut self) {}
+    }
+    NoGuard
+}
+
+pub fn forward_signals_to_children() -> io::Result<()> {
+    Ok(())
+}
+
+pub fn set_thread_name(_name: &str) {}

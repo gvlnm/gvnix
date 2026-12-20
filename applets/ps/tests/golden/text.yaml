@@ -1,0 +1,456 @@
+# Golden cases, suite `text`. procps cannot read a fixture tree, so these are written
+# from gvnix's output over tests/fixtures/proc and reviewed by Claude (06 §4: the GNU
+# comparison of a process applet is its namespace differential, tests/procdiff.yaml).
+applet: ps
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: ps-default  # no options: our euid on our terminal
+    args: []
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY          TIME CMD
+             50 pts/0    00:00:01 bash
+             80 pts/0    00:00:00 sleep
+             81 pts/0    00:00:00 sleep
+             95 pts/0    00:00:06 averyverylongna
+      stderr: ''
+      code: 0
+  - id: ps-ef  # `-ef`
+    args: ["-ef"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        UID          PID    PPID  C STIME TTY          TIME CMD
+        root           1       0  0 Jan01 ?        00:00:13 /sbin/init splash
+        root           2       0  0 Jan01 ?        00:00:00 [kthreadd]
+        ubuntu        50       1  0 Jan01 pts/0    00:00:01 -bash
+        ubuntu        80      50  0 Jan01 pts/0    00:00:00 sleep 600
+        ubuntu        81      50  0 Jan01 pts/0    00:00:00 [sleep] <defunct>
+        root          90       1  0 Jan01 ?        00:06:30 /usr/lib/worker --threads 4
+        ubuntu        95      50 12 00:00 pts/0    00:00:06 /opt/averyverylongname/bin/r
+        1001         120       1  0 Jan01 ?        00:00:00 agent -d
+      stderr: ''
+      code: 0
+  - id: ps-aux  # `aux`
+    args: ["aux"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+        root           1  0.0  0.0  23020 14000 ?        Ss   Jan01   0:13 /sbin/init sp
+        root           2  0.0  0.0      0     0 ?        S    Jan01   0:00 [kthreadd]
+        ubuntu        50  0.0  0.0   8789  4800 pts/0    Ss   Jan01   0:01 -bash
+        ubuntu        80  0.0  0.0   3027  1800 pts/0    SN+  Jan01   0:00 sleep 600
+        ubuntu        81  0.0  0.0      0     0 pts/0    Z    Jan01   0:00 [sleep] <defu
+        root          90  0.4  1.5 500000 256000 ?       S<Lsl Jan01   6:30 /usr/lib/wor
+        ubuntu        95 12.0  0.2  68359 48000 pts/0    R    00:00   0:06 /opt/averyver
+        1001         120  0.0  0.0  39062  8000 ?        Ssl  Jan01   0:00 agent -d
+      stderr: ''
+      code: 0
+  - id: ps-l  # `-l` (with -e)
+    args: ["-el"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        F S   UID     PID    PPID  C PRI  NI ADDR SZ WCHAN  TTY          TIME CMD
+        4 S     0       1       0  0  80   0 -  5755 -      ?        00:00:13 systemd
+        1 S     0       2       0  0  80   0 -     0 -      ?        00:00:00 kthreadd
+        0 S  1000      50       1  0  80   0 -  2197 -      pts/0    00:00:01 bash
+        0 S  1000      80      50  0  85   5 -   756 -      pts/0    00:00:00 sleep
+        1 Z  1000      81      50  0  80   0 -     0 -      pts/0    00:00:00 sleep
+        1 S     0      90       1  0   9   - - 125000 -     ?        00:06:30 worker
+        0 R  1000      95      50 12  80   0 - 17089 -      pts/0    00:00:06 averyveryl
+        4 S  1001     120       1  0  80   0 -  9765 -      ?        00:00:00 agent
+      stderr: ''
+      code: 0
+  - id: ps-F  # `-F` (with -e)
+    args: ["-eF"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        UID          PID    PPID  C    SZ   RSS PSR STIME TTY          TIME CMD
+        root           1       0  0  5755 14000   3 Jan01 ?        00:00:13 /sbin/init s
+        root           2       0  0     0     0   0 Jan01 ?        00:00:00 [kthreadd]
+        ubuntu        50       1  0  2197  4800   1 Jan01 pts/0    00:00:01 -bash
+        ubuntu        80      50  0   756  1800   2 Jan01 pts/0    00:00:00 sleep 600
+        ubuntu        81      50  0     0     0   2 Jan01 pts/0    00:00:00 [sleep] <def
+        root          90       1  0 125000 256000 5 Jan01 ?        00:06:30 /usr/lib/wor
+        ubuntu        95      50 12 17089 48000   7 00:00 pts/0    00:00:06 /opt/averyve
+        1001         120       1  0  9765  8000   0 Jan01 ?        00:00:00 agent -d
+      stderr: ''
+      code: 0
+  - id: ps-o  # `-o pid,ppid,comm`
+    args: ["-eo", "pid,ppid,comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID    PPID COMMAND
+              1       0 systemd
+              2       0 kthreadd
+             50       1 bash
+             80      50 sleep
+             81      50 sleep
+             90       1 worker
+             95      50 averyverylongna
+            120       1 agent
+      stderr: ''
+      code: 0
+  - id: ps-sort  # `--sort -rss`
+    args: ["-eo", "pid,rss,comm", "--sort", "-rss"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID   RSS COMMAND
+             90 256000 worker
+             95 48000 averyverylongna
+              1 14000 systemd
+            120  8000 agent
+             50  4800 bash
+             80  1800 sleep
+              2     0 kthreadd
+             81     0 sleep
+      stderr: ''
+      code: 0
+  - id: ps-p  # `-p 1`
+    args: ["-p", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY          TIME CMD
+              1 ?        00:00:13 systemd
+      stderr: ''
+      code: 0
+  - id: ps-no-headers  # `--no-headers`
+    args: ["-e", "--no-headers"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+              1 ?        00:00:13 systemd
+              2 ?        00:00:00 kthreadd
+             50 pts/0    00:00:01 bash
+             80 pts/0    00:00:00 sleep
+             81 pts/0    00:00:00 sleep
+             90 ?        00:06:30 worker
+             95 pts/0    00:00:06 averyverylongna
+            120 ?        00:00:00 agent
+      stderr: ''
+      code: 0
+  - id: ps-multi-operand  # two pid words
+    args: ["1", "50"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY      STAT   TIME COMMAND
+              1 ?        Ss     0:13 /sbin/init splash
+             50 pts/0    Ss     0:01 -bash
+      stderr: ''
+      code: 0
+  - id: ps-x  # BSD `x`
+    args: ["x"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY      STAT   TIME COMMAND
+             50 pts/0    Ss     0:01 -bash
+             80 pts/0    SN+    0:00 sleep 600
+             81 pts/0    Z      0:00 [sleep] <defunct>
+             95 pts/0    R      0:06 /opt/averyverylongname/bin/run --with arguments tha
+      stderr: ''
+      code: 0
+  - id: ps-u  # BSD `u`
+    args: ["u"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+        ubuntu        50  0.0  0.0   8789  4800 pts/0    Ss   Jan01   0:01 -bash
+        ubuntu        80  0.0  0.0   3027  1800 pts/0    SN+  Jan01   0:00 sleep 600
+        ubuntu        81  0.0  0.0      0     0 pts/0    Z    Jan01   0:00 [sleep] <defu
+        ubuntu        95 12.0  0.2  68359 48000 pts/0    R    00:00   0:06 /opt/averyver
+      stderr: ''
+      code: 0
+  - id: ps-elf  # `-elf`; 0.1.5: the golden's COLUMNS=80 is narrower than the format's
+    # 82 fixed columns, so the line runs to the next multiple, 160 (procps check_header_width;
+    # re-recorded from gvnix 0.1.5 in this environment, every line verified against the rule)
+    args: ["-elf"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        F S UID          PID    PPID  C PRI  NI ADDR SZ WCHAN  STIME TTY          TIME CMD
+        4 S root           1       0  0  80   0 -  5755 -      Jan01 ?        00:00:13 /sbin/init splash
+        1 S root           2       0  0  80   0 -     0 -      Jan01 ?        00:00:00 [kthreadd]
+        0 S ubuntu        50       1  0  80   0 -  2197 -      Jan01 pts/0    00:00:01 -bash
+        0 S ubuntu        80      50  0  85   5 -   756 -      Jan01 pts/0    00:00:00 sleep 600
+        1 Z ubuntu        81      50  0  80   0 -     0 -      Jan01 pts/0    00:00:00 [sleep] <defunct>
+        1 S root          90       1  0   9   - - 125000 -     Jan01 ?        00:06:30 /usr/lib/worker --threads 4
+        0 R ubuntu        95      50 12  80   0 - 17089 -      00:00 pts/0    00:00:06 /opt/averyverylongname/bin/run --with arguments that?need escaping
+        4 S 1001         120       1  0  80   0 -  9765 -      Jan01 ?        00:00:00 agent -d
+      stderr: ''
+      code: 0
+  - id: ps-stat  # STAT flags: N + < L s l
+    args: ["-eo", "pid,stat,ni,nlwp,comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID STAT  NI NLWP COMMAND
+              1 Ss     0    1 systemd
+              2 S      0    1 kthreadd
+             50 Ss     0    1 bash
+             80 SN+    5    1 sleep
+             81 Z      0    1 sleep
+             90 S<Lsl  -    4 worker
+             95 R      0    1 averyverylongna
+            120 Ssl    0    2 agent
+      stderr: ''
+      code: 0
+  - id: ps-names  # user and group columns, a uid without a name
+    args: ["-eo", "pid,user,ruser,group,uid,gid,comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID USER     RUSER    GROUP      UID   GID COMMAND
+              1 root     root     root         0     0 systemd
+              2 root     root     root         0     0 kthreadd
+             50 ubuntu   ubuntu   ubuntu    1000  1000 bash
+             80 ubuntu   ubuntu   ubuntu    1000  1000 sleep
+             81 ubuntu   ubuntu   ubuntu    1000  1000 sleep
+             90 root     root     root         0     0 worker
+             95 ubuntu   ubuntu   ubuntu    1000  1000 averyverylongna
+            120 1001     1001     1001      1001  1001 agent
+      stderr: ''
+      code: 0
+  - id: ps-times  # STIME/START today and before, TIME, bsdtime
+    args: ["-eo", "pid,stime,start_time,bsdstart,time,bsdtime,comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID STIME START  START     TIME   TIME COMMAND
+              1 Jan01 Jan01 Jan  1 00:00:13   0:13 systemd
+              2 Jan01 Jan01 Jan  1 00:00:00   0:00 kthreadd
+             50 Jan01 Jan01  01:23 00:00:01   0:01 bash
+             80 Jan01 Jan01  01:56 00:00:00   0:00 sleep
+             81 Jan01 Jan01  01:56 00:00:00   0:00 sleep
+             90 Jan01 Jan01  00:33 00:06:30   6:30 worker
+             95 00:00 00:00  00:00 00:00:06   0:06 averyverylongna
+            120 Jan01 Jan01  00:50 00:00:00   0:00 agent
+      stderr: ''
+      code: 0
+  # The run's zone, through `ctx.tz()` (api-0.92): `TZ` names a zone, and every start time
+  # is read in it. The clock of this suite is GVNIX_TEST_NOW 2026-01-02T00:01:40Z, which is
+  # 2026-01-01 19:01:40 in New York and 2026-01-02 05:31:40 in Kolkata, so the same fixture
+  # answers three ways: UTC (`ps-times` above) says `Jan01`/`00:00`, New York's local year
+  # puts the 2026-01-01T00:00:01Z starts in `2025` (`pr_stime`'s `%Y` form: `tm_year`
+  # differs) and reads the rest as 19:xx, and Kolkata's +0530 says `Jan01`/`05:30`. The
+  # `STARTED` pair is `pr_lstart` and `pr_start`: the full time, and `HH:MM:SS` while the
+  # start is under a day old with `  Mon DD` after that. `TZDIR` is the pinned
+  # `vendor/tzdata` of every test run (`xtask/src/exec.rs:133`); the zone files are the
+  # same ones the reference container mounts.
+  - id: ps-tz-new-york  # `-eo pid,stime,lstart,start` with TZ=America/New_York
+    args: ["-eo", "pid,stime,lstart,start"]
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", TZ: America/New_York }
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID STIME                  STARTED  STARTED
+              1  2025 Wed Dec 31 19:00:01 2025   Dec 31
+              2  2025 Wed Dec 31 19:00:01 2025   Dec 31
+             50  2025 Wed Dec 31 20:23:20 2025 20:23:20
+             80  2025 Wed Dec 31 20:56:40 2025 20:56:40
+             81  2025 Wed Dec 31 20:56:41 2025 20:56:41
+             90  2025 Wed Dec 31 19:33:20 2025 19:33:20
+             95 19:00 Thu Jan  1 19:00:50 2026 19:00:50
+            120  2025 Wed Dec 31 19:50:00 2025 19:50:00
+      stderr: ''
+      code: 0
+  - id: ps-tz-kolkata  # the same with TZ=Asia/Kolkata (+0530, no DST)
+    args: ["-eo", "pid,stime,lstart,start"]
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", TZ: Asia/Kolkata }
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID STIME                  STARTED  STARTED
+              1 Jan01 Thu Jan  1 05:30:01 2026   Jan 01
+              2 Jan01 Thu Jan  1 05:30:01 2026   Jan 01
+             50 Jan01 Thu Jan  1 06:53:20 2026 06:53:20
+             80 Jan01 Thu Jan  1 07:26:40 2026 07:26:40
+             81 Jan01 Thu Jan  1 07:26:41 2026 07:26:41
+             90 Jan01 Thu Jan  1 06:03:20 2026 06:03:20
+             95 05:30 Fri Jan  2 05:30:50 2026 05:30:50
+            120 Jan01 Thu Jan  1 06:20:00 2026 06:20:00
+      stderr: ''
+      code: 0
+  - id: ps-cpu-mem  # %CPU, C, %MEM, VSZ, RSS, SZ
+    args: ["-eo", "pid,%cpu,c,%mem,vsz,rss,sz,comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID %CPU  C %MEM    VSZ   RSS    SZ COMMAND
+              1  0.0  0  0.0  23020 14000  5755 systemd
+              2  0.0  0  0.0      0     0     0 kthreadd
+             50  0.0  0  0.0   8789  4800  2197 bash
+             80  0.0  0  0.0   3027  1800   756 sleep
+             81  0.0  0  0.0      0     0     0 sleep
+             90  0.4  0  1.5 500000 256000 125000 worker
+             95 12.0 12  0.2  68359 48000 17089 averyverylongna
+            120  0.0  0  0.0  39062  8000  9765 agent
+      stderr: ''
+      code: 0
+  - id: ps-kernel-zombie  # kernel thread and zombie command lines
+    args: ["-p", "2,81", "-o", "pid,stat,args,comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID STAT COMMAND                     COMMAND
+              2 S    [kthreadd]                  kthreadd
+             81 Z    [sleep] <defunct>           sleep
+      stderr: ''
+      code: 0
+  - id: ps-C  # `-C sleep`
+    args: ["-C", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY          TIME CMD
+             80 pts/0    00:00:00 sleep
+             81 pts/0    00:00:00 sleep
+      stderr: ''
+      code: 0
+  - id: ps-U  # `-U 1001` (no name)
+    args: ["-U", "1001"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY          TIME CMD
+            120 ?        00:00:00 agent
+      stderr: ''
+      code: 0
+  - id: ps-header-rename  # `-o pid=ID,comm=NAME`
+    args: ["-eo", "pid=ID,comm=NAME"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+             ID NAME
+              1 systemd
+              2 kthreadd
+             50 bash
+             80 sleep
+             81 sleep
+             90 worker
+             95 averyverylongna
+            120 agent
+      stderr: ''
+      code: 0
+  - id: ps-none  # no process selected: header, exit 1
+    args: ["-p", "4000"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY          TIME CMD
+      stderr: ''
+      code: 1
+  - id: ps-columns  # COLUMNS cuts the last column
+    args: ["-ef"]
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", TZ: UTC, COLUMNS: "60" }
+    skip_gnu: true
+    expect:
+      stdout: "UID          PID    PPID  C STIME TTY          TIME CMD\nroot           1       0  0 Jan01 ?        00:00:13 /sbin/in\nroot           2       0  0 Jan01 ?        00:00:00 [kthread\nubuntu        50       1  0 Jan01 pts/0    00:00:01 -bash\nubuntu        80      50  0 Jan01 pts/0    00:00:00 sleep 60\nubuntu        81      50  0 Jan01 pts/0    00:00:00 [sleep] \nroot          90       1  0 Jan01 ?        00:06:30 /usr/lib\nubuntu        95      50 12 00:00 pts/0    00:00:06 /opt/ave\n1001         120       1  0 Jan01 ?        00:00:00 agent -d\n"
+      stderr: ''
+      code: 0
+  # 0.1.4 (threads): the proct fixture (tests/fixtures/proct, tests/tools/make_threads_fixture.py)
+  # holds one process, pid 7 `/gvnix sleep __p__ cat`, with three threads: 7 `gvnix` (S),
+  # 9 `u sleep` (S, one second of CPU) and 10 `u cat` (R). Root's fixture: the ids are 0.
+  - id: ps-threads-L  # `-p 7 -L`: one row per thread, LWP the thread's id
+    args: ["-p", "7", "-L"]
+    files:
+      proct: { tree: ../fixtures/proct }
+      pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+      gr: "root:x:0:\nubuntu:x:1000:\n"
+    env: { GVNIX_TEST_PROC: proct, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "0 0 0 0", TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: "    PID     LWP TTY          TIME CMD\n      7       7 ?        00:00:00 gvnix\n      7       9 ?        00:00:01 u sleep\n      7      10 ?        00:00:00 u cat\n"
+      stderr: ''
+      code: 0
+  - id: ps-threads-T  # `-p 7 -T`: the SPID column instead of LWP
+    args: ["-p", "7", "-T"]
+    files:
+      proct: { tree: ../fixtures/proct }
+      pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+      gr: "root:x:0:\nubuntu:x:1000:\n"
+    env: { GVNIX_TEST_PROC: proct, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "0 0 0 0", TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: "    PID    SPID TTY          TIME CMD\n      7       7 ?        00:00:00 gvnix\n      7       9 ?        00:00:01 u sleep\n      7      10 ?        00:00:00 u cat\n"
+      stderr: ''
+      code: 0
+  - id: ps-threads-nlwp  # `-p 7 -o pid,nlwp,comm`: the thread count without `-L`
+    args: ["-p", "7", "-o", "pid,nlwp,comm"]
+    files:
+      proct: { tree: ../fixtures/proct }
+      pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+      gr: "root:x:0:\nubuntu:x:1000:\n"
+    env: { GVNIX_TEST_PROC: proct, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "0 0 0 0", TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: "    PID NLWP COMMAND\n      7    3 gvnix\n"
+      stderr: ''
+      code: 0

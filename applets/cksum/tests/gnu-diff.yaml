@@ -1,0 +1,148 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector, run
+# against every `inputs` corpus item on stdin and, because `operand: true`, again with the
+# item as the FILE operand named `input`; stdout, normalized stderr and the exit code must be
+# identical (06 §3).
+#
+# What the matrix is for, beyond "every option once":
+#
+#   * the eleven `-a` rows over the whole corpus pin the three algorithm families at once —
+#     `crc` (which is what a bare `cksum` runs), `sysv`/`bsd` (the `sum` variants, whose size
+#     column counts 512- and 1024-byte blocks) and the eight digest algorithms, of which
+#     `sm3` exists in no other applet. `nul-bytes`, `invalid-utf8`, `crlf` and `random-1mib`
+#     say that none of them touches the bytes on the way in;
+#   * the `--tag`/`--untagged`/`-b`/`-t` rows pin the four shapes a line can take (`SUM SIZE
+#     NAME`, `HASH  NAME`, `HASH *NAME`, `ALGO (NAME) = DIGEST`) and that they never change
+#     the sum, including for the three checksums, where `--tag` is accepted and means nothing;
+#   * the `-l` rows pin BLAKE2b's length: the tag carries it, the digest is truncated, the
+#     two refusals (`-l` without `-a blake2b`, a length that is not a multiple of 8 or is over
+#     512) are GNU's own words and status 1 without the `Try` line;
+#   * the check rows read each corpus item *as a checksum list*, so every line of every item
+#     has to be classified the same way by both, and the reporting quartet (`--quiet`,
+#     `--status`, `-w`, `--strict`, `--ignore-missing`) has to agree on what is printed;
+#   * the combination rows pin GNU's option loop: `--base64`/`--raw` each clearing the other,
+#     `-b`/`-t`/`--tag` sharing one value, and the order of the refusals after the loop.
+#
+# The card's §9 lines map onto it like this: the golden set is rows 1 and the `-a` block,
+# "all 11 `-a`" is that block, "the `-l` combination" is the `-l` block, "--base64, --raw,
+# --untagged" is the encoding block, "the `-c` algorithm detection" is the check block (the
+# tagged lists themselves, which a corpus item cannot be, are in the golden cases
+# `cksum-check*`), and the three refusals are their own rows.
+applet: cksum
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes,
+         csv-sample, jsonl-sample, random-1mib]
+matrix:
+  # ---- the golden set: the CRC, and the mode markers ----
+  - []
+  - ["-b"]
+  - ["--binary"]
+  - ["-t"]
+  - ["--text"]
+  - ["--tag"]
+  - ["--untagged"]
+  - ["-z"]
+  - ["--zero"]
+  - ["-bt"]
+  - ["--tag", "-b"]
+  - ["--untagged", "-b"]
+  - ["--untagged", "-t"]
+  # ---- the eleven algorithm names ----
+  - ["-a", "crc"]
+  - ["-a", "sysv"]
+  - ["-a", "bsd"]
+  - ["-a", "md5"]
+  - ["-a", "sha1"]
+  - ["-a", "sha224"]
+  - ["-a", "sha256"]
+  - ["-a", "sha384"]
+  - ["-a", "sha512"]
+  - ["-a", "sm3"]
+  - ["-a", "blake2b"]
+  - ["--algorithm=md5"]
+  - ["-amd5"]
+  # ---- the algorithms with the line shapes ----
+  - ["-a", "crc", "--tag"]
+  - ["-a", "sysv", "--tag"]
+  - ["-a", "bsd", "--tag"]
+  - ["-a", "crc", "--untagged"]
+  - ["-a", "sysv", "--untagged", "-b"]
+  - ["-a", "bsd", "-z"]
+  - ["-a", "md5", "--untagged"]
+  - ["-a", "sm3", "--untagged", "-b"]
+  - ["-a", "blake2b", "--untagged"]
+  # ---- BLAKE2b's length ----
+  - ["-a", "blake2b", "-l", "8"]
+  - ["-a", "blake2b", "-l", "64"]
+  - ["-a", "blake2b", "-l", "256"]
+  - ["-a", "blake2b", "-l", "512"]
+  - ["-a", "blake2b", "--untagged", "-l", "384"]
+  - ["-a", "blake2b", "--base64", "-l", "256"]
+  - ["-a", "md5", "-l", "128"]
+  - ["-l", "256"]
+  - ["-a", "blake2b", "-l", "255"]
+  - ["-a", "blake2b", "-l", "520"]
+  - ["-a", "blake2b", "-l", "x"]
+  - ["-l", "x"]
+  # ---- the two encodings ----
+  - ["--base64"]
+  - ["-a", "md5", "--base64"]
+  - ["-a", "sha512", "--base64", "--untagged"]
+  - ["--raw"]
+  - ["-a", "md5", "--raw"]
+  - ["-a", "sysv", "--raw"]
+  - ["-a", "bsd", "--raw"]
+  - ["-a", "blake2b", "--raw", "-l", "256"]
+  - ["--raw", "--untagged"]
+  - ["--raw", "-b"]
+  # ---- check mode, alone and with the reporting options ----
+  - ["-c"]
+  - ["--check"]
+  - ["-c", "--quiet"]
+  - ["-c", "--status"]
+  - ["-c", "-w"]
+  - ["-c", "--strict"]
+  - ["-c", "--ignore-missing"]
+  - ["-c", "-a", "md5"]
+  - ["-c", "-a", "sha512", "-w"]
+  - ["-c", "-a", "blake2b", "--status"]
+  - ["-c", "--quiet", "--strict"]
+  - ["-c", "--status", "--quiet"]
+  - ["-c", "-w", "--strict"]
+  - ["-c", "--ignore-missing", "--quiet"]
+  - ["-c", "-c"]
+  - ["--check", "--quiet", "--strict", "--ignore-missing", "-w"]
+  # ---- the refusals, in GNU's order ----
+  - ["-c", "-a", "crc"]
+  - ["-c", "-a", "sysv"]
+  - ["-c", "-a", "bsd"]
+  - ["-c", "-a", "md5", "-l", "128"]
+  - ["--base64", "--raw"]
+  - ["--raw", "--base64"]
+  - ["--base64", "-c"]
+  - ["--raw", "-c"]
+  - ["-z", "-c"]
+  - ["-c", "-z"]
+  - ["--tag", "-t"]
+  - ["--tag", "-b"]
+  - ["-c", "--tag"]
+  - ["-a", "bogus"]
+  - ["-a", "sha0"]
+  - ["-a", "MD5"]
+  - ["-a", ""]
+  - ["--algorithm", "sm3"]
+  # ---- option problems (glibc's wording) ----
+  - ["-x"]
+  - ["--bogus"]
+  - ["--alg=md5"]
+  - ["--algo", "md5"]
+  - ["--l", "256"]
+  - ["--"]
+  - ["--", "-"]
+  - ["--help"]
+  # Two options are deliberately not in this matrix, because gvnix differs from the reference
+  # on purpose and a differential row would only record that: `--version` names gvnix rather
+  # than GNU coreutils, and `--debug` is out of scope for the pilot (spec card §3) and is
+  # refused instead of printing `using pclmul hardware support`. Both are in the golden suite
+  # instead, as the `skip_gnu` cases `cksum-version` and `cksum-debug`, and both deviations are
+  # stated in NOTES.md, "Deliberate deviations". The golden case `cksum-help` pins `--help`,
+  # which is GNU's text and is in the matrix.

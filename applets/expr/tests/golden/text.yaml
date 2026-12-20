@@ -1,0 +1,554 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden expr --record-from-gnu <id>`. Never write them by hand.
+applet: expr
+suite: text
+cases:
+  # ---- arithmetic (card §8) ----
+  - id: expr-add  # `1 + 2`
+    args: ['1', '+', '2']
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-null-exit  # `1 - 1`: null with output, exit 1 (pitfall 1)
+    args: ['1', '-', '1']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-null-exit-zero  # `0`
+    args: ['0']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-null-exit-empty  # `''`: prints an empty line, exit 1
+    args: ['']
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-null-exit-doublezero  # `00`
+    args: ['00']
+    expect:
+      stdout: |
+        00
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-null-exit-minuszero  # `-0`
+    args: ['-0']
+    expect:
+      stdout: |
+        -0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-bignum  # `9223372036854775807 + 1` (pitfall 3, no overflow)
+    args: ['9223372036854775807', '+', '1']
+    expect:
+      stdout: |
+        9223372036854775808
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-bignum-negative  # `-9223372036854775808 - 1`
+    args: ['-9223372036854775808', '-', '1']
+    expect:
+      stdout: |
+        -9223372036854775809
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-bignum-multiply  # two 30-digit numbers
+    args: ['123456789012345678901234567890', '*', '123456789012345678901234567890']
+    expect:
+      stdout: |
+        15241578753238836750495351562536198787501905199875019052100
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-div-mod  # `-7 / 2`: truncates toward 0 (pitfall 3)
+    args: ['-7', '/', '2']
+    expect:
+      stdout: |
+        -3
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-div-mod-mod  # `-7 % 2`: the dividend's sign
+    args: ['-7', '%', '2']
+    expect:
+      stdout: |
+        -1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-div-mod-negdivisor  # `7 % -2`
+    args: ['7', '%', '-2']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-integer-forms  # `010 + 1` → 11, decimal not octal (pitfall 4)
+    args: ['010', '+', '1']
+    expect:
+      stdout: |
+        11
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-integer-forms-padded  # `1 + 001`
+    args: ['1', '+', '001']
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-integer-forms-canonical  # `0 - 0` prints canonically …
+    args: ['0', '-', '0']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-integer-forms-lone  # … while a lone operand prints as given
+    args: ['00']
+    expect:
+      stdout: |
+        00
+      stderr: ''
+      code: 1
+      literal: true
+  # ---- comparisons (pitfall 5) ----
+  - id: expr-compare  # `10 < 9`: numeric when both sides are integers
+    args: ['10', '<', '9']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-compare-string  # `10 < 9a`: collation when not both integers
+    args: ['10', '<', '9a']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-compare-octal  # `01 = 1`
+    args: ['01', '=', '1']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-compare-alpha  # `abc < abd`
+    args: ['abc', '<', 'abd']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-compare-chain  # `1 = 1 = 1` chains left to right
+    args: ['1', '=', '1', '=', '1']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  # ---- | and & (pitfall 6) ----
+  - id: expr-or-and  # `'' | ''` → 0, exit 1
+    args: ['', '|', '']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-or-left-truthy  # `0 | b` → b
+    args: ['0', '|', 'b']
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-or-shortcircuit  # `3 | 1 / 0` → 3: the unused side is not evaluated
+    args: ['3', '|', '1', '/', '0']
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-and-empty  # `a & ''` → 0
+    args: ['a', '&', '']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-and-shortcircuit  # `0 & 1 / 0` → 0
+    args: ['0', '&', '1', '/', '0']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  # ---- match and : (pitfall 7) ----
+  - id: expr-match-len  # `abc : ab` → 2: characters matched
+    args: ['abc', ':', 'ab']
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-match-len-nomatch  # `abc : b` → 0, exit 1
+    args: ['abc', ':', 'b']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-keyword  # `match abc a.`
+    args: ['match', 'abc', 'a.']
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-match-group  # `abc : 'a\(b\)'` → b: the first group's text
+    args: ['abc', ':', 'a\\(b\\)']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-group-nomatch  # no group took part → the empty string
+    args: ['abc', ':', '\\(x\\)']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-group-first  # `abc : '\(a\)\(b\)'` → a
+    args: ['abc', ':', '\\(a\\)\\(b\\)']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-longest  # `ab : 'a\|ab'` → 2: POSIX leftmost-longest
+    args: ['ab', ':', 'a\\|ab']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-longest-group  # `ab : '\(a\|ab\)'` → ab
+    args: ['ab', ':', '\\(a\\|ab\\)']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-backref  # `aa : '\(a\)\1'` → a (card §11: the fancy-regex fallback)
+    args: ['aa', ':', '\\(a\\)\\1']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-anchors  # `^a : ^a` → 0: a leading ^ is also an anchor
+    args: ['^a', ':', '^a']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-anchors-dollar  # `a$` anchors at the end of the string only
+    args: ["a\nb", ':', 'a$']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-match-anchors-dot  # `.` matches a newline
+    args: ["a\nb", ':', 'a.b']
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-match-anchors-star  # a leading `*` is literal
+    args: ['*a', ':', '*a']
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+      literal: true
+  # ---- substr, index, length (pitfall 11) ----
+  - id: expr-substr  # `substr hello 2 3` → ell
+    args: ['substr', 'hello', '2', '3']
+    expect:
+      stdout: |
+        ell
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-substr-long  # a length beyond the end stops at the end
+    args: ['substr', 'hello', '2', '100']
+    expect:
+      stdout: |
+        ello
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-substr-zero  # a position of 0 gives the empty string, never an error
+    args: ['substr', 'hello', '0', '3']
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-substr-negative  # `substr hello 2 -1`
+    args: ['substr', 'hello', '2', '-1']
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-substr-nonint  # `substr hello 1 x`
+    args: ['substr', 'hello', '1', 'x']
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-index-length  # `index hello lo` → 3: any of the characters
+    args: ['index', 'hello', 'lo']
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-index-length-none  # `index hello z` → 0
+    args: ['index', 'hello', 'z']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-length-hello  # `length hello` → 5
+    args: ['length', 'hello']
+    expect:
+      stdout: |
+        5
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-length-empty  # `length ''` → 0
+    args: ['length', '']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  # ---- the locale (pitfall 11): the reference image runs LC_ALL=C.UTF-8 ----
+  - id: expr-utf8  # `length é` under C.UTF-8 → 1 character
+    args: ['length', 'é']
+    env: { LC_ALL: C.UTF-8 }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-utf8-c  # under C → 2 bytes
+    args: ['length', 'é']
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-utf8-substr  # `substr héllo 2 2` → él (characters)
+    args: ['substr', 'héllo', '2', '2']
+    env: { LC_ALL: C.UTF-8 }
+    expect:
+      stdout: |
+        él
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-utf8-match  # `é : .` under C.UTF-8 → 1
+    args: ['é', ':', '.']
+    env: { LC_ALL: C.UTF-8 }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-utf8-match-c  # `é : .` under C → 2
+    args: ['é', ':', '.']
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  # ---- precedence and keywords (pitfall 10) ----
+  - id: expr-precedence  # `1 + 2 * 3` → 7
+    args: ['1', '+', '2', '*', '3']
+    expect:
+      stdout: |
+        7
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-precedence-match  # `2 * 3 : 6` → 0: `:` binds tighter
+    args: ['2', '*', '3', ':', '6']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-precedence-mod  # `5 % 3 * 2` → 4
+    args: ['5', '%', '3', '*', '2']
+    expect:
+      stdout: |
+        4
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-precedence-left  # `3 - 2 - 1` → 0: left-associative
+    args: ['3', '-', '2', '-', '1']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-precedence-keyword  # `1 + substr 23 1 1` → 3
+    args: ['1', '+', 'substr', '23', '1', '1']
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-precedence-token  # `length + 1` → 1: `+` quotes the next token
+    args: ['length', '+', '1']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-keyword-quote  # `+ length` → length
+    args: ['+', 'length']
+    expect:
+      stdout: |
+        length
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-keyword-quote-match  # `+ match` → match
+    args: ['+', 'match']
+    expect:
+      stdout: |
+        match
+      stderr: ''
+      code: 0
+      literal: true
+  # ---- dashes and options (pitfall 9) ----
+  - id: expr-dashes  # `-- 1` → 1: a first `--` is dropped
+    args: ['--', '1']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-dashes-help  # `-- --help` → --help: not an option any more
+    args: ['--', '--help']
+    expect:
+      stdout: |
+        --help
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-dashes-double  # `-- --` → --
+    args: ['--', '--']
+    expect:
+      stdout: |
+        --
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-dashes-x  # `-x` is an operand
+    args: ['-x']
+    expect:
+      stdout: |
+        -x
+      stderr: ''
+      code: 0
+      literal: true
+  - id: expr-dashes-one  # `-1 + 1` → 0
+    args: ['-1', '+', '1']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: expr-dashes-only  # `-` is an operand
+    args: ['-']
+    expect:
+      stdout: |
+        -
+      stderr: ''
+      code: 0
+      literal: true

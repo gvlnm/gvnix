@@ -1,0 +1,202 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden tee --record-from-gnu <id>`) and never typed by hand; the only
+# hand-written part is `expect: files:` (what a created FILE holds), which the recorder does
+# not capture — those bytes are the same ones the recorded stdout holds, and the ported
+# upstream tests check the files too.
+
+applet: tee
+suite: text
+cases:
+  - id: tee-basic-stdin  # reads stdin
+    args: []
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: |
+        one
+        two
+      stderr: ''
+      code: 0
+  - id: tee-no-files  # pass-through only, and bytes that must survive untouched
+    args: []
+    stdin: { hex: "00610a0d620afffe0a6e6f20747261696c696e67206e6c" }
+    expect:
+      stdout:
+        hex: 00610a0d620afffe0a6e6f20747261696c696e67206e6c
+      stderr: ''
+      code: 0
+  - id: tee-one-file  # stdout + file
+    args: ["out"]
+    stdin: "hello\nworld\n"
+    expect:
+      stdout: |
+        hello
+        world
+      stderr: ''
+      code: 0
+      files:
+        out: |
+          hello
+          world
+  - id: tee-two-files  # two files
+    args: ["a.txt", "b.txt"]
+    stdin: "two files\n"
+    expect:
+      stdout: |
+        two files
+      stderr: ''
+      code: 0
+      files:
+        a.txt: |
+          two files
+        b.txt: |
+          two files
+  - id: tee-multi-operand  # more than one operand
+    args: ["one", "two", "three", "four", "five"]
+    stdin: "five sinks\n"
+    expect:
+      stdout: |
+        five sinks
+      stderr: ''
+      code: 0
+      files:
+        one: |
+          five sinks
+        two: |
+          five sinks
+        three: |
+          five sinks
+        four: |
+          five sinks
+        five: |
+          five sinks
+  - id: tee-append  # `-a`
+    args: ["-a", "log"]
+    files: { log: "old line\n" }
+    stdin: "new line\n"
+    expect:
+      stdout: |
+        new line
+      stderr: ''
+      code: 0
+      files:
+        log: |
+          old line
+          new line
+  - id: tee-append-several  # `-a` applies to every operand, however often it is repeated
+    args: ["-a", "a.txt", "-a", "b.txt"]
+    files: { a.txt: "A1\n", b.txt: "B1\n" }
+    stdin: "more\n"
+    expect:
+      stdout: |
+        more
+      stderr: ''
+      code: 0
+      files:
+        a.txt: |
+          A1
+          more
+        b.txt: |
+          B1
+          more
+  - id: tee-truncates  # without `-a` an existing operand starts empty
+    args: ["a.txt"]
+    files: { a.txt: "old content that must be gone\n" }
+    stdin: "new\n"
+    expect:
+      stdout: |
+        new
+      stderr: ''
+      code: 0
+      files:
+        a.txt: |
+          new
+  - id: tee-dash-operand  # POSIX: `-` is a file named `-`, and stdin is still read
+    args: ["-"]
+    stdin: "dash is a file\n"
+    expect:
+      stdout: |
+        dash is a file
+      stderr: ''
+      code: 0
+      files:
+        '-': |
+          dash is a file
+  - id: tee-ignore-interrupts  # `-i` changes nothing about the bytes or the status
+    args: ["-i", "out"]
+    stdin: "still copied\n"
+    expect:
+      stdout: |
+        still copied
+      stderr: ''
+      code: 0
+      files:
+        out: |
+          still copied
+  - id: tee-output-error-modes  # the modes are only observable through a failing output
+    args: ["--output-error=warn", "out"]
+    stdin: "copied\n"
+    expect:
+      stdout: |
+        copied
+      stderr: ''
+      code: 0
+      files:
+        out: |
+          copied
+  - id: tee-abbreviated-options  # glibc matches an unambiguous prefix of a long option
+    args: ["--appe", "--ignor", "--outp=warn", "out"]
+    stdin: "abbreviated\n"
+    expect:
+      stdout: |
+        abbreviated
+      stderr: ''
+      code: 0
+      files:
+        out: |
+          abbreviated
+  - id: tee-name-needs-quoting  # the operand is quoted the way GNU quotes file names
+    args: ["a b", "it's", "$x", "n\nl"]
+    stdin: "q\n"
+    expect:
+      stdout: |
+        q
+      stderr: ''
+      code: 0
+      files:
+        a b: |
+          q
+        it's: |
+          q
+        $x: |
+          q
+        ? |-
+          n
+          l
+        : |
+          q
+  - id: tee-operand-is-stdin-file  # an operand named like the corpus is a sink, never a read
+    args: ["copy"]
+    stdin: "not read from the operand\n"
+    expect:
+      stdout: |
+        not read from the operand
+      stderr: ''
+      code: 0
+      files:
+        copy: |
+          not read from the operand
+  - id: tee-repeated-append-flag  # the Ubuntu bug: several operands with one -a each
+    args: ["-a", "log1", "-a", "log2"]
+    files: { log1: "existing1\n", log2: "existing2\n" }
+    stdin: "don't fail me now"
+    expect:
+      stdout: don't fail me now
+      stderr: ''
+      code: 0
+      files:
+        log1: |-
+          existing1
+          don't fail me now
+        log2: |-
+          existing2
+          don't fail me now

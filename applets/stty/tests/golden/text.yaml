@@ -1,0 +1,233 @@
+# Golden cases, suite `text` (06 §4), from spec card §8's table.
+#
+# The terminal cases are `pty: true` (api-0.136): the runner gives the case a fresh
+# 24×80 pseudo-terminal on stdin and appends `[pty] SETTINGS ROWS COLS` — what GNU's
+# `stty -g` and `stty size` read after the command — to stdout, so the recorded
+# expectation is the settings the command left, not only its output. They are
+# `skip_gnu` (a `pty` case is compared with GNU in tests/procdiff.yaml instead), and
+# their expectations were recorded from GNU coreutils 9.4 on the same fresh pty
+# (`cargo xtask golden stty --record-from-gnu <id>`), then reviewed.
+#
+# `stty-not-a-tty` is not a pty case: it is recorded from GNU and still compared live.
+applet: stty
+suite: text
+cases:
+  - id: stty-not-a-tty  # pitfall 1: stdin is a pipe, every form dies at tcgetattr alike
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'standard input': Inappropriate ioctl for device
+      code: 1
+  - id: stty-show-changed  # pitfall 8, no setting: the deviations from `stty sane` only
+    args: []
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        speed 38400 baud; line = 0;
+        -brkint -imaxbel
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-show-all  # pitfall 9: every mode, wrapped at the terminal's own width
+    args: ["-a"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        speed 38400 baud; rows 24; columns 80; line = 0;
+        intr = ^C; quit = ^\; erase = ^?; kill = ^U; eof = ^D; eol = <undef>;
+        eol2 = <undef>; swtch = <undef>; start = ^Q; stop = ^S; susp = ^Z; rprnt = ^R;
+        werase = ^W; lnext = ^V; discard = ^O; min = 1; time = 0;
+        -parenb -parodd -cmspar cs8 -hupcl -cstopb cread -clocal -crtscts
+        -ignbrk -brkint -ignpar -parmrk -inpck -istrip -inlcr -igncr icrnl ixon -ixoff
+        -iuclc -ixany -imaxbel -iutf8
+        opost -olcuc -ocrnl onlcr -onocr -onlret -ofill -ofdel nl0 cr0 tab0 bs0 vt0 ff0
+        isig icanon iexten echo echoe echok -echonl -noflsh -xcase -tostop -echoprt
+        echoctl echoke -flusho -extproc
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-save  # pitfall 10: the recoverable line, newline-terminated
+    args: ["-g"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-restore  # pitfall 10: raw's -g line, applied back, leaves raw's settings
+    args: ["0:4:bf:a30:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 0:4:bf:a30:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-raw  # raw: the settings of pitfall 8's second half
+    args: ["raw"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 0:4:bf:8a38:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-raw-then-sane  # `raw -echo sane` ends sane (GNU applies in order)
+    args: ["raw", "-echo", "sane"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 2102:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-cooked  # pitfall 11
+    args: ["cooked"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 526:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-echo-off  # the password case: -echo clears ECHO, not ICANON (stty.c:321)
+    args: ["-echo"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a33:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-erase-ctrl-h  # pitfall 12: a control character by its ^X spelling
+    args: ["erase", "^H"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:8:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-intr-undef  # pitfall 12: disabled by the `undef` spelling (GNU's other
+    # spelling is `^-`; procdiff's cc-intr-dash covers it)
+    args: ["intr", "undef"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:0:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-intr-dash  # the second spelling of the card's "both spellings"
+    args: ["intr", "^-"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:0:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-min-time  # min/time are control characters on Linux (VMIN != VEOF)
+    args: ["min", "5", "time", "2"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:2:5:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-size  # pitfall 13: the window size, `rows cols`
+    args: ["size"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        24 80
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-set-size  # pitfall 13: setting both, then reading them back
+    args: ["rows", "50", "cols", "100"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 50 100
+      stderr: ''
+      code: 0
+  - id: stty-speed  # pitfall 13: the bare input speed
+    args: ["speed"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        38400
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  # G12 #3: GNU's wrapf breaks when `max_col - current_col <= buflen`, so a message that
+  # fits the remaining columns exactly goes to the next line. Expected text from GNU 9.4
+  # on a fresh 24x80 pty (the reviewer's cases-wrap.txt run, golden-expect.txt).
+  - id: stty-all-columns-50
+    args: ["-a"]
+    env: { COLUMNS: "50" }
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        speed 38400 baud; rows 24; columns 80; line = 0;
+        intr = ^C; quit = ^\; erase = ^?; kill = ^U;
+        eof = ^D; eol = <undef>; eol2 = <undef>;
+        swtch = <undef>; start = ^Q; stop = ^S; susp = ^Z;
+        rprnt = ^R; werase = ^W; lnext = ^V; discard = ^O;
+        min = 1; time = 0;
+        -parenb -parodd -cmspar cs8 -hupcl -cstopb cread
+        -clocal -crtscts
+        -ignbrk -brkint -ignpar -parmrk -inpck -istrip
+        -inlcr -igncr icrnl ixon -ixoff -iuclc -ixany
+        -imaxbel -iutf8
+        opost -olcuc -ocrnl onlcr -onocr -onlret -ofill
+        -ofdel nl0 cr0 tab0 bs0 vt0 ff0
+        isig icanon iexten echo echoe echok -echonl
+        -noflsh -xcase -tostop -echoprt echoctl echoke
+        -flusho -extproc
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-all-columns-100
+    args: ["-a"]
+    env: { COLUMNS: "100" }
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        speed 38400 baud; rows 24; columns 80; line = 0;
+        intr = ^C; quit = ^\; erase = ^?; kill = ^U; eof = ^D; eol = <undef>; eol2 = <undef>;
+        swtch = <undef>; start = ^Q; stop = ^S; susp = ^Z; rprnt = ^R; werase = ^W; lnext = ^V;
+        discard = ^O; min = 1; time = 0;
+        -parenb -parodd -cmspar cs8 -hupcl -cstopb cread -clocal -crtscts
+        -ignbrk -brkint -ignpar -parmrk -inpck -istrip -inlcr -igncr icrnl ixon -ixoff -iuclc -ixany
+        -imaxbel -iutf8
+        opost -olcuc -ocrnl onlcr -onocr -onlret -ofill -ofdel nl0 cr0 tab0 bs0 vt0 ff0
+        isig icanon iexten echo echoe echok -echonl -noflsh -xcase -tostop -echoprt echoctl echoke -flusho
+        -extproc
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+  - id: stty-changed-columns-26
+    pty: true
+    skip_gnu: true
+    env: { COLUMNS: "26" }
+    expect:
+      stdout: |
+        speed 38400 baud;
+        line = 0;
+        -brkint -imaxbel
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0

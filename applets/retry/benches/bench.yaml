@@ -1,0 +1,10 @@
+# G10 benchmarks (06 §9), from spec card §10. `retry` is gvnix-native: no GNU baseline;
+# the numbers are recorded and must not regress (card §10). The row measures the cost of an
+# attempt: 20 child starts of `gvnix run false` with no sleep between them.
+benches:
+  - id: retry-1
+    args: ["--tries", "20", "--min-sleep", "0", "false"]
+    exit_code: 1 # out of tries, by design: 20 failed attempts (card §7 pitfall 1)
+    wall_recorded_only: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

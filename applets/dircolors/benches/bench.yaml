@@ -1,0 +1,13 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: dircolors -b and dircolors -p
+  - id: dircolors-1
+    args: ["-b"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: dircolors-2
+    args: ["-p"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

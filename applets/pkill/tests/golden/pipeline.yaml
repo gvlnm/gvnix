@@ -1,0 +1,101 @@
+# Golden cases, suite `pipeline` (06 §4). pkill reads the fixture tree
+# (tests/fixtures/proc): a live run would signal processes and differ from procps in pids, so
+# every case here is skip_gnu, written from gvnix's output and reviewed by Claude. They all
+# carry `-0`, the null signal, so a pipeline that runs the applet twice runs no risk of
+# killing anything; the rows are asked for with `--emit jsonl` because pkill's text is empty
+# unless `-e` or `-c` is given.
+applet: pkill
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pkill-middle-stage  # pkill reads no input of its own: the file is dropped, its own
+    # rows printed, and the two sleeps checked (`-0`) exactly once each
+    pipeline: 'cat a.txt | pkill -0 sleep --emit jsonl | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"comm":"sleep","signal":"0","result":"sent"}
+        {"pid":81,"comm":"sleep","signal":"0","result":"sent"}
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n"
+  - id: pkill-early-close  # the downstream stops at the first line: pkill is on its way out
+    # with the rest of its rows and takes no notice of the closed pipe in its exit status
+    pipeline: 'pkill -0 "" --emit jsonl | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":1,"comm":"systemd","signal":"0","result":"sent"}
+      code: 0
+  - id: pkill-sql-stage  # a query stage inside the applet, its rows piped on. The `WHERE`
+    # runs after the signals went out (§4.3), which the log line for both sleeps repeats
+    pipeline: 'pkill -0 sleep --sql "WHERE result = ''sent''" --emit jsonl | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"comm":"sleep","signal":"0","result":"sent"}
+        {"pid":81,"comm":"sleep","signal":"0","result":"sent"}
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n"
+  - id: pkill-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | pkill -0 sleep --emit jsonl | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: |
+          {"pid":80,"comm":"sleep","signal":"0","result":"sent"}
+          {"pid":81,"comm":"sleep","signal":"0","result":"sent"}
+        proc/signals: "80 700000 0\n81 700100 0\n"
+  - id: pkill-pipefail  # nothing matched (exit 1, §7.1) behind a successful last stage
+    pipeline: 'pkill -0 nosuchprocess | cat'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", TZ: UTC, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1
+  - id: pkill-no-pipefail  # without pipefail the last stage's status wins
+    pipeline: 'pkill -0 nosuchprocess | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0
+  - id: pkill-cancel  # SIGINT while the pipeline is still alive; every signal already sent
+    # stays sent, so the log holds the checks of the processes before pid 50 (pkill's own),
+    # which is the state a killed pkill leaves behind: some, and never a partial one
+    pipeline: 'pkill -0 "" --emit jsonl | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: pkill-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'pkill -0 sleep --emit jsonl | cat | head -n 1'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PANIC: pkill }
+    skip_gnu: true
+    expect: { stdout: '', code: 70, max_ms: 5000 }

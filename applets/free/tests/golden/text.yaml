@@ -1,0 +1,304 @@
+# Golden cases, suite `text`. procps reads the live `/proc/meminfo`, which two reads never
+# agree on, so these are written from gvnix's output over tests/fixtures/proc and checked
+# by hand against procps-ng 4.0.4's formulas (`library/meminfo.c`); the live comparison
+# is `tests/procdiff.yaml` (06 §4).
+applet: free
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: free-default  # pitfall 1 on a fixture meminfo (skip_gnu)
+    args: []
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+      stderr: ''
+      code: 0
+  - id: free-human  # pitfall 2 (skip_gnu)
+    args: ["-h"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:            10Gi       4.0Gi       2.0Gi       128Mi       1.8Gi       6.0Gi
+        Swap:          2.0Gi       1.0Gi       1.0Gi
+      stderr: ''
+      code: 0
+  - id: free-human-si  # pitfall 2: `--si -h` says G, not Gi (skip_gnu)
+    args: ["-h", "--si"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:             10G        4.3G        2.1G        134M        1.9G        6.4G
+        Swap:           2.1G        1.1G        1.1G
+      stderr: ''
+      code: 0
+  - id: free-wide  # pitfall 3 (skip_gnu)
+    args: ["-w"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared     buffers       cache   available
+        Mem:        10485760     4194304     2097152      131072      262144     1638400     6291456
+        Swap:        2097152     1048576     1048576
+      stderr: ''
+      code: 0
+  - id: free-total-line  # pitfall 4: the Total: line (skip_gnu)
+    args: ["-t"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+        Total:      12582912     5242880     3145728
+      stderr: ''
+      code: 0
+  - id: free-line  # pitfall 4: `-L` on one line, and it beats every other flag (skip_gnu)
+    args: ["-L", "-w", "-t"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+        SwapUse     1048576 CachUse     1900544  MemUse     4194304 MemFree     2097152 
+      stderr: ''
+      code: 0
+  - id: free-units  # -m -g --si (skip_gnu)
+    args: ["-m"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:           10240        4096        2048         128        1856        6144
+        Swap:           2048        1024        1024
+      stderr: ''
+      code: 0
+  - id: free-si  # --si: powers of 1000 (skip_gnu)
+    args: ["--si"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10737418     4294967     2147483      134217     1946157     6442450
+        Swap:        2147483     1073741     1073741
+      stderr: ''
+      code: 0
+  - id: free-bytes  # --bytes: the raw byte counts (skip_gnu)
+    args: ["--bytes"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:     10737418240  4294967296  2147483648   134217728  1946157056  6442450944
+        Swap:     2147483648  1073741824  1073741824
+      stderr: ''
+      code: 0
+  - id: free-lohi  # -l: Low: and High: (skip_gnu)
+    args: ["-l"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Low:         9961472     7995392     1966080
+        High:         524288      393216      131072
+        Swap:        2097152     1048576     1048576
+      stderr: ''
+      code: 0
+  - id: free-committed  # -v: the Comm: line (skip_gnu)
+    args: ["-v"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+        Comm:        7340032     3145728     4194304
+      stderr: ''
+      code: 0
+  - id: free-all  # every report flag together (skip_gnu)
+    args: ["-wlt"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared     buffers       cache   available
+        Mem:        10485760     4194304     2097152      131072      262144     1638400     6291456
+        Low:         9961472     7995392     1966080
+        High:         524288      393216      131072
+        Swap:        2097152     1048576     1048576
+        Total:      12582912     5242880     3145728
+      stderr: ''
+      code: 0
+  - id: free-count  # -c 2 -s 0.01: two reports, one blank line between them
+    args: ["-c", "2", "-s", "0.01"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+      stderr: ''
+      code: 0
+  - id: free-count-default-interval  # -c 2 without -s: the 1 s default interval (measured: `time free -c 2` takes 1.002 s on procps-ng 4.0.4, one sleep between the two reports); same output shape as free-count
+    args: ["-c", "2"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+      stderr: ''
+      code: 0
+  - id: free-neg-comm-human  # review r2 #1: a negative column walks the units up like procps's scale_size: -100 kB over CommitLimit prints 0Mi, not -100Ki
+    args: ["-v", "-h"]
+    files: { proc: { tree: ../fixtures/proc-commneg } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:            15Gi       6.1Gi       1.2Gi       446Mi       7.1Gi       9.4Gi
+        Swap:          4.0Gi       189Mi       3.8Gi
+        Comm:          976Mi       976Mi         0Mi
+      stderr: ''
+      code: 0
+  - id: free-neg-comm-human-si  # review r2 #1 with --si
+    args: ["-v", "-h", "--si"]
+    files: { proc: { tree: ../fixtures/proc-commneg } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:             16G        6.6G        1.3G        467M        7.6G         10G
+        Swap:           4.3G        198M        4.1G
+        Comm:           1.0G        1.0G          0M
+      stderr: ''
+      code: 0
+  - id: free-neg-comm-1000  # review r2 #1: -1000 kB over is -0.98 MiB, truncated to the integer 0: procps prints 0Mi, never -0Mi
+    args: ["-v", "-h"]
+    files: { proc: { tree: ../fixtures/proc-commneg1000 } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:            15Gi       6.1Gi       1.2Gi       446Mi       7.1Gi       9.4Gi
+        Swap:          4.0Gi       189Mi       3.8Gi
+        Comm:          976Mi       977Mi         0Mi
+      stderr: ''
+      code: 0
+  - id: free-si-1tb-human  # review r2 #2: 976562499 kB --si -h: the integer form is (long)(bytes/1e9) of the double division, 999G not 1000G
+    args: ["-h", "--si"]
+    files: { proc: { tree: ../fixtures/proc-bigsi } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:            999G          0B        999G        999G        999G        999G
+        Swap:           999G        999G          0B
+      stderr: ''
+      code: 0
+  - id: free-si-1tb-human-kibi  # the same fixture without --si
+    args: ["-h"]
+    files: { proc: { tree: ../fixtures/proc-bigsi } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:           931Gi          0B       931Gi       931Gi       931Gi       931Gi
+        Swap:          931Gi       931Gi          0B
+      stderr: ''
+      code: 0
+  - id: free-kilo-round-human  # review r2 #2: 8796093022207 kB -h rounds the f32 to 8192.0Pi but the integer form truncates the double to 8191Pi
+    args: ["-h"]
+    files: { proc: { tree: ../fixtures/proc-bigkilo } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:           8.0Pi       2.0Ki       8.0Pi       446Mi       7.1Gi       8.0Pi
+        Swap:         8191Pi       1.0Ki      8191Pi
+      stderr: ''
+      code: 0
+  - id: free-gt-total-human  # review r2 #1: MemFree > MemTotal (the lxc shape): used falls back and walks up to 0Gi
+    args: ["-h"]
+    files: { proc: { tree: ../fixtures/proc-freegttotal } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:            15Gi         0Gi        16Gi       446Mi       7.1Gi        16Gi
+        Swap:          4.0Gi       189Mi       3.8Gi
+      stderr: ''
+      code: 0
+  - id: free-2e54-kib  # review r2 #4: values are derived in kB and scaled per printed value: used is 1 kB, available -1
+    args: []
+    files: { proc: { tree: ../fixtures/proc-big2e54 } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:               0           1 -9007199254740992      456789     7432098          -1
+        Swap:              7           7           0
+      stderr: ''
+      code: 0
+  - id: free-bigeib-kilo  # review r2 #5: --kilo divides as a double (2^60/1000.0), not as integers
+    args: ["--kilo"]
+    files: { proc: { tree: ../fixtures/proc-bigeib } }
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:     3458764513820541 1152921504606847 1152921504606847      467751     7610468 2305843009213694
+        Swap:    4611686018427388 4611686018427388           0
+      stderr: ''
+      code: 0

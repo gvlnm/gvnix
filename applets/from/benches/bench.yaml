@@ -1,0 +1,8 @@
+# G10 benchmarks (06 §9), from spec card §10. `from` is gvnix-native: no GNU baseline; the
+# numbers are recorded and must not regress by more than 10% (spec card §10).
+benches:
+  # decode a million records and filter them: the decoder, the inference and the query
+  - id: from-1
+    args: ["jsonl", "{corpus:jsonl-1e6}", "--sql", "WHERE level = 'ERROR' AND ms > 990", "--emit", "text"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

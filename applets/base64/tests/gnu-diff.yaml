@@ -1,0 +1,91 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU base64 and against us, with each `inputs` corpus item on stdin and again
+# with the item as the FILE operand (`operand: true`), and stdout, normalized stderr and
+# the exit code must be identical.
+#
+# The matrix is the interface for a transform applet: one row per shape of argument, over
+# the flags of spec card §2 and the pitfalls of §7. What the decoder accepts is decided a
+# group of four characters at a time, so the corpus matters more than the flags: `crlf`
+# puts a `\r` inside a group, `nul-bytes` and `invalid-utf8` put non-alphabet bytes in one,
+# `no-trailing-nl` ends one early, and `random-1mib` runs the streaming path long enough
+# to cross chunk boundaries — the prefix written before `invalid input` has to be ours as
+# exactly as it is GNU's.
+#
+# `--help` and `--version` are not rows: what they print is gvnix's text, not GNU's (their
+# behaviour is pinned by `run::tests::help_and_version_print_and_succeed`, including that a
+# `--help` after a bad `-w` is not reached). A row where a help option *is* reached by
+# glibc's loop first, like `["x", "--help"]`, is included: both sides then do the operand
+# lookup and fail the same way.
+applet: base64
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  # ── encode (the default) ────────────────────────────────────────────────────────────
+  - []
+  - ["-"]
+  - ["--"]
+  - ["--", "-x"]
+  # ── the two flags, alone, clustered, long, abbreviated ──────────────────────────────
+  - ["-d"]
+  - ["-i"]
+  - ["-d", "-i"]
+  - ["-di"]
+  - ["-id"]
+  - ["--decode"]
+  - ["--ignore-garbage"]
+  - ["--de"]
+  - ["--ig"]
+  - ["-D"] # upstream's visible alias for -d, which GNU 9.4 does not have
+  - ["-i", "-d"]
+  # ── wrap: off, tiny, at the default, around it, glued, long, repeated ───────────────
+  - ["-w", "0"]
+  - ["-w", "1"]
+  - ["-w", "4"]
+  - ["-w", "10"]
+  - ["-w", "75"]
+  - ["-w", "76"]
+  - ["-w", "77"]
+  - ["-w0"]
+  - ["-w10"]
+  - ["--wrap=0"]
+  - ["--wrap=10"]
+  - ["--wrap", "10"]
+  - ["--w", "10"]
+  - ["-w", "5", "--wrap=0"]
+  - ["--wrap=0", "-w", "5"]
+  - ["-w", "+10"]
+  - ["-w", "0076"]
+  - ["-w", "9223372036854775807"] # the largest column GNU wraps at (§7.3, NOTES)
+  - ["-w", "9223372036854775808"] # above `IDX_MAX`: no wrapping at all, and no error
+  - ["-w", "999999999999999999999999"]
+  # ── wrap and decode together ────────────────────────────────────────────────────────
+  - ["-d", "-w", "0"]
+  - ["-d", "-w", "10"]
+  - ["-di", "-w", "4"]
+  # ── a `-w` value GNU refuses: no `Try` line, exit 1, nothing written ────────────────
+  - ["-w", "x"]
+  - ["-w", ""]
+  - ["-w", "-1"]
+  - ["-w", "+x"]
+  - ["-w", "10x"]
+  - ["-w", "1_0"]
+  - ["-w", "0x10"]
+  - ["-w", "1e3"]
+  - ["-w", " "]
+  - ["--wrap="]
+  - ["-w", "x", "-d"]
+  - ["-w", "x", "--help"] # the option loop answers `-w` before it ever reaches `--help`
+  - ["-w", "x", "a", "b"] # and before the operand check
+  # ── option syntax, which the core reports in glibc's wording ────────────────────────
+  - ["-w"]
+  - ["--wrap"]
+  - ["--wrap=10", "--wrap"]
+  - ["-h"]
+  - ["-V"]
+  - ["-x"]
+  - ["--bogus"]
+  - ["--d"] # an unambiguous prefix of --decode, as glibc matches it
+  # ── operands: `-` is the stage input, a second operand is the usage error ───────────
+  - ["-x", "--help"] # the bad option comes first, so both sides report it and stop
+  - ["-", "-"]
+  - ["-d", "-"]

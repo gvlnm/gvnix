@@ -1,0 +1,85 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU coreutils 9.4 `expand` and against us in the reference container, and
+# stdout, normalized stderr and the exit code must be identical. `operand: true` runs each
+# row a second time with the corpus item passed as a FILE operand instead of on stdin,
+# which is the half of this interface that reads files.
+#
+# The card's §9 gives no vector list ("the golden set against the standard corpus"), so the
+# rows are the whole argument surface: `-i`/`--initial`, one number, a list, `/`, `+`, the
+# three `--tabs` spellings and a glibc abbreviation, the obsolete `-N` alone (`-4`, `-40`),
+# attached to a flag cluster (`-i4`) and carrying a list (`-4,8`), two `-t` values that
+# append, the six refusals of the tab grammar, the flags GNU does not have (`-U`,
+# `--no-utf8`, `-h`, `-V`), a `-t` left without its value, and `--` in front of a name that
+# looks like a flag. `--help`/`--version` are not rows: their *text* is gvnix's by design
+# (08 §2) and G11 checks that the in-scope flags are listed.
+#
+# `input` is the corpus item (below, 8 of them, `random-1mib` included: random bytes hold a
+# tab every 256, which is the densest tab stress the corpus has). `fixtures/expand/tabs.txt`
+# is this applet's own fixture, written into every case directory on both sides by `files:`,
+# so the rows that name it expand text indented the way people indent — the column a tab
+# lands on there varies from 1 to 20, which the corpus's short lines do not reach
+# (43 vectors x 8 inputs x {stdin, operand} = 688 cases).
+applet: expand
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+files:
+  tabs.txt: { file: "fixtures/expand/tabs.txt" }
+matrix:
+  # ---- defaults and `-i`
+  - []
+  - ["-i"]
+  - ["--initial"]
+  - ["-i", "-i"]
+
+  # ---- one number: a repeat distance
+  - ["-t", "1"]
+  - ["-t", "2"]
+  - ["-t", "4"]
+  - ["-t", "8"]
+  - ["-t", "20"]
+  - ["-t", "200"]
+
+  # ---- lists, `/` and `+`
+  - ["-t", "2,5"]
+  - ["-t", "1,2,3,4,8"]
+  - ["-t", "4,8,20"]
+  - ["-t", "3,/4"]
+  - ["-t", "3,+4"]
+  - ["-t", "/3"]
+  - ["-t", "+4"]
+  - ["-t", "2 5"]  # in the C locale a blank separates stops as a comma does
+
+  # ---- the other spellings
+  - ["--tabs=6"]
+  - ["--tabs", "6"]
+  - ["-t6"]
+  - ["--t", "6"]  # glibc's unambiguous prefix
+
+  # ---- the obsolete form
+  - ["-4"]
+  - ["-40"]
+  - ["-i4"]
+  - ["-4,8"]
+
+  # ---- two tab arguments, and the refusals
+  - ["-t", "4", "-t", "8"]
+  - ["-t", "8", "-t", "8"]
+  - ["-t", "0"]
+  - ["-t", "x"]
+  - ["-t", "5/6/7"]
+  - ["-t", "99999999999999999999"]
+
+  # ---- names that look like flags, and flags that do not exist
+  - ["--", "-4"]
+  - ["-h"]
+  - ["-V"]
+  - ["-U"]
+  - ["--no-utf8"]
+  - ["--bogus"]
+  - ["-t"]
+
+  # ---- the fixture: text indented with tabs
+  - ["tabs.txt"]
+  - ["-i", "tabs.txt"]
+  - ["-t", "4", "tabs.txt"]
+  - ["-t", "2,8,20", "tabs.txt"]

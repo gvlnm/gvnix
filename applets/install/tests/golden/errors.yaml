@@ -1,0 +1,171 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden install --record-from-gnu <id>`) except the `skip_gnu`
+# ones (actions, auth), whose expectations are written by hand from the spec card's Actions
+# table and 04 §4's auth contract.
+#
+# `install-no-strip` pins its own `PATH` to an empty directory: the host has binutils, the
+# reference image does not, so only an explicit empty PATH makes both sides agree that
+# `strip` is missing (pitfall 7).
+applet: install
+suite: errors
+cases:
+  - id: install-no-dir  # pitfall 3: the destination's directory does not exist
+    args: ["a", "nodir/x"]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create regular file 'nodir/x': No such file or directory
+      code: 1
+
+  - id: install-missing-dest  # pitfall 4: a source with no destination
+    args: ["a"]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing destination file operand after 'a'
+        Try 'install --help' for more information.
+      code: 1
+
+  - id: install-owner-denied  # pitfall 5: `-o root` as an unprivileged user; the copy still
+    args: ["-o", "root", "a", "b"]  # happens (record_files), only the chown is refused
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    record_files: ["b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot change ownership of 'b': Operation not permitted
+      code: 1
+      files:
+        b: |
+          A
+
+  - id: install-bad-mode  # pitfall 6: `-m 999` is not an octal mode
+    args: ["-m", "999", "a", "b"]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode ‘999’
+      code: 1
+
+  - id: install-no-strip  # pitfall 7: `-s` whose strip program cannot be run (ENOENT)
+    args: ["-s", "--strip-program=/nonexistent/strip", "a", "b"]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot run '/nonexistent/strip': No such file or directory
+        <prog>: strip process terminated abnormally
+      code: 1
+
+  - id: install-two-target-dirs-short  # G12 round 1 finding 3: `-t` twice is fatal,
+    args: ["-t", "e", "-t", "d", "a"]  # nothing installed
+    files:
+      a: { content: "A\n" }
+      e: { dir: true }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+
+  - id: install-two-target-dirs-long  # finding 3 in the long spelling
+    args: ["--target-directory", "e", "--target-directory", "d", "a"]
+    files:
+      a: { content: "A\n" }
+      e: { dir: true }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+
+  - id: install-empty-dest  # G12 round 1 finding 6: the empty DEST is GNU's drelname `.`
+    args: ["a", ""]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot overwrite directory '' with non-directory
+      code: 1
+
+  - id: install-two-target-dirs-attached-short  # G12 round 2 finding 1: `-t` twice is
+    args: ["-te", "-td", "a"]  # fatal in every attached spelling (`-te -td` is two `-t`)
+    files:
+      a: { content: "A\n" }
+      e: { dir: true }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+
+  - id: install-two-target-dirs-mixed  # finding 1 with the value attached to the second
+    args: ["-t", "e", "-td", "a"]  # `-t`: still two `-t`
+    files:
+      a: { content: "A\n" }
+      e: { dir: true }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+
+  - id: install-two-target-dirs-bundled  # finding 1 with `-t` last in a bundle (`-vte`)
+    args: ["-vte", "-td", "a"]
+    files:
+      a: { content: "A\n" }
+      e: { dir: true }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+
+  - id: install-mt-bundle-is-mode  # finding 1, the miscount row: in `-t d -mt a` the `t`
+    args: ["-t", "d", "-mt", "a"]  # is `-m`'s value, so GNU says `invalid mode 't'`
+    files:
+      a: { content: "A\n" }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode ‘t’
+      code: 1
+
+  - id: install-owner-hyphen-value  # G12 round 2 finding 2: getopt takes the next
+    args: ["-o", "-1", "a", "b"]  # argument whatever it is: GNU tries the user '-1'
+    files:
+      a: { content: "A\n" }
+      b: { content: "B\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user '-1'
+      code: 1

@@ -1,0 +1,32 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: grep ERROR {corpus:log-1gb}, output to a pipe. Without
+  # `output_pipe` both sides write to /dev/null, and GNU grep sees that and stops at the
+  # first match (`dev_null_output`, grep.c): its side times almost nothing (0.81 ms for
+  # 1 GiB, job 65). The row must time the search, so both sides write to a pipe.
+  - id: grep-1
+    args: ["ERROR", "{corpus:log-1gb}"]
+    output_pipe: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: grep -c -E 'a|b' {corpus:random-1mib-x100}, output to a pipe (the
+  # card writes the pattern in shell quotes; args are argv, so the pattern is the three
+  # characters a|b). The corpus keeps the 100x file as its own item (`corpus.rs`:
+  # `random-1mib-x100`), so that is what the args name; `{corpus:random-1mib}x100` would
+  # expand to a path with `x100` glued to it. `-c` also stops early on /dev/null.
+  - id: grep-2
+    args: ["-c", "-E", "a|b", "{corpus:random-1mib-x100}"]
+    output_pipe: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: grep -rn TODO {corpus:tree-10k}, exit 1. tree-10k's files are
+  # empty, so nothing is selected and the correct answer is exit 1; `exit_code` checks both
+  # sides really exit 1 before timing, and times with hyperfine -i. The walk and the opens
+  # are what the row measures.
+  - id: grep-3
+    args: ["-rn", "TODO", "{corpus:tree-10k}"]
+    exit_code: 1
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

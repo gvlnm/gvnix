@@ -1,0 +1,352 @@
+# Golden cases, suite `errors` (G8). Expectations are recorded from GNU
+# (`cargo xtask golden head --record-from-gnu <id>`), except the gvnix-only auth and
+# actions cases (`skip_gnu: true`, reviewed by Claude).
+applet: head
+suite: errors
+cases:
+  - id: head-err-missing-file
+    args: ["a.txt", "nope", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A
+      
+        ==> b.txt <==
+        B
+      stderr: |
+        <prog>: cannot open 'nope' for reading: No such file or directory
+      code: 1
+  - id: head-err-permission
+    args: ["locked", "a.txt"]
+    files:
+      a.txt: "A\n"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A
+      stderr: |
+        <prog>: cannot open 'locked' for reading: Permission denied
+      code: 1
+  - id: head-err-usage
+    args: ["-x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-usage-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-ambiguous
+    args: ["--ver"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--ver' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-no-argument
+    args: ["-n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'n'
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-no-argument-long
+    args: ["--bytes"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--bytes' requires an argument
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-no-argument-allowed
+    args: ["--quiet=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--quiet' doesn't allow an argument
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-invalid-count  # GNU prints this without the `Try '… --help'` line
+    args: ["-c", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: head-err-invalid-count-lines
+    args: ["-n", "5x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘5x’
+      code: 1
+  - id: head-err-invalid-count-suffix
+    args: ["-c", "1g"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘1g’
+      code: 1
+  - id: head-err-count-too-large  # `xdectoumax` overflow
+    args: ["-c", "1Z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘1Z’: Value too large for defined data type
+      code: 1
+  - id: head-err-count-over-off-t-max  # `-c -N` beyond `OFF_T_MAX`
+    args: ["-c", "-9223372036854775808"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘9223372036854775808’: Value too large for defined data type
+      code: 1
+  - id: head-err-bad-obsolete-letter  # the obsolete form's own error, with the Try line
+    args: ["-5n", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid trailing option -- n
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-digit-not-first  # a digit outside the obsolete first argument
+    args: ["a.txt", "-1"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid trailing option -- 1
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-err-is-a-directory
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      
+        ==> a.txt <==
+        A
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: head-err-directory-header  # the header comes first: it is printed after opening
+    args: ["-c", "5", "d", "f.txt"]
+    files: { d: { dir: true }, f.txt: "hello\n" }
+    expect:
+      stdout: |-
+        ==> d <==
+      
+        ==> f.txt <==
+        hello
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: head-err-zero-count-directory  # nothing to read, so a directory is fine
+    args: ["-c", "0", "d", "f.txt"]
+    files: { d: { dir: true }, f.txt: "hello\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      
+        ==> f.txt <==
+      stderr: ''
+      code: 0
+  - id: head-err-quoted-name
+    args: ["a b", "it's"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'a b' for reading: No such file or directory
+        <prog>: cannot open "it's" for reading: No such file or directory
+      code: 1
+  - id: head-err-multiple-nonexistent
+    args: ["bogusfile1", "bogusfile2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'bogusfile1' for reading: No such file or directory
+        <prog>: cannot open 'bogusfile2' for reading: No such file or directory
+      code: 1
+  - id: head-err-unreadable-no-header  # no header for a file that never opened
+    args: ["-c", "5", "locked", "readable"]
+    files:
+      locked: { content: "secret\n", mode: "0000" }
+      readable: { content: "hello\n", mode: "0644" }
+    expect:
+      stdout: |-
+        ==> readable <==
+        hello
+      stderr: |
+        <prog>: cannot open 'locked' for reading: Permission denied
+      code: 1
+  - id: head-err-dir-through-symlink
+    args: ["link_to_dir"]
+    files: { real_dir: { dir: true }, link_to_dir: { symlink: "real_dir" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: error reading 'link_to_dir': Is a directory
+      code: 1
+  - id: head-err-follows-symlink-to-file
+    args: ["link_to_file"]
+    files: { regular.txt: "hello\n", link_to_file: { symlink: "regular.txt" } }
+    expect:
+      stdout: |
+        hello
+      stderr: ''
+      code: 0
+  - id: head-err-help-ends-options  # `--help` stops the option loop where getopt reaches it
+    args: ["--help", "--definitely-invalid"]
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help text is gvnix's,
+    # not GNU's bytes (G11 asks for the option list, not GNU's wording). What this pins is
+    # the rest: exit 0 and an empty stderr, where a parser that kept scanning would report
+    # `unrecognized option '--definitely-invalid'` and exit 1.
+    expect:
+      stderr: ''
+      code: 0
+  - id: head-err-version-ends-options
+    args: ["--version", "-c", "x"]
+    # same: the version text is gvnix's, so only the absence of an error is pinned
+    expect:
+      stderr: ''
+      code: 0
+  - id: head-err-help-after-a-count  # the count is parsed first, and refused: no help
+    args: ["-c", "x", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: head-err-help-with-operand  # `--help` wins over reading the file
+    args: ["--help", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stderr: ''
+      code: 0
+  - id: head-err-name-looking-like-help  # after `--` it is an operand, so it is not found
+    args: ["--", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open '--help' for reading: No such file or directory
+      code: 1
+  # --- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) ------------
+  # `head.c` checks a `-c`/`-n` value inside its option loop (head.c:1039, head.c:1047), so
+  # that message comes before a getopt error the core finds at a later argument; the
+  # `off_t` limit is checked after the loop (head.c:1077-1081), so a getopt error comes
+  # first there. Recorded from GNU with `cargo xtask golden head --record-from-gnu <id>`.
+  - id: head-order-lines-missing-value  # bad value, then a value-taking option with no value
+    args: ["-n", "x", "-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘x’
+      code: 1
+  - id: head-order-lines-unknown-short  # bad value, then an unknown short option
+    args: ["-n", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘x’
+      code: 1
+  - id: head-order-lines-unknown-long  # bad value, then an unknown long option
+    args: ["-n", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘x’
+      code: 1
+  - id: head-order-lines-after-operand  # the same, with an operand read first (getopt permutes)
+    args: ["a.txt", "-n", "x", "-Q"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘x’
+      code: 1
+  - id: head-order-getopt-wins-lines  # the bad value comes after the getopt error
+    args: ["-Q", "-n", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-order-bytes-missing-value  # the same five for `-c`
+    args: ["-c", "x", "-n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: head-order-bytes-unknown-short
+    args: ["-c", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: head-order-bytes-unknown-long
+    args: ["-c", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: head-order-bytes-after-operand
+    args: ["a.txt", "-c", "x", "-Q"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: head-order-getopt-wins-bytes
+    args: ["-Q", "-c", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-order-bytes-offt-after-loop  # post-loop check (head.c:1077): the getopt error wins
+    args: ["-c", "-9223372036854775808", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'head --help' for more information.
+      code: 1
+  - id: head-auth-denied
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: head-actions-1  # actions table row 1: always head.read, Path(each operand), `-` skipped
+    actions: ["-n", "2", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "head.read", class: "Read", resources: [ { path: "a.txt" }, { path: "b c" } ] }
+  - id: head-actions-stdin-only  # the same action with no path resource
+    actions: ["-c", "5"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "head.read", class: "Read", resources: [] }

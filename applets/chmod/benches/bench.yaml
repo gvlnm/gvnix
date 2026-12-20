@@ -1,0 +1,27 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. Output goes to /dev/null.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# `writable: true` (xtask c124b6f, docs/06-testing.md §9) is for a command that changes
+# the corpus it names: each `{corpus:…}` item becomes a copy under `/work`, restored
+# before every timed run and before every RSS run, so both sides measure the same tree
+# and neither fails with EROFS on a read-only mount. `chmod -R` is such a command: GNU
+# calls `chmod(2)` for every file whatever the bits do (`src/chmod.c:313-326`).
+benches:
+  # from the spec card: chmod -R u+w {corpus:tree-10k}
+  - id: chmod-1
+    args: ["-R", "u+w", "{corpus:tree-10k}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # The part of the cost that is not the walk: process start, argument parsing, the
+  # option-shaped mode scan and one `chmod(2)`. The target has to be a file the
+  # container lets us write, and in the reference image only `/home/ubuntu` is owned by
+  # the uid the runs use (`ls -ld` there: `drwxr-x--- ubuntu ubuntu`); `/tmp`, which the
+  # bench script `cd`s to, is root's and `chmod .` answers EPERM. This is the row that
+  # keeps the fixed cost from regressing, next to the card's own walk.
+  - id: chmod-2
+    args: ["u+w", "/home/ubuntu"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,132 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the exit
+# code must be identical.
+#
+# `basename` reads no input port and opens no file: a stdin corpus item cannot change what
+# it does, and a FILE operand reaches it as just another NAME. So `operand: false` with a
+# single empty input is the honest shape here (as for `echo`); the variation is entirely in
+# the argument vectors: the golden set of spec card §8, the §7 pitfalls, the flag
+# combinations of §2, and the argument-splitting rules of GNU's `+a s: z` optstring.
+#
+# `--help`/`--version` *as options* are not in the matrix: the bytes they print are gvnix's
+# own text, not GNU's (G11 checks that the text lists every in-scope option), and their
+# recognition is pinned by unit tests instead. What IS in the matrix is the rest of their
+# behaviour: `-h`/`-V` are rejected as GNU 9.4 does, an option-looking token after the
+# first operand is a name or a suffix, `--help` included, and a bad option in front of a
+# `--help` option is an error (glibc's order, api-0.4).
+applet: basename
+operand: false
+inputs: [empty]
+matrix:
+  - []
+  - ["/usr/bin/sort"]
+  - ["include/stdio.h", ".h"]
+  - ["-a", "a/b", "c/d"]
+  - ["-s", ".h", "a.h", "b.h"]
+  - ["a/b/"]
+  - ["/"]
+  - ["//"]
+  - ["///"]
+  - ["foo/bar///"]
+  - ["//foo//"]
+  - ["a//b"]
+  - [".h", ".h"]
+  - ["/foo/bar/baz", "baz"]
+  - ["a/abc", "c"]
+  - ["a/bc", "b"]
+  - ["x/", "/"]
+  - ["/", "/"]
+  - [".", "."]
+  - ["./"]
+  - [".//"]
+  - ["/."]
+  - ["foo/./"]
+  - ["foo/.//"]
+  - ["a/./b/"]
+  - [".."]
+  - [""]
+  - ["", ""]
+  - ["-"]
+  - ["-z", "/x/y"]
+  - ["-z", "-a", "/x/y", "/p/q"]
+  - ["-z", "foo.c", "c"]
+  - ["--zero", "--multiple", "a/b", "c/d"]
+  - ["--multiple", "--suffix", ".h", "a.h", "b.h"]
+  - ["--suffix=.h", "a.h"]
+  - ["-s.h", "a.h"]
+  - ["-s", ".h", "-s", ".c", "foo.c", "bar.h"]
+  - ["-as", ".h", "foo.c", "bar.c", "bar.h"]
+  - ["-sa", ".h", "x.h"]
+  - ["-sz", ".h", "x.h"]
+  - ["-zs", ".h", "x.h", "y.h"]
+  - ["-aa", "-a", "1/foo", "q/bar", "x/y/baz"]
+  - ["-zz", "-z", "foo/bar"]
+  - ["--multi", "--suf", ".h", "a.h", "b.x"]
+  - ["--ze", "-m", "a/b", "c/d"]
+  - ["--"]
+  - ["--", "-a"]
+  - ["--", "a", "b"]
+  - ["-a", "--", "-x"]
+  - ["--multiple", "--", "a/b"]
+  - ["-a", "x", "--", "-y"]
+  - ["-a", "x", "--"]
+  - ["-s", ".h", "--", "a.h"]
+  - ["--suffix", "--"]
+  - ["-s", "--"]
+  - ["a", "-s", ".h", "b.h"]
+  - ["a", "-s"]
+  - ["a-s", "-a"]
+  - ["a-s", "-s"]
+  - ["a--help", "--help"]
+  - ["a-h", "-h"]
+  - ["a-z", "-z"]
+  - ["f.s", ".s"]
+  - ["x", "-q"]
+  - ["/a/b", "--zero"]
+  - ["x", "--help"]
+  - ["-a", "x", "--help"]
+  - ["--suffix", "--help", "a.h"]
+  - ["--suffix", "--version", "a.h"]
+  - ["-s", "-a", "x/y"]
+  - ["-a", "-s", "-z", "x/h"]
+  - ["-s", "", "a.b"]
+  - ["-a", "-s", "", "a.b", "c"]
+  - ["-q", "/x"]
+  - ["-x", "-s"]
+  - ["-h", "/x"]
+  - ["-V"]
+  - ["-m", "a/b"]
+  - ["--definitely-invalid"]
+  # glibc checks the options in order, so a bad option that comes *before* `--help` is an
+  # error even though a help option follows it (and the other way round is not: what comes
+  # after a `--help`/`--version` option is never parsed — those vectors print gvnix's text,
+  # so they are pinned by the golden case `basename-err-help-ends-options` and by unit
+  # tests). `-s`/`--suffix` take the next argv as their value whatever it looks like, so
+  # what is missing there is the operand, not the value.
+  - ["--definitely-invalid", "--help"]
+  - ["--zz"]
+  - ["-q", "--help"]
+  - ["-s", "-a"]
+  - ["--suffix", "--su"]
+  - ["-s"]
+  - ["--suffix"]
+  - ["--su"]
+  - ["--s"]
+  - ["-as"]
+  - ["-zs"]
+  - ["-a"]
+  - ["-z"]
+  - ["-s", ".h"]
+  - ["a", "b", "c"]
+  - ["a b", "x", "c d"]
+  - ["a'b", "x", "c'd"]
+  - ["--", "a", "--", "b"]
+  - ["/path/to/🦀.txt"]
+  - ["/🌍/path/to/🚀.exe"]
+  - ["/path/to/file🎯.emoji", ".emoji"]
+  - [".hidden"]
+  - ["-s", ".hidden", ".hidden"]
+  - ["/dev/null"]
+  - ["/etc/./passwd"]
+  - ["-a", "/tmp/", "/proc/", "/dev/"]

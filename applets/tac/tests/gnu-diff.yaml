@@ -1,0 +1,50 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against the
+# pinned GNU `tac` and against us in the reference container, and stdout, normalized stderr
+# and the exit code must be identical. `operand: true` runs each row a second time with the
+# corpus item passed as a FILE operand instead of on stdin, which is the half of this
+# interface that reads files backwards.
+#
+# There is no `-r` row here, and there must not be one until step 2 implements it: step 1
+# refuses the option, so a row would compare a refusal with a regex reversal and say nothing
+# (`--regex` is listed in `--help`, and its refusal is pinned in tests/golden/errors.yaml).
+# `--help`/`--version` are not rows either: their *text* is gvnix's by design (08 §2), and G11
+# checks that the in-scope flags are listed.
+applet: tac
+operand: true
+inputs:
+  - empty
+  - one-line
+  - no-trailing-nl
+  - crlf
+  - utf8-multibyte
+  - invalid-utf8
+  - nul-bytes
+  - csv-sample
+  - random-1mib
+matrix:
+  - []
+  - ["-b"]
+  - ["--before"]
+  - ["--bef"]            # getopt_long matches a unique prefix
+  - ["-bb"]              # a repeated flag (getopt allows it)
+  - ["-b", "-b"]
+  - ["-s", ","]
+  - ["-s,"]              # the value attached to the short flag
+  - ["--separator=;"]
+  - ["--sep", ":"]       # a prefix, with a separated value
+  - ["-s", "ab"]         # a separator longer than one byte
+  - ["-s", ""]           # the empty separator: GNU searches for the NUL byte (§7.3)
+  - ["-b", "-s", ","]
+  - ["-b", "-s", ""]
+  - ["-s", "qqqq"]       # a separator that is not in the input at all: the same walk, finding
+                           # nothing, one record moved whole
+  - ["nope"]             # an operand that cannot be opened
+  - ["nope", "nope2"]
+  - ["-"]                # `-` is the standard input
+  - ["-", "-"]           # twice: a seekable standard input is read twice, as the reference
+  - ["--", "-b"]         # after `--`, `-b` is an operand
+  - ["-s"]               # the option is left without its value
+  - ["-z"]               # not in getopt's "br:s:"
+  - ["--bogus"]
+  - ["-b=yes"]           # a flag takes no argument
+  - ["--before=1"]

@@ -1,0 +1,17 @@
+# Golden cases, suite `errors` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden demo --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: demo
+suite: errors
+cases:
+  - id: demo-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: demo-actions-1  # actions table row 1
+    actions: ["a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "demo.run", class: "Read", resources: [ { path: "a" }, { path: "b" } ] }

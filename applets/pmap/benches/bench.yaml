@@ -1,0 +1,12 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: pmap -x. The card asks for a 2000-mapping fixture process, but
+  # the bench harness runs both sides on the live system with the same argv and mounts
+  # no fixture /proc (06 §G10; NOTES.md), so the row is `pmap -x 1` — pid 1 is the one
+  # pid the bench container always has.
+  - id: pmap-1
+    args: ["-x", "1"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

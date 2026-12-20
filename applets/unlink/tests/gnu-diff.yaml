@@ -1,0 +1,37 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the same input against the pinned GNU 9.4 and against us in the reference container;
+# stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: true, stdin: false`: the corpus item is copied into the case directory and
+# handed over as the last operand — `empty` is a plain file named `input`, `tree` is the
+# corpus tree (subdirectories, a name with a space, a name with a newline, a name
+# starting with `-`, and the special files of `xtask/src/corpus.rs`'s
+# `make_tree_specials`). The row-less cases therefore remove a real file and meet a real
+# directory (EISDIR on both sides), and every extra-operand row names the corpus item the
+# same way on both sides.
+#
+# `--help` and `--version` are deliberately *not* rows: the text they print is gvnix's,
+# not GNU's (see NOTES.md). Their exit code, and the fact that they end option
+# processing, are pinned by the `errors` suite and by `src/args.rs`.
+applet: unlink
+operand: true
+stdin: false
+inputs: [empty, tree]
+matrix:
+  # ---- the one operand: remove the corpus item (a file), or meet it as a directory ---
+  - []
+  - ["--"]  # `--` names no operand of its own, so the corpus item is the one FILE
+  - ["-"]  # `-` is a file called `-`, an operand like any other: two operands now
+  - [""]  # the empty name is an operand too
+  # ---- the operand count, in the shapes GNU checks it in -------------------------------
+  - ["a", "b"]  # two explicit operands: `extra operand ‘b’`
+  - ["nope", "nope2"]
+  - ["--", "-f"]  # `-f` after `--` is an operand, not an option: two operands now
+  - ["--", "--"]
+  # ---- the option spellings that the core's glibc check handles (exit 1 each) ----------
+  - ["-x"]  # GNU's optstring is empty: every letter is an invalid option
+  - ["-h"]
+  - ["-V"]
+  - ["--bogus"]  # unrecognized option
+  - ["--f"]  # an abbreviation of nothing: `--f` matches no long option
+  - ["-x", "a", "b"]  # the option error comes before the operand check

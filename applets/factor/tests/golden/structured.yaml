@@ -1,0 +1,70 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. GNU has no structured mode (spec card §8: the `structured` cases are
+# `skip_gnu`), so every case here carries `skip_gnu: true`.
+#
+# factor's schema is `coreutils.factor@1` = { n, factors, line } (spec card §4), all Str:
+# `n` is the number in canonical decimal (it may exceed u64), `factors` the factors as
+# printed after `: ` (the separator space itself is not part of the field, job 348 F2: so
+# `--sql "WHERE factors = '2 2 3'"` matches), and `line` the whole output line:
+# `line` == `n: ` ++ `factors` when `factors` is not empty, and `line` == `n:` when it is.
+#
+# There are no routing cases: `--out_`/`--err_` rules name ports, and factor declares
+# only the defaults `out` and `err`, whose `--port out=`/`--port err=` bindings are the
+# catch-alls — nothing a rule can take from them (02 §6 "As built").
+applet: factor
+suite: structured
+cases:
+  - id: factor-jsonl
+    args: ["12", "360", "0", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: "12", factors: "2 2 3", line: "12: 2 2 3" }
+        - { n: "360", factors: "2 2 2 3 3 5", line: "360: 2 2 2 3 3 5" }
+        - { n: "0", factors: "", line: "0:" }   # 0 and 1 have no factors (pitfall 3)
+      code: 0
+  - id: factor-jsonl-exponents  # -h: `factors` and `line` carry the p^e form (pitfall 7)
+    args: ["-h", "360", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: "360", factors: "2^3 3^2 5", line: "360: 2^3 3^2 5" }
+      code: 0
+  - id: factor-jsonl-stdin  # no operands: standard input (pitfall 6)
+    args: ["--emit", "jsonl"]
+    stdin: "12\n97\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: "12", factors: "2 2 3", line: "12: 2 2 3" }
+        - { n: "97", factors: "97", line: "97: 97" }
+      code: 0
+  - id: factor-describe
+    describe: ["12", "360"]
+    expect:
+      present: [n, factors, line]
+  - id: factor-sql-where  # n is text (it may exceed u64): string comparisons
+    args: ["12", "360", "97", "--sql", "WHERE n = '360'"]
+    skip_gnu: true
+    expect: { stdout: "360: 2 2 2 3 3 5\n", code: 0 }
+  - id: factor-sql-select  # `factors` is the text after `: `: the separator space is not in it (job 348 F2)
+    args: ["12", "97", "--sql", "SELECT factors"]
+    skip_gnu: true
+    expect: { stdout: "2 2 3\n97\n", code: 0 }
+  - id: factor-sql-factors-equality  # job 348 F2: the field matches the trimmed text
+    args: ["12", "13", "360", "--sql", "WHERE factors = '2 2 3'"]
+    skip_gnu: true
+    expect: { stdout: "12: 2 2 3\n", code: 0 }
+  - id: factor-select
+    args: ["360", "--select", "n", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [ { n: "360" } ]
+      absent: [factors, line]
+  - id: factor-unknown-field  # a plan-time error naming the schema's fields
+    args: ["12", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: n, factors, line)\n"

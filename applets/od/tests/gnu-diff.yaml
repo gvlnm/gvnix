@@ -1,0 +1,149 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# The rows cover the option surface of spec card §2 and the pitfalls of §7: every
+# format family and its SIZE letters (§7.6's right-alignment needs the float sizes), the
+# `z` trailer columns (§7.2), duplicate-line collapsing (§7.3), skip/read ranges (§7.4),
+# the address radices (§7.7), `--width` (both accepted shapes and the invalid-width
+# warning), `--endian`, `-S`, and the traditional forms. The corpus matters most where
+# bytes are not text: `invalid-utf8` and `nul-bytes` fill the `>` columns and the char
+# escapes, `random-1mib` runs the block loop long enough to cross chunk boundaries.
+#
+# `--help` and `--version` are not rows: their texts are gvnix's (GNU's with the
+# gvnix extras), pinned by the golden `text` suite instead. Nor are the abort rows
+# (`-w0`): GNU dies of SIGABRT there and the comparison harness cannot match a signal.
+applet: od
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+# The float rows on `random-1mib` are the slowest by far: the exact-arithmetic formatter
+# expands every datum's full decimal expansion (an x87 datum near 2**-10000 has ~7000
+# digits), and a debug build spends ~40 s on `-t f` and ~150 s on `-t fL` where GNU takes
+# well under a second. The default 30 s row timeout killed those rows mid-output (exit
+# 124) even though their content matched; 600 s is ~4x the slowest measured row and still
+# bounds a genuine hang. Release-build timing is G10's business, not this matrix's.
+timeout_ms: 600000
+matrix:
+  # ── the default and the char families (§7.1's default is o2) ──────────────────────
+  - []
+  - ["-t", "c"]
+  - ["-t", "a"]
+  - ["-tc"]
+  - ["-ta"]
+  - ["-tz"]
+  - ["-c", "-a"]
+  - ["-tc", "-tx1"]  # two formats accumulate: one line per block, twice (§7.3's shape)
+  - ["-tx1z"]
+  - ["-tcz"]
+  - ["-t", "x1z"]
+  - ["-t", "x2z", "-td2z"]
+  # ── the integer families with every SIZE letter (§7.6) ────────────────────────────
+  - ["-t", "o"]
+  - ["-t", "o1"]
+  - ["-t", "o2"]
+  - ["-t", "o4"]
+  - ["-t", "o8"]
+  - ["-t", "oC"]
+  - ["-t", "oS"]
+  - ["-t", "oI"]
+  - ["-t", "oL"]
+  - ["-t", "u1"]
+  - ["-t", "u2"]
+  - ["-t", "u4"]
+  - ["-t", "d"]
+  - ["-t", "d1"]
+  - ["-t", "d2"]
+  - ["-t", "d4"]
+  - ["-t", "d8"]
+  - ["-t", "xC"]
+  - ["-t", "xS"]
+  - ["-t", "x2"]
+  - ["-t", "x4"]
+  - ["-t", "x8"]
+  # ── the floats (§7.6: right-aligned, GNU's field widths) ──────────────────────────
+  - ["-t", "f"]
+  - ["-t", "fF"]
+  - ["-tf"]
+  - ["-t", "f4"]
+  - ["-t", "f8"]
+  - ["-t", "fL"]
+  - ["-t", "fD"]
+  - ["-t", "f8", "-t", "f4"]
+  # ── the address forms (§7.7) ──────────────────────────────────────────────────────
+  - ["-A", "n"]
+  - ["-A", "d"]
+  - ["-A", "x"]
+  - ["-A", "o"]
+  - ["-An", "-tf4"]
+  - ["-Ad"]
+  - ["-Ax"]
+  # ── skip and read (§7.4), duplicates (§7.3) ───────────────────────────────────────
+  - ["-j", "3"]
+  - ["-N", "4"]
+  - ["-j", "3", "-N", "4"]
+  - ["-j", "0x10", "-N", "0x20"]
+  - ["-v"]
+  - ["-tc", "-v"]
+  # ── width (§7: the glued forms; a detached token is a FILE operand, never a row) ──
+  - ["-w4"]
+  - ["-w8"]
+  - ["-w16"]
+  - ["-w32"]
+  - ["-w64", "-An", "-tc"]
+  - ["--width=8", "-tx2"]
+  - ["-w1", "-tx1"]  # invalid-width warning, then the lcm
+  - ["-w3", "-tx1"]
+  # ── endian (§2's --endian, the sizes it swaps) ────────────────────────────────────
+  - ["--endian=big", "-tx4"]
+  - ["--endian=little", "-tx2"]
+  - ["--endian=big", "-tf4"]
+  - ["--endian=big", "-tf8"]
+  # ── strings (§2's -S) ─────────────────────────────────────────────────────────────
+  - ["-S3"]
+  - ["-S", "4"]
+  - ["-S1"]
+  # ── the traditional flags, all 20 letters (od.c's CASE_OLD_ARG table) ─────────────
+  - ["-a"]
+  - ["-b"]
+  - ["-c"]
+  - ["-d"]
+  - ["-e"]
+  - ["-f"]
+  - ["-h"]
+  - ["-i"]
+  - ["-l"]
+  - ["-o"]
+  - ["-s"]
+  - ["-x"]
+  - ["-B"]
+  - ["-D"]
+  - ["-F"]
+  - ["-H"]
+  - ["-I"]
+  - ["-L"]
+  - ["-O"]
+  - ["-X"]
+  # ── traditional form (the third operand shape, --traditional) ─────────────────────
+  - ["--traditional"]
+  - ["--traditional", "-v"]
+  # job 366 (release sweep 7b): the traditional offset operands. On stdin the offset
+  # parses and the dump starts there; as `--traditional +N FILE` the FILE is a second
+  # operand and both sides print the extra-operand error (the harness appends the FILE
+  # after the row, and od.c's case 2 needs the offset last). The label operand is a
+  # number in GNU 9.4 (parse_old_offset), so `+2 5` pins the paren pseudo-address.
+  - ["--traditional", "+1"]
+  - ["--traditional", "+2", "5"]
+  - ["--traditional", "+1b"]
+  # ── error rows: identical diagnostics are part of the contract ────────────────────
+  - ["-t", "q"]
+  - ["-A", "q"]
+  - ["-j", "x"]
+  - ["-w", "x"]
+  # A width no machine can hold: both sides fail their buffer allocation and print
+  # `memory exhausted`, exit 1 (measured). 888 PB never allocates, so this row is
+  # deterministic on every machine; it pins the fallible reserve in `dump` that a plain
+  # `vec![0; width]` broke with an allocator abort (134).
+  - ["-w888888888888888888", "-An"]
+  - ["--endian=nope"]
+  - ["-Sx"]

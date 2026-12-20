@@ -1,0 +1,65 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are written
+# here by hand, in the shape the spec card's Schema section defines, and reviewed
+# by Claude (`--record-from-gnu` never fills these).
+#
+# `pr`'s rows are the text schema gvnix.text@1 (card §4): `line` is one output row as
+# `pr` prints it (the page body line, with its number prefix under `-n`), and `lineno`
+# counts those printed rows. Field activation is unconditional (card §4.1): both fields
+# are present for every argument vector; plan lowering is `opaque` and there is no
+# pushdown (§4.2/§4.3). The cases below use `-t` so no header line joins the rows: the
+# header is not an input line and GNU prints it outside the row stream.
+applet: pr
+suite: structured
+cases:
+  - id: pr-jsonl
+    args: ["-t", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", lineno: 1 }
+        - { line: "b", lineno: 2 }
+      code: 0
+
+  - id: pr-describe
+    describe: ["-t", "-n"]
+    expect:
+      present: [line, lineno]
+
+  - id: pr-sql-1  # the predicate on `lineno`; the kept rows are rendered as text
+    args: ["-t", "a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect: { stdout: "b\n", code: 0 }
+
+  - id: pr-sql-2  # the predicate on `line`: it sees the printed row, not the page
+    args: ["-t", "a.txt", "--sql", "WHERE line = 'b'"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect: { stdout: "b\n", code: 0 }
+
+  - id: pr-select  # projection: only `line` is requested, and the rows are kept to it
+    args: ["-t", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "a" }, { line: "b" }]
+      absent: [lineno]
+
+  - id: pr-route  # rows split by a condition over `lineno` (04 §8 routing, api-0.32)
+    args: ["-t", "a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\n"
+      files: { two.txt: "b\n" }
+      code: 0
+
+  - id: pr-number-row  # under `-n` the number and the TAB are part of the row's `line`
+    args: ["-n", "--emit", "jsonl", "-t", "a.txt"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "    1\ta", lineno: 1 }
+      code: 0

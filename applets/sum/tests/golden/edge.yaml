@@ -1,0 +1,107 @@
+# Golden cases, suite `edge` (06 §4): the inputs the `text` suite's fixtures do not reach,
+# plus the cases whose expectation is gvnix's own (`skip_gnu: true`, hand-written, with the
+# reason in the comment and a row in NOTES.md).
+#
+# A checksum does not care what the bytes mean, and these cases say so: the answer is GNU's
+# for those exact bytes. Each recorded case is marked `literal: true`: the numbers are the
+# checksum and the block count, not ids (docs/12 §2).
+applet: sum
+suite: edge
+cases:
+  - id: sum-nul-bytes  # a file that is not text at all
+    args: ["n.bin"]
+    files: { n.bin: { corpus: nul-bytes } }
+    expect:
+      stdout: |
+        56634     1 n.bin
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-invalid-utf8  # bytes no locale can decode
+    args: ["u.bin"]
+    files: { u.bin: { corpus: invalid-utf8 } }
+    expect:
+      stdout: |
+        18351     1 u.bin
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-utf8-multibyte  # multi-byte characters in the content
+    args: ["u.txt"]
+    files: { u.txt: { corpus: utf8-multibyte } }
+    expect:
+      stdout: |
+        26453     1 u.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-crlf  # the size column counts bytes, CR included
+    args: ["c.txt"]
+    files: { c.txt: { corpus: crlf } }
+    expect:
+      stdout: |
+        22498     1 c.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-no-trailing-nl  # and a file with no final newline
+    args: ["t.txt"]
+    files: { t.txt: { corpus: no-trailing-nl } }
+    expect:
+      stdout: |
+        13675     1 t.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-1mib  # spec card §10: the streaming path, 1 MiB
+    args: ["big.bin"]
+    files: { big.bin: { corpus: random-1mib } }
+    expect:
+      stdout: |
+        22151  1025 big.bin
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-empty-file  # an empty file as an operand: `00000     0`, named
+    args: ["e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |
+        00000     0 e.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-name-with-spaces  # a name with spaces is still one name, unquoted
+    args: ["a b.txt"]
+    files: { "a b.txt": "abc" }
+    expect:
+      stdout: |
+        16556     1 a b.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-name-looks-like-option  # `--` ends the options; the file is named as it is
+    args: ["--", "-a.txt"]
+    files: { "-a.txt": "abc" }
+    expect:
+      stdout: |
+        16556     1 -a.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-version  # skip_gnu: GNU's `--version` names its package and its authors; gvnix
+    args: ["--version"]   # names itself (NOTES.md, "Deliberate deviations")
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: |
+        sum (gvnix, GNU coreutils compatible) 9.4
+        Tested against GNU coreutils 9.4; gvnix's own version: sum --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix, from uutils/coreutils.
+      stderr: ''
+      code: 0

@@ -1,0 +1,611 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden rm --record-from-gnu <id>`), never typed by hand.
+#
+# `rm` takes no input, so every case names its operands and, where it needs them, the
+# files under `files:`. Every message quotes the operand *as it was given* (GNU's
+# `quoteaf` of `fts_path`, src/remove.c:359-365), so these cases use relative names and
+# no directory of the run ever appears in the expectation.
+applet: rm
+suite: text
+cases:
+  # ---- spec card §8 ------------------------------------------------------------------
+  - id: rm-file  # card §8: remove a file
+    args: ["f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-r  # card §8: `-r` tree
+    args: ["-r", "d"]
+    files:
+      d/x: "1"
+      d/e/g: "2"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-d-empty  # card §8: `-d` empty dir
+    args: ["-d", "e"]
+    files:
+      e: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-f-missing  # card §8: `-f` missing file: no message, status 0
+    args: ["-f", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-v  # card §8: `-rv`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["-rv", "d"]
+    files:
+      d/f: "1"
+      d/e/g: "2"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'd/f'
+        removed 'd/e/g'
+        removed directory 'd/e'
+        removed directory 'd'
+      stderr: ''
+      code: 0
+
+  # ---- the same removals seen from the other side --------------------------------------
+  # `rm` with no `-v` prints nothing, so the only way a text case can show that the name
+  # really went away is to ask for it twice: the second operand answers `ENOENT`, which it
+  # could not if the first had left the file in place.
+  - id: rm-file-twice
+    args: ["f", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'f': No such file or directory
+      code: 1
+  - id: rm-r-twice
+    args: ["-r", "d", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'd': No such file or directory
+      code: 1
+  - id: rm-f-missing-with-real-ones  # -f over names that exist and names that do not
+    args: ["-f", "a", "nope", "b"]
+    files:
+      a: "1"
+      b: "2"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- prompting: card §8's `-i`, `-I` and `-ri` cases ---------------------------------
+  # The questions go to stderr with no newline of their own and the answers come from the
+  # case's `stdin:` — the same pipe the reference reads (GNU's `yesno()`,
+  # `lib/yesno.c:31-63`). Every expectation here is recorded from the reference, so the
+  # text, the order of the questions and the exit code are theirs, not ours.
+  - id: rm-i-yes  # card §8: `-i` answered yes
+    args: ["-i", "f"]
+    files:
+      f: "x"
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove regular file ''f''? '
+      code: 0
+  - id: rm-i-no  # card §8: `-i` answered no: nothing is removed and the status stays 0
+    args: ["-i", "f"]
+    files:
+      f: "x"
+    stdin: "n\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove regular file ''f''? '
+      code: 0
+  - id: rm-I-many  # card §8: `-I` with four operands asks once for the command line
+    args: ["-I", "a", "b", "c", "d"]
+    files:
+      a: "1"
+      b: "2"
+      c: "3"
+      d: "4"
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove 4 arguments? '
+      code: 0
+  - id: rm-ri-descend  # card §8: `-ri` asks to descend, then each entry, then the directory
+    args: ["-ri", "d"]
+    files:
+      d/x: "1"
+      d/e: { dir: true }
+      d: { dir: true }
+    stdin: "y\ny\ny\ny\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: descend into directory ''d''? rm: remove directory ''d/e''? rm: remove regular file ''d/x''? rm: remove directory ''d''? '
+      code: 0
+
+  - id: rm-interactive-never-v  # `--interactive=never` asks nothing, even with -v
+    args: ["--interactive=never", "-v", "f"]
+    files:
+      f: "x"
+    stdin: "y\n"
+    expect:
+      stdout: |
+        removed 'f'
+      stderr: ''
+      code: 0
+  - id: rm-interactive-bare  # a bare `--interactive` is `always` (src/rm.c:264-265)
+    args: ["--interactive", "-v", "f"]
+    files:
+      f: "x"
+    stdin: "y\n"
+    expect:
+      stdout: |
+        removed 'f'
+      stderr: '<prog>: remove regular file ''f''? '
+      code: 0
+  - id: rm-interactive-abbrev  # `--int=once` is glibc's long-option abbreviation
+    args: ["--int=once", "-r", "f"]
+    files:
+      f: "x"
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove 1 argument recursively? '
+      code: 0
+  - id: rm-i-eof  # `-i` with no answer at all: EOF is "no", and not an error
+    args: ["-i", "f"]
+    files:
+      f: "x"
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove regular file ''f''? '
+      code: 0
+  - id: rm-i-then-f  # `-i -f`: the last of the two wins, so nothing is asked
+    args: ["-i", "-f", "f"]
+    files:
+      f: "x"
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-f-then-i  # `-f -i`: and the other way round it asks
+    args: ["-f", "-i", "f"]
+    files:
+      f: "x"
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove regular file ''f''? '
+      code: 0
+  - id: rm-i-tree-no  # `-ri` answered no throughout: the tree stands and the status is 0
+    args: ["-ri", "d"]
+    files:
+      d/x: "1"
+      d/e: { dir: true }
+      d: { dir: true }
+    stdin: "n\nn\nn\nn\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: descend into directory ''d''? '
+      code: 0
+  - id: rm-i-once-recursive  # `-I` with `-r` asks once, whatever the number of operands
+    args: ["-I", "-r", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove 1 argument recursively? '
+      code: 0
+  - id: rm-i-once-three  # `-I` with three operands does not ask at all (src/rm.c:351)
+    args: ["-I", "a", "b", "c"]
+    files:
+      a: "1"
+      b: "2"
+      c: "3"
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-i-symlink  # with `-i` a link is asked about as a link (src/remove.c:316-318)
+    args: ["-i", "l"]
+    files:
+      t: "x"
+      l: { symlink: "t" }
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove symbolic link ''l''? '
+      code: 0
+  - id: rm-i-write-protected  # `remove write-protected regular file …? ` (line 316)
+    args: ["-i", "ro"]
+    files:
+      ro: { content: "r", mode: "0444" }
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove write-protected regular file ''ro''? '
+      code: 0
+  - id: rm-i-empty-file  # `remove regular empty file …? ` (`lib/c-file-type.c:39-40`)
+    args: ["-i", "e"]
+    files:
+      e: ""
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove regular empty file ''e''? '
+      code: 0
+  - id: rm-i-directory-not-recursive  # a directory without `-r`/`-d` is EISDIR, not a question
+    args: ["-i", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'd': Is a directory
+      code: 1
+  - id: rm-id-inaccessible  # `-i -d` on a directory that cannot be read (lines 297-299)
+    args: ["-i", "-d", "nx"]
+    files:
+      nx: { dir: true, mode: "0000" }
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: attempt removal of inaccessible directory ''nx''? '
+      code: 0
+  - id: rm-i-descend-write-protected  # `descend into write-protected directory …? `
+    args: ["-ri", "wod"]
+    files:
+      wod/x: "1"
+      wod: { dir: true, mode: "0555" }
+    stdin: "y\ny\ny\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: descend into write-protected directory 'wod'? rm: remove regular file 'wod/x'? rm: cannot remove 'wod/x': Permission denied
+      code: 1
+
+  # ---- the options of spec card §2, alone and combined ---------------------------------
+  - id: rm-R-uppercase  # `-R` is GNU's other spelling for the same flag
+    args: ["-R", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-recursive-long
+    args: ["--recursive", "--verbose", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'd/x'
+        removed directory 'd'
+      stderr: ''
+      code: 0
+  - id: rm-cluster-rf  # a cluster of two short options
+    args: ["-rf", "nope", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-cluster-fr  # the same options the other way round
+    args: ["-fr", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-v-of-a-file
+    args: ["-v", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: |
+        removed 'f'
+      stderr: ''
+      code: 0
+  - id: rm-v-force-missing
+    args: ["-vf", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-d-v-empty-dir
+    args: ["-d", "-v", "e"]
+    files:
+      e: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed directory 'e'
+      stderr: ''
+      code: 0
+  - id: rm-r-d  # `-r` wins over `-d`'s "empty only" (measured: the tree goes)
+    args: ["-r", "-d", "d"]
+    files:
+      d/e/f: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-one-file-system  # with everything on one device, the walk is unchanged
+    args: ["-r", "--one-file-system", "d"]
+    files:
+      d/e/f: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-preserve-root-default  # `/` is protected with no option at all
+    args: ["-r", "/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on '/'
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: rm-preserve-root-explicit  # `--preserve-root` says the default out loud
+    args: ["--preserve-root", "-r", "/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on '/'
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: rm-preserve-root-all-name  # `--preserve-root=all` on a directory of this device
+    args: ["--preserve-root=all", "-rv", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'd/x'
+        removed directory 'd'
+      stderr: ''
+      code: 0
+  - id: rm-no-preserve-root-file  # the option needs its Admin action; a plain file still
+    args: ["--no-preserve-root", "f"]  # goes, and only it
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- the spelling of an operand (lib/fts.c:469-478, src/remove.c:446) ---------------
+  - id: rm-trailing-slash  # one trailing slash is kept in the messages, and the entries
+    args: ["-rv", "d/"]  # under it are named without a doubled slash
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'd/x'
+        removed directory 'd/'
+      stderr: ''
+      code: 0
+  - id: rm-trailing-slashes-many  # two or more collapse to one (`d//` is `d/`)
+    args: ["-rv", "d//"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'd/x'
+        removed directory 'd/'
+      stderr: ''
+      code: 0
+  - id: rm-dot-in-a-path  # `d/.` is the directory `d`, and its basename is `.`
+    args: ["-r", "d/."]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: refusing to remove '.' or '..' directory: skipping 'd/.'
+      code: 1
+  - id: rm-path-as-given  # `./d` is reported as `./d`, and its entries as `./d/x`
+    args: ["-rv", "./d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed './d/x'
+        removed directory './d'
+      stderr: ''
+      code: 0
+  - id: rm-empty-operand  # `unlink("")` is `ENOENT`, and the empty name is quoted
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove '': No such file or directory
+      code: 1
+  - id: rm-dash-operand  # `-` is a file called `-`, not the stage input
+    args: ["-v", "-"]
+    files:
+      "-": "x"
+    stdin: null
+    expect:
+      stdout: |
+        removed '-'
+      stderr: ''
+      code: 0
+  - id: rm-dash-after-marker  # `--` makes an option-looking name an operand
+    args: ["--", "-f"]
+    files:
+      "-f": "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- what a name is, and how it is quoted --------------------------------------------
+  - id: rm-symlink  # a link is unlinked as itself, never entered, and `removed`
+    args: ["-rv", "l"]  # not `removed directory` (measured)
+    files:
+      t/x: "1"
+      t: { dir: true }
+      l: { symlink: t }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'l'
+      stderr: ''
+      code: 0
+  - id: rm-symlink-trailing-slash  # a trailing slash does follow the link: the contents
+    args: ["-rv", "l/"]  # go, and then the link itself is `ENOTDIR` (measured)
+    files:
+      t/x: "1"
+      t: { dir: true }
+      l: { symlink: t }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'l/x'
+      stderr: |
+        <prog>: cannot remove 'l/': Not a directory
+      code: 1
+  - id: rm-dangling-symlink
+    args: ["-v", "dang"]
+    files:
+      dang: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'dang'
+      stderr: ''
+      code: 0
+  - id: rm-empty-tree  # an empty directory with `-r`: the `removed directory` line
+    args: ["-rv", "e"]
+    files:
+      e: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed directory 'e'
+      stderr: ''
+      code: 0
+  - id: rm-names-with-spaces  # GNU's `quoteaf`: always quoted, and `"` when the name
+    args: ["-v", "a b", "we'ird", "nl\nname"]  # holds a `'`, `$'…'` for a control byte
+    files:
+      "a b": "1"
+      "we'ird": "2"
+      "nl\nname": "3"
+    stdin: null
+    expect:
+      stdout: |
+        removed 'a b'
+        removed "we'ird"
+        removed 'nl'$'\n''name'
+      stderr: ''
+      code: 0
+  - id: rm-name-leading-dash  # a name that starts with `-`, reached through `--`
+    args: ["-v", "--", "-weird"]
+    files:
+      "-weird": "1"
+    stdin: null
+    expect:
+      stdout: |
+        removed '-weird'
+      stderr: ''
+      code: 0
+  - id: rm-unreadable-dir  # a directory that cannot be listed keeps its own errno in the
+    args: ["-r", "nx"]  # message, not `ENOTEMPTY` (src/remove.c:421-429)
+    files:
+      nx/x: "1"
+      nx: { dir: true, mode: "0300" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'nx': Permission denied
+      code: 1
+  - id: rm-unwritable-dir  # a directory that can be listed but not written: the failure
+    args: ["-rv", "ro"]  # is its entry, and the parent is not attempted
+    files:
+      ro/i: { dir: true }
+      ro: { dir: true, mode: "0500" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'ro/i': Permission denied
+      code: 1
+  - id: rm-several-operands  # every operand is dealt with in order, and one failure does
+    args: ["-v", "nope", "f", "d"]  # not stop the others (spec card §7 pitfall 4)
+    files:
+      f: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'f'
+      stderr: |
+        <prog>: cannot remove 'nope': No such file or directory
+        <prog>: cannot remove 'd': Is a directory
+      code: 1

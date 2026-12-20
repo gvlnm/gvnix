@@ -1,0 +1,97 @@
+# GNU differential matrix (G5, spec card §9): every entry runs against each `inputs`
+# corpus item as the FILE operand (`operand: true`) in the GNU reference container and in
+# the gvnix build, and stdout, normalized stderr and the exit code must be identical.
+#
+# The `tree` item is the fixture: files, a symlink to one (`link-to-a`), a dangling link,
+# two levels of directories, a FIFO, a mode-000 file, and names with a space, a newline, a
+# leading dash and bytes that are not UTF-8 — copied with its modes and symlinks for both
+# sides (`xtask corpus`), plus a plain file.
+#
+# Every row takes its output `--relative-to=.`. `realpath` prints an absolute path, and the
+# two sides run in different case directories (`/work/cN` in the container, a host
+# temporary directory), so an absolute row can never compare; taken relative to their own
+# directory the two answers are the same string. The absolute form — the case directory
+# itself, `..` above it, and paths under `/` — is pinned instead by the text suite's
+# `stdout_regex` and absolute-operand cases, recorded from the same GNU.
+#
+# `stdin: false`: `realpath` reads no input port, so a corpus item on stdin cannot change
+# what it does. The flag matrix is: every in-scope option alone (§2 of the spec card), the
+# mutually exclusive pairs in both orders (`-e`/`-m`, `-s`/`-L`/`-P`), combinations with
+# `-q`, `-z`, `--relative-to` and `--relative-base` (including the case where
+# `--relative-to` is not under `--relative-base` and stops applying), long abbreviations,
+# clusters, and the `--` end of options.
+applet: realpath
+operand: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  - ["-e", "input"]
+  - ["-m", "input"]
+  - ["-s", "input"]
+  - ["--strip", "input"]
+  - ["--no-symlinks", "input"]
+  - ["-L", "input"]
+  - ["-P", "input"]
+  - ["-q", "input"]
+  - ["-z", "input"]
+  - ["--relative-to=.", "input"]
+  - ["--relative-to=.", "input/link-to-a"]
+  - ["-e", "--relative-to=.", "input/link-to-a"]
+  - ["-m", "--relative-to=.", "input/link-to-a"]
+  - ["-s", "--relative-to=.", "input/link-to-a"]
+  - ["-L", "--relative-to=.", "input/link-to-a"]
+  - ["-P", "--relative-to=.", "input/link-to-a"]
+  - ["--relative-to=.", "input/dangling-link"]
+  - ["-e", "--relative-to=.", "input/dangling-link"]
+  - ["-m", "--relative-to=.", "input/dangling-link"]
+  - ["-s", "--relative-to=.", "input/dangling-link"]
+  - ["-e", "--relative-to=.", "input/nope"]
+  - ["-m", "--relative-to=.", "input/nope/deeper/x"]
+  - ["--relative-to=.", "input/nope/deeper/x"]
+  - ["-e", "-m", "--relative-to=.", "input/nope/x"]
+  - ["-m", "-e", "--relative-to=.", "input/nope/x"]
+  - ["-em", "--relative-to=.", "input/nope/x"]
+  - ["-me", "--relative-to=.", "input/nope/x"]
+  - ["-e", "-s", "--relative-to=.", "input/link-to-a/x"]
+  - ["-e", "-L", "--relative-to=.", "input/sub"]
+  - ["-m", "-L", "--relative-to=.", "input/link-to-a/x/y"]
+  - ["-L", "-P", "--relative-to=.", "input/sub"]
+  - ["-L", "-s", "--relative-to=.", "input/sub"]
+  - ["-s", "-L", "--relative-to=.", "input/sub"]
+  - ["-P", "-s", "--relative-to=.", "input/link-to-a"]
+  - ["-s", "-P", "--relative-to=.", "input/link-to-a"]
+  - ["-z", "-s", "--relative-to=.", "input/link-to-a", "input"]
+  - ["-z", "-e", "--relative-to=.", "input/link-to-a", "input/nope", "input"]
+  - ["-q", "-e", "--relative-to=.", "input/nope", "input"]
+  - ["-q", "--relative-to=.", "input/nope", "input"]
+  - ["--relative-to=.", "input/link-to-a/"]
+  - ["--relative-to=.", "input/link-to-a/.."]
+  - ["-L", "--relative-to=.", "input/link-to-a/.."]
+  - ["-s", "--relative-to=.", "input/link-to-a/.."]
+  - ["--relative-to=.", "input/unreadable"]
+  - ["-e", "--relative-to=.", "input/unreadable"]
+  - ["--relative-to=.", "input/unreadable/x"]
+  - ["--relative-to=.", "input/fifo"]
+  - ["-e", "--relative-to=.", "input/fifo"]
+  - ["--relative-to=.", "input/with space.txt"]
+  - ["-e", "--relative-to=.", "input/-leading-dash"]
+  - ["-e", "--relative-to=.", "input/new\\nline"]
+  - ["-e", "--relative-to=.", "input/bad-\\xff-name"]
+  - ["--relative-to=.", "input/./sub/../sub/deeper"]
+  - ["--relative-to=.", "input//sub///deeper//"]
+  - ["--relative-to=.", ".", "input"]
+  - ["--relative-to=.", "--", "-z"]
+  - ["--relative-ba", "--relative-to=.", "input/sub", "input/sub/deeper"]
+  - ["--relative-to=input/sub", "input/sub/deeper"]
+  - ["--relative-to=input/sub", "input"]
+  - ["--relative-base=input", "--relative-to=input/sub", "input/sub/deeper"]
+  - ["--relative-base=input/sub", "--relative-to=input", "input/sub/deeper"]
+  - ["--relative-base=input/sub", "--relative-to=input", "input"]
+  - ["-z", "--relative-to=input/sub", "input/sub/deeper", "input"]
+  - ["--canonicalize-e", "input/nope"]
+  - ["--canonicalize-m", "input/nope/x"]
+  - ["--quiet", "-e", "input/nope"]
+  - ["--zero", "input"]
+  - ["--no", "input/link-to-a"]
+  - ["--l", "input/sub"]
+  - ["--p", "input/link-to-a"]

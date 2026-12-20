@@ -1,0 +1,153 @@
+# Golden cases, suite `errors` (06 §4). The parse errors need no network: their
+# expectations are recorded from iproute2 (`cargo xtask golden ip --suite errors
+# --record-from-gnu <id>`). The gvnix-only refusals are skip_gnu, reviewed by Claude.
+applet: ip
+suite: errors
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+cases:
+  - id: ip-err-usage  # no object: ip's usage on stderr, exit 255
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }
+               ip [ -force ] -batch filename
+        where  OBJECT := { address | addrlabel | amt | fou | help | ila | ioam | l2tp |
+                           link | macsec | maddress | monitor | mptcp | mroute | mrule |
+                           neighbor | neighbour | netconf | netns | nexthop | ntable |
+                           ntbl | route | rule | sr | tap | tcpmetrics |
+                           token | tunnel | tuntap | vrf | xfrm }
+               OPTIONS := { -V[ersion] | -s[tatistics] | -d[etails] | -r[esolve] |
+                            -h[uman-readable] | -iec | -j[son] | -p[retty] |
+                            -f[amily] { inet | inet6 | mpls | bridge | link } |
+                            -4 | -6 | -M | -B | -0 |
+                            -l[oops] { maximum-addr-flush-attempts } | -br[ief] |
+                            -o[neline] | -t[imestamp] | -ts[hort] | -b[atch] [filename] |
+                            -rc[vbuf] [size] | -n[etns] name | -N[umeric] | -a[ll] |
+                            -c[olor]}
+      code: 255
+  - id: ip-help  # `ip help`: the same usage, exit 255
+    args: ["help"]
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }
+               ip [ -force ] -batch filename
+        where  OBJECT := { address | addrlabel | amt | fou | help | ila | ioam | l2tp |
+                           link | macsec | maddress | monitor | mptcp | mroute | mrule |
+                           neighbor | neighbour | netconf | netns | nexthop | ntable |
+                           ntbl | route | rule | sr | tap | tcpmetrics |
+                           token | tunnel | tuntap | vrf | xfrm }
+               OPTIONS := { -V[ersion] | -s[tatistics] | -d[etails] | -r[esolve] |
+                            -h[uman-readable] | -iec | -j[son] | -p[retty] |
+                            -f[amily] { inet | inet6 | mpls | bridge | link } |
+                            -4 | -6 | -M | -B | -0 |
+                            -l[oops] { maximum-addr-flush-attempts } | -br[ief] |
+                            -o[neline] | -t[imestamp] | -ts[hort] | -b[atch] [filename] |
+                            -rc[vbuf] [size] | -n[etns] name | -N[umeric] | -a[ll] |
+                            -c[olor]}
+      code: 255
+  - id: ip-link-help  # an object's help: its own usage, exit 255
+    args: ["link", "help"]
+    expect:
+      stdout: ''
+      stderr: "Usage: ip link add [link DEV | parentdev NAME] [ name ] NAME\n\t\t    [ txqueuelen PACKETS ]\n\t\t    [ address LLADDR ]\n\t\t    [ broadcast LLADDR ]\n\t\t    [ mtu MTU ] [index IDX ]\n\t\t    [ numtxqueues QUEUE_COUNT ]\n\t\t    [ numrxqueues QUEUE_COUNT ]\n\t\t    [ netns { PID | NAME } ]\n\t\t    type TYPE [ ARGS ]\n\n\tip link delete { DEVICE | dev DEVICE | group DEVGROUP } type TYPE [ ARGS ]\n\n\tip link set { DEVICE | dev DEVICE | group DEVGROUP }\n\t\t\t[ { up | down } ]\n\t\t\t[ type TYPE ARGS ]\n\t\t[ arp { on | off } ]\n\t\t[ dynamic { on | off } ]\n\t\t[ multicast { on | off } ]\n\t\t[ allmulticast { on | off } ]\n\t\t[ promisc { on | off } ]\n\t\t[ trailers { on | off } ]\n\t\t[ carrier { on | off } ]\n\t\t[ txqueuelen PACKETS ]\n\t\t[ name NEWNAME ]\n\t\t[ address LLADDR ]\n\t\t[ broadcast LLADDR ]\n\t\t[ mtu MTU ]\n\t\t[ netns { PID | NAME } ]\n\t\t[ link-netns NAME | link-netnsid ID ]\n\t\t[ alias NAME ]\n\t\t[ vf NUM [ mac LLADDR ]\n\t\t\t [ vlan VLANID [ qos VLAN-QOS ] [ proto VLAN-PROTO ] ]\n\t\t\t [ rate TXRATE ]\n\t\t\t [ max_tx_rate TXRATE ]\n\t\t\t [ min_tx_rate TXRATE ]\n\t\t\t [ spoofchk { on | off} ]\n\t\t\t [ query_rss { on | off} ]\n\t\t\t [ state { auto | enable | disable} ]\n\t\t\t [ trust { on | off} ]\n\t\t\t [ node_guid EUI64 ]\n\t\t\t [ port_guid EUI64 ] ]\n\t\t[ { xdp | xdpgeneric | xdpdrv | xdpoffload } { off |\n\t\t\t  object FILE [ { section | program } NAME ] [ verbose ] |\n\t\t\t  pinned FILE } ]\n\t\t[ master DEVICE ][ vrf NAME ]\n\t\t[ nomaster ]\n\t\t[ addrgenmode { eui64 | none | stable_secret | random } ]\n\t\t[ protodown { on | off } ]\n\t\t[ protodown_reason PREASON { on | off } ]\n\t\t[ gso_max_size BYTES ] | [ gso_max_segs PACKETS ]\n\t\t[ gro_max_size BYTES ]\n\n\tip link show [ DEVICE | group GROUP ] [up] [master DEV] [vrf NAME] [type TYPE]\n\t\t[nomaster]\n\n\tip link xstats type TYPE [ ARGS ]\n\n\tip link afstats [ dev DEVICE ]\n\tip link property add dev DEVICE [ altname NAME .. ]\n\tip link property del dev DEVICE [ altname NAME .. ]\n\n\tip link help [ TYPE ]\n\nTYPE := { amt | bareudp | bond | bond_slave | bridge | bridge_slave |\n          dsa | dummy | erspan | geneve | gre | gretap | gtp | ifb |\n          ip6erspan | ip6gre | ip6gretap | ip6tnl |\n          ipip | ipoib | ipvlan | ipvtap |\n          macsec | macvlan | macvtap |\n          netdevsim | nlmon | rmnet | sit | team | team_slave |\n          vcan | veth | vlan | vrf | vti | vxcan | vxlan | wwan |\n          xfrm | virt_wifi }\n"
+      code: 255
+  - id: ip-unknown-object  # exit 1, no program name
+    args: ["foo"]
+    expect:
+      stdout: ''
+      stderr: |
+        Object "foo" is unknown, try "ip help".
+      code: 1
+  - id: ip-unknown-command  # exit 255
+    args: ["link", "bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        Command "bogus" is unknown, try "ip link help".
+      code: 255
+  - id: ip-unknown-option  # exit 255
+    args: ["-Z", "link"]
+    expect:
+      stdout: ''
+      stderr: |
+        Option "-Z" is unknown, try "ip -help".
+      code: 255
+  - id: ip-bad-family  # invarg, exit 255
+    args: ["-f", "xyz", "a"]
+    expect:
+      stdout: ''
+      stderr: |
+        Error: argument "xyz" is wrong: invalid protocol family
+      code: 255
+  - id: ip-incomplete  # NEXT_ARG at the end, exit 255
+    args: ["route", "show", "table"]
+    expect:
+      stdout: ''
+      stderr: |
+        Command line is not complete. Try option "help"
+      code: 255
+  - id: ip-unknown-device  # no such link: exit 1
+    args: ["link", "show", "nosuch"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        Device "nosuch" does not exist.
+      code: 1
+  - id: ip-unknown-device-route  # route's message differs: Cannot find device
+    args: ["route", "show", "dev", "nosuch"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        Cannot find device "nosuch"
+      code: 1
+  - id: ip-bad-table  # invarg with its blank line, exit 255
+    args: ["route", "show", "table", "nosuch"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |+
+        Error: argument "nosuch" is wrong: table id value is invalid
+      
+      code: 255
+  - id: ip-mutating  # read-only in the pilot (card §3): gvnix's refusal
+    args: ["link", "add", "x", "type", "dummy"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option 'link add' is not supported by gvnix yet\nTry 'ip --help' for more information.\n"
+      code: 1
+  - id: ip-unsupported-object  # an object outside the pilot
+    args: ["rule"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option 'ip rule' is not supported by gvnix yet\nTry 'ip --help' for more information.\n"
+      code: 1
+  - id: ip-auth-denied
+    args: ["link"]
+    files: *files
+    env: { GVNIX_TEST_NETLINK: net.txt, GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: ip-actions-1  # actions table row 1: always ip.read, class Read, no resources
+    actions: ["link"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "ip.read", class: "Read", resources: [] }
+  - id: ip-actions-route  # every object reads the same way
+    actions: ["-j", "route", "show", "table", "all"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "ip.read", class: "Read", resources: [] }

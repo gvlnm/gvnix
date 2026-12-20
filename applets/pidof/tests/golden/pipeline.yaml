@@ -1,0 +1,103 @@
+# Golden cases, suite `pipeline` (06 §4). pidof reads the fixture tree
+# (tests/fixtures/proc); a live run would differ from killall5's in pids, so these are written
+# by hand (skip_gnu) and reviewed by Claude — the live comparison is tests/procdiff.yaml.
+#
+# What the suite shows for this applet: pidof's rows come from the process table and it reads no
+# input of its own, so a pipe into it is drained and dropped (the middle-stage and
+# bounded-memory cases), while its own output is one line of pids that a downstream stage can
+# close early (the early-close case) or leave unsent (pipefail, cancel).
+applet: pidof
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pidof-middle-stage  # the file on its stdin is never read: the search is over the
+    # process table, and its one line of pids passes through `cat` unchanged
+    pipeline: 'cat a.txt | pidof sleep | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "142 80\n"
+      stderr: ''
+      code: 0
+  - id: pidof-middle-stage-none  # an operand that answers nothing in the middle of a pipeline:
+    # no output at all, and the stage's status is what pipefail would pick up below
+    pipeline: 'cat a.txt | pidof nosuchprogram | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: pidof-early-close  # the downstream `head` takes one line and closes: pidof's whole
+    # answer is that one line, so there is nothing left to write and no signal to trip over
+    pipeline: 'pidof sleep worker | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "142 80 143 90\n"
+      code: 0
+  - id: pidof-sql-stage  # a query inside the applet stage, its surviving rows piped on as the
+    # same one text line (§4.2: pidof lowers to nothing, the filter runs in the core)
+    pipeline: 'pidof sleep worker --sql "WHERE pid > 100" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "142 143\n"
+      code: 0
+  - id: pidof-bounded-mem  # 1 GiB offered to a stage that reads none of it: the rows are the
+    # process table's, so the buffer stays flat (05 §G7's RSS growth bound)
+    pipeline: 'cat {corpus:1g-lines} | pidof sleep | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "142 80\n"
+  - id: pidof-pipefail  # no match (killall5's status 1) behind a successful last stage
+    pipeline: 'pidof nosuchprogram | cat'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", TZ: UTC, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1
+  - id: pidof-no-pipefail  # without pipefail the last stage's status wins, as in a shell
+    pipeline: 'pidof nosuchprogram | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0
+  - id: pidof-cancel  # SIGINT while the pipeline is still alive, with pidof's own rows already
+    # written and the stage behind it sleeping: the run stops within the bound and reports 130
+    pipeline: 'pidof sleep | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: pidof-panic-isolation  # a panic in the native stage (GVNIX_TEST_PANIC): the core reports
+    # it once, the other stages stop, and nothing is written after the panic
+    pipeline: 'pidof sleep | cat | head -n 1'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PANIC: pidof }
+    skip_gnu: true
+    expect: { stdout: '', code: 70, max_ms: 5000 }

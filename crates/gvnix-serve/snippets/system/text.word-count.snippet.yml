@@ -1,0 +1,22 @@
+version: 1
+id: text.word-count
+title: How often a word appears
+category: text
+help: For each file under a folder, how many lines contain the word, most first.
+command: grep -rIic --sql 'WHERE count > 0 ORDER BY count DESC LIMIT {limit}' --select file,count -- {pattern} {path}
+params:
+  - name: pattern
+    label: Word
+    type: pattern
+    default: TODO
+    required: true
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

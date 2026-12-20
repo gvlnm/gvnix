@@ -1,0 +1,38 @@
+#!/bin/sh
+# gref: run the pinned GNU date in the reference container with the pinned clock.
+# Usage: gref [ENV=VAL ...] -- date ARGS...
+# The image tag is xtask's own (xtask/src/exec.rs:320 `image_tag`), so this runs exactly the
+# reference `cargo xtask gnu-run`/the golden suites run: same image, same LC_ALL=C.UTF-8, same
+# faketime pin (2026-01-01 00:00:00 +0000). Review round 1, point 1.
+tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^gvnix-gnu-ref:' | grep -v probe | head -1)
+envs=""
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+  envs="$envs -e $1"
+  shift
+done
+shift
+d=$(mktemp -d /tmp/gref.XXXXXX)
+# The review's point 1: an interrupted run used to leave its directory behind (one held a 2 GiB
+# `out`). The EXIT trap removes it whatever happens; the INT/TERM/HUP trap makes an interrupt
+# exit 130, the shell's own answer to Ctrl-C.
+trap 'rm -rf "$d"' EXIT
+trap 'exit 130' INT TERM HUP
+: > "$d/args"
+for a in "$@"; do printf '%s\n' "$a" >> "$d/args"; done
+# The arguments go through a file, so no quoting of the caller's bytes is invented here.
+cat > "$d/run.sh" <<'EOF'
+export LC_ALL=C.UTF-8 LANG=C.UTF-8 FAKETIME_DONT_FAKE_MONOTONIC=1
+FT_LIB=$(ls /usr/lib/*/faketime/libfaketime.so.1 2>/dev/null | head -n1)
+export LD_PRELOAD="$FT_LIB" FAKETIME="2026-01-01 00:00:00 +0000"
+# Cap what one run may write: 10 MiB per output file. `ulimit -f` (512-byte blocks) bounds it
+# in the container, where the bytes are produced — `head -c` on the copy back would not: the
+# file on disk would still be gigabytes, which is what was left behind once. A run that hits
+# the cap is killed by SIGXFSZ, so a case whose output is legitimately huge (an oversized
+# strftime field width) must be measured by discarding stdout, not through this script.
+ulimit -f 20480
+xargs -d '\n' sh -c '"$0" "$@" > /work/out 2> /work/err; echo "[exit $?]"' < /work/args
+EOF
+chmod 666 "$d/args"; touch "$d/out" "$d/err"; chmod 666 "$d/out" "$d/err"; chmod 777 "$d"
+docker run --rm --network none --hostname gvnix-ref --user "$(id -u):$(id -g)" $envs \
+  -v "$d:/work" "$tag" sh /work/run.sh
+printf -- '--- stdout\n'; cat "$d/out"; printf -- '--- stderr\n'; cat "$d/err"

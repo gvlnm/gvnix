@@ -1,0 +1,164 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden base64 --record-from-gnu <id>`), except the gvnix-only auth and
+# actions cases (`skip_gnu: true`, reviewed by Claude).
+applet: base64
+suite: errors
+cases:
+  - id: base64-err-missing-file
+    args: ["nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: base64-err-permission
+    args: ["locked"]
+    files:
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: base64-err-usage
+    args: ["-x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'base64 --help' for more information.
+      code: 1
+  - id: base64-err-usage-long
+    args: ["--foo=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--foo=1'
+        Try 'base64 --help' for more information.
+      code: 1
+  - id: base64-err-hyphen-letters  # GNU has no -h and no -V
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'base64 --help' for more information.
+      code: 1
+  - id: base64-err-no-argument  # `-w` with nothing after it
+    args: ["-w"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'w'
+        Try 'base64 --help' for more information.
+      code: 1
+  - id: base64-err-extra-operand  # one operand only
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b.txt’
+        Try 'base64 --help' for more information.
+      code: 1
+  - id: base64-err-extra-operand-dash  # the second operand is named whatever it is
+    args: ["a.txt", "-"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'base64 --help' for more information.
+      code: 1
+  - id: base64-err-quoted-name  # GNU quotes the operand name the way quotearg does
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a b': No such file or directory
+      code: 1
+  - id: base64-err-quoted-name-quote
+    args: ["it's"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: "it's": No such file or directory
+      code: 1
+  - id: base64-err-is-a-directory  # a read error, reported without the path
+    args: ["d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read error: Is a directory
+      code: 1
+  - id: base64-err-invalid-input  # the decodable prefix, then the report
+    args: ["-d"]
+    stdin: "aGVsbG8!"
+    expect:
+      stdout: hello
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-err-wrap-size  # not a usage error: GNU adds no `Try` line here
+    args: ["-w", "x"]
+    stdin: "abc"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid wrap size: ‘x’
+      code: 1
+  - id: base64-err-wrap-size-empty
+    args: ["--wrap="]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid wrap size: ‘’
+      code: 1
+  - id: base64-err-wrap-size-negative
+    args: ["-w", "-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid wrap size: ‘-1’
+      code: 1
+  - id: base64-err-wrap-before-help  # the option that comes first is the one answered
+    args: ["-w", "x", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid wrap size: ‘x’
+      code: 1
+  - id: base64-err-wrap-and-extra-operand  # the option loop runs before the operand check
+    args: ["-w", "x", "a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid wrap size: ‘x’
+      code: 1
+  - id: base64-auth-denied
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: base64-actions-1  # actions table row 1: always base64.read, Path(operand)
+    actions: ["-d", "a b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "base64.read", class: "Read", resources: [ { path: "a b" } ] }
+  - id: base64-actions-dash  # `-` is the stage input, not a path
+    actions: ["-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "base64.read", class: "Read", resources: [] }
+  - id: base64-actions-stdin-only
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "base64.read", class: "Read", resources: [] }

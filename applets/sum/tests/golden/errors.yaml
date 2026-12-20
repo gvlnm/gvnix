@@ -1,0 +1,83 @@
+# Golden cases, suite `errors` (06 §4). Every `expect:` with a body was recorded from GNU
+# coreutils 9.4 with `cargo xtask golden sum --record-from-gnu <id>`, one invocation per
+# case, except the gvnix-only ones (`actions:`, `GVNIX_TEST_POLICY`), whose expectations are
+# hand-written for Claude to review. `literal: true` marks the recorded cases whose stdout
+# holds a checksum (docs/12 §2).
+#
+# `sum` has two shapes of failure:
+#
+# - an option problem: glibc's own wording for an unknown option, and the `Try 'sum --help'`
+#   line that follows it, with status 1. There are no other option checks: `-r`/`-s` take no
+#   argument and there is no `-c`/`--check` (spec card §7 pitfall 6).
+# - a per-file problem, which does not stop the run: a name that will not open, a directory.
+#   Those print `sum: <name>: <strerror>` on stderr (the name unquoted), set the status to 1,
+#   and carry on (spec card §7 pitfalls 4 and 5).
+applet: sum
+suite: errors
+cases:
+  # ---- the option check ----
+  - id: sum-bad-option  # glibc's wording for an option that does not exist
+    args: ["-x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'sum --help' for more information.
+      code: 1
+      literal: true
+
+  # ---- the per-file failures, which do not stop the run ----
+  - id: sum-missing  # spec card §7 pitfall 4: a name that is not there
+    args: ["a.txt", "nonexist", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        16556     1 a.txt
+        00088     1 b.txt
+      stderr: |
+        <prog>: nonexist: No such file or directory
+      code: 1
+      literal: true
+  - id: sum-dir  # spec card §7 pitfall 5: a directory opens and fails on the first read
+    args: ["d", "a.txt"]
+    files: { a.txt: "abc", d: { dir: true } }
+    expect:
+      stdout: |
+        16556     1 a.txt
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+      literal: true
+
+  # ---- gvnix-only: the actions table (G8.4) ----
+  - id: sum-actions-default  # spec card §5 row 1: `sum.read`, Read, one path per operand
+    actions: ["a.txt", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sum.read", class: "Read", resources: [ { path: "a.txt" }, { path: "b c" } ] }
+  - id: sum-actions-stdin  # `-` is the stage input, not a path (04 §5); no operand reads stdin
+    actions: ["-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sum.read", class: "Read", resources: [] }
+  - id: sum-actions-sysv  # `-s` chooses an algorithm, not an action: the paths are the same
+    actions: ["-s", "a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sum.read", class: "Read", resources: [ { path: "a.txt" } ] }
+  - id: sum-actions-help  # `--help` reads nothing
+    actions: ["--help"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sum.read", class: "Read", resources: [] }
+  - id: sum-auth-denied  # the one action of a run the policy denies (G8.6)
+    args: ["a.txt"]
+    files: { a.txt: "abc" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

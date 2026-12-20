@@ -1,0 +1,118 @@
+# Golden cases, suite `edge` (06 §4): regressions for the rules spec card §7 states, over the
+# fixture tree (tests/fixtures/proc). The rules these pin:
+#
+# - `-y` skips the first report and runs the loop once more (vmstat.c:448 `num_updates++`),
+#   but the baseline snapshot is still taken before the loop (vmstat.c:387-388), so the
+#   single report is a real delta over the delay — on a static fixture, zeros (review
+#   round 1 #3);
+# - `-n` prints the header once for a multi-report run (vmstat.c's `moreheaders`);
+# - `-p` loses a leading `/dev/` (vmstat.c:775-780) and accepts the `--partition=` form;
+# - `-S` accepts `b B m M` as well as `k K` (vmstat.c:752-771), and `-S` is validated where
+#   it is read, so `-f` — which prints and exits inside the option loop — short-circuits a
+#   bad unit that follows it (measured: `vmstat -f -S x` prints forks, exit 0; the order
+#   `-S x -f` fails, and that side is procdiff's `unit-before-forks`);
+# - `-w -t` combine: the wide columns and the timestamp column together.
+#
+# Every case here is skip_gnu: the values come from the fixture tree and are derived in
+# tests/golden/text.yaml's header comment; the live comparison of the same command lines is
+# tests/procdiff.yaml (which carries only the code-fixed ones).
+applet: vmstat
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+  GVNIX_TEST_NOW: "2026-01-01T00:00:00Z"
+x-env-sleep: &env-sleep
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+  GVNIX_TEST_NOW: "2026-01-01T00:00:00Z"
+  GVNIX_TEST_MAX_SLEEP: "0"
+cases:
+  - id: vmstat-edge-no-first  # `-y`: the since-boot report is skipped and the loop runs
+    # once more over the baseline snapshot procps records before the loop (review round
+    # 1 #3, measured), so on the static fixture the rates are zero and id = 100.
+    # Recorded from procps on the same tree (run.sh -y)
+    args: ["-y"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000  20000 350000    0    0     0     0    0    0  0  0 100  0  0  0\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-edge-one-header  # `-n`: two reports, one header (moreheaders is false from
+    # the start; the second report's rates are zero, id = 100 and gu = 0 as in
+    # vmstat-delta)
+    args: ["-n", "1", "2"]
+    files: *files
+    env: *env-sleep
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000  20000 350000   12   16   100   200   10    5 10  4 79  4  1  2\n 1  1  50000 100000  20000 350000    0    0     0     0    0    0  0  0 100  0  0  0\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-edge-dev-prefix  # `-p /dev/zdk0p1`: the prefix is stripped before the lookup
+    # (vmstat.c:775-780), so the fixture's zdk0p1 is found
+    args: ["-p", "/dev/zdk0p1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "zdk0p1          reads      read sectors      writes  requested writes\n                   10               400          20              2000\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-edge-partition-inline  # the same device written `--partition=zdk0p1`
+    args: ["--partition=zdk0p1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "zdk0p1          reads      read sectors      writes  requested writes\n                   10               400          20              2000\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-edge-unit-bytes  # `-S b`: dataUnit 1, so every memory value is KiB * 1024
+    # (50000 -> 51200000, 100000 -> 102400000, 20000 -> 20480000, 350000 -> 358400000);
+    # si/so are KiB per second * 1024 as well (12 -> 12288, 16 -> 16384); bi/bo are block
+    # counts and never convert
+    args: ["-S", "b"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1 51200000 102400000 20480000 358400000 12288 16384   100   200   10    5 10  4 79  4  1  2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-edge-unit-megabytes  # `-Sm`: dataUnit 1000000 (lowercase m is 10^6, `M`
+    # 2^20 — vmstat.c's UNIT_m/UNIT_M), so 50000 KiB -> 50000/1000000*1024 = 51, and the
+    # KiB-per-second si/so fall below one and print 0
+    args: ["-Sm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1     51    102     20    358    0    0   100   200   10    5 10  4 79  4  1  2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-edge-forks-bad-unit  # `-f -S x`: `-f` prints and exits inside the option
+    # loop (vmstat.c:731), so the bad unit that follows it is never read (measured on the
+    # reference: exit 0, the forks count)
+    args: ["-f", "-S", "x"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "        98765 forks\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-edge-wide-timestamp  # `-w -t`: the wide columns and the timestamp column
+    # together; the UTC label right-aligns under the wide header
+    args: ["-w", "-t"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "--procs-- -----------------------memory---------------------- ---swap-- -----io---- -system-- ----------cpu---------- -----timestamp-----\n   r    b         swpd         free         buff        cache   si   so    bi    bo   in   cs  us  sy  id  wa  st  gu                 UTC\n   1    1        50000       100000        20000       350000   12   16   100   200   10    5  10   4  79   4   1   2 2026-01-01 00:00:00\n"
+      stderr: ''
+      code: 0

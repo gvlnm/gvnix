@@ -1,0 +1,103 @@
+# pgrep's namespace differential (docs/03 C55.5), the file the spec card §9 asks for. The
+# core's draft tests/procdiff/pgrep.yaml is superseded by it — all thirteen of the draft's
+# cases are here, and this file has 62 — and the draft itself is outside applets/pgrep/, so
+# its removal is Claude's, not this branch's (review 0.1.1, finding 5). xtask only reads the
+# draft when an applet has no file of its own, so it is dead weight, not a second matrix.
+# Each case runs procps-ng 4.0.4 and gvnix on the same processes
+# in the reference container, so this is the GNU comparison of a process applet: procps
+# cannot read a fixture tree, and the golden suites above are hand-written (06 §4).
+#
+# Only options the pilot carries are here. The out-of-scope ones of spec card §3 (`-w`,
+# `-A`, `-O`, `-r`, `-F`, `-L`, `--cgroup`, `--ns`, `--nslist`, `-H`, `-q`) answer
+# "not supported by gvnix yet" and are the errors golden's, not a differential.
+cases:
+  # the pattern and the match flags
+  - { id: name, args: ["sleep"] }
+  - { id: full, args: ["-f", "sleep 1000"] }
+  - { id: exact, args: ["-x", "sleep"] }
+  - { id: ignore-case, args: ["-i", "SLEEP"] }
+  - { id: empty-pattern, args: [""] }
+  - { id: long-name, args: ["averyverylongname"] }
+  - { id: anchored, args: ["^sleep$"] }
+  - { id: bracket, args: ["[s]leep"] }
+  - { id: none, args: ["nosuchprocess"] }
+  # what is listed
+  - { id: list-name, args: ["-l", "sl"] }
+  - { id: list-full, args: ["-a", "worker"] }
+  # `-l` with `-a`, both orders: procps keeps the flags in two variables but picks the
+  # printed string with `if (opt_longlong)` alone (pgrep.c:745-749), so the command line
+  # wins in either order. `worker-one`'s name and command line differ, so a name printed
+  # here would be visible (review 0.1.1, finding 2).
+  - { id: list-name-full, args: ["-l", "-a", "worker"] }
+  - { id: list-full-name, args: ["-a", "-l", "worker"] }
+  - { id: list-name-full-sleep, args: ["-l", "-a", "sleep"] }
+  - { id: list-full-name-sleep, args: ["-a", "-l", "sleep"] }
+  # the same precedence under a narrowing flag, both orders: `-n` keeps one process and `-v`
+  # keeps the complement, so neither can hide which string select_procs chose
+  - { id: list-full-name-newest, args: ["-a", "-l", "-n", "sleep"] }
+  - { id: list-name-full-inverse, args: ["-l", "-a", "-v", "worker"] }
+  - { id: count, args: ["-c", "sleep"] }
+  - { id: count-none, args: ["-c", "nosuchprocess"] }
+  - { id: delim, args: ["-d,", "sleep"] }
+  - { id: delim-dash, args: ["-d", "-", "sleep"] }
+  # one process
+  - { id: newest, args: ["-n", "sleep"] }
+  - { id: oldest, args: ["-o", "sleep"] }
+  # the selection options
+  - { id: parent, args: ["-P", "1"] }
+  - { id: parent-list, args: ["-P", "1,2"] }
+  - { id: session, args: ["-s", "1"] }
+  - { id: pgroup, args: ["-g", "1"] }
+  - { id: user-root, args: ["-u", "root"] }
+  - { id: uid-number, args: ["-U", "0"] }
+  - { id: group-root, args: ["-G", "root"] }
+  - { id: terminal, args: ["-t", "?"] }
+  - { id: inverse, args: ["-v", "sleep"] }
+  - { id: combined, args: ["-P", "1", "-x", "sleep"] }
+  # pgrep never lists itself: the case is the pattern that names pgrep, run as pgrep
+  - { id: self, args: ["pgrep"] }
+  # errors and the display options
+  - { id: err-option, args: ["-Q"] }
+  - { id: err-long-option, args: ["--bogus"] }
+  - { id: err-no-criteria, args: ["-c"] }
+  - { id: err-parent-x, args: ["-P", "x", "sh"] }
+  - { id: err-group-x, args: ["-g", "x", "sh"] }
+  - { id: err-session-x, args: ["-s", "x", "sh"] }
+  - { id: err-user, args: ["-u", "nosuchuser", "sh"] }
+  # `--signal`'s value is checked in the option loop with a plain `fprintf`, so the line
+  # carries no `pgrep: ` and `usage ('?')` follows it (pgrep.c:918-927; review 0.1.1, f4)
+  - { id: err-signal, args: ["--signal", "BOGUS", "sh"] }
+  # `["["]` is not here: glibc's regcomp answers REG_BADPAT ("Invalid regular
+  # expression") for a `[` with nothing after it, where our engine classifies the same
+  # pattern as an unterminated bracket and the API prints glibc's text for that code
+  # ("Unmatched [, [^, [:, [., or [="). CONTRACT_REQUEST.md §1 has both outputs.
+  - { id: err-regex, args: ["("] }
+  - { id: err-regex-class, args: ["[z-a]"] }
+  - { id: err-regex-brace, args: ["a{2,1}"] }
+  - { id: err-two-patterns, args: ["a", "b"] }
+  - { id: err-newest-inverse, args: ["-n", "-v", "sleep"] }
+  - { id: usage, args: ["--help"] }
+  - { id: version, args: ["-V"], version: true }  # the core's text (08 §2)
+  # how the delimiter and the list flags combine
+  - { id: delim-list-name, args: ["-l", "-d,", "sleep"] }
+  - { id: delim-empty, args: ["-d", "", "sleep"] }
+  - { id: delim-list-full, args: ["-a", "-d,", "worker"] }
+  # glibc: an unambiguous long abbreviation, and an option given twice (the loop assigns its
+  # variable again, so the last value wins)
+  - { id: delim-twice, args: ["sleep", "-d_", "-d:"] }
+  - { id: long-abbrev, args: ["--delim", ",", "sleep"] }
+  - { id: count-inverse, args: ["-c", "-v", "sleep"] }
+  - { id: count-delim, args: ["-c", "-d,", "sleep"] }
+  - { id: long-comm, args: ["a-very-long-program-name"] }
+  - { id: long-comm-full, args: ["-f", "a-very-long-program-name"] }
+  # the long-name warning follows procps' `is_long_match` (pgrep.c:647-659), which reads the
+  # pattern text and keeps quiet when it holds `[` or starts with a caret; uutils' rule (its
+  # `settings.regex`, after `-x`'s wrapping) would warn on both of these
+  - { id: long-bracket-pattern, args: ["[ABCDEFGHIJKLMNOP]"] }
+  - { id: long-caret-pattern, args: ["^123456789012345"] }
+  # the option loop's shape: operands between options, clusters, values that look like
+  # options, and `--`
+  - { id: between, args: ["-c", "sleep", "-x"] }
+  - { id: cluster, args: ["-vc", "sleep"] }
+  - { id: dash-dash, args: ["--", "sleep"] }
+  - { id: twice-i, args: ["-i", "-i", "sleep"] }

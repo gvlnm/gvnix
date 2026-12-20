@@ -1,0 +1,38 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector —
+# the PATTERN list, because csplit takes the file to split as its first operand — run
+# against every `inputs` corpus item as that FILE operand (`operand: true` together with
+# `operand_first: true`) in the GNU reference container; stdout, normalized stderr and the
+# exit code must be identical. The flags that change how the pieces are named or kept
+# (`-k`, `-z`, `-b`, `-n`, `-f`, `--suppress-matched`) are not rows: csplit requires them
+# before the operand, which an operand-first layout cannot place, so they are pinned by the
+# golden suites instead (08 §2: out-of-layout flags are not differential rows).
+applet: csplit
+operand: true
+operand_first: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  # ---- the spec card's §8 splitting patterns
+  - ["4"]              # a line number: pieces 1..3 and 4..end (pitfall 1)
+  - ["2", "4"]         # two line numbers
+  - ["10"]             # a line number, in range only on the larger inputs
+  - ["/x/"]            # split at the first regex match
+  - ["/x/", "{*}"]     # repeat the regex until no more matches (pitfall 2)
+  - ["%x%"]            # a matched-but-skipped regex writes no piece
+  - ["/x/+2"]          # an offset after the match
+  - ["/x/-1"]          # an offset before the match
+  # ---- offsets at the integer limits (G12 round 1: the matrix had none, which is why
+  # G5 missed the wraps GNU's xstrtoimax refuses or its overflowed answer produces)
+  - ["/x/+9223372036854775807"]  # intmax's maximum: out of range after the match
+  - ["/x/-9223372036854775808"]  # intmax's minimum: out of range, nothing written
+  - ["/x/+9223372036854775808"]  # past intmax: `integer expected after delimiter`
+  - ["/x/+18446744073709551615"] # past u64's signed half: likewise
+  - ["{3}"]            # {N}: a fixed line count
+  # ---- the errors the pattern layer answers (04 §2: the messages are ours to match)
+  - []                 # a FILE and no pattern: `missing operand`
+  - ["x"]              # not a number and not a regex: `invalid pattern` (pitfall 6)
+  - ["0"]              # a line number of zero
+  - ["{-1}"]           # a negative repeat count
+  - ["/["]             # an unterminated regex
+  - ["/x"]             # a regex missing its closing delimiter
+  - ["/99/"]           # a regex that matches nothing
+  - ["20"]             # a line number past the end on the small inputs

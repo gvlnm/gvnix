@@ -1,0 +1,33 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden tty --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+#
+# `tty` reads no input and takes no operand (spec card §input None, §7 pitfall 4), so the
+# generated input rows have nothing to bite on: stdin is never read (the text suite's
+# `tty-stdin-data` pins it), and an operand is always the same `extra operand` error the
+# errors suite pins. The cases below are edges of the *name* rather than of an input: a
+# name with spaces and a name longer than any pty has — GNU can be given neither, since
+# the container has no terminal, so both are `skip_gnu` with the rule of `stdin_tty_name`
+# (api-0.122: the name is the bytes the hook holds) applied.
+applet: tty
+suite: edge
+cases:
+  - id: tty-edge-name-with-spaces  # the hook's bytes are the name, quoted by nobody
+    args: []
+    env: { GVNIX_TEST_TTY: "/dev/vc/0 " }
+    skip_gnu: true
+    expect:
+      literal: true
+      stdout: "/dev/vc/0 \n"
+      stderr: ''
+      code: 0
+
+  - id: tty-edge-name-long  # 200 bytes: no fixed buffer in the path (GNU's ttyname uses
+    args: []  # PATH_MAX; the hook's name is any bytes the environment holds)
+    env: { GVNIX_TEST_TTY: "/dev/pts/verylongnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn" }
+    skip_gnu: true
+    expect:
+      literal: true
+      stdout: "/dev/pts/verylongnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\n"
+      stderr: ''
+      code: 0

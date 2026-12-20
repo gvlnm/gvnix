@@ -1,0 +1,163 @@
+# Golden cases, suite `errors` (06 §4). The file, option and usage cases are recorded
+# from the pinned reference (`cargo xtask golden unlink --record-from-gnu <id>`); the
+# actions and auth cases are gvnix-only (`skip_gnu: true`) and their expectations are
+# hand-written for Claude to review.
+#
+# `unlink` reports every usage error with exit code **1** (measured: `unlink`,
+# `unlink -x`, `unlink a b` all exit 1), so `AppletImpl::USAGE_EXIT` keeps its default
+# and each case below pins code 1. The file error is GNU's `error (0, errno, "cannot
+# unlink %s", quoteaf (…)`) — the operand is quoted shell-escape-always, so these cases
+# use plain relative names and no directory of the run appears in an expectation.
+applet: unlink
+suite: errors
+cases:
+  # ---- the errors spec card §8 asks for -----------------------------------------------
+  - id: unlink-missing  # card §8 / pitfall 3: an absent name
+    args: ["nonexist"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink 'nonexist': No such file or directory
+      code: 1
+  - id: unlink-dir  # card §8 / pitfall 4: a directory is EISDIR, never rmdir'd
+    args: ["d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink 'd': Is a directory
+      code: 1
+  - id: unlink-no-operand  # card §8 / pitfall 1: no operand at all
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'unlink --help' for more information.
+      code: 1
+  - id: unlink-extra-operand  # card §8 / pitfall 2: two operands name the second,
+    args: ["a", "b"]  # in GNU's `quote` (curly in a UTF-8 locale)
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b’
+        Try 'unlink --help' for more information.
+      code: 1
+
+  # ---- the rest of the operand rules ---------------------------------------------------
+  - id: unlink-dash-dash-only  # `unlink --` is the missing-operand case: `--` names
+    args: ["--"]  # no operand (pitfall 1 says so; measured)
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'unlink --help' for more information.
+      code: 1
+  - id: unlink-empty-operand  # an empty name is a name: it is not there
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink '': No such file or directory
+      code: 1
+  - id: unlink-err-permission  # a directory that cannot be written: EACCES on the
+    args: ["ro/x"]  # unlink, whatever the file's own mode
+    files:
+      ro/x: "1"
+      ro: { dir: true, mode: "0555" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink 'ro/x': Permission denied
+      code: 1
+
+  # ---- usage errors (exit 1, with GNU's "Try 'unlink --help'" line) ----------------------
+  - id: unlink-err-usage-long  # an unknown long option
+    args: ["--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'unlink --help' for more information.
+      code: 1
+  - id: unlink-err-usage-short  # an unknown short option (GNU's optstring is empty)
+    args: ["-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'unlink --help' for more information.
+      code: 1
+  - id: unlink-err-usage-h  # GNU has no -h and no -V (measured)
+    args: ["-h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'unlink --help' for more information.
+      code: 1
+  - id: unlink-err-usage-v  # and no -V either
+    args: ["-V"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'unlink --help' for more information.
+      code: 1
+  - id: unlink-err-help-ends-options  # `--help` ends option processing (its stdout is
+    args: ["--help", "-x"]  # gvnix's help text, so only the absence of an error is pinned)
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+  - id: unlink-err-version-ends-options  # `--version f` prints the version text and
+    args: ["--version", "f"]  # never looks at the operand (measured: GNU exits in its
+    files: {}  # option loop)
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+
+  # ---- gvnix-only: the actions table and the auth policy ---------------------------------
+  - id: unlink-auth-denied  # the test policy denies the single Delete action: nothing
+    args: ["f"]  # is removed, exit 126
+    files:
+      f: "x"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: unlink-actions-1  # actions table row 1 (spec card §5): always unlink.delete,
+    actions: ["f"]  # class Delete, the operand as Path(FILE)
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "unlink.delete", class: "Delete", resources: [ { path: "f" } ] }
+  - id: unlink-actions-dash  # `-` names a file called `-`, so it is the resource too
+    actions: ["-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "unlink.delete", class: "Delete", resources: [ { path: "-" } ] }

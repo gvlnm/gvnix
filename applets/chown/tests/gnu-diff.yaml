@@ -1,0 +1,208 @@
+# GNU differential matrix (G5, card §9). Each row is run against every `inputs` corpus
+# item, in the reference container on **both** sides: the `tree` directory (files, a space
+# and a newline in names, a leading dash, invalid UTF-8, a symlink, a dangling symlink, a
+# FIFO, a mode-000 file, two levels of directories — copied with its modes and times) and
+# a plain file, always as the last operand (`chown SPEC input`).
+#
+# `stdin: false`: `chown` reads no port (card: Input = none), and the file content cannot
+# change what it does — the operand's *name*, its owner and its group can, and both sides
+# get the same copy of each. `-R` rows therefore compare the whole walk: which entries are
+# named, in what order, and what each line says.
+#
+# Both sides run in the container, so the user and group names they print are the same and
+# no case has to pin the databases (which `tests/golden/text.yaml` has to do, because the
+# live half of a golden runs on the host).
+#
+# One row shape is missing on purpose: `-v` together with `-H` or `-L`. When the request
+# dereferences a symbolic link that cannot be dereferenced — `tree` has `dangling-link` —
+# the reference reports the owner it read from an uninitialized `struct stat`
+# (`chown-core.c:399-410`: `file_stats = &stat_buf` on the failure path). Measured twice
+# in the container with the same arguments:
+#
+# ```text
+# $ cargo xtask gnu-run chown -- -RHv 1000:1000 dt
+# failed to change ownership of 'dt/dl' from root:954246144 to 1000:1000
+# $ cargo xtask gnu-run chown -- -RHv 1000:1000 dt
+# failed to change ownership of 'dt/dl' from root:3065660416 to 1000:1000
+# ```
+#
+# There is nothing to match there. The `-H`/`-L` walk itself is compared with `-c` and
+# without any report flag, and its verbose shape is a golden case recorded from the same
+# reference (`chown-R-L`, `chown-R-H`, `chown-R-L-cycle`, `chown-h-dangling`).
+#
+# `--help`/`--version` are not rows: the text they print is gvnix's, not GNU's (NOTES.md).
+#
+# Two other rows are left out, each for a measured reason:
+#
+# * `--from` with nothing after it (the `option requires an argument` case *is* a golden
+#   case, `chown-err-usage-from-no-value`): as a matrix row the operand becomes the
+#   option's value, and the reference reports `invalid user: ‘input’` where we report
+#   `missing operand` — it resolves the `--from` name while it still reads the options,
+#   and a name is not resolvable in `parse()` (see NOTES.md).
+# * `-R --no-preserve-root 0 /`: the walk of `/` inside a container reads `/proc`, whose
+#   contents differ between the two runs of the same row. Measured: 79 042 lines against
+#   79 035, the difference entirely in `/proc/<pid>`.
+
+applet: chown
+operand: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  # the owner spec, in every form card §2's first row lists
+  - ["1000"]
+  - ["0"]
+  - [":1000"]
+  - [":0"]
+  - ["1000:1000"]
+  - ["1000:0"]
+  - ["0:1000"]
+  - [":"]
+  - ["."]
+  - ["+1000"]
+  - ["+0"]
+  - ["00001000"]
+  - ["ubuntu"]
+  - ["root"]
+  - ["ubuntu:ubuntu"]
+  - ["ubuntu:root"]
+  - ["root:ubuntu"]
+  - [":ubuntu"]
+  - [":root"]
+  - ["ubuntu:"]
+  - ["root:"]
+  - ["ubuntu.ubuntu"]
+  - ["1000.1000"]
+  - ["joe.smith"]
+  # …and the specs that are not specs
+  - ["nouser"]
+  - [":nogroup-xyz"]
+  - ["1000:"]
+  - ["ubuntu:x"]
+  - ["::"]
+  - [".."]
+  - ["4294967295"]
+  - ["4294967296"]
+  - ["18446744073709551615"]
+  - ["1e3"]
+  - ["1000 "]
+  - ["0x10"]
+  - ["-"]
+  - ["--"]
+  - ["-R", "--", "-x"]
+  - ["--", "1000"]
+  - [""]
+  # the reporting flags, alone and combined
+  - ["-v", "1000"]
+  - ["-c", "1000"]
+  - ["-f", "1000"]
+  - ["--verbose", "1000"]
+  - ["--changes", "1000"]
+  - ["--silent", "1000"]
+  - ["--quiet", "1000"]
+  - ["-v", "0"]
+  - ["-c", "0"]
+  - ["-v", ":1000"]
+  - ["-c", ":1000"]
+  - ["-v", "ubuntu:"]
+  - ["-v", ":ubuntu"]
+  - ["-vf", "0"]
+  - ["-cf", "0"]
+  - ["-vc", "0"]
+  - ["-cv", "0"]
+  - ["-v", "-c", "1000:1000"]
+  - ["-c", "-v", "1000:1000"]
+  - ["-f", "-v", "ubuntu"]
+  - ["-v", "1000", "no-such-file"]
+  - ["-v", "1000", "no-such-file", "input"]
+  - ["1000", "no-such-file"]
+  # -R, with the traversal flags
+  - ["-R", "1000"]
+  - ["-Rv", "1000"]
+  - ["-Rc", "1000"]
+  - ["-Rf", "1000"]
+  - ["--recursive", "1000"]
+  - ["-R", "0"]
+  - ["-Rv", "0"]
+  - ["-R", "ubuntu:"]
+  - ["-Rv", "ubuntu:"]
+  - ["-Rv", ":ubuntu"]
+  - ["-Rv", "--from=1000", "1000"]
+  - ["-Rv", "--from=:1000", ":1000"]
+  - ["-Rv", "--from=0", "1000"]
+  - ["-Rv", "--from=", "0"]
+  - ["-RP", "1000"]
+  - ["-RPv", "1000"]
+  - ["-RH", "1000"]
+  - ["-RHc", "1000"]
+  - ["-RL", "1000"]
+  - ["-RLc", "1000"]
+  - ["-RPL", "1000"]
+  - ["-RLP", "1000"]
+  - ["-RHL", "1000"]
+  - ["-R", "-h", "1000"]
+  - ["-Rh", "1000"]
+  - ["-Rhv", "1000"]
+  - ["-R", "--no-dereference", "1000"]
+  - ["-R", "--dereference", "1000"]
+  - ["-RH", "--dereference", "1000"]
+  - ["-RL", "--dereference", "1000"]
+  - ["-h", "1000"]
+  - ["-hv", "1000"]
+  - ["--no-dereference", "1000"]
+  - ["--dereference", "1000"]
+  - ["-h", "--dereference", "1000"]
+  - ["--dereference", "-h", "1000"]
+  - ["-h", "0"]
+  - ["-hv", "0"]
+  # --from and --reference
+  - ["--from=1000", "0"]
+  - ["--from=ubuntu", "0"]
+  - ["--from=:1000", ":0"]
+  - ["--from=ubuntu:", "0"]
+  - ["--from=1000:1000", "0"]
+  - ["--from=nouser", "1000"]
+  - ["--from=1000:", "1000"]
+  - ["--from=ubuntu.ubuntu", "0"]
+  - ["--reference=input", "input"]
+  - ["-v", "--reference=input", "input"]
+  - ["-Rv", "--reference=input", "input"]
+  - ["--reference=no-such-file", "input"]
+  - ["-v", "--reference=no-such-file", "input"]
+  - ["1000", "--reference=input"]
+  - ["--reference", "input"]
+  # --preserve-root / --no-preserve-root with -R
+  - ["-R", "--preserve-root", "1000"]
+  - ["-Rv", "--preserve-root", "1000"]
+  - ["-R", "--no-preserve-root", "1000"]
+  - ["-R", "--preserve-root", "--no-preserve-root", "1000"]
+  - ["-R", "--no-preserve-root", "--preserve-root", "1000"]
+  - ["--preserve-root", "1000"]
+  - ["-RL", "--preserve-root", "1000"]
+  - ["-Rv", "--preserve-root", "0", "/"]
+  - ["-R", "--preserve-root", "0", "/"]
+  # usage errors, in glibc's wording (`chown.c:196` is the optstring, `:53-67` the long
+  # options the ambiguity lists come from)
+  - ["-x", "1000"]
+  - ["-q", "1000"]
+  - ["-s", "1000"]
+  - ["-V"]
+  - ["--bogus", "1000"]
+  - ["--r", "1000"]
+  - ["--n", "1000"]
+  - ["--d", "1000"]
+  - ["--p", "1000"]
+  - ["--s", "1000"]
+  - ["--q", "1000"]
+  - ["--c", "1000"]
+  - ["--v", "1000"]
+  - ["--i", "1000"]
+  - ["--fro", "1000"]
+  - ["--reference"]
+  - ["1000"]
+  - ["-R"]
+  - ["-R", "--dereference"]
+  - ["-R", "--dereference", "1000"]
+  - ["--bogus", "--help"]
+  - ["-x", "--help"]
+  - ["1000:1000", "--"]
+  - ["1000", "--", "-R", "input"]

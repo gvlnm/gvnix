@@ -1,0 +1,22 @@
+# Core draft of ss's network differential (docs/03 C56.5): moved to applets/ss/tests/netdiff.yaml
+# by the applet's author, who adds every flag alone and in pairs. Runs in the fixture network
+# of xtask/src/netdiff.rs (SETUP).
+cases:
+  - { id: ss-default, args: [] }
+  - { id: ss-tan, args: [-t, -a, -n] }
+  - { id: ss-tln, args: [-t, -l, -n] }
+  - { id: ss-uan, args: [-u, -a, -n] }
+  - { id: ss-xan, args: [-x, -a, -n] }
+  - { id: ss-tuxan, args: [-t, -u, -x, -a, -n] }
+  - { id: ss-tlnH, args: [-t, -l, -n, -H] }
+  - { id: ss-4, args: [-4, -t, -a, -n] }
+  - { id: ss-6, args: [-6, -t, -a, -n] }
+  - { id: ss-tlnp, args: [-t, -l, -n, -p] }
+  - { id: ss-tane, args: [-t, -a, -n, -e] }
+  - { id: ss-tano, args: [-t, -a, -n, -o], mask: ['timer:\([^)]*\)'] }
+  - { id: ss-s, args: [-s] }
+  - { id: ss-state, args: [-t, -n, state, established] }
+  - { id: ss-sport, args: [-t, -a, -n, "sport = :2222"] }
+  - { id: ss-tl-names, args: [-t, -l] }
+  - { id: ss-ul-names, args: [-u, -l] }
+  - { id: ss-tr, args: [-t, -a, -r] }

@@ -1,0 +1,45 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true` and every
+# expectation is written from the spec card §4/§4.1.
+#
+# `test` never emits a row (card §4.1: it prints nothing at all; the diagnostic of a
+# syntax error is on `:err`, message only, no fields). The schema is the standard text
+# schema with an empty presence mask (card §4.1: "always | (no rows)"); no pushdown is
+# declared (card §4.3), so a query never widens the mask.
+applet: test
+suite: structured
+cases:
+  - id: test-jsonl  # an expression has no rows; the output is empty, the status carries
+    args: ["1", "-eq", "1", "--gvnix", "--emit", "jsonl"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+
+  - id: test-jsonl-false  # a false answer is still no rows
+    args: ["1", "-eq", "2", "--gvnix", "--emit", "jsonl"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 1
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: test-describe  # card §4.1: no rows, ever, so no field is present
+    describe: ["1", "-eq", "1"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  # G6.3: `--sql` over the schema's fields, matching and not matching
+  - id: test-sql-1  # filtering an empty stream is empty; the status still comes from `test`
+    args: ["x", "--gvnix", "--sql", "WHERE line = 'x'"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+
+# `test` is a VERBATIM_ARGS applet (docs/04): gvnix options come only after the `--gvnix`
+# marker, so `--emit`/`--sql` before it are operands of the expression, as GNU sees them.

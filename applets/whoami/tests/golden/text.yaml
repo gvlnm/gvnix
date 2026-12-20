@@ -1,0 +1,67 @@
+# Golden cases, suite `text` (06 §4). The expectation of `whoami-known` is recorded from
+# the pinned GNU with `cargo xtask golden whoami --record-from-gnu whoami-known`; `whoami-
+# effective` is `skip_gnu` and its expectation is hand-written for Claude to review.
+#
+# `whoami` prints a name that belongs to the process, so every case pins it with
+# `GVNIX_TEST_IDS`/`GVNIX_TEST_PASSWD` (the fakes are the reference container's own values,
+# as in the `id` text suite) and gives the same `passwd` file the fake names, so the case
+# replays to the same bytes on any host:
+#   * `GVNIX_TEST_IDS` is `ruid euid rgid egid [groups…]` (docs/04 §0 row 0.46), and
+#     `whoami` prints the name of the **effective** uid (spec card §7 pitfall 3).
+#   * the reference container runs as uid 1000, `ubuntu` in its own `/etc/passwd` (the same
+#     image and user as the `id` suite), so pinning `1000 1000 1000 1000` with that file
+#     makes GNU's bytes and gvnix's bytes the same ones.
+# `whoami-effective` covers pitfall 3 with `1000 0 100 5` — the effective user is uid 0's.
+# Its fixture names uid 0 with the container user's name and gives uid 1000 no entry, so
+# the case is still recordable from GNU (which prints `ubuntu`): only an implementation
+# that reads the effective uid answers at all — one that read the real uid 1000 would
+# answer `cannot find name for user ID 1000` and exit 1. The byte-for-byte `root` form is
+# the edge suite's `whoami-edge-effective-root`, which the container cannot be recorded
+# against.
+applet: whoami
+suite: text
+cases:
+  - id: whoami-known  # card §8: a passwd entry for the euid, as in the reference container
+    args: []
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: whoami-effective  # card §8, §7 pitfall 3: the EFFECTIVE user, not the real one
+    args: []
+    env: { GVNIX_TEST_IDS: "1000 0 100 5", GVNIX_TEST_PASSWD: effective-passwd }
+    files:
+      effective-passwd: { content: { file: "../fixtures/whoami/effective-passwd" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: whoami-double-dash  # `--` ends options; with none, GNU still prints the name
+    args: ["--"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: whoami-stdin-ignored  # a source applet reads nothing (spec card §input None)
+    args: []
+    stdin: "A\nB\n"
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0

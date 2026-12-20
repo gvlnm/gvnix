@@ -1,0 +1,207 @@
+# Golden cases, suite `errors` (06 §4). Every usage case here was recorded from the pinned
+# GNU 9.4 (`cargo xtask golden hostid --suite errors --record-from-gnu …`), except the
+# `skip_gnu` auth and actions cases, which are gvnix-only by nature. `<prog>` is the
+# recorder's token for the program name, `hostid` on both sides.
+#
+# `hostid` can complain about two things: an option glibc does not know (exit 1 with the
+# Try line) and an operand (exit 1 with the Try line, and only the first one is named).
+# Nothing else can fail: `hostid` opens no file, and on Linux its identifier cannot be
+# refused (spec card §6: elsewhere the core returns `Unsupported` and the applet reports it,
+# which no Linux golden can show; NOTES.md).
+#
+# The `--help`/`--version` cases keep what GNU-recordable about them (exit code, empty
+# stderr, and that they end option processing) and drop the `stdout:` key on purpose: the
+# text gvnix prints is its own (`NOTES.md`, "Known differences from GNU"), exactly as
+# `nproc`, `dirname` and `sleep` do.
+applet: hostid
+suite: errors
+cases:
+  # ---- spec card §8: an operand → `extra operand ‘x’` + Try line, exit 1 ----
+  - id: hostid-extra-operand  # pitfall 2
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-first-operand-only  # GNU names the first operand and stops (hostid.c)
+    args: ["one", "two"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘one’
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-operand-dash  # a lone `-` is an operand, not stdin (GNU has no stdin)
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-operand-quoted  # GNU quotes in the locale style (the core's quoting)
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘a b’
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-options-end-at-dash-dash  # `--` ends option parsing: `x` is an operand
+    args: ["--", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-dash-dash-flag-shape  # after `--` a flag-shaped word is an operand
+    args: ["--", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘--help’
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-dash-dash-dash
+    args: ["--", "--"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘--’
+        Try 'hostid --help' for more information.
+      code: 1
+
+  # ---- options that do not exist ----
+  - id: hostid-err-unknown-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-unknown-short  # glibc reports an invalid option, one character at a time
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-no-short-help  # GNU hostid has no `-h`
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-no-short-version  # GNU hostid has no `-V`
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-flag-with-value  # a boolean flag never takes a value
+    args: ["--help=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-version-with-value
+    args: ["--version="]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--version' doesn't allow an argument
+        Try 'hostid --help' for more information.
+      code: 1
+
+  - id: hostid-err-prefix-of-nothing  # `--n` is not a prefix of any option
+    args: ["--n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--n'
+        Try 'hostid --help' for more information.
+      code: 1
+
+  # ---- `--help`/`--version` recognition (the text itself is gvnix's, see NOTES.md) ----
+  - id: hostid-help-beats-operand  # `--help` answers inside the loop: the operand is never
+    args: ["--help", "x"]  # reported, and the run succeeds
+    # recorded from GNU; its `stdout:` key dropped: the help text is gvnix's, not GNU's bytes
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: hostid-version-beats-operand
+    args: ["x", "--version"]
+    # recorded from GNU; `stdout:` dropped for the same reason
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: hostid-help-ends-options  # `--help` answers where glibc reaches it, so `-x` after it
+    args: ["--help", "-x"]  # is never looked at
+    # recorded from GNU; its `stdout:` key dropped: the help text is gvnix's, not GNU's bytes
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: hostid-version-ends-options  # the same for `--version`
+    args: ["--version", "-x"]
+    # recorded from GNU; `stdout:` dropped for the same reason
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: hostid-help-before-bad-option  # the bad option is what GNU reports first: `--help`
+    args: ["--definitely-invalid", "--help"]  # never answers before the loop reaches it
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'hostid --help' for more information.
+      code: 1
+
+  # ---- G8.5: with the policy DenyAll the applet does nothing (the core refuses the action)
+  - id: hostid-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # ---- G8.4, one case per row of the spec card's Actions table (§5): `always` →
+  # `hostid.read`, class Read, no resources: there is no flag that changes what the applet
+  # does.
+  - id: hostid-actions-1  # actions table row 1 (spec card §5): the default call
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "hostid.read", class: "Read", resources: [] }
+
+  - id: hostid-actions-help  # `--help` prints text, but the action is still the one
+    actions: ["--help"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "hostid.read", class: "Read", resources: [] }

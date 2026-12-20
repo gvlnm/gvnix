@@ -1,0 +1,74 @@
+# Golden cases, suite `text` (06 §4). pwdx reads `/proc/<pid>/cwd` per operand, so the
+# fixture cases (tests/fixtures/proc) are `skip_gnu: true`: the reference would read the live
+# `/proc`. Their expectations are written by hand from procps's formula (pwdx.c's
+# `printf("%s: %s\n", pid_str, buf)` — the operand as typed, `: `, the directory, its own
+# newline) and cross-checked against the reference on the same shapes; the live comparison is
+# tests/procdiff.yaml.
+#
+# The fixture tree (tests/fixtures/proc): pid 77 (cwd `/srv/build`), pid 1 (cwd `/`), pid 500
+# with no `cwd` link at all — the "another user's process" shape (card §7.3) — and pid 99999
+# is nowhere, as a vanished process is not.
+applet: pwdx
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: pwdx-fixture  # pitfall 1 on a fixture: found lines in argument order (the card says
+    # "in pid order"; the reference prints in argument order — NOTES.md, known difference 1),
+    # the missing pid's line on stderr when the loop reaches it, and exit 1
+    args: ["77", "1", "99999"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+        1: /
+      stderr: |
+        99999: No such process
+      code: 1
+  - id: pwdx-fixture-as-typed  # the operand is echoed exactly as typed — the `/proc/` prefix
+    # and all (measured: `pwdx /proc/1` prints `/proc/1: /`) — and one line per occurrence,
+    # duplicates and all. Only the kernel's own spelling of the pid resolves: the shapes
+    # `strtol` takes that procfs does not (`077`, `+77`, …) are `No such process` (the
+    # edge suite's `pwdx-edge-lead-zero` family).
+    args: ["/proc/1", "77", "1", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        /proc/1: /
+        77: /srv/build
+        1: /
+        1: /
+      stderr: ''
+      code: 0
+  - id: pwdx-fixture-invalid  # pitfall 2 on a fixture: the run ends at the bad operand — the
+    # lines before it stay on stdout, the operands after it are never read (pwdx.c's `errx`)
+    args: ["77", "self", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+      stderr: |
+        <prog>: invalid process id: self
+      code: 1
+  - id: pwdx-fixture-denied  # pitfall 3 on a fixture: a process whose `cwd` cannot be read
+    # prints its `strerror` on stderr and the loop goes on (card §7.3)
+    args: ["500", "77", "500"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+      stderr: |
+        500: Permission denied
+        500: Permission denied
+      code: 1

@@ -1,0 +1,153 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the fixture tree
+# (tests/fixtures/proc), written from gvnix's output and reviewed by Claude. The mask these
+# rows carry is what docs/applets/pgrep.md §4.1 and `plan::present_fields` decide: the pid,
+# plus the name for `-l`, plus name/state/command line for `-a`, plus whatever a query names.
+applet: pgrep
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pgrep-jsonl  # the default row is the pid alone
+    args: ["sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80}
+        {"pid":81}
+      stderr: ''
+      code: 0
+  - id: pgrep-jsonl-list-name  # `-l` adds the name: that is what it prints
+    args: ["-l", "slee", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"comm":"sleep"}
+        {"pid":81,"comm":"sleep"}
+      stderr: ''
+      code: 0
+  - id: pgrep-jsonl-list-full  # `-a`: the command line, and with it the state and name that
+    # procps' [name] and [name] <defunct> fallbacks are made of. The value stays the command
+    # line as the table has it: the brackets are procps' text rendering, not data (as in ps).
+    args: ["-a", "-f", "kthreadd", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":2,"state":"S","comm":"kthreadd","args":[]}
+      stderr: ''
+      code: 0
+  - id: pgrep-jsonl-exe  # the same two processes with no query naming `exe` and `cwd`: the
+    # row stays the pid alone, and the run asks the table for neither of them (run.rs's
+    # `Want`; review 0.1.1, finding 1)
+    args: ["-x", "sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80}
+        {"pid":81}
+      stderr: ''
+      code: 0
+  - id: pgrep-jsonl-exe-cwd  # a query names them, so they are read: `<pid>/exe` and
+    # `<pid>/cwd` of the fixture (tests/tools/make_fixture.py's LINKS), and null for the
+    # zombie, which has lost both (review 0.1.1, finding 1)
+    args: ["-x", "sleep", "--emit", "jsonl", "--sql", "SELECT pid, exe, cwd"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"exe":"/usr/bin/sleep","cwd":"/home/ubuntu"}
+        {"pid":81,"exe":null,"cwd":null}
+      stderr: ''
+      code: 0
+  - id: pgrep-describe  # no flag but the pattern: the pid
+    describe: ["sleep"]
+    skip_gnu: true
+    expect:
+      present: [pid]
+  - id: pgrep-describe-list-name  # `-l`
+    describe: ["-l", "sleep"]
+    skip_gnu: true
+    expect:
+      present: [pid, comm]
+  - id: pgrep-describe-list-full  # `-a`: what its text needs to be able to render
+    describe: ["-a", "sleep"]
+    skip_gnu: true
+    expect:
+      present: [pid, state, comm, args]
+  - id: pgrep-sql-1  # a query over fields the flags do not show: the zombie
+    args: ["", "--emit", "jsonl", "--sql", "SELECT pid, comm WHERE state = 'Z'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":81,"comm":"sleep"}
+      stderr: ''
+      code: 0
+  - id: pgrep-sql-2  # the same predicate with text output: pgrep's own columns
+    args: ["", "--sql", "WHERE euid = 0"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1
+        2
+        90
+      stderr: ''
+      code: 0
+  - id: pgrep-select  # only the named fields, tab-separated
+    args: ["", "--select", "pid,comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1\tsystemd\n2\tkthreadd\n80\tsleep\n81\tsleep\n90\tworker\n95\taveryverylongna\n120\tagent\n"
+      stderr: ''
+      code: 0
+  - id: pgrep-route  # the zombie to its port, the rest to stdout; the predicate widens the
+    # mask, so `state` is in every row it passes
+    args: ["", "--out_z=state = 'Z'", "--port", "z=file:z.txt", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":1,"state":"S"}
+        {"pid":2,"state":"S"}
+        {"pid":80,"state":"S"}
+        {"pid":90,"state":"S"}
+        {"pid":95,"state":"R"}
+        {"pid":120,"state":"S"}
+      stderr: ''
+      files:
+        z.txt: |
+          {"pid":81,"state":"Z"}
+      code: 0
+  - id: pgrep-unknown-field  # the process schema's fields, named (as ps's case does)
+    args: ["", "--sql", "WHERE bogus = 1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE bogus = 1': column 7: unknown field 'bogus' (fields: pid, ppid, pgid, sid, tty, tpgid, uid, user, gid, group, euid, state, nice, priority, threads, vsz, rss, pcpu, pmem, start, cputime, comm, args, exe, cwd, flags, psr, wchan, euser, egid, egroup, policy, locked)
+      code: 1

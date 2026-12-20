@@ -1,0 +1,60 @@
+# Golden cases, suite `errors` (06 §4). Recorded from GNU coreutils 9.4 with
+# `cargo xtask golden factor --record-from-gnu <id>`. `literal: true` keeps the quoted
+# tokens (which hold numbers) as they are.
+applet: factor
+suite: errors
+cases:
+  - id: factor-invalid  # `x 12 '12 ' '' 1.5 0x10 -- -0` (pitfall 4): the valid 12 is still factored
+    args: ["x", "12", "12 ", "", "1.5", "0x10", "--", "-0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        12: 2 2 3
+      stderr: |
+        <prog>: ‘x’ is not a valid positive integer
+        <prog>: ‘12 ’ is not a valid positive integer
+        <prog>: ‘’ is not a valid positive integer
+        <prog>: ‘1.5’ is not a valid positive integer
+        <prog>: ‘0x10’ is not a valid positive integer
+        <prog>: ‘-0’ is not a valid positive integer
+      code: 1
+      literal: true
+  - id: factor-invalid-escapes  # tab, `\r` and `a'b` in a token (pitfall 4): C escapes in the name.
+    # The `\377` (invalid byte) token cannot be an operand arg (golden args are UTF-8); it is
+    # covered end to end by the unit tests in run.rs.
+    args: ["\t12", "12\r", "a'b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘\t12’ is not a valid positive integer
+        <prog>: ‘12\r’ is not a valid positive integer
+        <prog>: ‘a'b’ is not a valid positive integer
+      code: 1
+      literal: true
+  - id: factor-stdin-invalid  # `printf '12 x 13'` (pitfall 6): 12, the message, 13; exit 1
+    args: []
+    files: {}
+    stdin:
+      bytes_hex: "31322078203133"
+    expect:
+      stdout: |
+        12: 2 2 3
+        13: 13
+      stderr: |
+        <prog>: ‘x’ is not a valid positive integer
+      code: 1
+      literal: true
+  - id: factor-negative-option  # `-12` (pitfall 5): getopt's message, nothing factored, exit 1
+    args: ["-12"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '1'
+        Try 'factor --help' for more information.
+      code: 1
+      literal: true

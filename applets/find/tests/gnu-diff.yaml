@@ -1,0 +1,115 @@
+# GNU differential matrix (G5, spec card §9). Each entry runs with a corpus item as the
+# start point (`operand_first`): the `tree` directory (files, a space and a newline in
+# names, a leading dash, invalid UTF-8, a symlink, a dangling symlink, a FIFO, a mode-000
+# file, two levels of directories), copied with its modes and times for each side, and a
+# plain file. Both sides run in the reference container. What differs between two copies
+# of one tree is left out: inode numbers (`%i`, `-inum`, `-ls`), ctime and atime, and the mtime of the FIFO and the symlinks (copy_tree cannot set them).
+applet: find
+operand: true
+operand_first: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  # each test alone
+  - []
+  - ["-print"]
+  - ["-print0"]
+  - ["-name", "*.txt"]
+  - ["-iname", "*.TXT"]
+  - ["-name", "[a-c]*"]
+  - ["-name", "*\\*"]
+  - ["-path", "*/sub/*"]
+  - ["-ipath", "*/SUB*"]
+  - ["-wholename", "input/sub"]
+  - ["-regex", ".*/[a-z]\\.txt"]
+  - ["-iregex", ".*/A\\.TXT"]
+  - ["-regextype", "posix-extended", "-regex", ".*/(sub|deeper)"]
+  - ["-regextype", "posix-basic", "-regex", ".*/de\\{2\\}per"]
+  - ["-lname", "a*"]
+  - ["-type", "f"]
+  - ["-type", "d"]
+  - ["-type", "l"]
+  - ["-type", "p"]
+  - ["-type", "f,d"]
+  - ["-xtype", "l"]
+  - ["-xtype", "f"]
+  - ["-size", "-1"]
+  - ["-size", "2c"]
+  - ["-size", "+1c"]
+  - ["-size", "-1k"]
+  - ["-empty"]
+  - ["-mtime", "-1"]
+  - ["-mtime", "+1000"]
+  - ["-mmin", "+1"]
+  - ["-newer", "input/a.txt"]
+  - ["-newermt", "2000-01-01"]
+  - ["-perm", "-u=r"]
+  - ["-perm", "000"]
+  - ["-perm", "/111"]
+  - ["-links", "1"]
+  - ["-links", "+1"]
+  - ["-uid", "+0"]
+  - ["-nouser"]
+  - ["-nogroup"]
+  - ["-readable"]
+  - ["-writable"]
+  - ["-executable"]
+  - ["-samefile", "input/a.txt"]
+  - ["-maxdepth", "1"]
+  - ["-mindepth", "2"]
+  - ["-depth"]
+  - ["-true"]
+  - ["-false"]
+  - ["-quit"]
+  - ["-prune"]
+  - ["-printf", "%p|%f|%h|%P|%H|%d|%y|%Y|%m|%M|%s|%l\\n"]
+  - ["-type", "f,d", "-printf", "%-10f|%5s|%03d|%#m|%.3p|%TY-%Tm-%Td %TT|%T@\\n"]
+  - ["-fprint", "/dev/stdout"]
+  - ["-exec", "echo", "{}", ";"]
+  - ["-exec", "echo", "{}", "+"]
+  - ["-execdir", "echo", "{}", ";"]
+  - ["-delete"]
+  # operator combos
+  - ["(", "-name", "a*", "-o", "-name", "sub", ")", "!", "-type", "d"]
+  - ["-name", "sub", "-prune", "-o", "-print"]
+  - ["-path", "*/deeper", "-prune", "-o", "-type", "f", "-print"]
+  - ["-type", "f", "-name", "*.txt", "-o", "-type", "d", "-name", "sub"]
+  - ["-not", "-name", "*.txt", "-a", "-not", "-type", "d"]
+  - ["-name", "a.txt", ",", "-name", "sub"]
+  - ["-name", "a.txt", "-print", ",", "-type", "d", "-print"]
+  - ["-print", "-o", "-print"]
+  - ["-type", "d", "-quit", "-o", "-print"]
+  - ["-mindepth", "1", "-maxdepth", "1", "-depth"]
+  - ["-empty", "-o", "-size", "+0", "-printf", "%f\\n"]
+  # -L vs -P with symlinks
+  - ["-P", "-type", "l"]
+  - ["-L", "-type", "l"]
+  - ["-L", "-type", "f"]
+  - ["-H", "-type", "l"]
+  - ["-follow", "-xtype", "l"]
+  # ── the zone a date is read in, and the zone times are printed in (0.2.3, api-0.92) ──
+  # A matrix row sets no environment, so a date's zone comes from the string's own
+  # `TZ="…"` prefix (the run's own zone is UTC, `base_env`); TZDIR is the pinned
+  # `vendor/tzdata/2026f` on both sides. The answer compared is the file list, so what is
+  # checked here is that both sides accept, refuse and resolve the same strings; the
+  # recorded golden cases (text.yaml) pin the instants each one means.
+  - ["-type", "f", "-newermt", "TZ=\"America/New_York\" 2026-07-01 12:00"]
+  - ["-type", "f", "-newermt", "TZ=\"UTC\" 2026-07-01 12:00"]
+  - ["-type", "f", "-newermt", "TZ=\"Asia/Kolkata\" 2026-07-01 12:00"]
+  - ["-type", "f", "-newermt", "TZ=\"Etc/GMT-14\" 2026-07-01 12:00"]
+  # a POSIX string needs no zone file at all
+  - ["-type", "f", "-newermt", "TZ=\"EST5EDT,M3.2.0,M11.1.0\" 2026-07-01 12:00"]
+  # where the reference's parser says no, ours says no with the same message: a time in
+  # New York's (and that string's) DST gap, a name with no rules, a `TZ=` prefix without
+  # the quoted form, a zone name with no file (glibc's fallback, not an error)
+  - ["-type", "f", "-newermt", "TZ=\"America/New_York\" 2026-03-08 02:30"]
+  - ["-type", "f", "-newermt", "TZ=\"EST5EDT,M3.2.0,M11.1.0\" 2026-03-08 02:30"]
+  - ["-type", "f", "-newermt", "TZ=\"Asia/Nowhere\" 2026-07-01 12:00"]
+  - ["-type", "f", "-newermt", "TZ=America/New_York 2026-07-01 12:00"]
+  # a half-hour zone's own gap (2026-10-04 02:00 jumps to 02:30)
+  - ["-type", "f", "-newermt", "TZ=\"Australia/Lord_Howe\" 2026-10-04 02:15"]
+  # the printed times carry the run's zone: offset, abbreviation, GNU's ctime layout
+  - ["-type", "f", "-printf", "%f %TY-%Tm-%Td %TH:%TM:%TS %Tz %TZ\\n"]
+  - ["-type", "f", "-printf", "%f %t\\n"]
+  # -daystart takes the local time of day of now
+  - ["-type", "f", "-daystart", "-mtime", "-1"]

@@ -1,0 +1,108 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector, run
+# against every `inputs` corpus item on stdin, in the GNU reference container; stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one input, as for the other source applets (`uname`, `sleep`,
+# `dirname`): `nproc` reads no input and takes no operand, so a stdin corpus item cannot
+# change what it does, and an operand is the `extra operand ‘x’` error — tested as rows, not
+# multiplied across the corpora.
+#
+# **Why there is an `envs:` block here.** Spec card §9: the reference container's counts are
+# the CPU set of the slot it ran in, and gvnix's side is the host's, so `nproc`'s *number* is
+# not comparable — only its behaviour is. `envs:` is what makes the numbers comparable: every
+# row runs once per environment on both sides, and each environment below pins the answer
+# through OpenMP, which GNU 9.4 reads (`OMP_NUM_THREADS`, alone or with `OMP_THREAD_LIMIT`)
+# and which decides the count before the affinity mask is ever consulted. That is why there is
+# no bare `{}` entry: under it, `[]` and `--ignore=0` would print the machine's own count.
+# It is also why no row is `--all` on its own or abbreviated to `--al`: `--all` is precisely
+# the flag that ignores `OMP_NUM_THREADS` and reports the configured count (spec card §7
+# pitfall 1), so it stays comparable only behind a `--ignore` big enough to clamp the result
+# to 1 on any machine. `GVNIX_TEST_CPUS` cannot do this job: GNU does not read it (spec card
+# §6) — the hook is what pins the *golden* suites, the OpenMP variables pin this one.
+#
+# `--help` and `--version` *as the option acted on* are not rows: the bytes they print are
+# gvnix's own text, not GNU's (`NOTES.md`, "Known differences from GNU"), and G11 checks that
+# the text lists every in-scope option. Their recognition is pinned by the `*-ends-options`
+# and `*-with-value` cases of `tests/golden/errors.yaml`, and `-h`/`-V` — which GNU 9.4's
+# `nproc` has never had — are rows here.
+applet: nproc
+operand: false
+inputs: [empty]
+envs:
+  - { OMP_NUM_THREADS: "3" }  # the plain pin
+  - { OMP_NUM_THREADS: "3,9" }  # a list: the first field counts (spec card §7 pitfall 1)
+  - { OMP_NUM_THREADS: " 3" }  # and the number may be preceded by whitespace
+  - { OMP_NUM_THREADS: "3", OMP_THREAD_LIMIT: "2" }  # the limit caps it (pitfall 2)
+  - { OMP_NUM_THREADS: "9", OMP_THREAD_LIMIT: "3" }  # capped from above
+  - { OMP_THREAD_LIMIT: "1" }  # a limit alone, with no OMP_NUM_THREADS to cap
+matrix:
+  # ---- spec card §8 and §2: the in-scope value space, under a pinned count ----
+  - []
+  - ["--ignore=0"]
+  - ["--ignore=1"]
+  - ["--ignore=2"]
+  - ["--ignore=3"]
+  - ["--ignore=999"]  # spec card §7 pitfall 3: never below 1
+  - ["--ignore=18446744073709551615"]  # u64::MAX: the clamp, not an overflow
+  - ["--ignore=007"]  # leading zeros are still base 10
+  - ["--ignore=+3"]  # a sign is allowed by the number parser
+  - ["--ignore= 1"]  # and so is leading whitespace, but nothing after the digits
+  - ["--ignore", "1"]  # a long option's value may follow it as a separate argument
+  - ["--ig=1"]  # an unambiguous abbreviation of --ignore
+  - ["--i", "1"]  # `--i` can only be --ignore
+  - ["--ignore=1", "--ignore=2"]  # a repeated option: the last value wins
+  - ["--ignore=999", "--ignore=1"]  # ... and the earlier one is not a clamp
+  - ["--all", "--ignore=999"]  # --all is only comparable behind a clamp
+  - ["--ignore=999", "--all"]
+  - ["--all", "--ignore=18446744073709551615"]
+
+  # ---- spec card §7 pitfall 4: `--ignore`'s number is refused, and the message is the point
+  - ["--ignore=x"]
+  - ["--ignore="]
+  - ["--ignore=-1"]  # unsigned: a minus is not part of the number
+  - ["--ignore=1 "]  # the number must end where the value ends
+  - ["--ignore= + 1"]
+  - ["--ignore=1K"]  # no size suffixes
+  - ["--ignore=1e3"]
+  - ["--ignore=0x10"]  # base 10 only
+  - ["--ignore=٣"]  # a digit in another script is not a digit
+  - ["--ignore=٣٤٥"]
+  - ["--ignore=99999999999999999999"]  # ERANGE, with strerror in the message
+  - ["--ignore=18446744073709551616"]  # u64::MAX + 1
+  - ["--ignore=."]
+  - ["--ignore=,"]
+  - ["--ignore=1,2"]
+  - ["--ignoreq"]  # glibc: `--ignore` with the attached value `q`
+
+  # ---- options that do not exist in GNU 9.4 ----
+  - ["--definitely-invalid"]  # upstream's own test argument
+  - ["-x"]
+  - ["-h"]  # GNU's nproc has no short options at all
+  - ["-V"]
+  - ["-a", "1"]  # `-a` is uutils' invention (UPSTREAM.md), not GNU 9.4's
+  - ["--all=1"]  # a flag never takes a value
+  - ["--help=x"]
+  - ["--version="]
+  - ["--ig"]  # an abbreviation that names an option needing a value
+  - ["--i"]
+  - ["--n"]  # not a prefix of anything
+  - ["--ignor"]
+  - ["--definitely-invalid", "--version"]  # the bad option is reported before --version is
+  - ["--definitely-invalid", "--help"]  # ever reached (the reverse order prints gvnix's text)
+
+  # ---- spec card §7 pitfall 5: operands, and where option parsing ends ----
+  - ["x"]
+  - ["one", "two"]  # only the first operand is named
+  - ["-"]  # a lone `-` is an operand: nproc has no stdin
+  - ["a b"]
+  - ["--all", "x"]  # a flag does not make an operand acceptable
+  - ["--ignore=1", "x"]
+  - ["x", "--ignore=x"]  # the option is diagnosed in the loop, before the operands are
+  - ["x", "y", "--ignore=1"]
+  - ["--", "x"]
+  - ["--", "--all"]  # after `--` a flag-shaped word is an operand
+  - ["--all", "--", "x"]
+  - ["--ignore=1", "--"]  # `--` alone is not an operand
+  - ["--", "--help"]
+  - ["--", "-"]
+  - ["-x", "x"]  # the first bad thing the loop meets is what gets reported

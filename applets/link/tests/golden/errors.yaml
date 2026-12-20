@@ -1,0 +1,114 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden link --record-from-gnu <id>`) except the `skip_gnu`
+# ones (actions, auth), whose expectations are written by hand from the spec card's
+# Actions table and 04 §4's auth contract.
+applet: link
+suite: errors
+cases:
+  # ---- the card's §8 cases ---------------------------------------------------------
+  - id: link-missing  # pitfall 3: a missing FILE1 — the new name first, then the target
+    args: ["nonexist", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create link 'x' to 'nonexist': No such file or directory
+      code: 1
+  - id: link-exists  # pitfall 4: an existing FILE2 — never replaced
+    args: ["s", "t"]
+    files: { s: "s\n", t: "t\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create link 't' to 's': File exists
+      code: 1
+  - id: link-dir  # pitfall 5: a directory cannot be hard-linked
+    args: ["d", "dd"]
+    files: { d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create link 'dd' to 'd': Operation not permitted
+      code: 1
+  - id: link-missing-operand  # pitfall 1, no operand: `missing operand` + the Try line
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'link --help' for more information.
+      code: 1
+  - id: link-missing-operand-after  # pitfall 1, one operand: the name it waited for
+    args: ["a"]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘a’
+        Try 'link --help' for more information.
+      code: 1
+  - id: link-extra-operand  # pitfall 2: three operands — the third one is named
+    args: ["a", "b", "c"]
+    files: { a: "x\n", b: "y\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘c’
+        Try 'link --help' for more information.
+      code: 1
+
+  # ---- the standard error shapes of this command (G8.1) ----------------------------
+  - id: link-err-permission  # a destination directory that is not writable: EACCES keeps its text
+    args: ["a", "d/l"]
+    files: { a: "x\n", d: { dir: true, mode: "0500" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create link 'd/l' to 'a': Permission denied
+      code: 1
+  - id: link-err-not-dir  # FILE2 under a file: ENOTDIR from the link call itself
+    args: ["a", "f/l"]
+    files: { a: "x\n", f: "z\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create link 'f/l' to 'a': Not a directory
+      code: 1
+  - id: link-err-same-name  # one name twice: the second is the first's EEXIST
+    args: ["f", "f"]
+    files: { f: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create link 'f' to 'f': File exists
+      code: 1
+
+  # ---- the card's §5 actions row (G8.4) ---------------------------------------------
+  - id: link-actions-1  # §5 row 1: `link.create`, Write, Path(FILE2), attr target (FILE1)
+    actions: ["a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: link.create
+          class: Write
+          resources:
+            - { path: "b" }
+          attrs: { target: "a" }
+
+  # ---- auth (G8.5) -------------------------------------------------------------------
+  - id: link-auth-denied  # the test policy refuses the run: nothing is created
+    args: ["a", "b"]
+    files: { a: "x\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

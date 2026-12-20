@@ -1,0 +1,302 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden sleep --record-from-gnu <id>`. Never write them by hand.
+#
+# The first two ids are the cases spec card §8 requires; the rest cover the operand grammar
+# of spec card §2 (`NUMBER[SUFFIX]…`: fractions, s/m/h/d suffixes, several operands summed,
+# `infinity`) and the two pitfalls of §7. `sleep` has no output at all, so what these cases
+# pin is exactly what is observable: which operand strings GNU accepts, which it rejects, the
+# message text for each rejected one, and the exit code. The delay itself is pinned by the
+# pipeline suite (`sleep-cancel`) and by the ported upstream tests, which time it.
+#
+# Only short intervals are run for real. The one operand that never ends (`inf`) is not a
+# text case: the golden runner reports a host-side timeout as a failure whatever the recorded
+# expectation says, so GNU's and our endless behaviour are pinned instead by the `inf` row of
+# `gnu-diff.yaml` (both sides are stopped by `timeout(1)` there) and by `sleep-cancel` in the
+# pipeline suite (SIGINT in the middle of `sleep 30`). A case with an operand that starts
+# with `-` needs `--`, because glibc reads such an operand as an option (the errors suite has
+# those).
+applet: sleep
+suite: text
+cases:
+  - id: sleep-short  # spec card §8: `sleep 0.01`
+    args: ["0.01"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-suffixes  # spec card §8: `sleep 0.001m 0.01s`
+    args: ["0.001m", "0.01s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # the accepted forms (spec card §2)
+  - id: sleep-zero
+    args: ["0"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-zero-all-suffixes  # `0` in every spelling: no delay at all
+    args: ["0.0", "0s", "0m", "0h", "0d"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-negative-zero  # `-0` parses to -0.0, which is not a negative interval
+    args: ["--", "-0"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-plus-sign
+    args: ["+0.01"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-fraction
+    args: ["0.05"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-dot-forms  # `.5` and `5.` are numbers for `strtod`
+    args: [".01", "0."]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-suffix-hours  # spec card §2: m/h/d suffixes
+    args: ["0.0001h"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-suffix-days
+    args: ["0.000001d"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-exponents  # decimal exponents, any case, explicit sign
+    args: ["1e-3", "1E-3", "1e+0"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-sums  # several operands add up
+    args: ["0.01", "0.02", "0.03"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-hexadecimal  # glibc `strtod` also takes hex floats (`0x1p-6` = 1/64)
+    args: ["0x1p-6", "0x0", "0x.8p-1"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-leading-whitespace  # `strtod` skips leading space; GNU even takes a VT
+    args: [" 0.01"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-leading-vt-tab-nl  # C `isspace`, which is wider than Rust's
+    args: ["\u000b\u00090.01"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-tiny-interval  # below one nanosecond: accepted, and instant
+    args: ["0.000000000001"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-underflow-is-not-negative  # `-1e-500` becomes 0.0, so it is not negative
+    args: ["--", "-1e-500"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-underflow-hex-is-not-negative
+    args: ["--", "-0x1p-1075"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # the rejected forms
+  - id: sleep-err-upper-case-suffix  # suffixes are lower case only
+    args: ["1S"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘1S’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-unknown-suffix
+    args: ["1y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘1y’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-two-suffixes
+    args: ["1sm"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘1sm’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-suffix-after-space
+    args: ["1 s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘1 s’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-trailing-space
+    args: ["0.1s "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘0.1s ’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-empty-operand
+    args: [""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-space-only
+    args: [" "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘ ’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-junk
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘x’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-dots
+    args: [".."]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘..’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-two-points
+    args: ["1.2.3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘1.2.3’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-exponent-without-digits
+    args: ["1e", "0x1p"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘1e’
+        <prog>: invalid time interval ‘0x1p’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-binary-and-octal  # `strtod` bases only: 0b/0o are not numbers
+    args: ["0b1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘0b1’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-octal
+    args: ["0o17"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘0o17’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-not-a-digit  # a non-ASCII character is not a digit
+    args: ["10€"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘10€’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-nan
+    args: ["nan"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘nan’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-negative-infinity
+    args: ["-inf"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'i'
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-infinity-upper-suffix  # the word may be any case, the suffix may not
+    args: ["INFD"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘INFD’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-negative-interval
+    args: ["--", "-0.0000000001"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘-0.0000000001’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-negative-at-the-tie-point  # 3e-324 rounds to a real double: negative
+    args: ["--", "-3e-324"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘-3e-324’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-ok-at-the-tie-point  # 2e-324 rounds to 0.0: not negative, and instant
+    args: ["--", "-2e-324"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sleep-err-hex-min-subnormal  # 0x1p-1074 is the smallest double, so it is negative
+    args: ["--", "-0x1p-1074"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘-0x1p-1074’
+        Try 'sleep --help' for more information.
+      code: 1

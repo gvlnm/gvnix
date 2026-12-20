@@ -1,0 +1,394 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden mknod --record-from-gnu <id>`) except the `skip_gnu`
+# ones (actions, auth, -Z), whose expectations are written by hand from the spec card's
+# §3/§5 and 04 §4's auth contract.
+applet: mknod
+suite: errors
+cases:
+  - id: mknod-exists  # card §8 pitfall 2: an existing name is `mknod: NAME: File exists`
+    args: ["f", "p"]
+    files:
+      f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: File exists
+      code: 1
+  - id: mknod-exists-dir  # an existing directory
+    args: ["ex", "p"]
+    files:
+      ex: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ex: File exists
+      code: 1
+  - id: mknod-dot  # `.` exists
+    args: [".", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: .: File exists
+      code: 1
+  - id: mknod-char-not-permitted  # card §8 pitfall 3: `c 1 3`, unprivileged
+    args: ["c1", "c", "1", "3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: c1: Operation not permitted
+      code: 1
+  - id: mknod-char-not-permitted-u  # pitfall 3: `u 1 3` (the mnemonic is a char device)
+    args: ["u1", "u", "1", "3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: u1: Operation not permitted
+      code: 1
+  - id: mknod-block-not-permitted  # card §8 pitfall 3: `b 7 0`, unprivileged
+    args: ["b1", "b", "7", "0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: b1: Operation not permitted
+      code: 1
+  - id: mknod-hex-not-permitted  # pitfall 3: `c 0x1 3` — the hex number parsed
+    args: ["h1", "c", "0x1", "3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: h1: Operation not permitted
+      code: 1
+  - id: mknod-missing-operand  # card §7 pitfall 4, form 1: no operand at all
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-missing-operand-name  # pitfall 4, form 2: NAME but no TYPE
+    args: ["p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘p’
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-missing-operand-type  # pitfall 4, form 3: TYPE without the numbers
+    args: ["f", "c"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘c’
+        Special files require major and minor device numbers.
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-missing-operand-major  # pitfall 4, form 4: MAJOR but no MINOR
+    args: ["f", "c", "1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘1’
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-missing-operand-empty  # the empty NAME still counts as an operand
+    args: ["", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: mknod-fifo-extra  # card §7 pitfall 4, form 5: `p 1 2`
+    args: ["f", "p", "1", "2"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘1’
+        Fifos do not have major and minor device numbers.
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-unknown-type  # card §8: an unknown TYPE with numbers
+    args: ["f", "z", "1", "2"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid device type ‘z’
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-unknown-type-bare  # and without numbers
+    args: ["f", "z"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘z’
+        Special files require major and minor device numbers.
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-bad-number  # card §8 pitfall 5: the major (suffixed rows: the minor,
+    # the 32-bit bound)
+    args: ["f", "c", "abc", "1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid major device number ‘abc’
+      code: 1
+  - id: mknod-bad-number-minor  # pitfall 5: the minor
+    args: ["f", "c", "1", "abc"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid minor device number ‘abc’
+      code: 1
+  - id: mknod-bad-number-overflows  # pitfall 5: over 32 bits
+    args: ["f", "c", "4294967296", "1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid major device number ‘4294967296’
+      code: 1
+  # review round 1 (job 223): GNU's xstrtoumax refuses any `-`, `-0` included (measured
+  # with `--`, which is where a `-` operand can be given at all)
+  - id: mknod-neg-zero-major
+    args: ["--", "f", "c", "-0", "1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid major device number ‘-0’
+      code: 1
+  - id: mknod-neg-zero-minor
+    args: ["--", "f", "c", "1", "-0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid minor device number ‘-0’
+      code: 1
+  # review round 1 (job 223): the pair at the 32-bit bound packs to NODEV, and GNU's
+  # `device == NODEV` check refuses it with `invalid device`, the numbers as typed,
+  # unquoted, exit 1 (measured: `cargo xtask gnu-run mknod -- x c 4294967295 4294967295`)
+  - id: mknod-nodev-pair
+    args: ["x", "c", "4294967295", "4294967295"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid device 4294967295 4294967295
+      code: 1
+  - id: mknod-bad-mode  # card §7 pitfall 6: `invalid mode`, exit 1, nothing made
+    args: ["-m", "bogus", "d", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode
+      code: 1
+  - id: mknod-bad-mode-alone  # the mode is checked before the operand count (measured)
+    args: ["-m", "bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode
+      code: 1
+  - id: mknod-special-bits  # a specification naming the special bits (as mkfifo)
+    args: ["-m", "1777", "d", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: mode must specify only file permission bits
+      code: 1
+  - id: mknod-bad-mode-stops-run  # a bad mode means no node is made at all
+    args: ["-m", "zzz", "made", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode
+      code: 1
+  - id: mknod-no-parent  # the parent does not exist; the operand is named as typed
+    args: ["nodir/x", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nodir/x: No such file or directory
+      code: 1
+  - id: mknod-err-permission  # the parent is not writable
+    args: ["ro/x", "p"]
+    files:
+      ro: { dir: true, mode: "0555" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ro/x: Permission denied
+      code: 1
+  - id: mknod-err-usage-short  # an unknown short option (optstring is `m:Z`)
+    args: ["-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-err-usage-h-short  # GNU has no -h or -V for mknod
+    args: ["-h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-err-usage-invalid-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-err-usage-mode-no-value  # `option requires an argument -- 'm'`
+    args: ["-m"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'm'
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-err-mode-long-no-value
+    args: ["--mode"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--mode' requires an argument
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-err-type-empty  # the empty TYPE is an invalid device type (measured)
+    args: ["f", "", "1", "2"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid device type ‘’
+        Try 'mknod --help' for more information.
+      code: 1
+  # Card §3: -Z and --context are listed in --help and refused by parse(). GNU accepts
+  # them (with no SELinux it only warns for --context), so the comparison is gvnix's own;
+  # `GVNIX_TEST_POLICY: allow` marks the case as an gvnix-only error case (06 §4), as
+  # applets/mkdir and applets/mkfifo do.
+  - id: mknod-context
+    args: ["-Z", "d", "p"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-Z' is not supported by gvnix yet
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-context-value-refused  # --context, with a value
+    args: ["--context=user_u:object_r:tmp_t:s0", "d", "p"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--context' is not supported by gvnix yet
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-context-bare-refused  # and without one (GNU's optional_argument)
+    args: ["--context", "d", "p"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--context' is not supported by gvnix yet
+        Try 'mknod --help' for more information.
+      code: 1
+  - id: mknod-auth-denied  # G8.5: the test policy denies mknod.create; nothing is made
+    args: ["a", "p"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: mknod-actions-1  # actions table row 1 (card §5): always mknod.create, Write,
+    actions: ["-m", "600", "a", "c", "0x1", "3"]  # Path(NAME), attrs type, mode, major, minor
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mknod.create
+          class: Write
+          resources:
+            - { path: "a" }
+          attrs: { type: "c", mode: "600", major: "0x1", minor: "3" }
+  - id: mknod-actions-no-flags  # the same action with only the `type` attribute
+    actions: ["d", "p"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mknod.create
+          class: Write
+          resources:
+            - { path: "d" }
+          attrs: { type: "p" }

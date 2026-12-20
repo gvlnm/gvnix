@@ -1,0 +1,215 @@
+# GNU differential matrix (G5, spec card §9). Each entry runs against every `inputs` corpus
+# item, copied into the case directory as the operand `input` (the tree: a plain file, a
+# name with a space and a newline, a leading dash, invalid UTF-8, a symlink, a dangling
+# symlink, a FIFO, a mode-000 file, two levels of directories), and with the same bytes on
+# stdin. Both sides run in the reference container, so the uid, the group names and the
+# mount table answer the same question.
+#
+# Each side gets its own copy of the input (`xtask/src/diff.rs`: two scratch trees), so
+# this matrix leaves out every value that belongs to a copy rather than to the input, and
+# those are compared where both tools see ONE file:
+#
+# - `%i` (inode), `%x %X` (access time), `%z %Z` (status-change time), `%w %W` (birth
+#   time), and the built-in formats — the default one, `-t`, and `-f`'s default — which
+#   print them: compared live against the GNU in `$PATH` by the ported upstream tests
+#   `test_normal_format`, `test_terse_normal_format`, `test_format_created_time`,
+#   `test_format_created_seconds`, `test_multi_files`, `test_symlinks` and `test_date`,
+#   and byte-for-byte against the pinned GNU by the golden cases `stat-default`,
+#   `stat-dir`, `stat-device-format`, `stat-t`, `stat-terse-device`, `stat-times`,
+#   `stat-times-atime`, `stat-jsonl-default` and `stat-jsonl-device`;
+# - a file's `%y %Y` (modification time): each copy is given the corpus item's own
+#   modification time (`set_modified`, xtask/src/diff.rs), so they *are* rows — the time
+#   rows at the end of the matrix read that instant in the run's zone. Their values are
+#   pinned by the golden cases `stat-precision`, `stat-before-epoch`, `stat-times` and
+#   `stat-tz-*`, and compared live by `test_timestamp_format`,
+#   `test_timestamp_format_preserves_nanoseconds`,
+#   `test_printf_atime_ctime_mtime_precision` and `test_normal_format`. (A copy's *access*
+#   time is not restored — `set_modified` moves the modification time only — so `%x %X`
+#   stay out, as above.)
+# - `-f`'s free block/inode counts (`%b %f %a %d`) and its default block (which prints
+#   them): those counts move while the container runs, so the two sides would answer about
+#   two different moments. They are compared field by field, live on one file system, by
+#   the ported `test_fs_format`/`test_terse_fs_format` and the golden case `stat-f`. The
+#   id (`%i`), the name limit (`%l`), the type magic (`%t`) and GNU's name for that magic
+#   (`%T`) *are* rows now: they belong to the case directory's file system, which both
+#   sides see through the same bind mount and which does not change between the runs
+#   (measured twice in both: the id and the name of `/` and of `/proc` answer the same
+#   numbers in the container and on the host). `FsStats` carries `fsid`/`name_max`/`fs_type`
+#   and `fs_type_name` is GNU's `human_fstype` table (api-0.65; CONTRACT_REQUEST.md §2
+#   answered), so `%T` for an ext4 file system is `ext2/ext3` on both sides.
+#
+# Out of scope (card §3) is not in the matrix either, because gvnix refuses it and GNU does
+# not: `%C` is the errors case `stat-err-percent-c`, `--cached` is `stat-err-cached`.
+# `--version` and `--help` print gvnix's own text, not GNU's (G11 checks that every
+# in-scope option is listed), so they are not matrix rows.
+applet: stat
+operand: true
+stdin: false
+inputs: [tree, one-line, utf8-multibyte, invalid-utf8, nul-bytes, no-trailing-nl, empty]
+# The run's zone (0.1.1, api-0.92): `envs:` replaces the single environmentless pass
+# (xtask/src/diff.rs), so the first entry keeps what the matrix did before — the base
+# environment's TZ=UTC — and the rest add zones. A zone name resolves against `TZDIR` =
+# `vendor/tzdata/2026f`, which the reference container mounts at the same path
+# (xtask/src/exec.rs:129), so `TZ=America/New_York` means one zone here and there; a
+# POSIX string needs no files at all. What these show is the offsets: the time rows at the
+# end print the corpus item's own instant in each zone, and every other row answers the
+# same question it answers under UTC. Both sides get the same `TZ`, and neither sees the
+# host's `/usr/share/zoneinfo`.
+envs:
+  - { TZ: "UTC" }
+  - { TZ: "America/New_York" }
+  - { TZ: "Asia/Kolkata" }
+  - { TZ: "Australia/Lord_Howe" }
+  - { TZ: "EST5EDT,M3.2.0,M11.1.0" }
+matrix:
+  # not an option of stat: GNU's message and ours
+  - ["-l"]
+  - ["-h"]
+  - ["-V"]
+  - ["--help=x"]
+  # an option value that looks like an option (glibc takes it; no help is printed)
+  - ["-c", "--help"]
+  - ["-c", "--version"]
+  # each directive alone, through -c
+  - ["-c", "%n"]
+  - ["-c", "%N"]
+  - ["-c", "%s"]
+  - ["-c", "%b"]
+  - ["-c", "%B"]
+  - ["-c", "%f"]
+  - ["-c", "%F"]
+  - ["-c", "%a"]
+  - ["-c", "%A"]
+  - ["-c", "%u"]
+  - ["-c", "%U"]
+  - ["-c", "%g"]
+  - ["-c", "%G"]
+  - ["-c", "%h"]
+  - ["-c", "%d"]
+  - ["-c", "%D"]
+  - ["-c", "%o"]
+  - ["-c", "%t"]
+  - ["-c", "%T"]
+  - ["-c", "%m"]
+  - ["-c", "%r"]
+  - ["-c", "%R"]
+  - ["-c", "%Hd"]
+  - ["-c", "%Ld"]
+  - ["-c", "%Hr"]
+  - ["-c", "%Lr"]
+  # directives outside the card's list: GNU prints `?` for the ones it knows nothing of
+  - ["-c", "%q"]
+  - ["-c", "%v"]
+  - ["-c", "%?"]
+  - ["-c", "%H"]
+  - ["-c", "%Hx"]
+  # the directives together, as the built-in formats use them (without the per-copy ones:
+  # Inode, Access/Modify/Change/Birth)
+  - ["-c", "%n %s %b %f %u %g %D %h %o %t %T %F %A %a"]
+  - ["-c", "  File: %N\n  Size: %-10s\tBlocks: %-10b IO Block: %-6o %F\n"]
+  - ["-c", "Device: %Hd,%Ld\tInode-less: Links: %-5h Device type: %Hr,%Lr\n"]
+  - ["-c", "Access: (%04a/%10.10A)  Uid: (%5u/%8U)   Gid: (%5g/%8G)\n"]
+  # --printf: escapes, and no trailing newline
+  - ["--printf", "%n"]
+  - ["--printf", "%n\n"]
+  - ["--printf", "%n|%s|%F|"]
+  - ["--printf", "a\\tb\\tc\\0d\\377\\400\\x41\\x1B\\\\"]
+  - ["--printf", "%-10n|%10s|"]
+  - ["--printf", "%s\\n"]
+  # flags, widths and precisions (GNU's `make_format` drops the flags a conversion does
+  # not allow, stat.c:684-712)
+  - ["-c", "%-10n"]
+  - ["-c", "%10n"]
+  - ["-c", "%010s"]
+  - ["-c", "%5s"]
+  - ["-c", "%05s"]
+  - ["-c", "%.3n"]
+  - ["-c", "%10.3s"]
+  - ["-c", "%#a"]
+  - ["-c", "%#D"]
+  - ["-c", "%+d"]
+  - ["-c", "% d"]
+  - ["-c", "%'%s"]
+  - ["-c", "%I8s"]
+  - ["-c", "%-6o"]
+  - ["-c", "%-10.3n"]
+  # printf's number rules on a directive (C99 7.21.6.1 and the `0` flag): the precision is
+  # a minimum digit count, `%.` and `%.0` print nothing for a value of 0, and a precision
+  # makes the `0` flag pad with spaces. Times (`.5Y`) are not here — see the note above.
+  - ["-c", "%#08D|%08.3D|%08.6D|%.0t|%.t|%-08.3D|% .5D"]
+  - ["-c", "%012a|%.9a|%#o|%.0s|%.s|%020s"]
+  # a width or precision above INT_MAX: glibc's `read_int` overflows and the conversion
+  # writes nothing, while a directive stat does not know still prints `?`
+  - ["-c", "x%2147483648n y%2147483648q%02147483650d"]
+  # an invalid directive: the text before it is printed, then `invalid directive`
+  - ["-c", "%-"]
+  - ["-c", "%9"]
+  - ["-c", "%9%"]
+  - ["-c", "%."]
+  - ["-c", "%.3"]
+  - ["-c", "a%-b"]
+  - ["-c", "%'%'"]
+  - ["--printf", "%12"]
+  # `%%`, a trailing `%`, and an empty format
+  - ["-c", "%%"]
+  - ["-c", "%n%"]
+  - ["-c", ""]
+  - ["--printf", ""]
+  # the options in combination
+  - ["-L", "-c", "%n"]
+  - ["-L", "-c", "%N"]
+  - ["-L", "-c", "%F"]
+  - ["-L", "-c", "%s"]
+  - ["-L", "-c", "%a"]
+  - ["-L", "-c", "%A"]
+  - ["-L", "-c", "%f"]
+  - ["-L", "-c", "%t"]
+  - ["-L", "-c", "%T"]
+  - ["-L", "-c", "%r"]
+  - ["-L", "-c", "%R"]
+  - ["-L", "-c", "%Hr"]
+  - ["-L", "-c", "%Lr"]
+  - ["-L", "-c", "%m"]
+  - ["-L", "-c", "%h"]
+  - ["-L", "-c", "%u"]
+  - ["-L", "-c", "%U"]
+  - ["-L", "-c", "%g"]
+  - ["-L", "-c", "%G"]
+  - ["-L", "-c", "%d"]
+  - ["-L", "-c", "%D"]
+  - ["-L", "-c", "%f"]
+  - ["-L", "--printf", "%n|%F|%s|"]
+  - ["-L", "--dereference", "-c", "%F"]
+  - ["-c", "%n", "input", "input"]
+  - ["-c", "%n", "-c", "%s"]
+  - ["--format=%n"]
+  - ["--format", "%n"]
+  - ["--printf=%n"]
+  - ["--format", "-%n"]
+  - ["-c", "-%n"]
+  - ["-c", "%n", "--"]
+  # `-f`: the parts of a file system that do not move between two runs — its id, name
+  # limit, type magic and GNU's name for it, its block sizes and its total node count. The
+  # free block/inode counts (`%a %b %f %d`) and the default `-f` block (which prints them)
+  # are not rows: those counts move while the container runs; they are compared live on
+  # one file system by the ported `test_fs_format`/`test_terse_fs_format` and the golden
+  # case `stat-f`. Every value here comes from one `statfs` of the operand (`FsStats`,
+  # api-0.65); `%T` is that magic's name in GNU's table (`fs_type_name` = `human_fstype`,
+  # stat.c:324-352), not the mount table's.
+  - ["-f", "-c", "%n|%s|%S|%c"]
+  - ["-f", "-c", "%n %s %S %c"]
+  - ["-f", "-c", "%t %T %i %l"]
+  - ["-f", "-c", "%n|%t|%T|%i|%l|"]
+  - ["-f", "--printf", "%t|%T|%i|%l|"]
+  - ["-Lf", "-c", "%n"]
+  - ["-f", "--printf", "%n|%s|"]
+  - ["-c"]
+  # the modification time, printed in the run's zone: the row runs under each `envs:`
+  # entry above, UTC first. The value is the corpus item's own, given to both copies, so
+  # both tools read the same instant in the same zone. `%x %X` are not rows because a
+  # copy's access time is the moment the harness wrote it, and `%z %Z`, `%w %W` carry the
+  # copy's change and birth time for the same reason.
+  - ["-c", "%y"]
+  - ["-c", "%Y"]
+  - ["-c", "%y|%Y"]
+  - ["-c", "%y", "-c", "%Y"]

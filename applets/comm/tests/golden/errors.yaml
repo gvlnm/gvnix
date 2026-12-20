@@ -1,0 +1,297 @@
+# Golden cases, suite `errors` (06 §4). The cases the reference can run are recorded from
+# it (`cargo xtask golden comm --suite errors --record-from-gnu all`); the auth and actions
+# cases are gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude
+# to review.
+#
+# `comm`'s usage errors exit **1**, not 2: GNU ends them with `usage (EXIT_FAILURE)`
+# (`src/comm.c:496-509`), so `USAGE_EXIT` keeps its default. Input errors are fatal too —
+# the reference opens and reads FILE1 before it opens FILE2 (`src/comm.c:282-301`), so the
+# first name that fails is the only one reported and nothing is written.
+applet: comm
+suite: errors
+cases:
+  - id: comm-unsorted  # spec card §7.3, the default: warn once per input, then the summary
+    args: ["u.txt", "y.txt"]
+    files: { u.txt: "b\na\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "\t\tb\na\n\tc\n\td\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+        <prog>: input is not in sorted order
+      code: 1
+
+  - id: comm-unsorted-warning-order  # both inputs unsorted: one warning each, in the order
+    args: ["u.txt", "y.txt"]         # the disorders are found, then the summary message
+    files: { u.txt: "e\nd\nb\na\n", y.txt: "e\nc\nb\na\n" }
+    expect:
+      stdout: "\t\te\n\tc\n\tb\n\ta\nd\nb\na\n"
+      stderr: |
+        <prog>: file 2 is not in sorted order
+        <prog>: file 1 is not in sorted order
+        <prog>: input is not in sorted order
+      code: 1
+
+  - id: comm-check-order-error  # fatal: one message, no summary line, exit 1
+    args: ["--check-order", "u.txt", "y.txt"]
+    files: { u.txt: "b\na\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "\t\tb\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+      code: 1
+
+  - id: comm-err-missing-file  # spec card §8: an operand that is not there
+    args: ["nope.txt", "y.txt"]
+    files: { y.txt: "b\nc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+
+  - id: comm-err-missing-file-second  # the second operand is not opened until the first has
+    args: ["x.txt", "nope.txt"] # been read: this one is, and reported
+    files: { x.txt: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+
+  - id: comm-err-missing-both  # only FILE1 is named
+    args: ["nope1.txt", "nope2.txt"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope1.txt: No such file or directory
+      code: 1
+
+  - id: comm-err-permission  # spec card §8: an operand that cannot be read
+    args: ["locked.txt", "y.txt"]
+    files:
+      y.txt: "b\nc\n"
+      locked.txt: { content: "a\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked.txt: Permission denied
+      code: 1
+
+  - id: comm-err-permission-second
+    args: ["x.txt", "locked.txt"]
+    files:
+      x.txt: "a\n"
+      locked.txt: { content: "b\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked.txt: Permission denied
+      code: 1
+
+  - id: comm-err-is-a-directory  # a directory opens and is found when read
+    args: ["d", "y.txt"]
+    files: { d: { dir: true }, y.txt: "b\nc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+
+  - id: comm-err-is-a-directory-second
+    args: ["x.txt", "d"]
+    files: { d: { dir: true }, x.txt: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+
+  - id: comm-err-quoted-name  # a name with a newline is quoted by `quotef`
+    args: ["a\nb.txt", "y.txt"]
+    files: { y.txt: "b\nc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a'$'\n''b.txt': No such file or directory
+      code: 1
+
+  - id: comm-err-usage  # spec card §8: an option that is not comm's
+    args: ["-x", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-usage-long  # an unknown long option
+    args: ["--bogus", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-usage-missing-operand  # no operand at all
+    args: []
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-usage-one-operand  # one operand: the reference names the last one
+    args: ["x.txt"]
+    files: { x.txt: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘x.txt’
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-usage-extra-operand  # three operands: it names the third
+    args: ["x.txt", "y.txt", "z.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n", z.txt: "c\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘z.txt’
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-usage-no-value  # `--output-delimiter` needs a value
+    args: ["--output-delimiter", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘y.txt’
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-usage-value-missing  # the option's own value is missing: glibc says so
+    args: ["x.txt", "y.txt", "--output-delimiter"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--output-delimiter' requires an argument
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-usage-abbrev  # an abbreviation of nothing: glibc's message
+    args: ["--chk", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--chk'
+        Try 'comm --help' for more information.
+      code: 1
+
+  - id: comm-err-multiple-delimiters  # reported during option parsing, before the operands
+    args: ["--output-delimiter=a", "--output-delimiter=b", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output delimiters specified
+      code: 1
+
+  - id: comm-err-multiple-delimiters-no-operands  # …and before the operand check
+    args: ["--output-delimiter=a", "--output-delimiter=b"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output delimiters specified
+      code: 1
+
+  # glibc's option loop is one pass in argv order, so a bad option *value* reaches the message
+  # before a later `--help` reaches its print (`src/comm.c:474-479` vs `case_GETOPT_HELP_CHAR`
+  # at `src/comm.c:487`). The core cuts argv at the first `--help`/`--version` (04 §2), so
+  # `parse` sees exactly the tokens that loop reached first, and orders the three checks the way
+  # the loop does: values, then the display, then the operands (`src/comm.c:494-509`).
+  - id: comm-err-delimiters-before-help  # the value error wins: no help, exit 1
+    args: ["--output-delimiter=a", "--output-delimiter=b", "--help", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output delimiters specified
+      code: 1
+
+  - id: comm-err-help-ends-options  # `--help` ends option processing: what follows it is not
+    args: ["--help", "--output-delimiter=a", "--output-delimiter=b", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" } # looked at, so the help is printed and exit is 0.
+    expect:
+      # `stdout:` is dropped on purpose: the help text is gvnix's, not the
+      # reference's bytes (as for every applet; G11 asks that the options are
+      # listed, not that the wording is GNU's). What is pinned here is the
+      # order: the help is printed, nothing is complained about, exit 0.
+      stderr: ''
+      code: 0
+
+  - id: comm-help-same-delimiter-twice  # the same value twice is not an error (src/comm.c:475),
+    args: ["--output-delimiter=a", "--output-delimiter=a", "--help"]
+    files: {}                        # so this is the help, exit 0, no operand complaint
+    expect:
+      # `stdout:` is dropped on purpose: the help text is gvnix's, not the
+      # reference's bytes (as for every applet; G11 asks that the options are
+      # listed, not that the wording is GNU's). What is pinned here is the
+      # order: the help is printed, nothing is complained about, exit 0.
+      stderr: ''
+      code: 0
+
+  - id: comm-help-alone  # `--help` alone: the help, not `missing operand`
+    args: ["--help"]
+    files: {}
+    expect:
+      # `stdout:` is dropped on purpose: the help text is gvnix's, not the
+      # reference's bytes (as for every applet; G11 asks that the options are
+      # listed, not that the wording is GNU's). What is pinned here is the
+      # order: the help is printed, nothing is complained about, exit 0.
+      stderr: ''
+      code: 0
+
+  - id: comm-auth-denied  # the test policy denies the one Read action: nothing is read
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: comm-actions-1  # actions table row 1 (spec card §5): comm.read with one Path per
+    actions: ["-12", "--total", "x.txt", "y.txt"] # operand
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "comm.read"
+          class: "Read"
+          resources: [ { path: "x.txt" }, { path: "y.txt" } ]
+
+  - id: comm-actions-dash  # `-` names no path: it is the stage input, not a file
+    actions: ["-", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "comm.read"
+          class: "Read"
+          resources: []
+
+  - id: comm-actions-weird-names  # names with spaces and invalid UTF-8 are resources as
+    actions: ["a b", "c"] # given (04 §5)
+    files: { "a b": "x\n", c: "y\n" }
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "comm.read"
+          class: "Read"
+          resources: [ { path: "a b" }, { path: "c" } ]

@@ -1,0 +1,15 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# n/a for `to`: it is gvnix-native (spec card §9), with no GNU or uutils counterpart, so
+# G5 is replaced by the round-trip cases in `tests/golden/structured.yaml` (`to FMT` →
+# `from FMT`) and the structured suite. `gnu_diff` says so and runs nothing.
+#
+# `operand` is false because `to`'s operand is its *sink*: a corpus item passed as one
+# would be overwritten, which is nothing a differential could compare.
+applet: to
+operand: false
+inputs: []
+matrix: []

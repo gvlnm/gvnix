@@ -1,0 +1,74 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container; the `skip_gnu`
+# cases test gvnix-only behaviour, with hand-written expectations for Claude to review.
+#
+# `hostid` reads no port and writes one line of eight hexadecimal digits — the same *shape*
+# on both sides of a live case, wherever it runs (only the digits are the machine's), so the
+# live cases below print what the stage behind it makes of that line (`wc -l` answers `1`
+# because `hostid` writes exactly one line) and are comparable without a hook. What the
+# identifier *is* is pinned in the `text` suite and checked against GNU by G5's differential.
+applet: hostid
+suite: pipeline
+cases:
+  - id: hostid-first-stage  # as the first stage it feeds a stage that reads its stdin:
+    pipeline: 'hostid | wc -l'  # one line out, on any machine
+
+  - id: hostid-through-cat  # its line survives a stage that neither buffers nor filters
+    pipeline: 'hostid | cat | wc -l'
+
+  - id: hostid-twice  # a second hostid ignores the line the first one wrote: still one line
+    pipeline: 'hostid | hostid | wc -l'
+
+  - id: hostid-middle-stage  # hostid drops a file's bytes; both sides see one line come out
+    pipeline: 'cat a.txt | hostid | wc -l'
+    files: { a.txt: "A\nB\n" }
+
+  - id: hostid-early-close  # the downstream stops after the first line, so the upstream is
+    pipeline: 'seq 1 3000000 | hostid | head -n 1 | wc -l'  # never read: both sides finish at
+    timeout_ms: 30000  # once, and the `1` they print is the count-free shape of the line
+
+  - id: hostid-no-pipefail  # without pipefail the last stage's status wins (sh semantics):
+    pipeline: 'hostid | cat - nope | wc -l'  # cat's complaint goes to stderr, the count to wc
+
+  - id: hostid-pipefail  # a failing stage behind a successful source, with the core's
+    pipeline: 'hostid | cat - nope | wc -l'  # shell semantics
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "1\n"  # the line hostid wrote reached wc; the identifier itself is not pinned
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+
+  - id: hostid-out-in-pipeline  # routing inside a pipeline: the row leaves on the port and
+    pipeline: "hostid --emit jsonl --out_Counted=\"line = '007f0101'\" --port Counted=file:counted.jsonl | wc -l"
+    env: { GVNIX_TEST_HOSTID: "7f0101" }  # so the routed predicate has something to match
+    skip_gnu: true  # a gvnix-only stage option: GNU has no rows to route
+    expect:
+      stdout: "0\n"  # nothing reached stdout, so wc saw no line at all
+      files:
+        counted.jsonl: |
+          {"line":"007f0101"}
+      code: 0
+
+  - id: hostid-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | hostid | wc -l > out.txt'  # the bytes go to a file,
+    skip_gnu: true  # so the case can check them as well as the memory
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "1\n"
+
+  - id: hostid-cancel  # SIGINT while the pipeline is still alive (the next stage sleeps)
+    pipeline: 'hostid | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: hostid-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'hostid | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: hostid }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

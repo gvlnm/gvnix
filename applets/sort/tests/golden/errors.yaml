@@ -1,0 +1,732 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU sort 9.4
+# (`cargo xtask golden sort --record-from-gnu <id>`), except the gvnix-only auth and
+# actions cases (`skip_gnu: true`, reviewed by Claude). sort's errors are fatal (status 2)
+# and come before any output: every input is checked first.
+applet: sort
+suite: errors
+cases:
+  - id: sort-c-unsorted  # `-c` error: GNU's `sort: FILE:N: disorder: LINE`, status 1
+    args: ["-c", "u.txt"]
+    files: { u.txt: "a\nc\nb\nd\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: u.txt:3: disorder: b
+      code: 1
+  - id: sort-c-unsorted-stdin  # `-c` on stdin names it `-`; -u makes equal lines a disorder
+    args: ["-cu"]
+    stdin: "a\nb\nb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -:3: disorder: b
+      code: 1
+  - id: sort-c-z  # `-cz`: the line is echoed with its NUL
+    args: ["-cz", "z.bin"]
+    files: { z.bin: { hex: "620061006300" } }
+    expect:
+      stdout: ''
+      stderr: "<prog>: z.bin:2: disorder: a\0"
+      code: 1
+  - id: sort-err-missing-file  # checked before anything is read: no output at all
+    args: ["a.txt", "nope", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot read: nope: No such file or directory
+      code: 2
+  - id: sort-err-permission
+    args: ["a.txt", "locked"]
+    files:
+      a.txt: "A\n"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot read: locked: Permission denied
+      code: 2
+  - id: sort-err-is-a-directory  # readable, so found when read
+    args: ["a.txt", "d"]
+    files: { a.txt: "A\n", d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read failed: d: Is a directory
+      code: 2
+  - id: sort-err-usage
+    args: ["-x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-err-key-zero
+    args: ["-k0", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: field number is zero: invalid field specification ‘0’
+      code: 2
+  - id: sort-err-key-stray
+    args: ["-k1x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: stray character in field spec: invalid field specification ‘1x’
+      code: 2
+  - id: sort-err-incompatible
+    args: ["-n", "-M"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: options '-Mn' are incompatible
+      code: 2
+  - id: sort-err-multi-char-tab
+    args: ["-t", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 2
+  - id: sort-err-buffer-size
+    args: ["-S", "1y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -S argument '1y'
+      code: 2
+  - id: sort-err-batch-size
+    args: ["--batch-size=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --batch-size argument ‘1’
+        <prog>: minimum --batch-size argument is ‘2’
+      code: 2
+  - id: sort-err-sort-word  # argmatch: status 1, valid words listed
+    args: ["--sort=bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--sort’
+        Valid arguments are:
+          - ‘general-numeric’
+          - ‘human-numeric’
+          - ‘month’
+          - ‘numeric’
+          - ‘random’
+          - ‘version’
+        Try 'sort --help' for more information.
+      code: 1
+  - id: sort-err-ambiguous
+    args: ["--s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--sort' '--stable'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-err-c-extra-operand
+    args: ["-c", "a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'b.txt' not allowed with -c
+      code: 2
+  - id: sort-err-output-dir  # -o names a directory
+    args: ["-o", "d", "a.txt"]
+    files: { a.txt: "A\n", d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: open failed: d: Is a directory
+      code: 2
+  - id: sort-err-tmp-dir  # a spill needs -T DIR
+    # --store memory keeps everything in memory and opens no temporary file (F16)
+    not_for_store: [memory]
+    args: ["-S", "1K", "-T", "nodir", "big.txt"]
+    files: { big.txt: { corpus: random-1mib } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create temporary file in 'nodir': No such file or directory
+      code: 2
+  - id: sort-err-random-source-short
+    args: ["-R", "--random-source=short", "a.txt"]
+    files: { a.txt: "A\n", short: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘short’: end of file
+      code: 2
+  - id: sort-err-files0-dash
+    args: ["--files0-from=list"]
+    files: { list: { hex: "612e747874002d00" }, a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when reading file names from stdin, no file name of '-' allowed
+      code: 2
+  - id: sort-err-files0-empty-name
+    args: ["--files0-from=list"]
+    files: { list: { hex: "612e74787400006200" }, a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: list:2: invalid zero-length file name
+      code: 2
+  - id: sort-err-files0-operand
+    args: ["--files0-from=list", "a.txt"]
+    files: { list: "", a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'a.txt'
+        file operands cannot be combined with --files0-from
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-err-debug-o
+    args: ["--debug", "-o", "x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: options '-o --debug' are incompatible
+      code: 2
+  - id: sort-err-unsupported  # out of scope: listed in --help, refused
+    args: ["--compress-program=gzip"]
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '--compress-program' is not supported by gvnix yet\nTry 'sort --help' for more information.\n"
+      code: 2
+  - id: sort-auth-denied
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: sort-actions-1  # actions table row 1: always sort.read, Path(each operand), stdin skipped
+    actions: ["-n", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sort.read", class: "Read", resources: [ { path: "a.txt" }, { path: "b c" } ] }
+        - { name: "sort.tmp", class: "Write", resources: [], attrs: { dir: "tmp" } }
+  - id: sort-actions-2  # actions table row 2: -o FILE → sort.write Path(FILE)
+    actions: ["-o", "out.txt", "a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sort.read", class: "Read", resources: [ { path: "a.txt" } ] }
+        - { name: "sort.write", class: "Write", resources: [ { path: "out.txt" } ] }
+        - { name: "sort.tmp", class: "Write", resources: [], attrs: { dir: "tmp" } }
+  - id: sort-actions-3  # actions table row 3: spill → sort.tmp Path(-T DIR)
+    actions: ["-T", "/var/tmp", "-T", "/scratch", "a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sort.read", class: "Read", resources: [ { path: "a.txt" } ] }
+        - { name: "sort.tmp", class: "Write", resources: [ { path: "/var/tmp" }, { path: "/scratch" } ] }
+  - id: sort-actions-check  # -c never spills
+    actions: ["-c", "a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sort.read", class: "Read", resources: [ { path: "a.txt" } ] }
+  # ---- 0.1.6 (api-0.80): option value errors in GNU's order (04 §2, NOTES.md).
+  # GNU checks these values inside its getopt loop (sort.c:4414…4662), so with a
+  # bad value before a later getopt error the value error wins: recorded
+  # (a) value taken, then a value-taking option with no value last, (b) an
+  # unknown short option, (c) an unknown long option, and (d) the pair
+  # reversed — there the getopt error wins. Post-loop checks (a…4663,
+  # check_ordering_compatibility :4134 called at :4740, -c/-debug conflicts
+  # :4744..:4807) never print before a getopt error.
+  - id: sort-ord-k-noval  # -k field spec: case 'k' sort.c:4514 (badfieldspec :4523)
+    args: ["-k", "0", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: field number is zero: invalid field specification ‘0’
+      code: 2
+  - id: sort-ord-k-badshort
+    args: ["-k", "0", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: field number is zero: invalid field specification ‘0’
+      code: 2
+  - id: sort-ord-k-badlong
+    args: ["-k", "0", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: field number is zero: invalid field specification ‘0’
+      code: 2
+  - id: sort-ord-k-getopt-first
+    args: ["-Q", "-k", "0"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-t-noval  # -t tab: case 't' sort.c:4593 (multi-character tab :4608)
+    args: ["-t", "ab", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 2
+  - id: sort-ord-t-badshort
+    args: ["-t", "ab", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 2
+  - id: sort-ord-t-badlong
+    args: ["-t", "ab", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 2
+  - id: sort-ord-t-getopt-first
+    args: ["-Q", "-t", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-S-noval  # -S size: case 'S' sort.c:4590 → specify_sort_size :1384
+    args: ["-S", "1y", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -S argument '1y'
+      code: 2
+  - id: sort-ord-S-badshort
+    args: ["-S", "1y", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -S argument '1y'
+      code: 2
+  - id: sort-ord-S-badlong
+    args: ["-S", "1y", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -S argument '1y'
+      code: 2
+  - id: sort-ord-S-getopt-first
+    args: ["-Q", "-S", "1y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-batchsize-noval  # --batch-size: case NMERGE sort.c:4570 → specify_nmerge :1330
+    args: ["--batch-size=1", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --batch-size argument ‘1’
+        <prog>: minimum --batch-size argument is ‘2’
+      code: 2
+  - id: sort-ord-batchsize-badshort
+    args: ["--batch-size=x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --batch-size argument 'x'
+      code: 2
+  - id: sort-ord-batchsize-badlong
+    args: ["--batch-size=1", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --batch-size argument ‘1’
+        <prog>: minimum --batch-size argument is ‘2’
+      code: 2
+  - id: sort-ord-batchsize-getopt-first
+    args: ["-Q", "--batch-size=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-parallel-noval  # --parallel: case PARALLEL sort.c:4623 → specify_nthreads :1445
+    args: ["--parallel=0", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: number in parallel must be nonzero
+      code: 2
+  - id: sort-ord-parallel-badshort
+    args: ["--parallel=x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --parallel argument 'x'
+      code: 2
+  - id: sort-ord-parallel-badlong
+    args: ["--parallel=0", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: number in parallel must be nonzero
+      code: 2
+  - id: sort-ord-parallel-getopt-first
+    args: ["-Q", "--parallel=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-sortword-noval  # --sort word: case SORT sort.c:4466 (XARGMATCH :4467, status 1)
+    args: ["--sort=foo", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘foo’ for ‘--sort’
+        Valid arguments are:
+          - ‘general-numeric’
+          - ‘human-numeric’
+          - ‘month’
+          - ‘numeric’
+          - ‘random’
+          - ‘version’
+        Try 'sort --help' for more information.
+      code: 1
+  - id: sort-ord-sortword-badshort
+    args: ["--sort=foo", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘foo’ for ‘--sort’
+        Valid arguments are:
+          - ‘general-numeric’
+          - ‘human-numeric’
+          - ‘month’
+          - ‘numeric’
+          - ‘random’
+          - ‘version’
+        Try 'sort --help' for more information.
+      code: 1
+  - id: sort-ord-sortword-badlong
+    args: ["--sort=foo", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘foo’ for ‘--sort’
+        Valid arguments are:
+          - ‘general-numeric’
+          - ‘human-numeric’
+          - ‘month’
+          - ‘numeric’
+          - ‘random’
+          - ‘version’
+        Try 'sort --help' for more information.
+      code: 1
+  - id: sort-ord-sortword-getopt-first
+    args: ["-Q", "--sort=foo"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-checkword-noval  # --check word: case CHECK sort.c:4488 (XARGMATCH :4490, status 1)
+    args: ["--check=foo", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘foo’ for ‘--check’
+        Valid arguments are:
+          - ‘quiet’, ‘silent’
+          - ‘diagnose-first’
+        Try 'sort --help' for more information.
+      code: 1
+  - id: sort-ord-checkword-badshort
+    args: ["--check=foo", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘foo’ for ‘--check’
+        Valid arguments are:
+          - ‘quiet’, ‘silent’
+          - ‘diagnose-first’
+        Try 'sort --help' for more information.
+      code: 1
+  - id: sort-ord-checkword-badlong
+    args: ["--check=foo", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘foo’ for ‘--check’
+        Valid arguments are:
+          - ‘quiet’, ‘silent’
+          - ‘diagnose-first’
+        Try 'sort --help' for more information.
+      code: 1
+  - id: sort-ord-checkword-getopt-first
+    args: ["-Q", "--check=foo"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-oo-noval  # -o twice: case 'o' sort.c:4573 (multiple output files :4575)
+    args: ["-o", "a", "-o", "b", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output files specified
+      code: 2
+  - id: sort-ord-oo-badshort
+    args: ["-o", "a", "-o", "b", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output files specified
+      code: 2
+  - id: sort-ord-oo-badlong
+    args: ["-o", "a", "-o", "b", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output files specified
+      code: 2
+  - id: sort-ord-oo-getopt-first
+    args: ["-Q", "-o", "a", "-o", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-randsrc-noval  # --random-source twice: case RANDOM_SOURCE sort.c:4579 (:4581)
+    args: ["--random-source=x", "--random-source=y", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple random sources specified
+      code: 2
+  - id: sort-ord-randsrc-badshort
+    args: ["--random-source=x", "--random-source=y", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple random sources specified
+      code: 2
+  - id: sort-ord-randsrc-badlong
+    args: ["--random-source=x", "--random-source=y", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple random sources specified
+      code: 2
+  - id: sort-ord-randsrc-getopt-first
+    args: ["-Q", "--random-source=x", "--random-source=y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-cC-noval  # -c with -C: case 'c'/'C' sort.c:4493 (incompatible_options :4495)
+    args: ["-c", "-C", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: options '-cC' are incompatible
+      code: 2
+  - id: sort-ord-cC-getopt-first
+    args: ["-Q", "-c", "-C"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-pluspos-noval  # obsolete +POS1 -POS2: case 1 sort.c:4419 (badfieldspec :4454)
+    args: ["+1", "-2y", "-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: stray character in field spec: invalid field specification ‘-2y’
+      code: 2
+  - id: sort-ord-pluspos-badshort
+    args: ["+1", "-2y", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: stray character in field spec: invalid field specification ‘-2y’
+      code: 2
+  - id: sort-ord-pluspos-badlong
+    args: ["+1", "-2y", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: stray character in field spec: invalid field specification ‘-2y’
+      code: 2
+  - id: sort-ord-pluspos-getopt-first
+    args: ["-Q", "+1", "-2y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'sort --help' for more information.
+      code: 2
+  # ---- 0.1.6 round 2 (job 21): the same loop, at the KEYDEF's own position.
+  # A `-k KEYDEF` that is not a field position is reported by GNU inside the loop
+  # (sort.c:4514-4561, parse_field_count :4518), so it comes before any later option's
+  # error, before any getopt error after it, and before every post-loop check.
+  # The four arguments below are the pairs the review measured.
+  - id: sort-ord-k-name-option  # -k nope, then --sort=x: the KEYDEF wins (rc 2, not 1)
+    args: ["-k", "nope", "--sort=x", "h", "in"]
+    files: { in: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number at field start: invalid count at start of ‘nope’
+      code: 2
+  - id: sort-ord-k-name-getopt  # -k in, then -t with no value: the KEYDEF wins
+    args: ["-k", "in", "-t"]
+    files: { in: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number at field start: invalid count at start of ‘in’
+      code: 2
+  - id: sort-ord-k-name-c-extra  # -k g after -c with two operands: the loop precedes :4797
+    args: ["1", "", "-C", "-k", "g"]
+    files: { g: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number at field start: invalid count at start of ‘g’
+      code: 2
+  - id: sort-ord-k-name-files0  # --files0-from's list is read after the loop (:4663)
+    args: ["--check=quiet", "-k", "x", "--files0-from=nope", "-k1n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number at field start: invalid count at start of ‘x’
+      code: 2
+  - id: sort-ord-k-name-second-k  # two -k: the first KEYDEF's error, not the second's
+    args: ["-k", "in", "-k", "-s", "-S"]
+    files: { in: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number at field start: invalid count at start of ‘in’
+      code: 2
+  # ---- xstroumax's kinds (NOTES.md: xstrtol.c:117/:135/:238, xstrtol-error.c:66).
+  # `--batch-size`/`--parallel` pass an empty suffix set, `-S` the multiplicative one:
+  # digits followed by anything else is LONGINT_INVALID_SUFFIX_CHAR, and that kind is
+  # reported even when the digits overflow — where gvnix said "invalid argument" or
+  # "too large".
+  - id: sort-xstr-batchsize-suffix
+    args: ["--batch-size", "1K"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in --batch-size argument '1K'
+      code: 2
+  - id: sort-xstr-batchsize-overflow-suffix
+    args: ["--batch-size=99999999999999999999999K"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in --batch-size argument '99999999999999999999999K'
+      code: 2
+  - id: sort-xstr-parallel-suffix
+    args: ["--parallel", "1.0"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in --parallel argument '1.0'
+      code: 2
+  - id: sort-xstr-S-suffix-overflow
+    args: ["-S", "99999999999999999999999x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -S argument '99999999999999999999999x'
+      code: 2
+  - id: sort-xstr-S-suffix-after-unit  # a valid unit then a stray character (:242)
+    args: ["-S", "1Qb"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -S argument '1Qb'
+      code: 2
+  - id: sort-xstr-S-suffix-percent  # 'b'/'%' are not in xstroumax's set: overflow wins
+    args: ["-S", "10000000000000000000000%"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -S argument '10000000000000000000000%'
+      code: 2
+  - id: sort-ord-post-ordering  # ordering conflicts: check_ordering_compatibility :4134, called :4740 — after the loop
+    args: ["-n", "-M", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-post-keyopts  # per-key OPTS conflict: also checked only at :4740
+    args: ["-k", "1,1dn", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-post-debug-o  # --debug with -o: sort.c:4744-4748 — after the loop
+    args: ["--debug", "-o", "x", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-post-c-extra  # -c with extra operands: sort.c:4797 — after the loop
+    args: ["-c", "a.txt", "b.txt", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-post-c-o  # -c with -o: incompatible_options at sort.c:4804 — after the loop
+    args: ["-c", "-o", "x", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'sort --help' for more information.
+      code: 2
+  - id: sort-ord-post-files0  # --files0-from with operands: sort.c:4663-4671 — after the loop
+    args: ["--files0-from", "l", "a.txt", "-t"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'sort --help' for more information.
+      code: 2

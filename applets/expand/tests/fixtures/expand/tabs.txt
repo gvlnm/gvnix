@@ -1,0 +1,8 @@
+x =	1
+y	=	2
+	if (a)
+		b = c;	/* trailing tab after code */
+			d =	e;
+long identifier name	short	middle column	last
+		a			b
+columns		aligned			here

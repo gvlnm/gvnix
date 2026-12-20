@@ -1,0 +1,102 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container. The `skip_gnu`
+# cases test gvnix-only behaviour; their expectations are hand-written and await Claude's
+# review.
+#
+# tac has no `*-bounded-mem` case: the card's §2 has `bounded_memory: false` because a
+# record ends only at the next separator, so a record longer than the read buffer is held
+# whole — `tac-long-line` below is that cost. `tac-holds-stdin` is the pipe path, where
+# the temp-file copy keeps the resident set near the read buffer rather than holding the
+# input; NOTES.md "Memory" gives the measured numbers.
+
+applet: tac
+suite: pipeline
+cases:
+  - id: tac-middle-stage
+    pipeline: "cat a.txt | tac | cat"
+    files: { a.txt: "1\n\n2é3\nhéllo\n" }
+  - id: tac-two-stages  # reversed twice is the original text
+    pipeline: "cat a.txt | tac | tac | cat"
+    files: { a.txt: "a\nb\nc\n" }
+  - id: tac-separator-through-a-stage  # the record separator survives the row model to the
+    pipeline: "cat a.csv | tac -s , | cat"   # next stage, and is not a newline
+    files: { a.csv: "x,y,z," }
+  - id: tac-before-through-a-stage
+    pipeline: "cat a.txt | tac -b | cat"
+    files: { a.txt: "a\nb\nc\n" }
+  - id: tac-two-operands-into-a-stage  # each operand reversed on its own, in argv order
+    pipeline: "tac a.txt b.txt | cat"
+    files: { a.txt: "1\n2\n", b.txt: "3\n4\n" }
+  - id: tac-no-trailing-nl-into-a-stage  # nothing is added at the end of the stream, and
+    pipeline: "cat a.txt | tac | cat"      # nothing is invented at its start
+    files: { a.txt: { hex: "610a620a63" } }
+  - id: tac-early-close  # tac prints nothing until it has read everything; head takes one
+    pipeline: "seq 1 200000 | tac | head -n 1"   # line and closes: the pipe end is reported
+    tmp: tmpfs  # the pipe end closes early: tac's temp file must be gone on that path too
+  - id: tac-long-line  # one 64 MiB record, no separator in it: the whole buffer is one
+    pipeline: "cat {corpus:long-line-64mib} | tac | cat > /dev/null"  # record, moved whole
+    skip_gnu: true  # a `{corpus:…}` file is not mounted in the reference container, so
+    timeout_ms: 180000
+    # only gvnix's side of this case can run (fold's pipeline suite notes the same)
+    expect: { code: 0, max_rss_growth_mib: 200 }
+  - id: tac-holds-stdin  # 100 MiB of standard input — a non-seekable pipe, so it is copied to a
+    # temp file and read back from its end in blocks; the resident set stays near the read
+    # buffer rather than the whole input (NOTES.md "Memory" gives the measured number).
+    pipeline: "cat {corpus:random-1mib-x100} | tac | cat > /dev/null"
+    skip_gnu: true
+    tmp: tmpfs  # the temp file must be gone when the run ends
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 32 }
+  - id: tac-no-pipefail  # without pipefail the last stage's status wins (sh semantics); the
+    pipeline: "cat a.txt | tac nope | cat"       # failing stage still reports
+    files: { a.txt: "A\n" }
+  - id: tac-pipefail  # the failing stage is in the middle: with pipefail its status is the
+    pipeline: "cat a.txt | tac nope | cat"       # pipeline's, and its error is what is left
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: failed to open 'nope' for reading: No such file or directory\n"
+      code: 1
+  - id: tac-pipefail-partial  # a middle stage that outputs and still fails: its output
+    # reaches the end of the pipeline, and pipefail makes its status the pipeline's
+    pipeline: "tac nope a.txt | cat"
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "A\n"
+      stderr: "<prog>: failed to open 'nope' for reading: No such file or directory\n"
+      code: 1
+  - id: tac-cancel  # SIGINT while tac is copying an input to its temp file: the run stops
+    pipeline: "cat {corpus:1g-lines} | tac | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    # The copy goes to a tmpfs TMPDIR, which the harness checks is empty afterwards:
+    # the temp file's name is removed before the first byte is copied, so a cancelled
+    # copy leaves nothing behind (a 1.9 GB file survived the cancel once before).
+    tmp: tmpfs
+    expect: { code: 130, max_ms: 1500 }
+  - id: tac-panic-isolation  # a panic in this stage: the external stages stop
+    pipeline: "seq 1 100000000 | tac | head -n 1"
+    env: { GVNIX_TEST_PANIC: tac }
+    skip_gnu: true
+    tmp: tmpfs  # a panic mid-copy leaves no temp file behind either
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+  - id: tac-read-error-leaves-no-temp  # the input's first read fails at once (`tac < d`:
+    # opening a directory succeeds, reading it does not): the copy fails on its first
+    # byte, and the temp file's name was removed before that first byte, so the tmpfs
+    # TMPDIR the harness checks is empty afterwards too.
+    pipeline: "tac < d"
+    files: { d: { dir: true } }
+    tmp: tmpfs
+    skip_gnu: true  # measured (job 338): GNU's word for a directory redirected as stdin
+    # is the filesystem's decision — its `lseek` of the end succeeds on ext4 and the read
+    # then answers EINVAL, but fails with EINVAL on overlayfs and the read (at 0) answers
+    # EISDIR; this system's read answers EISDIR, as here.
+    expect:
+      stdout: ""
+      stderr: "<prog>: 'standard input': read error: Is a directory\n"
+      code: 1

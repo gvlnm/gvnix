@@ -1,0 +1,71 @@
+# Golden cases, suite `pipeline` (06 §4.2, G7). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container, each side in its
+# own copy of `files:` (so the database one side writes is not seen by the other). `-l 0`
+# appears wherever a live case reaches the database: plocate's visibility check (its default,
+# §2) wants the output chowned to the `plocate` group, which the container's unprivileged user
+# cannot do (`database-builder.cpp`: `fchown: Operation not permitted`) — gvnix accepts `-l` and
+# ignores it, so the flag asks the same question of both sides without changing either's bytes.
+#
+# `updatedb` reads no port (§2, `InputKind::None`) and, without `-v`, writes nothing to `out`,
+# so as a middle stage it drops its input and the stage behind it sees nothing — exactly what a
+# shell does with `cat a.txt | updatedb -U t -o out.db | cat`, which is why those cases are
+# compared live. `-v`'s listing is only ever counted or thrown away here, never compared: its
+# lines name the side's own working directory (see suite `text`).
+applet: updatedb
+suite: pipeline
+cases:
+  - id: updatedb-middle-stage  # the input is dropped; the next stage gets no lines
+    pipeline: 'cat a.txt | updatedb -U t -o out.db -l 0 | cat'
+    files:
+      a.txt: "A\nB\n"
+      t/alpha/beta/leaf: "x"
+
+  - id: updatedb-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'updatedb -U t -o out.db -l 0 | cat a.txt'
+    files:
+      a.txt: "A\nB\n"
+      t/alpha/beta/leaf: "x"
+
+  - id: updatedb-early-close  # the downstream stops after one line: Flow::Stop travels up to
+    # the walk, and neither side waits for paths nobody will read
+    pipeline: 'updatedb -U t -v -o out.db -l 0 | head -n 1 > /dev/null'
+    files:
+      t/alpha/beta/leaf: "x"
+      t/alpha/beta/one: "1"
+      t/alpha/beta/two: "2"
+      t/alpha/beta/three: "3"
+
+  - id: updatedb-bounded-mem  # §8: n/a by meta (`bounded_memory` false), so the case keeps
+    # G7.3's shape — 1 GiB offered to a stage that reads nothing — and checks the contract that
+    # does apply: the unread upstream edge must not turn into a buffer in the runner.
+    pipeline: 'cat {corpus:1g-lines} | updatedb -U t -o out.db | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: updatedb-pipefail  # a failing updatedb in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | updatedb -U t -o nope/out.db | cat'
+    files:
+      a.txt: "A\n"
+      t/alpha: "x"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      code: 1
+      stdout: ''
+      stderr: "<tmp>/nope/: No such file or directory\n"
+
+  - id: updatedb-cancel  # SIGINT in the middle of a walk big enough still to be walking
+    pipeline: 'updatedb -U /usr -o out.db | cat'
+    skip_gnu: true
+    signal: { after_ms: 100 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 2000 }
+
+  - id: updatedb-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'updatedb -U t -o out.db | cat | head -n 1'
+    files:
+      t/alpha: "x"
+    env: { GVNIX_TEST_PANIC: updatedb }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

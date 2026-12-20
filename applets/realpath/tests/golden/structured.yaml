@@ -1,0 +1,113 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: the expectations are written here
+# and reviewed by Claude. `realpath` is not a VERBATIM_ARGS applet (04 §8), so the gvnix
+# options are recognised anywhere in its arguments — no `--gvnix` marker needed.
+#
+# `realpath`'s rows are the text schema: `line` is one resolved path, and `lineno` is never
+# present (spec card §4.1: there is no input stream to number). The expected rows use
+# absolute operands under `/` so they do not depend on the case directory — the file system
+# on the host and in the reference container differ, and these cases run on the host only.
+applet: realpath
+suite: structured
+cases:
+  - id: realpath-jsonl  # one row per operand; no lineno (spec card §4.1)
+    args: ["-m", "/a/b", "/x/y/../z", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/a/b" }
+        - { line: "/x/z" }
+      absent: [lineno]
+      code: 0
+  - id: realpath-jsonl-m  # `-m` needs nothing to exist, so the rows are pure text
+    args: ["-m", "/a/b/c", "/x/../y/./z", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/a/b/c" }
+        - { line: "/y/z" }
+      absent: [lineno]
+      code: 0
+  - id: realpath-describe  # spec card §4.1: only `line`
+    describe: ["/a/b"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: realpath-describe-flags  # no flag changes the mask: `-z` changes the terminator,
+    describe: ["-e", "-L", "-s", "-z", "--relative-to=/usr", "/x/y"]  # not the fields
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: realpath-sql-1
+    args: ["-m", "/a/b", "/p/q", "--sql", "WHERE line = '/p/q'"]
+    skip_gnu: true
+    expect: { stdout: "/p/q\n", code: 0 }
+  - id: realpath-sql-2
+    args: ["-m", "/usr/share/doc", "/nope", "--sql", "WHERE line LIKE '/u%'"]
+    skip_gnu: true
+    expect: { stdout: "/usr/share/doc\n", code: 0 }
+  - id: realpath-select  # projection: only the asked-for field is computed
+    args: ["-m", "/a/b", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "/a/b" }]
+      absent: [lineno]
+  - id: realpath-route  # `--out_*` puts matching rows on another port
+    args: ["-m", "/a/b", "/tmp/x", "--out_Abs=line = '/tmp/x'", "--port", "Abs=x.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "/a/b\n"
+      files: { x.txt: "/tmp/x\n" }
+      code: 0
+  - id: realpath-unknown-field  # a field the schema does not have is a plan-time error
+    args: ["-m", "/a/b", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  # An error record carries its errno, so `--err_*` can route it (04 §8, api-0.32). The
+  # port holds the record's text rendering (`<applet>: <message>`), stderr stays empty, and
+  # the status is still GNU's 1: routing moves the record, it does not forgive it.
+  - id: realpath-err-route-enoent
+    args: ["-e", "nope", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "realpath: nope: No such file or directory\n"
+      code: 1
+  - id: realpath-err-route-enotdir
+    args: ["f/x", "--err_Dir=errno = 'ENOTDIR'", "--port", "Dir=dir.txt"]
+    files: { f: "x" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        dir.txt: "realpath: f/x: Not a directory\n"
+      code: 1
+  - id: realpath-err-route-eloop  # a symlink cycle: our own `ELOOP`, with its errno set
+    args: ["loop1", "--err_Loop=errno = 'ELOOP'", "--port", "Loop=loop.txt"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        loop.txt: "realpath: loop1: Too many levels of symbolic links\n"
+      code: 1
+  - id: realpath-err-usage-has-no-errno  # a usage-like complaint has no I/O error behind
+    args: ["--err_Missing=errno = 'ENOENT'"]  # it, so nothing matches and it stays on
+    skip_gnu: true  # stderr (04 §8)
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-explain  # spec card §4.2/§4.3: the lowering is `opaque`, nothing is
+    args: ["-m", "/a/b", "--explain"]  # pushed down, and the text mask is {line}
+    skip_gnu: true
+    expect:
+      stdout_regex: '(?s)stage 1: realpath -m /a/b --explain.*output: text \(gvnix\.text \{line\}\).*lowering: opaque.*'
+      code: 0

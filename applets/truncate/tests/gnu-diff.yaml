@@ -1,0 +1,205 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` row is one argument vector, run
+# against every `inputs` corpus item — in the reference container, GNU 9.4 on one side and
+# `gvnix truncate` on the other — and stdout, normalized stderr and the exit code must be
+# identical.
+#
+# `stdin: false`: `truncate` reads no port (card §1, `AppletMeta.inputs` is empty), so a
+# corpus item on stdin cannot change what a row does. `operand: true`: the item is copied into
+# the case directory as `input` and passed as the last operand, so a row reads
+# `truncate … input`. `inputs: [tree, one-line]` — the tree (xtask corpus: `a.txt`,
+# `with space.txt`, `-leading-dash`, a name with a newline, `sub/b.log`, `sub/deeper/c`,
+# `link-to-a`, `dangling-link`, `fifo`, `unreadable` mode 000, a name that is not valid UTF-8)
+# makes the operand a directory and gives the rows names of every shape; `one-line` makes it a
+# 12-byte regular file, which is what the size arithmetic needs. `files: {ref: …}` puts a
+# 9-byte regular file in every case directory for the `-r` rows.
+#
+# What a row can compare is *which names are named and diagnosed, with what words, and the
+# exit status*: a successful size change is silent, and the resulting length is not visible
+# here. The lengths are pinned by the goldens (`tests/golden/text.yaml`, `record_files:` after
+# a recording from the same reference) and by the ported upstream tests (§1.1, which assert
+# sizes with `AtPath::get_size`). That is what card §9's "checks the files' sizes afterwards"
+# means for a tool whose stdout is empty; the same split `applets/touch/tests/gnu-diff.yaml`
+# makes.
+#
+# Not rows, on purpose:
+#  * `--help` and `--version` — that text is gvnix's, not GNU's (NOTES.md). Pinned instead by
+#    the errors suite, `src/args.rs` and `src/run.rs`.
+#  * `-r input` — the reference is a *directory* for the `tree` item, and that is the applet's
+#    one behaviour difference from GNU (NOTES.md "What a `-r` reference's length is"). It is
+#    not hidden here; it is written up there, with the api request that fixes it.
+#  * `-r input/fifo` — GNU's open of the reference waits for a writer and never returns (the
+#    harness would stop it at the row timeout, and two 124s would look like agreement). The
+#    port answers `cannot get the size of …: No such device or address`, which is what GNU's
+#    `O_NONBLOCK` open answers for a *socket* reference (measured, and a row below).
+applet: truncate
+operand: true
+stdin: false
+inputs: [tree, one-line]
+files: { ref: "123456789" }
+matrix:
+  # ---------------------------------------------------------------- the optionless and usage half
+  - []  # neither --size nor --reference
+  - ["-c"]
+  - ["-o"]
+  - ["-s"]  # the option with nothing to take
+  - ["--size"]
+  - ["-s", "5"]  # a size with no operand
+  - ["-r", "ref"]  # a reference with no operand
+  - ["f"]  # an operand with no size
+  - ["-s", "5", "f", "-Q"]  # getopt permutes: the operand is read, then the option dies
+  - ["-s", "abc", "--help"]  # the size is refused in the loop, before --help is reached
+
+  # ---------------------------------------------------------------- -s SIZE: the six modes
+  - ["-s", "0"]
+  - ["-s", "5"]
+  - ["-s", "12"]  # the operand's own length: a no-op
+  - ["-s", "13"]
+  - ["-s", "+1"]
+  - ["-s", "+0"]
+  - ["-s", "-1"]
+  - ["-s", "-0"]
+  - ["-s", "-100"]  # below the start: ends at 0
+  - ["-s", "<2"]
+  - ["-s", "<100"]
+  - ["-s", ">2"]
+  - ["-s", ">100"]
+  - ["-s", "/3"]
+  - ["-s", "/5"]
+  - ["-s", "%3"]
+  - ["-s", "%5"]
+  - ["--size", "7"]
+  - ["--size=7"]
+  - ["--siz=7"]  # the abbreviation GNU's getopt allows
+  - ["--io-blocks", "-s", "1"]
+
+  # ---------------------------------------------------------------- -s SIZE: what the parser takes
+  - ["-s", "1K"]
+  - ["-s", "1KB"]
+  - ["-s", "1KiB"]
+  - ["-s", "1k"]
+  - ["-s", "1kb"]
+  - ["-s", "1kib"]
+  - ["-s", "1M"]
+  - ["-s", "1MB"]
+  - ["-s", "1MiB"]
+  - ["-s", "1G"]
+  - ["-s", "1GB"]
+  - ["-s", "1GiB"]
+  - ["-s", "+1K"]
+  - ["-s", "<2M"]
+  - ["-s", "%4K"]
+  - ["-s", "/3KiB"]
+  - ["-s", "0x10"]  # base 10 for the reference's xstrtoimax: not sixteen
+  - ["-s", "1 2"]
+  - ["-s", "1 "]
+  - ["-s", " 1"]
+  - ["-s", "+ 1"]
+  - ["-s", "- 1"]
+  - ["-s", "--1"]
+  - ["-s", "-r"]  # the option's value is the next word, whatever it looks like
+  - ["-s", ""]
+  - ["-s", "abc"]
+  - ["-s", "1w"]  # no such unit
+  - ["-s", "1Z"]  # a suffix, but the product is past a word
+  - ["-s", "+1e3"]
+  - ["-s", "<+1"]  # multiple relative modifiers specified
+  - ["-s", "/-2"]
+  - ["-s", "-+1"]
+  - ["-s", "9223372036854775807"]  # i64::MAX reaches ftruncate: EFBIG
+  - ["-s", "9223372036854775808"]  # above it: refused in the loop
+  - ["-s", "+9223372036854775807"]  # never reaches ftruncate: overflow
+  - ["-s", "-9223372036854775808"]  # the greatest magnitude with a sign: ends at 0
+  - ["-s", "%0"]  # division by zero, in the loop
+  - ["-s", "/0"]
+
+  # ---------------------------------------------------------------- -r REFERENCE
+  - ["-r", "ref"]
+  - ["-r", "ref", "-s", "+1"]
+  - ["-r", "ref", "-s", "-1"]
+  - ["-r", "ref", "-s", "<2"]
+  - ["-r", "ref", "-s", ">100"]
+  - ["-r", "ref", "-s", "/3"]
+  - ["-r", "ref", "-s", "%4"]
+  - ["-r", "ref", "-s", "5"]  # an absolute size with a reference: the usage error
+  - ["-r", "ref", "-o", "-s", "+1"]
+  - ["-r", "ref", "-c", "-s", "+1"]
+  - ["-r", "input/a.txt", "-r", "input/sub/b.log", "-s", "+1"]  # the last one wins
+  - ["--reference=ref", "--size=+1"]
+  - ["-r", "nosuch"]
+  - ["-r", "nosuch", "-s", "+1"]
+  - ["-c", "-r", "nosuch", "-s", "+1"]  # -c covers the operands, not the reference
+  - ["-r", "input/unreadable"]  # a reference the run may not read: st_size is enough
+  - ["-r", "input/link-to-a"]
+  - ["-r", "input/dangling-link"]
+  - ["-r", "/dev/null"]
+  - ["-r", "/dev/null", "-s", "+1"]
+  # a socket as the reference gives GNU's `cannot get the size of 'sock': No such device or
+  # address` (measured), which is the line `run::reference_len` answers for it and for a FIFO;
+  # the corpus has no socket to name, and `materialize` cannot make one, so it is pinned by the
+  # unit test `a_reference_whose_length_is_not_there_ends_the_run` instead.
+
+  # ---------------------------------------------------------------- -o (card §7 pitfall 3)
+  - ["-o", "-s", "0"]
+  - ["-o", "-s", "1"]
+  - ["-o", "-s", "2"]
+  - ["-o", "-s", "+1"]
+  - ["-o", "-s", "-1"]
+  - ["-o", "-s", "<2"]
+  - ["-o", "-s", "%2"]
+  - ["-o", "-s", "/2"]
+  - ["-o", "-s", "9223372036854775807"]  # the count overflows after the open
+  - ["-o", "-r", "ref"]  # io-blocks with no size: the usage error
+  - ["-co", "-s", "1"]  # clustered, and nothing to create
+  - ["-oc", "-s", "1"]
+
+  # ---------------------------------------------------------------- -c (card §7 pitfall 2)
+  - ["-c", "-s", "0"]
+  - ["-c", "-s", "5"]
+  - ["-c", "-s", "+5"]
+  - ["-c", "-s", "5", "nope"]
+  - ["-c", "-s", "5", "nope/deeper/x"]
+  - ["-c", "-o", "-s", "9223372036854775807", "nope"]
+  - ["--no-create", "-s", "5"]
+
+  # ---------------------------------------------------------------- names and how they fail
+  - ["-s", "0", "."]
+  - ["-s", "0", "/"]
+  - ["-s", "5", ""]
+  - ["-s", "5", "nodir/x"]
+  - ["-s", "5", "input/nope"]
+  - ["-s", "5", "input/a.txt"]
+  - ["-s", "5", "input/sub/b.log"]
+  - ["-s", "0", "input/sub/deeper/c"]
+  - ["-s", "5", "input/with space.txt"]
+  - ["-s", "0", "input/-leading-dash"]  # getopt claims the word: invalid option -- 'l'
+  - ["-s", "0", "--", "input/-leading-dash"]
+  - ["-s", "0", "input/new\nline"]
+  - ["-s", "5", "input/unreadable"]  # EACCES at the open
+  - ["-s", "0", "input/fifo"]  # the port's ENXIO stand-in for GNU's O_NONBLOCK open
+  - ["-c", "-s", "0", "input/fifo"]
+  - ["-s", "0", "input/link-to-a"]
+  - ["-s", "0", "input/dangling-link"]
+  - ["-s", "0", "input/"]  # the operand itself, with a slash on the end
+  - ["-s", "5", "-"]  # a file called `-`
+  - ["-s", "5", "a", "b", "c"]  # several operands, one -s for all of them
+  - ["-s", "5", "a", "-s", "10", "b"]  # the last -s wins for both
+  - ["-s", "0", "input/a.txt", "input/nope", "input/unreadable"]  # one run, three answers
+  - ["-r", "ref", "-s", "+1", "input/a.txt", "nope"]
+
+  # ---------------------------------------------------------------- special files
+  - ["-s", "0", "/dev/null"]
+  - ["-s", "5", "/dev/null"]
+  - ["-c", "-s", "5", "/dev/null"]
+  - ["-o", "-s", "1", "/dev/null"]
+  - ["-r", "ref", "-s", "+1", "/dev/null"]
+
+  # ---------------------------------------------------------------- the option loop's own answers
+  - ["-h"]  # not help in GNU either
+  - ["-?"]
+  - ["-Q"]
+  - ["--nope"]
+  - ["--no-create=1", "-s", "5"]  # a flag that takes no argument
+  - ["--size=abc"]
+  - ["-s5"]  # the attached form
+  - ["-cs", "5"]
+  - ["-s", "5", "-c"]

@@ -1,0 +1,89 @@
+# GNU differential matrix (G5, spec card §9). Each entry runs on a corpus file given as the
+# operand (and with nothing on the command line: stdin is ignored, `.` is listed), in the
+# reference container, on both sides. Each side gets its own copy of the input with the
+# corpus item's own mtime (`xtask/src/diff.rs:94,113-120`), so a row may show an instant
+# down to the nanosecond; what still differs between two copies of one file is left out:
+# inode numbers (`-i`: compared live in pipeline.yaml `ls-i-s-live` and by the probe) and
+# the copy's own creation time, so `--time=birth` stays in formats coarser than a second.
+# Contents do not matter to ls; two sizes do. Out-of-scope flags (-x, -m) are refused by design (pipeline.yaml
+# `ls-unsupported-flag`).
+applet: ls
+operand: true
+inputs: [empty, random-1mib]
+matrix:
+  - []
+  - ["-a"]
+  - ["--all"]
+  - ["-A"]
+  - ["--almost-all"]
+  - ["-d"]
+  - ["--directory"]
+  - ["-l"]
+  - ["-g"]
+  - ["-o"]
+  - ["-n"]
+  - ["--numeric-uid-gid"]
+  - ["-h"]
+  - ["--human-readable"]
+  - ["--si"]
+  - ["-s"]
+  - ["--size"]
+  - ["-S"]
+  - ["-t"]
+  - ["-U"]
+  - ["-X"]
+  - ["-v"]
+  - ["-r"]
+  - ["--reverse"]
+  - ["-R"]
+  - ["--recursive"]
+  - ["-1"]
+  - ["-C"]
+  - ["-F"]
+  - ["--classify"]
+  - ["-p"]
+  - ["-L"]
+  - ["--dereference"]
+  - ["-u"]
+  - ["-c"]
+  - ["--group-directories-first"]
+  - ["-Q"]
+  - ["--quote-name"]
+  - ["--quoting-style=shell"]
+  - ["--quoting-style=c"]
+  - ["--quoting-style=escape"]
+  - ["-w", "40"]
+  - ["--width=20", "-C"]
+  - ["--color=never"]
+  - ["-lA"]   # not -la: with nothing on the command line `..` is each side's own scratch directory
+  - ["-lh"]
+  - ["-lSr"]
+  - ["-ltr"]
+  - ["-lR"]
+  - ["-1F"]
+  - ["-ln"]
+  - ["-ls"]
+  - ["-lhs"]
+  - ["-l", "--time=birth"]
+  - ["-l", "--time=atime"]
+  # the zone formats: `%z`, `%Z` and the sub-second fields of `full-iso`. The operand's
+  # mtime is the corpus item's own (`xtask/src/diff.rs:104-110` sets it on both copies),
+  # so the two sides answer for one instant. A row cannot set `TZ` (the matrix has no
+  # per-row `env:` — CONTRACT_REQUEST.md asks for it), so this compares the formatting in
+  # the run's own zone, UTC; the zone *resolution* is the `ls-tz-*` goldens, which set
+  # `env: { TZ: … }` and are recorded from GNU with the same pinned `TZDIR`.
+  - ["-l", "--time-style=full-iso"]
+  - ["-l", "--time-style=+%F %T %z %Z"]
+  - ["-l", "--time-style=+%a %b %e %H:%M:%S %Y %z %Z"]
+  - ["-l", "--time-style=long-iso"]
+  - ["-l", "--time-style=iso"]
+  - ["-l", "--time-style=+%Y"]
+  - ["-lgo"]
+  - ["-lF"]
+  - ["--bogus"]
+  - ["-w", "x"]
+  - ["--time=bad"]
+  - ["--sort=bad"]
+  - ["-l", "--time-style=bad"]
+  - ["nope"]
+  - ["-d", "nope"]

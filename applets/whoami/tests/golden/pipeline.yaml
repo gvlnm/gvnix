@@ -1,0 +1,138 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; the
+# `skip_gnu` cases test gvnix-only behaviour and their expectations are hand-written for
+# Claude to review.
+#
+# Three notes on what `whoami` is as a stage:
+# - It reads no port (spec card §input `None`), so as a middle stage it *drops* what comes
+#   to it, and as the first stage it feeds the stages after it. Those shapes are compared
+#   with GNU's wherever the bytes are the same on the host (where the golden runner runs
+#   gvnix) and in the container (where it runs GNU) — which is what the `id` and `uname`
+#   suites rely on. `whoami` cannot: its only output is the user's *name*, resolved from
+#   the host's or the container's own `passwd`, so a live case would compare the host's
+#   answer about the host's uid against the container's answer about the container's uid
+#   (they differ on both the dev host and the CI runner, whose uid
+#   the image does not know at all; measured: CI run of `1bb8815a`, G7). Unlike `id`,
+#   `whoami` has no numeric form to compare instead. So every case here pins the bytes
+#   with `GVNIX_TEST_IDS`/`GVNIX_TEST_PASSWD` — the same uid and the same file on the gvnix
+#   side, and GNU's rule (`getpwuid (geteuid ())`, `whoami.c`) applied to those ids for
+#   the expectation. The differential of the *arguments* is the gnu-diff matrix; the
+#   differential of the *pipeline shape* stays with the shell on the gvnix side (the same
+#   `sh` semantics the `id` live cases compare).
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case keeps the shape (a 1 GiB upstream a stage never reads must not
+#   become a buffer in the runner) and checks the observable contract: right bytes, no
+#   hang, flat RSS.
+applet: whoami
+suite: pipeline
+cases:
+  - id: whoami-middle-stage  # whoami drops a file's bytes and prints the name
+    pipeline: 'cat a.txt | whoami | cat'
+    files:
+      a.txt: "A\nB\n"
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    skip_gnu: true  # the name is host-or-container (see the note above); pinned below
+    expect:
+      stdout: "ubuntu\n"
+      stderr: ""
+      code: 0
+  - id: whoami-first-stage  # as the first stage it feeds a stage that reads its input
+    pipeline: 'whoami | tee fed.txt | cat'  # (and a file operand stage drops it: gvnix's
+    files:  # `cat FILE` reads its files, not the port — pinned by the next case)
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"  # the line reaches the last stage, and tee wrote a copy
+      stderr: ""
+      code: 0
+      files:
+        fed.txt: "ubuntu\n"
+  - id: whoami-first-stage-file-operand  # `cat FILE` reads its files, not stdin (GNU and
+    pipeline: 'whoami | cat a.txt | cat'  # POSIX alike), so the name does not reach the
+    files:  # last stage — the same bytes on both sides, pinned here
+      a.txt: "A\nB\n"  # (the previous case is the one where the name is fed onward))
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    skip_gnu: true
+    expect:
+      stdout: "A\nB\n"
+      stderr: ""
+      code: 0
+  - id: whoami-middle-stage-cluster  # one cluster, and a flag on the *next* stage
+    pipeline: 'cat a.txt | whoami | cat -n | cat'
+    files:
+      a.txt: "ignored\n"
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    skip_gnu: true
+    expect:
+      stdout: "     1\tubuntu\n"
+      stderr: ""
+      code: 0
+  - id: whoami-early-close  # the downstream stops after the first line; the upstream is
+    pipeline: 'seq 1 3000000 | whoami | head -n 1'  # never read: both sides finish at once
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    timeout_ms: 5000
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"
+      stderr: ""
+      code: 0
+
+  # G7.3: bounded memory
+  - id: whoami-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | whoami | cat > out.txt'  # the bytes go to a file,
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    skip_gnu: true  # so the case can check them as well as the memory
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "ubuntu\n"
+
+  # G7.2 / G8: pipefail is opt-in (GVNIX_PIPEFAIL); without it sh semantics hold
+  - id: whoami-pipefail  # a failing stage behind a successful source
+    pipeline: 'whoami | cat - nope | cat'
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: whoami-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'whoami | cat - nope | cat'
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"
+      stderr: "cat: nope: No such file or directory\n"
+      code: 0
+
+  - id: whoami-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'whoami | sleep 30 | cat'
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: whoami-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'whoami | cat | head -n 1'
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_PANIC: whoami }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

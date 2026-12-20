@@ -1,0 +1,206 @@
+# Golden cases, suite `errors` (06 §4, spec card §7).
+#
+# A case with `live: true` and no `expect` is run here and now against plocate in the
+# reference container (06 §4.1): both sides in their own copy of `files:`, both as the running
+# user (the container is not root, `xtask/src/exec.rs`), stderr compared with the case
+# directory replaced by `<tmp>` — which is why an error naming a path can be a live case at
+# all while `-v`'s listing cannot be. `--record-from-gnu` would only store plocate's words for
+# gvnix, and the two differ in one place worth knowing: plocate's `-o` troubles are `perror` of
+# the *directory* it could not open, with no program name in front (`conf.cpp`,
+# `database-builder.cpp`), which is what gvnix prints too.
+#
+# `skip_gnu: true` cases test what plocate cannot say: §7.5's unreadable directory as gvnix
+# leaves it (§2: the directory itself is stored, nothing under it — plocate's own version of
+# the message is one of locatediff's cases), the core's auth denial (G8.5), §5's actions table,
+# and the two ways `--keep`/`--plain` (§2, gvnix's housekeeping) answer a value they will not
+# take. The unreadable case needs a non-root run: as root the mode means nothing and the
+# listing under it would appear.
+applet: updatedb
+suite: errors
+cases:
+  - id: updatedb-unreadable  # §7.5: a directory the user cannot read is a row like any other
+    # and says nothing about it (`updatedb.cpp:701-714`: no message, no descent, no account);
+    # what is inside it is not a row. Fixture mode 000, so this case means nothing as root —
+    # the harness runs as the caller (G4 is not a privileged gate).
+    args: ["-U", "t", "-v", "-o", "out.db"]
+    skip_gnu: true
+    files:
+      t/alpha/locked/secret: "s"
+      t/alpha/locked: { dir: true, mode: "0000" }
+    expect:
+      code: 0
+      stderr: ''
+      stdout_regex: '[^\n]*/c[0-9]+/t/alpha\n[^\n]*/c[0-9]+/t/alpha/locked\n'
+
+  - id: updatedb-conf-unknown  # §7.4: a key plocate's parser has no token for is fatal, in its
+    # shape and place (`conf.cpp:256`: the file, the line, the name in backticks, status 1) —
+    # and fatal before the walk, so not one path is listed. plocate always names its compiled-in
+    # /etc/updatedb.conf; gvnix names the file it was told to read (`GVNIX_UPDATEDB_CONF`), which
+    # plocate cannot be asked to do.
+    args: ["-U", "t", "-v", "-o", "out.db"]
+    env: { GVNIX_UPDATEDB_CONF: "updatedb.conf" }
+    skip_gnu: true
+    files:
+      updatedb.conf: |
+        PRUNE_BIND_MOUNTS="no"
+        PRUNENAMES="skip"
+        PRUNEPATHS="t/alpha"
+        PRUNEFS="nosuchfs"
+        PRUNENONSENSE="x"
+      t/alpha: "x"
+    expect:
+      code: 1
+      stdout: ''
+      stderr: "updatedb.conf:5: unknown variable: `PRUNENONSENSE'\n"
+
+  - id: updatedb-conf-missing  # §7.4: a conf that is simply not there is no error at all
+    # (plocate's own is optional) and the built-in defaults stand: the walk goes on.
+    args: ["-U", "t", "-v", "-o", "out.db"]
+    env: { GVNIX_UPDATEDB_CONF: "nowhere.conf" }
+    skip_gnu: true
+    files:
+      t/alpha/beta/leaf: "x"
+    expect:
+      code: 0
+      stderr: ''
+      stdout_regex: '[^\n]*/c[0-9]+/t/alpha\n[^\n]*/c[0-9]+/t/alpha/beta\n[^\n]*/c[0-9]+/t/alpha/beta/leaf\n'
+
+  - id: updatedb-err-usage  # §7: an option plocate's getopt_long rejects, in its words
+    args: ["-Z"]
+    live: true
+
+  - id: updatedb-err-missing-root  # §7.6: "measure a missing -U" — plocate's realpath failure
+    # quoted with a backtick (`conf.cpp:484`), the value as typed
+    args: ["-U", "nope", "-o", "out.db", "-l", "0"]
+    live: true
+
+  - id: updatedb-err-operand  # §2: plocate takes no operands
+    args: ["-U", "t", "-o", "out.db", "-l", "0", "extra"]
+    files:
+      t/alpha: "x"
+    live: true
+
+  - id: updatedb-err-out-dir  # §7.6: "an unwritable -o": plocate's DatabaseBuilder is built
+    # before the walk, so the directory that will not take the database is named — and named
+    # bare, with no `updatedb: ` in front — before a single path is listed
+    args: ["-U", "t", "-v", "-o", "nope/out.db", "-l", "0"]
+    files:
+      t/alpha: "x"
+    live: true
+
+  - id: updatedb-err-bad-keep  # §2: `--keep 0` is refused like a bad number, in plocate's
+    # invalid-value shape; plocate has no `--keep` to compare
+    args: ["-U", "t", "--keep", "0"]
+    skip_gnu: true
+    expect:
+      code: 1
+      stdout: ''
+      stderr: "<prog>: invalid value `0' of --keep (a number of databases)\n"
+
+  - id: updatedb-err-keep-with-o  # §2: "`never with -o`" — housekeeping and an explicit output
+    # do not go together, so saying both is refused rather than quietly ignored
+    args: ["-U", "t", "-o", "out.db", "--keep", "2"]
+    files:
+      t/alpha: "x"
+    skip_gnu: true
+    expect:
+      code: 1
+      stdout: ''
+      stderr: "<prog>: --keep has nothing to trim with an explicit -o\n"
+
+  - id: updatedb-auth-denied  # G8.5: the test policy refuses §5's actions; nothing is written
+    args: ["-U", "t", "-o", "out.db"]
+    files:
+      t/alpha/beta/leaf: "x"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: updatedb-actions-1  # §5 row 1 with `-o`: read the root, read the config and the mount
+    # table it prunes by, write the one named file (the paths as typed, not resolved)
+    actions: ["-U", "t", "-o", "out.db"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: updatedb.read
+          class: Read
+          resources:
+            - { path: "t" }
+        - name: updatedb.read_conf
+          class: Read
+          resources:
+            - { path: "/etc/updatedb.conf" }
+        - name: updatedb.read_proc
+          class: Read
+          resources:
+            - { path: "/proc/mounts" }
+        - name: updatedb.write
+          class: Write
+          resources:
+            - { path: "out.db" }
+
+  - id: updatedb-actions-2  # §5 row 2: with no `-o` the write is this week's database in the
+    # locate dir of either place (`$GVNIX_HOME` stands for the user's, as no expectation can
+    # name the case directory) and carries `weekly` — and a weekly database of the applet's own
+    # brings §2's housekeeping with it: the prune, over both places, at the defaults §2 sets
+    # (the case under shows them following `--keep` and `--plain`, and `updatedb-err-keep-with-o`
+    # shows why there is no such entry under `-o`)
+    actions: ["-U", "t"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: updatedb.read
+          class: Read
+          resources:
+            - { path: "t" }
+        - name: updatedb.read_conf
+          class: Read
+          resources:
+            - { path: "/etc/updatedb.conf" }
+        - name: updatedb.read_proc
+          class: Read
+          resources:
+            - { path: "/proc/mounts" }
+        - name: updatedb.write
+          class: Write
+          attrs: { weekly: true }
+          resources:
+            - { path: "/var/lib/gvnix/locate" }
+            - { path: "$GVNIX_HOME/locate" }
+        - name: updatedb.prune
+          class: Delete
+          attrs: { keep: 4, plain: 2 }
+          resources:
+            - { path: "/var/lib/gvnix/locate" }
+            - { path: "$GVNIX_HOME/locate" }
+
+  - id: updatedb-actions-3  # §5 row 3: the same default output brings the prune of the week
+    # list along, `Delete` over both places, carrying `--keep` and `--plain` as they stand
+    actions: ["-U", "t", "--keep", "2", "--plain", "0"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: updatedb.read
+          class: Read
+          resources:
+            - { path: "t" }
+        - name: updatedb.read_conf
+          class: Read
+          resources:
+            - { path: "/etc/updatedb.conf" }
+        - name: updatedb.read_proc
+          class: Read
+          resources:
+            - { path: "/proc/mounts" }
+        - name: updatedb.write
+          class: Write
+          attrs: { weekly: true }
+          resources:
+            - { path: "/var/lib/gvnix/locate" }
+            - { path: "$GVNIX_HOME/locate" }
+        - name: updatedb.prune
+          class: Delete
+          attrs: { keep: 2, plain: 0 }
+          resources:
+            - { path: "/var/lib/gvnix/locate" }
+            - { path: "$GVNIX_HOME/locate" }

@@ -1,0 +1,61 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# Two notes on this applet (the first is the one accepted for `sleep`, its sibling
+# Effect that reads nothing):
+# - `unlink` reads no port and writes nothing, so as a pipeline stage it *drops* its
+#   input and the stage behind it sees an empty stream — exactly what a shell does with
+#   `cat F | unlink g | cat`, which is why those cases can be compared live with GNU.
+#   Its only effect is the removal of its operand.
+# - G7.3 asks for 1 GiB streamed through the applet. A stage that reads nothing cannot
+#   compute over it, but the bytes still flow through the stage, and the 1 GiB case below
+#   checks that an unread-through edge does not turn into a buffer in the runner
+#   (bounded RSS, card header).
+applet: unlink
+suite: pipeline
+cases:
+  - id: unlink-middle-stage  # the stage behind sees an empty stream; g is removed
+    pipeline: 'cat a.txt | unlink g | cat'
+    files:
+      a.txt: "A\n"
+      g: "G\n"
+  - id: unlink-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'unlink g | cat a.txt | cat'
+    files:
+      a.txt: "A\n"
+      g: "G\n"
+  - id: unlink-last-stage  # the last stage's stdout is empty whatever the upstream sends
+    pipeline: 'printf "x\n" | unlink g | cat'
+    files:
+      g: "G\n"
+  - id: unlink-failing-operand-mid-pipeline  # the failure is on stderr; the stage behind
+    pipeline: 'cat a.txt | unlink nope | cat'  # still sees an empty stream, status is 1
+    files:
+      a.txt: "A\n"
+  - id: unlink-early-close  # the downstream is not waiting for us, and the upstream is
+    pipeline: 'seq 1 3000000 | unlink g | cat'  # never read: both sides finish at once
+    files:
+      g: "G\n"
+  - id: unlink-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | unlink g | cat > /dev/null'
+    files:
+      g: "G\n"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: unlink-pipefail  # a failing stage behind a stage that succeeded
+    pipeline: 'unlink g | cat - nope | cat'
+    files:
+      g: "G\n"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: unlink-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'unlink g | cat - nope | cat'
+    files:
+      g: "G\n"

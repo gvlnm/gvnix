@@ -1,0 +1,96 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; the `skip_gnu`
+# cases test gvnix-only behaviour, with expectations written by hand and reviewed by Claude.
+#
+# `df` reads no port (spec card §2, `Input: None`), so as a middle stage it drops whatever
+# is in front of it — exactly what `sh` does with `cat F | df | cat`, which is why those
+# cases can be compared live. The live ones print *no table*: the mount table of the host
+# that runs gvnix is not the table of the container that runs GNU, so only a run that lists
+# nothing matches byte for byte (`-t nosuchtype`, the "no file systems processed"
+# diagnostic). The cases that need a table set the core's mount-table and statfs fakes,
+# which GNU would ignore, and are `skip_gnu`.
+#
+# What is specific to this applet is the row path: `df` emits rows and its formatter renders
+# them once, after the last row (like GNU, which prints its table at the end), so a
+# downstream that stops early must still see the header and the first rows, and a stage that
+# reads nothing must not turn the 1 GiB in front of it into a buffer.
+applet: df
+suite: pipeline
+cases:
+  - id: df-middle-stage  # df drops a file's bytes; both sides print the same diagnostic
+    pipeline: 'cat a.txt | df -t nosuchtype | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: df-first-stage  # the simplest pipeline: a source feeding two text stages
+    pipeline: 'df -t nosuchtype | cat | cat'
+  - id: df-early-close  # the downstream stops after two lines of the table
+    pipeline: 'df --output=source,target | head -n 2'
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: "Filesystem     Mounted on\n/dev/sda1      /\n"
+      code: 0
+  - id: df-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | df --output=source,target | cat > out.txt'
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: |
+          Filesystem     Mounted on
+          /dev/sda1      /
+          tmpfs          /dev
+          server:/export /mnt/nfs
+          /dev/sdc9      /opt
+          /dev/sde1      /media/My Disk
+          /dev/sdd1      /mnt/srv
+          server:/one    /mnt/a
+          server:/two    /mnt/b
+  - id: df-text-to-a-native-consumer  # a native stage that reads text gets *this* applet's
+    pipeline: 'df --output=source,pcent | grep 8'   # rendering of its rows (api-0.9), not
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: |
+        /dev/sda1       78%
+        server:/export  86%
+        /dev/sdd1       98%
+      code: 0
+  - id: df-pipefail  # a failing source at the head of a pipeline
+    pipeline: 'df -t nosuchtype | cat a.txt | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "A\n"
+      stderr: "<prog>: no file systems processed\n"
+      code: 1
+  - id: df-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'df -t nosuchtype | cat a.txt | cat'
+    files: { a.txt: "A\n" }
+  - id: df-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'df -t ext4 --output=source,target | sleep 30 | cat'
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: df-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'df | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: df }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

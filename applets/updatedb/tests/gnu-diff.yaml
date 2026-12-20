@@ -1,0 +1,92 @@
+# GNU differential matrix (G5, spec card §9). `updatedb` reads no port and takes no operand,
+# so there is no corpus item to hand it: `inputs: [one-line]` is a trickle of stdin both sides
+# ignore, and everything the rows say is on the command line. Both sides run in the reference
+# container on their own copy of `files:` below, in `/work`, which is why `-U t` and
+# `-e /work/t/Docs` mean the same absolute tree to each of them and `-v`'s lines can be
+# compared at all: each prints the canonicalized root, and both roots canonicalize to `/work`.
+#
+# Every row that gets as far as writing a database carries `-l 0`. That is not a behavior
+# under test: plocate's default visibility check `fchown`s the new file to the `plocate` group
+# (`updatedb.cpp:809`, `database-builder.cpp:512`), which a non-root run in the container —
+# both sides of it — cannot do, and the failure (`fchown: Operation not permitted`, exit 1)
+# says nothing about the applet. §7.1's ordering and the prunes' reach over a shared tree are
+# what `tests/locatediff.yaml` compares, side by side on one tree; this is the command line.
+#
+# Not rows, because what they print is gvnix's text and not plocate's: `--version`, `-V`,
+# `-h`/`--help`. Not rows either, because plocate cannot be asked to do them at all: the
+# weekly default output (plocate's own default is `/var/lib/plocate/plocate.db`, which a
+# non-root run answers `/var/lib/plocate/: Permission denied` with), `--keep`, `--plain`,
+# `--sql`, `--select`, `--emit`, ports. Those are the golden cases.
+applet: updatedb
+operand: false
+stdin: true
+inputs: [one-line]
+files:
+  t/keep/a.txt: "1"
+  t/skip/b.txt: "2"
+  t/Docs/c.txt: "3"
+  t/deep/deeper/d.txt: "4"
+  t/ünïcode.txt: "5"
+  t2/z.txt: "6"
+matrix:
+  # the whole tree, said quietly, and said out loud (`-v`): the lines plocate's `scan()`
+  # prints as it reads each directory, in the order the entries came back
+  - ["-l", "0", "-U", "t", "-o", "out.db"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "--", "-v"]
+  - ["-l", "0", "-U", "./t/", "-o", "out.db", "-v"]
+  - ["-l", "0", "-U", "t", "-o", "sub/out.db", "-v"]
+  # -U twice is refused, and so is a root that is not there (the value in backquotes, before
+  # anything else is said). A root that is there but is not a directory is refused later and
+  # differently: `main` has already built the database by then, and its failed `opendir` of the
+  # root is `perror(".")` — the message is `.` and the `strerror`, not the root (`updatedb.cpp:822-826`).
+  - ["-U", "t", "-U", "t2", "-l", "0", "-o", "out.db", "-v"]
+  - ["-U", "nope", "-o", "out.db", "-v"]
+  - ["-l", "0", "-U", "t2/z.txt", "-o", "out.db", "-v"]
+  - ["-l", "0", "-U", "", "-o", "out.db", "-v"]
+  # the three prunes, each in its adding form and its replacing one. A name prune is a
+  # directory's affair and takes its subtree; the directory's own line stays. A path prune is
+  # an absolute directory and takes its subtree, its own line already printed by its parent.
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "-n", "skip"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "--prunenames", "skip"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "-n", "skip", "-n", "Docs"]
+  - ["-n", "skip", "--prunenames", "Docs", "-l", "0", "-U", "t", "-o", "out.db", "-v"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "-e", "/work/t/Docs"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "--add-prunepaths", "/work/t/Docs"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "--prunepaths", "/work/t/Docs"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "--add-single-prunepath", "/work/t/Docs"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "-e", "/work/t/Docs/"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "-e", "t/Docs"]
+  - ["-e", "/work/t/Docs", "--prunepaths", "/work/t/skip", "-l", "0", "-U", "t", "-o", "out.db", "-v"]
+  # a filesystem type, and a bind mount: neither is present in `/work`, so what is compared is
+  # that both sides accept the same spellings and find nothing to prune
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "-f", "proc"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "--prunefs", "proc"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "--prune-bind-mounts", "yes"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-v", "-f", ""]
+  # the output directory that will not take it is said before the walk, so no line is printed
+  - ["-l", "0", "-U", "t", "-v", "-o", "nodir/out.db"]
+  - ["-l", "0", "-U", "t", "-v", "-o", "t/keep/out.db"]
+  - ["-l", "0", "-U", "t", "-v", "-o", "t/out.db"]
+  - ["-l", "0", "-U", "t", "-v", "-o", "/nope/x.db"]
+  # the refusals: an unknown short option and an unknown long one, a flag whose argument is
+  # something else's, a visibility flag that is not a flag, a value `-b` will not take, and an
+  # operand left over at the end
+  - ["-Z"]
+  - ["--no-such-option"]
+  - ["--no-such-option=x"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "extra"]
+  - ["-l", "0", "-U", "t", "-o"]
+  - ["-l", "0", "-U"]
+  - ["-l", "maybe", "-U", "t", "-o", "out.db"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-b"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-b", "x"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-b", "-1"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-b", "1x"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-o", "out2.db"]
+  - ["-l", "0", "-U", "t", "-o", "out.db", "-l"]
+  # flags in front of a `-U` that is itself refused, to show which of the two answers first
+  - ["-v", "-l", "0", "-n", "skip", "-U", "nope", "-o", "out.db"]
+  # a root whose own name is the working directory, which is what plocate's `realpath` hands
+  # to the walk, and the `.` the message of a root it cannot open names
+  - ["-l", "0", "-U", ".", "-o", "out.db", "-v"]

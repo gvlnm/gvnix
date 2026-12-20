@@ -1,0 +1,157 @@
+# Golden cases, suite `structured` (05 §G6). gvnix-only: the expectations are written here
+# by hand, in the shape `applets/tr/tests/golden/structured.yaml` shows, and reviewed by
+# Claude. They follow the spec card's §4 schema and §4.1 field activation: a row is one
+# line of output, `kind` says which kind of output line it is, and `-c`/`-l` change the
+# row shape.
+applet: grep
+suite: structured
+cases:
+  - id: grep-jsonl
+    args: ["ab", "--emit", "jsonl"]
+    stdin: "abc\nxyz\nabd\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "(standard input)", line: "abc", kind: "match" }
+        - { file: "(standard input)", line: "abd", kind: "match" }
+      code: 0
+
+  - id: grep-jsonl-flags  # `-n -b` add their fields (§4.1)
+    args: ["-n", "-b", "ab", "--emit", "jsonl"]
+    stdin: "abc\nxyz\nabd\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "(standard input)", lineno: 1, byte_offset: 0, line: "abc", kind: "match" }
+        - { file: "(standard input)", lineno: 3, byte_offset: 8, line: "abd", kind: "match" }
+      code: 0
+
+  - id: grep-jsonl-only-matching  # `-o` adds `match`; `byte_offset` is the match's
+    args: ["-o", "-b", "a.", "--emit", "jsonl"]
+    stdin: "abc\nxyz\nabd\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "(standard input)", byte_offset: 0, line: "abc", match: "ab", kind: "match" }
+        - { file: "(standard input)", byte_offset: 8, line: "abd", match: "ab", kind: "match" }
+      code: 0
+
+  - id: grep-jsonl-context  # a context line is a row of kind `context`
+    args: ["-A", "1", "abc", "--emit", "jsonl"]
+    stdin: "abc\nxyz\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "(standard input)", line: "abc", kind: "match" }
+        - { file: "(standard input)", line: "xyz", kind: "context" }
+      code: 0
+
+  - id: grep-jsonl-count  # `-c` is the other row shape: file and count
+    args: ["-c", "ab", "a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc\nabd\n", b.txt: "no\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", count: 2 }
+        - { file: "b.txt", count: 0 }
+      code: 0
+
+  - id: grep-jsonl-list  # `-l` is a row with only the file
+    args: ["-l", "ab", "a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc\n", b.txt: "no\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { file: "a.txt" } ]
+      code: 0
+
+  # The only case compared without order (`unordered: true`, xtask golden.rs rows_match):
+  # a directory walk has no order of its own -- readdir order is the file system's, and GNU's
+  # fts follows the same one -- so sibling entries print in an order no applet promises.
+  # The text suite keeps this deterministic by printing one entry per directory; the order
+  # itself is compared against GNU where both sides walk the same tree (gnu-diff.yaml).
+  - id: grep-jsonl-recursive  # `-r` rows: every file under the operand, in any order
+    args: ["-r", "ab", "t", "--emit", "jsonl"]
+    files:
+      t/a.txt: "ab\n"
+      t/skip.bak: "ab\n"
+      t/sub/b.txt: "ab\nno\n"
+    skip_gnu: true
+    expect:
+      unordered: true
+      rows:
+        - { file: "t/a.txt", line: "ab", kind: "match" }
+        - { file: "t/skip.bak", line: "ab", kind: "match" }
+        - { file: "t/sub/b.txt", line: "ab", kind: "match" }
+      code: 0
+
+  - id: grep-describe  # §4.1, one mask per flag set
+    describe: ["-n", "-b", "-o", "ab"]
+    expect:
+      present: [file, lineno, byte_offset, line, match, kind]
+
+  - id: grep-describe-count
+    describe: ["-c", "ab", "a.txt"]
+    expect:
+      present: [file, count]
+
+  - id: grep-describe-list
+    describe: ["-l", "ab", "a.txt"]
+    expect:
+      present: [file]
+
+  - id: grep-describe-plain
+    describe: ["ab", "a.txt"]
+    expect:
+      present: [file, line, kind]
+
+  - id: grep-sql-1  # `--sql WHERE` on this stage's own fields
+    args: ["-n", "ab", "--sql", "WHERE lineno = 3"]
+    stdin: "abc\nxyz\nabd\n"
+    skip_gnu: true
+    expect: { stdout: "3:abd\n", code: 0 }
+
+  - id: grep-sql-2  # a query on the `-c` rows
+    args: ["-c", "ab", "a.txt", "b.txt", "--sql", "WHERE count >= 2"]
+    files: { a.txt: "abc\nabd\n", b.txt: "no\n" }
+    skip_gnu: true
+    expect: { stdout: "a.txt:2\n", code: 0 }
+
+  - id: grep-sql-kind  # only the trailing context lines
+    args: ["-A", "1", "abc", "--sql", "WHERE kind = 'context'"]
+    stdin: "abc\nxyz\n"
+    skip_gnu: true
+    expect: { stdout: "xyz\n", code: 0 }
+
+  - id: grep-select  # projection pushdown: only the field asked for
+    args: ["-n", "ab", "--select", "line", "--emit", "jsonl"]
+    stdin: "abc\nxyz\nabd\n"
+    skip_gnu: true
+    expect:
+      rows: [ { line: "abc" }, { line: "abd" } ]
+      absent: [file, lineno, byte_offset, match, kind]
+      code: 0
+
+  - id: grep-route  # `--out_…` routes rows to a port by their fields
+    args: ["-A", "1", "abc", "--out_Ctx=kind = 'context'", "--port", "Ctx=file:ctx.txt"]
+    stdin: "abc\nxyz\n"
+    skip_gnu: true
+    expect:
+      stdout: "abc\n"
+      files: { ctx.txt: "xyz\n" }
+      code: 0
+
+  - id: grep-unknown-field  # a query on a field this schema does not have
+    args: ["ab", "--sql", "WHERE nope = 1"]
+    stdin: "abc\n"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  - id: grep-structured-input  # the stage reads the text a producer wrote
+    pipeline: "cat a.txt | grep ab --emit jsonl"
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "(standard input)", line: "abc", kind: "match" }
+        - { file: "(standard input)", line: "abd", kind: "match" }
+      code: 0

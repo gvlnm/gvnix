@@ -1,0 +1,11 @@
+version: 1
+id: files.list
+title: Folder contents
+category: files
+help: What a folder holds, with sizes and dates.
+command: ls -la {path} --select name,kind,size,mtime,owner,mode_str
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"

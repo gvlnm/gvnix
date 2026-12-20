@@ -1,0 +1,453 @@
+# Golden cases, suite `text` (G4, 06 §4, spec card §8). Every `expect:` below was recorded
+# from the pinned GNU tool in the reference container:
+#   cargo xtask golden uniq --suite text --record-from-gnu all
+# Nothing here is typed by hand. G4 runs every case twice, the second time with
+# `GVNIX_TEST_FORCE_ROWS=1` (04 §9.1), so each of these pins the byte path and the row path
+# against the same bytes.
+#
+# The shape these cases are built around is `a a b a a`: two duplicate groups with a unique
+# line between them. `--all-repeated` does not print that line, so the four lines that
+# reach the output are four equal lines, and where the separator goes is a fact about the
+# INPUT (NOTES.md question 3; that only ADJACENT lines group is card §7 pitfall 3). The
+# `*-key` cases make the two groups equal only under `-f`/`-s`/`-w`/`-i`, which is the same
+# shape one level down.
+applet: uniq
+suite: text
+cases:
+  # ---- the required cases of the spec card §8 ----
+  - id: uniq-basic-stdin  # reads stdin
+    args: []
+    stdin: "a\na\nb\nb\nb\nc\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: ''
+      code: 0
+    tags: [operand:-]
+
+  - id: uniq-basic  # adjacent dups collapse, non-adjacent ones do not
+    args: ["in.txt"]
+    files: { in.txt: "a\na\nb\na\na\nc\nc\n" }
+    expect:
+      stdout: |
+        a
+        b
+        a
+        c
+      stderr: ''
+      code: 0
+
+  - id: uniq-non-adjacent  # `a b a` stays three lines (spec card §1, pitfall 3)
+    args: []
+    stdin: "a\nb\na\n"
+    expect:
+      stdout: |
+        a
+        b
+        a
+      stderr: ''
+      code: 0
+
+  - id: uniq-c  # `-c` counts the group, seven-wide (spec card §4.1)
+    args: ["-c"]
+    stdin: "a\na\nb\nc\nc\nc\n"
+    expect:
+      stdout: |2
+              2 a
+              1 b
+              3 c
+      stderr: ''
+      code: 0
+    tags: [flag:-c]
+
+  - id: uniq-d  # `-d` prints only groups of two or more
+    args: ["-d"]
+    stdin: "a\na\nb\nc\nc\n"
+    expect:
+      stdout: |
+        a
+        c
+      stderr: ''
+      code: 0
+    tags: [flag:-d]
+
+  - id: uniq-D  # `-D` prints every line of every group, no separator (`none`)
+    args: ["-D"]
+    stdin: "a\na\nb\nc\nc\n"
+    expect:
+      stdout: |
+        a
+        a
+        c
+        c
+      stderr: ''
+      code: 0
+    tags: [flag:-D]
+
+  - id: uniq-u  # `-u` prints only lines that are not repeated
+    args: ["-u"]
+    stdin: "a\na\nb\nc\nc\n"
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+    tags: [flag:-u]
+
+  - id: uniq-i  # `-i` compares case-insensitively
+    args: ["-i"]
+    stdin: "Ab\naB\nc\nC\nd\n"
+    expect:
+      stdout: |
+        Ab
+        c
+        d
+      stderr: ''
+      code: 0
+    tags: [flag:-i]
+
+  - id: uniq-f1  # `-f 1` compares from after the first field
+    args: ["-f", "1"]
+    stdin: "x a\nx a\ny b\nz a\nw a\n"
+    expect:
+      stdout: |
+        x a
+        y b
+        z a
+      stderr: ''
+      code: 0
+    tags: [flag:-f]
+
+  - id: uniq-s2  # `-s 2` compares from after two characters
+    args: ["-s", "2"]
+    stdin: "aaA\naaA\nbbB\nccA\n"
+    expect:
+      stdout: |
+        aaA
+        bbB
+        ccA
+      stderr: ''
+      code: 0
+    tags: [flag:-s]
+
+  - id: uniq-w3  # `-w 3` compares only three characters
+    args: ["-w", "3"]
+    stdin: "abc1\nabc2\nabd3\nabc4\n"
+    expect:
+      stdout: |
+        abc1
+        abd3
+        abc4
+      stderr: ''
+      code: 0
+    tags: [flag:-w]
+
+  - id: uniq-group  # `--group=both` separates and closes every group
+    args: ["--group=both"]
+    stdin: "a\na\nb\nc\nc\n"
+    expect:
+      stdout: |2+
+      
+        a
+        a
+      
+        b
+      
+        c
+        c
+      
+      stderr: ''
+      code: 0
+    tags: [flag:--group]
+
+  - id: uniq-all-repeated-sep  # `--all-repeated=separate`
+    args: ["--all-repeated=separate"]
+    stdin: "a\na\nb\nc\nc\n"
+    expect:
+      stdout: |
+        a
+        a
+      
+        c
+        c
+      stderr: ''
+      code: 0
+    tags: [flag:--all-repeated]
+
+  - id: uniq-output-file  # `uniq in out` writes the second operand
+    args: ["in.txt", "out.txt"]
+    files: { in.txt: "a\na\nb\na\na\n" }
+    record_files: [out.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        out.txt: |
+          a
+          b
+          a
+
+  - id: uniq-multi-operand  # three operands is one too many (also in errors.yaml)
+    args: ["a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "a\n", b.txt: "b\n", c.txt: "c\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘c.txt’
+        Try 'uniq --help' for more information.
+      code: 1
+
+  # ---- the review's shape: two duplicate groups divided by a line nothing prints ----
+  # GNU's delimiter belongs to the first line of a group, and a group starts where the
+  # INPUT changes (NOTES.md §3). The `b` below is never printed and still divides them.
+  - id: uniq-sep-separate-divided  # the review's smallest case
+    args: ["--all-repeated=separate"]
+    stdin: "a\na\nb\na\na\n"
+    expect:
+      stdout: |
+        a
+        a
+      
+        a
+        a
+      stderr: ''
+      code: 0
+    tags: [flag:--all-repeated]
+
+  - id: uniq-sep-prepend-divided  # the same with `=prepend`
+    args: ["--all-repeated=prepend"]
+    stdin: "a\na\nb\na\na\n"
+    expect:
+      stdout: |2
+      
+        a
+        a
+      
+        a
+        a
+      stderr: ''
+      code: 0
+    tags: [flag:--all-repeated]
+
+  - id: uniq-sep-separate-divided-u  # `-u` prints the dividing line; one separator all the same
+    args: ["-u", "--all-repeated=separate"]
+    stdin: "a\na\nb\na\na\n"
+    expect:
+      stdout: |
+        a
+      
+        a
+      stderr: ''
+      code: 0
+
+  - id: uniq-sep-separate-divided-d  # `-d` adds nothing to the separators
+    args: ["-d", "--all-repeated=separate"]
+    stdin: "a\na\nb\na\na\n"
+    expect:
+      stdout: |
+        a
+        a
+      
+        a
+        a
+      stderr: ''
+      code: 0
+
+  - id: uniq-sep-separate-printed-between  # the dividing group is printed: still one blank between
+    args: ["--all-repeated=separate"]
+    stdin: "a\na\nb\nb\nc\nc\n"
+    expect:
+      stdout: |
+        a
+        a
+      
+        b
+        b
+      
+        c
+        c
+      stderr: ''
+      code: 0
+
+  - id: uniq-sep-separate-three  # three groups and two unique lines between the outer two
+    args: ["--all-repeated=separate"]
+    stdin: "a\na\nb\nc\nd\nd\ne\ne\nf\na\na\n"
+    expect:
+      stdout: |
+        a
+        a
+      
+        d
+        d
+      
+        e
+        e
+      
+        a
+        a
+      stderr: ''
+      code: 0
+
+  - id: uniq-sep-separate-unique-edges  # unique lines before the first group and after the last
+    args: ["--all-repeated=separate"]
+    stdin: "z\na\na\nb\na\na\ny\n"
+    expect:
+      stdout: |
+        a
+        a
+      
+        a
+        a
+      stderr: ''
+      code: 0
+
+  - id: uniq-sep-prepend-unique-edges  # `=prepend` puts one before every group, including a first
+    args: ["--all-repeated=prepend"]
+    stdin: "z\na\na\nb\na\na\ny\n"
+    expect:
+      stdout: |2
+      
+        a
+        a
+      
+        a
+        a
+      stderr: ''
+      code: 0
+
+  - id: uniq-sep-separate-unterminated  # the last line has no terminator (spec card §7.1)
+    args: ["--all-repeated=separate"]
+    stdin: "a\na\nb\na\na"
+    expect:
+      stdout: |
+        a
+        a
+      
+        a
+        a
+      stderr: ''
+      code: 0
+
+  - id: uniq-sep-separate-empty-groups  # a group of one line is never separated or printed
+    args: ["--all-repeated=separate"]
+    stdin: "a\nb\nc\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- `-z`: NUL records, NUL separators ----
+  - id: uniq-sep-z-separate  # `a\0a\0b\0a\0a\0`
+    args: ["-z", "--all-repeated=separate"]
+    stdin: { bytes_hex: "6100 6100 6200 6100 6100" }
+    expect:
+      stdout: "a\0a\0\0a\0a\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z]
+
+  - id: uniq-sep-z-prepend  # the same with `=prepend`
+    args: ["-z", "--all-repeated=prepend"]
+    stdin: { bytes_hex: "6100 6100 6200 6100 6100" }
+    expect:
+      stdout: "\0a\0a\0\0a\0a\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z]
+
+  - id: uniq-sep-z-f1-key  # `-z -f1`: divided by key, records end at NUL
+    args: ["-z", "-f1", "--all-repeated=separate"]
+    stdin: { bytes_hex: "7820 6100 7820 6100 7920 6200 7a20 6100 7a20 6100" }
+    expect:
+      stdout: "x a\0x a\0\0z a\0z a\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z, flag:-f]
+
+  # ---- equal only by key: the divider and the groups are lines that differ ----
+  - id: uniq-sep-f1-key  # `-f1`: the fields after the first are equal in the two groups
+    args: ["-f1", "--all-repeated=separate"]
+    stdin: "x a\nx a\ny b\nz a\nz a\n"
+    expect:
+      stdout: |
+        x a
+        x a
+      
+        z a
+        z a
+      stderr: ''
+      code: 0
+    tags: [flag:-f]
+
+  - id: uniq-sep-s2-key  # `-s2`: the same after two characters
+    args: ["-s2", "--all-repeated=separate"]
+    stdin: "aaA\naaA\nbbB\nccA\nccA\n"
+    expect:
+      stdout: |
+        aaA
+        aaA
+      
+        ccA
+        ccA
+      stderr: ''
+      code: 0
+    tags: [flag:-s]
+
+  - id: uniq-sep-w1-key  # `-w1`: the same over the first character only
+    args: ["-w1", "--all-repeated=separate"]
+    stdin: "aX\naX\nbY\naZ\naZ\n"
+    expect:
+      stdout: |
+        aX
+        aX
+      
+        aZ
+        aZ
+      stderr: ''
+      code: 0
+    tags: [flag:-w]
+
+  - id: uniq-sep-w1-key-prepend  # `=prepend` with the same keys
+    args: ["-w1", "--all-repeated=prepend"]
+    stdin: "aX\naX\nbY\naZ\naZ\n"
+    expect:
+      stdout: |2
+      
+        aX
+        aX
+      
+        aZ
+        aZ
+      stderr: ''
+      code: 0
+    tags: [flag:-w]
+
+  - id: uniq-sep-i-key  # `-i`: the two groups differ only in case
+    args: ["-i", "--all-repeated=separate"]
+    stdin: "aX\naX\nbY\nAX\naX\n"
+    expect:
+      stdout: |
+        aX
+        aX
+      
+        AX
+        aX
+      stderr: ''
+      code: 0
+    tags: [flag:-i]
+
+  - id: uniq-sep-f1-key-plain  # no METHOD (`-D`): the same input, no separator anywhere
+    args: ["-D", "-f1"]
+    stdin: "x a\nx a\ny b\nz a\nz a\n"
+    expect:
+      stdout: |
+        x a
+        x a
+        z a
+        z a
+      stderr: ''
+      code: 0
+    tags: [flag:-D, flag:-f]

@@ -1,0 +1,30 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude.
+#
+# numfmt's rows are the text schema (spec card §4): `line` is one output line and
+# `lineno` counts them, exactly as for any text applet. The bytes it writes are the
+# converted lines, so `--emit jsonl` shows them.
+applet: numfmt
+suite: structured
+cases:
+  - id: numfmt-jsonl
+    stdin: "1000\n1500\n999\n"
+    args: ["--to=si", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "1.0K", lineno: 1 }
+        - { line: "1.5K", lineno: 2 }
+        - { line: "999", lineno: 3 }
+      code: 0
+
+  - id: numfmt-describe
+    # the same fields for every other flag combination (§4.1: always both)
+    describe: ["--to=si", "--padding=10", "--field=2", "-d:", "-z", "--debug", "--header=2"]
+    expect:
+      present: [line, lineno]
+
+  - id: numfmt-describe-from
+    describe: ["--from=si", "--suffix=B", "--from-unit=K", "--to-unit=M", "--format=%.2f"]
+    expect:
+      present: [line, lineno]

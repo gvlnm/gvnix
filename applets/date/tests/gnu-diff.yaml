@@ -1,0 +1,279 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU date and against us in the reference container, and stdout, normalized
+# stderr and the exit code must be identical.
+#
+# `inputs: [empty]` and `operand: false` because `date` reads no port and takes no operand
+# file: the same argument vector behaves identically whatever is on stdin (the text suite
+# covers the operand path itself). The matrix *is* the interface here — one row per shape
+# of argument, over the options of spec card §2, the two FMT tables, and the conversions
+# of its §9 ("every strftime directive", "-I with each FMT", "--rfc-3339 with each FMT").
+#
+# Two rules hold the rows honest:
+#
+#   * Nanoseconds of the *current* time are not comparable: libfaketime leaves a small
+#     non-zero `tv_nsec` at the pinned second, and it differs from run to run. So every
+#     row that asks for `%N`, `-Ins` or `--rfc-3339=ns` also gives `-d @…`, an instant
+#     both sides reproduce exactly. `date-I` in the text suite covers plain `-I`.
+#   * `-r FILE` and `-f FILE` rows name a file that does not exist in the case directory,
+#     which compares the whole error path (the message, and status 1). Their success paths
+#     need an mtime, and libfaketime skews file timestamps as well as the clock, so they
+#     are pinned by the golden and structured suites instead — see NOTES.md, "Open
+#     questions for review", 4.
+applet: date
+operand: false
+inputs: [empty]
+matrix:
+  # ── the default output, and -u -------------------------------------------------------
+  - []
+  - ["-u"]
+  - ["--utc"]
+  - ["--universal"]
+  - ["--uct"]
+  - ["-u", "-u"]
+  - ["--utc", "--universal", "-u"]
+  # `-I`'s value is inline only (glibc's `I::`, date.c:85): a following word is an operand.
+  - ["-I", "seconds"]
+  - ["--iso-8601", "ns"]
+  # ── +FORMAT: the directives of the card's §9, in groups -----------------------------
+  - ["+%a %A %b %B %h"]
+  - ["+%c"]
+  - ["+%C %d %D %e %F"]
+  - ["+%g %G %V"]
+  - ["+%H %I %j %k %l"]
+  - ["+%m %M %p %P %q"]
+  - ["+%r %R %s %S"]
+  - ["+%T %u %U %w %W"]
+  - ["+%x %X %y %Y"]
+  - ["+%z %:z %::z %:::z %Z"]
+  - ["+%% %n %t"]
+  - ["+%Y-%m-%d"]
+  - ["+all %a|%A|%b|%B|%c|%C|%d|%D|%e|%F|%g|%G|%h|%H|%I|%j|%k|%l|%m|%M|%p|%P|%q|%r|%R|%s|%S|%T|%u|%U|%V|%w|%W|%x|%X|%y|%Y|%z|%:z|%::z|%:::z|%Z|%%"]
+  - ["-u", "+%Y-%m-%dT%H:%M:%S%z"]
+  - ["-u", "-d", "@0", "+%a %b %e %H:%M:%S %Z %Y"]  # the default format, spelled out
+  # the flags, widths and modifiers of the card's §7.3
+  - ["-u", "-d", "@1767323045.123456789", "+%N"]
+  - ["-u", "-d", "@1767323045.123456789", "+%-d %_H %0e %^a %#a %#Z"]
+  - ["-u", "-d", "@1767323045.123456789", "+%10Y %-10Y %_10Y %+4Y %3N %-N %_N %6N"]
+  - ["-u", "-d", "@1767323045.123456789", "+%-5N %_-5N %05e %_5d %-5d %q"]
+  - ["-u", "-d", "@1767323045.123456789", "+%Ey %Oy %EY %Od %OE %Oz %O:z"]
+  - ["-u", "-d", "@1767323045.123456789", "+%5Q %7Q %-7Q %07Q %^7Q %#7Q %"]
+  # Past the glibc `struct tm` bounds GNU says `time ‘…’ is out of range` (date.c:673-676)
+  # instead of printing; `run::in_range` uses the same bounds. The rows straddle them.
+  - ["-u", "-d", "@67768036191676799", "+%F"]
+  - ["-u", "-d", "@67768036191676800", "+%F"]
+  - ["-u", "-d", "@-67768040609740800", "+%F"]
+  - ["-u", "-d", "@-67768040609740801", "+%F"]
+  - ["-u", "-d", "@1767323045.123456789", "+a%nb%tc%%"]
+  - ["-u", "-d", "@-1.5", "+%s.%N %s"]
+  - ["-u", "-d", "@1767323045", "+%s"]
+  - ["+%"]
+  - ["+"]
+  - ["+é%Y日"]
+  # ── -d: the forms of the pilot (04 §Helpers) ----------------------------------------
+  - ["-d", "@0"]
+  - ["-d", "@86400", "+%F %T"]
+  - ["-d", "@1.5", "-u", "--rfc-3339=ns"]
+  - ["-d", "2020-02-29"]
+  - ["-d", "2020-02-29T12:00:00Z", "+%s"]
+  - ["-d", "2020-02-29 12:00:00 +02:00", "+%s"]
+  - ["-d", "20200102", "-u", "+%F"]
+  - ["-d", "20200102T030405", "-u", "+%F %T"]
+  - ["-d", "2026-01-02 03:04:05,5", "-u", "+%T %N"]
+  - ["-d", "3pm", "-u", "+%T"]
+  - ["-d", "15:04", "-u", "+%T"]
+  - ["-d", "now", "-u", "+%s"]
+  - ["-d", "today", "-u", "+%F"]
+  - ["-d", "yesterday", "-u", "+%F"]
+  - ["-d", "tomorrow", "-u", "+%F"]
+  - ["-d", "2 days ago", "-u", "+%F"]
+  - ["-d", "2 days", "-u", "+%F"]
+  - ["-d", "+3 hours", "-u", "+%s"]
+  - ["-d", "-3 hours", "-u", "+%s"]
+  - ["-d", "1 week", "-u", "+%F"]
+  - ["-d", "1 fortnight", "-u", "+%F"]
+  - ["-d", "1 hour 2 minutes 3 seconds", "-u", "+%T"]
+  - ["-d", "2020-01-01 + 1 day", "-u", "+%F"]
+  - ["-d", "2020-01-01 03:04:05 UTC", "-u", "+%s"]
+  - ["-d", "2020-01-01 03:04:05 EST", "-u", "+%s"]
+  - ["-d", "2020-01-01 03:04:05 EST DST", "-u", "+%s"]
+  - ["-d", "2020-01-01T03:04:05+0530", "-u", "+%s"]
+  - ["-d", "T", "-u", "+%F %T"]
+  - ["-d", "", "-u", "+%F"]
+  - ["-d", " ", "-u", "+%s"]
+  - ["-d", "-", "-u", "+%s"]
+  - ["-d", "0001-01-01", "+%Y %C %y %s"]
+  - ["-d", "9999-12-31", "+%Y %s"]
+  - ["-d", "100000 years", "+%Y"]
+  - ["-d", "@99999999999999", "+%Y %F %s"]
+  - ["-d", "@-99999999999999", "+%Y %F %s"]
+  - ["-d", "@999999999999999999", "+%F"]  # out of range: the same diagnostic
+  - ["-d", "2026-13-01"]  # invalid: the same message
+  - ["-d", "2026-02-30"]
+  - ["-d", "garbage"]
+  - ["-d", "@"]
+  - ["-d", "2020-01-01", "-d", "@0", "+%s"]  # the last of repeated -d wins
+  - ["-u", "-d", "2020-01-01", "+%s"]
+  - ["--date=@0", "-u", "+%s"]
+  # ── -f: one date per line -----------------------------------------------------------
+  - ["-f", "missing.txt"]
+  - ["--file=missing.txt"]
+  - ["-u", "-f", "missing.txt", "+%s"]
+  - ["-f", "-"]
+  # ── -r: the file's mtime (error path only; see the note above) ---------------------
+  - ["-r", "missing.txt"]
+  - ["--reference=missing.txt", "-u"]
+  - ["-r", "-"]
+  # ── -I: each FMT, alone and with -u and -d (card §9) --------------------------------
+  - ["-I"]
+  - ["--iso-8601"]
+  - ["-Idate"]
+  - ["-Ihours"]
+  - ["-Iminutes"]
+  - ["-Iseconds"]
+  # A row that asks for the nanoseconds *of the current time* cannot be compared: the
+  # runner pins the reference with libfaketime `@…`, which fixes the instant but lets time
+  # run (xtask/src/exec.rs:416-419), so GNU answers a few hundred microseconds past it,
+  # while GVNIX_TEST_NOW is exact. Measured: `-Ins` → gnu `000162080`, gvnix `000000000`.
+  # Every ns row below therefore names an instant with `-d @…`; NOTES.md, "The clock".
+  - ["-I"]
+  - ["-Iseconds"]
+  - ["-Ihours", "-d", "@1767323045"]
+  - ["-Iminutes", "-d", "@1767323045"]
+  - ["-Iseconds", "-d", "@1767323045"]
+  - ["-Ins", "-d", "@1767323045.123456789"]
+  - ["-u", "-Ins", "-d", "@1767323045.123456789"]
+  - ["-Iseconds", "-u", "-d", "@0"]
+  - ["--iso-8601=seconds", "-u", "-d", "@0"]
+  - ["--iso-8601=minutes", "-d", "@1767323045"]
+  - ["-Id", "-u", "-d", "@0"]
+  - ["-Isec", "-u", "-d", "@0"]
+  - ["-Imin", "-u", "-d", "@0"]
+  - ["-Ihou", "-u", "-d", "@0"]
+  - ["-In", "-u", "-d", "@1767323045.5"]
+  - ["-Ihourx"]
+  - ["-Ix"]
+  - ["-I="]
+  - ["-I=hours"]
+  - ["--iso-8601="]
+  - ["--iso-8601=nope"]
+  - ["-I", "-d", "@0"]
+  # ── -R and the RFC formats ----------------------------------------------------------
+  - ["-R"]
+  - ["--rfc-email"]
+  - ["--rfc-822"]
+  - ["--rfc-2822"]
+  - ["-R", "-d", "@1767323045"]
+  - ["-R", "-u", "-d", "@1767323045"]
+  - ["--rfc-3339=date"]
+  - ["--rfc-3339=seconds"]
+  - ["--rfc-3339=ns", "-d", "@1767323045.123456789"]
+  - ["-u", "--rfc-3339=ns", "-d", "@1.5"]
+  - ["--rfc-3339=d", "-u", "-d", "@0"]
+  - ["--rfc-3339=se", "-u", "-d", "@0"]
+  - ["--rfc-3339=n", "-d", "@1767323045.5"]
+  - ["--rfc-3339=nov"]
+  - ["--rfc-3339="]
+  - ["--rfc-3339=hours"]  # "hours" is valid for -I only
+  # ── combinations of the format options, and the errors between them ------------------
+  - ["-I", "-R"]
+  - ["-R", "-R"]
+  - ["-I", "-Ihours"]
+  - ["-R", "+%Y"]
+  - ["+%Y", "-R"]
+  - ["--rfc-3339=date", "-I"]
+  - ["-Ix", "--rfc-3339=nov"]
+  - ["-u", "-Iseconds", "-d", "@0", "+%s"]
+  # ── the mutually exclusive options (date.c:496-516) ---------------------------------
+  - ["-d", "@0", "-f", "missing.txt"]
+  - ["-f", "missing.txt", "-r", "missing.txt"]
+  - ["-d", "@0", "-r", "missing.txt"]
+  - ["-s", "@0", "-d", "@0"]
+  - ["-s", "@0", "-r", "missing.txt"]
+  # ── the set forms: only the rows where GNU's own answer is about the *string* are
+# here; the ones that reach `settime` (`-s 2020-01-01`, `01020304`, …) differ by design
+# until the clock API exists, and the refused --debug/--resolution rows likewise. Each is
+# pinned instead by a `skip_gnu` case in the errors suite (NOTES.md, 2 and 3).
+  # ── the set forms, read before the clock is touched ---------------------------------
+  - ["-s", "garbage"]
+  - ["123"]
+  - ["garbage"]
+  - ["--", "-u"]
+  # ── --help: the text is GNU 9.4's own (`args::HELP`, recorded from the reference), so
+  # `--help` is comparable byte for byte, including where glibc's loop decides it wins.
+  # `--version` is not in the matrix: it names gvnix (NOTES.md, "Deliberate deviations", 3).
+  - ["--help"]
+  - ["--h"]
+  - ["--hel"]
+  - ["--help=x"]
+  - ["--help", "--nope"]
+  - ["--nope", "--help"]
+  - ["-d", "@0", "--help"]
+  - ["-q", "--help"]
+  # ── option syntax: glibc's wording, which the core generates ------------------------
+  - ["-q"]
+  - ["--nope"]
+  # The ambiguous prefixes of the `--rfc-*` group. glibc lists the first match and each
+  # later one that is a *different option*, so `--rfc` names two, while `--r` — whose first
+  # match is `--reference` — names the rfc aliases as well. The core does the same since
+  # api-0.61 (crates/gvnix-applet-api/src/getopt.rs:120-149, and its test
+  # `an_alias_of_the_first_candidate_is_not_listed`); these four rows were impossible
+  # before it. NOTES.md, "Known differences from GNU", 7.
+  - ["--r"]
+  - ["--rf"]
+  - ["--rfc"]
+  - ["--rfc-"]
+  - ["--d"]
+  - ["-d"]
+  - ["--date"]
+  - ["-a", "b"]
+  - ["+a", "+b"]
+  # Where the reference's parser rejects a string, ours does too, with the same message:
+  # zone names it has no rule for, and a `TZ=` prefix without the quoted form.
+  - ["-d", "AWST"]
+  - ["-d", "2021-03-20 14:53:01 AWST"]
+  - ["-d", "TZ=America/New_York Jan 1 12:00 +0000"]
+  # ── the zone a date string is read in (api-0.92, `parse_gnu_date_zoned`) ----------
+  # A matrix row sets no environment, so the zone comes from the string's own `TZ="…"`
+  # prefix, which is in scope now (04 §Helpers, the `parse_gnu_date` row). `%s` is what
+  # compares the answer: the *output* zone is the run's (UTC, `base_env`), the *reading*
+  # is the prefix's. The same three wall times - a DST gap, a repeated hour, a plain one -
+  # over zones that disagree about them: New York (1 h steps), Lord Howe (30 min, its own
+  # dates), Dublin (the negative-DST spelling tzdata uses now), and a POSIX string, which
+  # needs no zone files at all. TZDIR is the pinned `vendor/tzdata/2026f` on both sides.
+  - ["-d", "TZ=\"America/New_York\" 2026-03-08 02:30", "+%s"]
+  - ["-d", "TZ=\"Australia/Lord_Howe\" 2025-10-05 02:15", "+%s"]
+  - ["-d", "TZ=\"Europe/Dublin\" 2026-03-29 02:30", "+%s"]
+  - ["-d", "TZ=\"EST5EDT,M3.2.0,M11.1.0\" 2026-03-08 02:30", "+%s"]
+  # the repeated hour, alone and with each of the zone's own names
+  - ["-d", "TZ=\"America/New_York\" 2026-11-01 01:30", "+%s %F %T %z %Z"]
+  - ["-d", "TZ=\"America/New_York\" 2026-11-01 01:30 EST", "+%s"]
+  - ["-d", "TZ=\"America/New_York\" 2026-11-01 01:30 EDT", "+%s"]
+  - ["-d", "TZ=\"Australia/Lord_Howe\" 2026-04-05 02:15", "+%s"]
+  - ["-d", "TZ=\"Europe/Dublin\" 2026-10-25 02:30", "+%s"]
+  - ["-d", "TZ=\"EST5EDT,M3.2.0,M11.1.0\" 2026-11-01 01:30", "+%s"]
+  # an abbreviation that zone does not use on that date, and one it does
+  - ["-d", "TZ=\"America/New_York\" 2026-01-15 12:00 EDT", "+%s"]
+  - ["-d", "TZ=\"America/New_York\" 2026-01-15 12:00 EST", "+%s"]
+  - ["-d", "TZ=\"Europe/Dublin\" 2026-06-15 12:00 IST", "+%s"]
+  # the same instant read in three zones that are not whole hours apart
+  - ["-d", "TZ=\"Asia/Kolkata\" 2026-01-02 09:00", "+%s"]
+  - ["-d", "TZ=\"Asia/Kathmandu\" 2026-01-02 09:00", "+%s"]
+  - ["-d", "TZ=\"Pacific/Chatham\" 2026-01-02 09:00", "+%s"]
+  # a relative day keeps the wall clock across the zone's own transition, in the zone the
+  # string names (not the run's)
+  - ["-d", "TZ=\"America/New_York\" 2026-03-07 12:00 tomorrow", "+%s"]
+  - ["-d", "TZ=\"Europe/Dublin\" 2026-03-28 12:00 tomorrow", "+%s"]
+  - ["-d", "TZ=\"Australia/Lord_Howe\" 2025-10-04 02:15 tomorrow", "+%s"]
+  # what is not a zone: the empty value (glibc's Universal), a name with no file behind it
+  # (glibc's fallback, named after the value's first word), an unquoted prefix
+  - ["-d", "TZ=\"UTC\" 2020-01-01", "+%s"]
+  - ["-d", "TZ=\"\" 2020-01-01", "+%s"]
+  - ["-d", "TZ=\"Asia/Nowhere\" 2026-01-01 12:00", "+%s %Z"]
+  - ["-d", "TZ=\"Etc/GMT-14\" 2026-01-01 12:00", "+%s"]
+  - ["-d", "TZ=\"Antarctica/Troll\" 2026-03-29 02:30", "+%s"]
+  - ["-d", "TZ=America/New_York 2026-01-01", "+%s"]
+  - ["-d", "TZ=\"America/New_York 2026-01-01", "+%s"]
+  - ["-d", "@0", "x"]
+  - ["--", "+%s"]
+  - ["-"]
+  - ["-u", "-"]

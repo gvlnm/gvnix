@@ -1,0 +1,106 @@
+# Golden cases, suite `errors` (06 §4). iputils' `error()` (iputils_common.c) prints
+# `<prog>: <message>[: <strerror>]` and no "Try" line (measured with gnu-run: the no-operand
+# and the out-of-range cases), so the applet's usage errors carry `hint: false`. The
+# out-of-scope refusal keeps the core's convention (08 §2, pidof's goldens): message plus
+# the Try line, status 1.
+applet: ping
+suite: errors
+cases:
+  - id: ping-version  # 0.1.1: iputils has -V (api-0.137, card §3); its text is the core's
+    args: ["-V"]
+    skip_gnu: true
+    expect:
+      stdout_regex: "(?s)ping from gvnix \\(iputils compatible\\) 20240117\nTested against iputils 20240117; .*"
+      stderr: ""
+      code: 0
+  - id: ping-no-long-version  # iputils has no --version (measured: unrecognized option)
+    args: ["--version"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+  - id: ping-no-host  # no operand at all: ping.c:570-576, EDESTADDRREQ, exit 1 (measured)
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: usage error: Destination address required
+      code: 1
+  - id: ping-two-hosts  # two operands: the LAST is the target (ping.c:576) and is resolved
+    # first; the others would be source-route hops. The socket opens before the resolver
+    # (GNU's order, ping.c:601-606 before :656), so on the golden runner — where
+    # `ping_group_range` refuses unprivileged ICMP — the real open fails first and the
+    # resolver never runs; the core's fake socket (api-0.117) keeps this case testing
+    # what it exists for, the resolver's failure text. 256.1.1.1 is not a valid address
+    # and never reaches DNS on the golden runner, so the text is stable here (measured).
+    # GNU in the reference container's resolver prints a different strerror for the same
+    # input, hence skip_gnu (card §8: name-resolution text is environment).
+    args: ["10.9.0.1", "256.1.1.1"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    env: { GVNIX_TEST_PING: answer }
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: 256.1.1.1: Name or service not known
+      code: 2
+  - id: ping-bad-count  # `-c` out of range: ping.c's strtol_or_err, exit 1 (measured)
+    args: ["-c", "0", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid argument: '0': out of range: 1 <= value <= 9223372036854775807
+      code: 1
+  - id: ping-bad-count-garbage  # `-c x`: the plain invalid-argument text (measured)
+    args: ["-c", "x", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid argument: 'x'
+      code: 1
+  - id: ping-unsupported  # -f is out of scope (card §3): the core's refusal, Try line and all
+    args: ["-f", "127.0.0.1"]
+    files: {}
+    stdin: null
+    skip_gnu: true  # GNU accepts -f (it floods; ping.c:420) and would need raw sockets
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-f' is not supported by gvnix yet
+        Try 'ping --help' for more information.
+      code: 1
+  - id: ping-err-usage  # -4 and -6 together: ping.c:551-556, exit 2 (measured)
+    args: ["-4", "-6", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: only one -4 or -6 option may be specified
+      code: 2
+  - id: ping-auth-denied  # the policy refuses ping.probe: the core's refusal, not our message
+    args: ["127.0.0.1"]
+    files: {}
+    stdin: null
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      code: 126
+  - id: ping-actions-1  # the plan's action: ping.probe, class Net, one Host resource
+    actions: ["127.0.0.1"]
+    files: {}
+    stdin: null
+    skip_gnu: true  # GNU has no actions; the differential for the action is describe below
+    expect:
+      actions:
+        - name: ping.probe
+          class: Net
+          resources:
+            - host: 127.0.0.1

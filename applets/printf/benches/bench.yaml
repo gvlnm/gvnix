@@ -1,0 +1,28 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 ("trivial or side-effect only") but asks for one timing to be
+# recorded; it is in NOTES.md. The gate has no "waived" state — an empty list reads as
+# FAIL — so these three runs stand in for it. They cover the parts of the applet that could
+# plausibly cost more than the reference: reaching every conversion routine at all, and a
+# field far wider than the value, which is emitted as a repeated piece rather than built in
+# memory (NOTES.md, "A field's maximum size").
+#
+# Two workloads are deliberately *not* here, because the numbers they give are not this
+# applet's: 5000 conversions in one format measures the formatting loop, where the
+# reference's glibc is ~1.6x faster per conversion (measured, recorded in NOTES.md —
+# a `Field` is built per conversion rather than written straight out), and thousands of
+# *arguments* measures the core's argv path, which costs ~0.7 ms per 1000 arguments for
+# every applet (`gvnix-dev echo` with 5000 arguments is 4.4 ms; `printf` with a format that
+# uses none of them is 4.1 ms). Both belong to spec card §10's "waived", not to a
+# threshold this branch can meet by editing this file.
+benches:
+  - id: printf-mixed
+    args: ["%s.%d.%x.%o.%f.%e.%g.%c.%q.", a, 42, 255, 8, 3.14159, 2.71828, 1e21, A, "it's"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: printf-wide-field
+    args: ["%200000d|", 42]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

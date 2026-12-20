@@ -1,0 +1,60 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `sleep` is not a VERBATIM_ARGS applet (04 §8), so the gvnix options are
+# recognized anywhere in its arguments — no `--gvnix` marker needed.
+#
+# G6 is skipped until the core has SQL (M3) and routing (M4); the cases are here so that they
+# run the moment it does, and they are what `describe` support was written for: `sleep`
+# announces the text schema with an **empty** present mask (spec card §4.1, "no output"), so
+# no field may ever appear in a row, and the row stream itself is empty whatever the
+# arguments are. Two of these cases state a judgement the core has not implemented yet; they
+# are listed as open questions in NOTES.md.
+applet: sleep
+suite: structured
+cases:
+  - id: sleep-jsonl  # the delay happens; no row is emitted, so the output is empty
+    args: ["0.01", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+  - id: sleep-jsonl-operands  # several operands, any suffix: still no rows
+    args: ["0.001m", "0.01s", "0x1p-6", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+  - id: sleep-describe  # spec card §4.1: no field is present, for any arguments
+    describe: ["0.01"]
+    skip_gnu: true
+    expect:
+      present: []
+  - id: sleep-describe-endless  # `inf` changes the delay, not the mask
+    describe: ["inf"]
+    skip_gnu: true
+    expect:
+      present: []
+  - id: sleep-sql-1  # filtering an empty stream is empty; the delay still happens
+    args: ["0.01", "--sql", "WHERE line = 'x'"]
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: sleep-sql-2  # `--sql SELECT` over a stage with no present field: no rows
+    args: ["0.01", "--sql", "SELECT line"]
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: sleep-select  # projection of a field the applet never computes: the stream stays
+    args: ["0.01", "--select", "line", "--emit", "jsonl"]  # empty (NOTES.md, open question)
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+  - id: sleep-route  # routing has nothing to route; the delay is the applet's only effect
+    args: ["0.01", "--out_One=line = 'x'", "--port", "One=file:one.txt"]
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: sleep-unknown-field  # a field that is not in the schema at all: plan-time error
+    args: ["0.01", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

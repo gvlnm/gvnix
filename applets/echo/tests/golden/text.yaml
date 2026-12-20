@@ -1,0 +1,170 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden echo --record-from-gnu <id>`. Never write them by hand.
+applet: echo
+suite: text
+cases:
+  - id: echo-basic  # `echo a b`
+    args: ["a", "b"]
+    expect:
+      stdout: |
+        a b
+      stderr: ''
+      code: 0
+  - id: echo-n  # `-n`
+    args: ["-n", "hi"]
+    expect:
+      stdout: hi
+      stderr: ''
+      code: 0
+  - id: echo-e-escapes  # `-e 'a\tb\n'`
+    args: ["-e", 'a\tb\n']
+    expect:
+      stdout: "a\tb\n\n"
+      stderr: ''
+      code: 0
+  - id: echo-e-c  # `-e 'a\cb'`
+    args: ["-e", 'a\cb']
+    expect:
+      stdout: a
+      stderr: ''
+      code: 0
+  - id: echo-not-option  # `echo -x`
+    args: ["-x"]
+    expect:
+      stdout: |
+        -x
+      stderr: ''
+      code: 0
+  - id: echo-combined  # `-ne`
+    args: ["-ne", 'a\tb']
+    expect:
+      stdout: "a\tb"
+      stderr: ''
+      code: 0
+  - id: echo-double-dash  # `echo -- a` prints `-- a`
+    args: ["--", "a"]
+    expect:
+      stdout: |
+        -- a
+      stderr: ''
+      code: 0
+  - id: echo-help-not-sole  # `echo --help x`
+    args: ["--help", "x"]
+    expect:
+      stdout: |
+        --help x
+      stderr: ''
+      code: 0
+  # the rest of the spec card's pitfall list, and the escapes it names
+  - id: echo-no-args  # `echo` alone: one empty line
+    args: []
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: echo-just-n  # `echo -n` alone: no output at all
+    args: ["-n"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: echo-E-default  # `-E` (the default) keeps escapes literal
+    args: ["-E", 'a\tb']
+    expect:
+      stdout: |
+        a\tb
+      stderr: ''
+      code: 0
+  - id: echo-e-octal-hex  # \0NNN, \xHH, and the 9-bit octal that wraps
+    args: ["-e", '\0100\x41\0501']
+    expect:
+      stdout: |
+        @AA
+      stderr: ''
+      code: 0
+  - id: echo-e-all-escapes
+    args: ["-e", '\a\b\e\f\n\r\t\v\\']
+    expect:
+      stdout: "\a\b\e\f\n\r\t\v\\\n"
+      stderr: ''
+      code: 0
+  - id: echo-e-unknown-escapes  # `\u`, `\U`, `\"` and `\q` are not escapes for echo
+    args: ["-e", '\u0041\Ub\"\\q']
+    expect:
+      stdout: |
+        \u0041\Ub\"\q
+      stderr: ''
+      code: 0
+  - id: echo-cluster-then-data  # an invalid cluster is data and stops the scan
+    args: ["-ex", "foo"]
+    expect:
+      stdout: |
+        -ex foo
+      stderr: ''
+      code: 0
+  - id: echo-flag-after-data  # `-e` after data is data
+    args: ["a", "-e", 'b\tc']
+    expect:
+      stdout: |
+        a -e b\tc
+      stderr: ''
+      code: 0
+  - id: echo-dash-alone  # `-` is data, not stdin
+    args: ["-"]
+    expect:
+      stdout: |
+        -
+      stderr: ''
+      code: 0
+  - id: echo-empty-string  # an empty operand
+    args: ["", "x", ""]
+    expect:
+      stdout: " x \n"
+      stderr: ''
+      code: 0
+  - id: echo-e-n-c-mixed  # `-e -n` with `\c`: no further output at all
+    args: ["-e", "-n", 'show\c123']
+    expect:
+      stdout: show
+      stderr: ''
+      code: 0
+  - id: echo-utf8  # multibyte UTF-8 passes through
+    args: ["Hello 🌍 World", 'á\tb']
+    expect:
+      stdout: |
+        Hello 🌍 World á\tb
+      stderr: ''
+      code: 0
+  # GNU changes its argument handling when POSIXLY_CORRECT is set (the upstream
+  # `posixly_correct` tests); the environment is part of the case (06 §4).
+  - id: echo-posixly-correct-options  # the first argument is not -n: options are data
+    args: ["-ne", "hello"]
+    env: { POSIXLY_CORRECT: "1" }
+    expect:
+      stdout: |
+        -ne hello
+      stderr: ''
+      code: 0
+  - id: echo-posixly-correct-n  # -n is honoured, -E is not, escapes stay on
+    args: ["-n", "-E", 'foo\cbar']
+    env: { POSIXLY_CORRECT: "1" }
+    expect:
+      stdout: foo
+      stderr: ''
+      code: 0
+  - id: echo-posixly-correct-escapes  # escapes are on without -e
+    args: ['foo\tbar']
+    env: { POSIXLY_CORRECT: "1" }
+    expect:
+      stdout: "foo\tbar\n"
+      stderr: ''
+      code: 0
+  - id: echo-posixly-correct-help  # --help is data in this mode
+    args: ["--help"]
+    env: { POSIXLY_CORRECT: "1" }
+    expect:
+      stdout: |
+        --help
+      stderr: ''
+      code: 0

@@ -1,0 +1,555 @@
+//! Routing (C4.1–C4.3, C4.7; 02 §6, §7) through the real binary: `--out_*`/`--err_*`, copy
+//! rules, `--port` schemes and formats, and the plan-time errors. The shared routing suite of
+//! 03 C4.7, written as integration tests (the golden harness is per applet).
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
+
+const GVNIX: &str = env!("CARGO_BIN_EXE_gvnix");
+
+fn gvnix(dir: &Path, args: &[&str], stdin: &[u8]) -> Output {
+    let mut c = Command::new(GVNIX);
+    c.args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("LC_ALL", "C.UTF-8")
+        .env("TZ", "UTC")
+        .env("HOME", dir)
+        .env("GVNIX_HOME", dir.join(".gvnix-home"))
+        .env("GVNIX_TEST_NOW", "2026-01-01T00:00:00Z")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = c.spawn().expect("spawn gvnix");
+    let mut sin = child.stdin.take().unwrap();
+    let data = stdin.to_vec();
+    let w = std::thread::spawn(move || {
+        let _ = sin.write_all(&data);
+    });
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    let out = match rx.recv_timeout(Duration::from_secs(20)) {
+        Ok(o) => o.unwrap(),
+        Err(_) => {
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+            panic!("gvnix {args:?} did not finish within 20 s");
+        }
+    };
+    let _ = w.join();
+    out
+}
+
+fn tmp() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
+}
+
+fn ok(d: &Path, args: &[&str], stdin: &[u8]) -> String {
+    let o = gvnix(d, args, stdin);
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8(o.stdout).unwrap()
+}
+
+fn read(d: &Path, f: &str) -> String {
+    std::fs::read_to_string(d.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"))
+}
+
+fn refused(d: &Path, args: &[&str], code: i32, msg: &str) {
+    let o = gvnix(d, args, b"");
+    assert_eq!(o.status.code(), Some(code), "{args:?}");
+    assert_eq!(o.stdout, b"", "{args:?}: nothing runs");
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert!(e.contains(msg), "{args:?}: {e}");
+}
+
+/// First match wins, in command-line order; a row no rule takes goes to stdout; a NULL or
+/// ABSENT field makes a condition unknown, so the row falls through (02 §6).
+#[test]
+fn first_match_wins_and_the_rest_go_out() {
+    let d = tmp();
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "10",
+            "--out_Big=n > 7",
+            "--port",
+            "Big=big.txt",
+            "--out_Even=n % 2 = 0",
+            "--port",
+            "Even=even.txt",
+        ],
+        b"",
+    );
+    assert_eq!(out, "1\n3\n5\n7\n");
+    assert_eq!(read(d.path(), "big.txt"), "8\n9\n10\n");
+    assert_eq!(read(d.path(), "even.txt"), "2\n4\n6\n");
+}
+
+/// `+=` copies a row and lets it go on (owner's decision 2026-11-14); `TRUE` copies all.
+#[test]
+fn copy_rules_tee_and_mix_with_plain_rules() {
+    let d = tmp();
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "5",
+            "--out_All+=TRUE",
+            "--port",
+            "All=all.txt",
+            "--out_Odd=n % 2 = 1",
+            "--port",
+            "Odd=odd.txt",
+            "--out_Late+=n > 3",
+            "--port",
+            "Late=late.txt",
+        ],
+        b"",
+    );
+    assert_eq!(out, "2\n4\n");
+    assert_eq!(read(d.path(), "all.txt"), "1\n2\n3\n4\n5\n");
+    assert_eq!(read(d.path(), "odd.txt"), "1\n3\n5\n");
+    // the copy rule after a plain rule sees only rows the plain rule did not take
+    assert_eq!(read(d.path(), "late.txt"), "4\n");
+}
+
+/// Ports write the stage's format: the applet's text, `--emit`, or the port's `?format=`;
+/// `append=true` appends; `null:` drops; `fd:N` writes the shell's descriptor.
+#[test]
+fn port_formats_schemes_and_append() {
+    let d = tmp();
+    std::fs::write(d.path().join("app.txt"), "old\n").unwrap();
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "4",
+            "--emit",
+            "jsonl",
+            "--out_J=n = 1",
+            "--port",
+            "J=j.jsonl",
+            "--out_T=n = 2",
+            "--port",
+            "T=file:t.csv?format=csv",
+            "--out_A=n = 3",
+            "--port",
+            "A=app.txt?append=true&format=text",
+            "--out_N=n = 4",
+            "--port",
+            "N=null:",
+        ],
+        b"",
+    );
+    assert_eq!(out, "");
+    assert_eq!(read(d.path(), "j.jsonl"), "{\"n\":1,\"line\":\"1\"}\n");
+    assert_eq!(read(d.path(), "t.csv"), "n,line\n2,2\n");
+    assert_eq!(read(d.path(), "app.txt"), "old\n3\n");
+    // fd:3 through a shell redirection
+    let o = Command::new("sh")
+        .arg("-c")
+        .arg(format!(
+            "{GVNIX} seq 3 --out_F='n = 3' --port F=fd:3 3>fd3.txt"
+        ))
+        .current_dir(d.path())
+        .env("LC_ALL", "C.UTF-8")
+        .output()
+        .unwrap();
+    assert_eq!(o.stdout, b"1\n2\n");
+    assert_eq!(read(d.path(), "fd3.txt"), "3\n");
+}
+
+/// Route conditions run after `--sql` and see its rows; the fields they name are computed
+/// even when the applet's text does not show them (`ls` without `-l` has no size).
+#[test]
+fn routes_follow_sql_and_push_their_fields_down() {
+    let d = tmp();
+    std::fs::create_dir(d.path().join("d")).unwrap();
+    std::fs::write(d.path().join("d/a"), "x").unwrap();
+    std::fs::write(d.path().join("d/bb"), "yy").unwrap();
+    std::fs::write(d.path().join("d/ccc"), "zzz").unwrap();
+    let out = ok(
+        d.path(),
+        &[
+            "ls",
+            "d",
+            "--sql",
+            "WHERE name <> 'a'",
+            "--out_Big=size > 2",
+            "--port",
+            "Big=big.txt",
+        ],
+        b"",
+    );
+    assert_eq!(out, "bb\n");
+    assert_eq!(read(d.path(), "big.txt"), "ccc\n");
+}
+
+/// `--err_*` rules route error records (`gvnix.err@1`): a plain rule takes them off stderr,
+/// a copy rule leaves them there too; the exit status still reports the failure.
+#[test]
+fn error_records_route_by_errno() {
+    let d = tmp();
+    std::fs::create_dir(d.path().join("d")).unwrap();
+    let o = gvnix(
+        d.path(),
+        &[
+            "ls",
+            "d",
+            "nope",
+            "--err_Missing=errno = 'ENOENT'",
+            "--port",
+            "Missing=miss.txt",
+        ],
+        b"",
+    );
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(o.stderr, b"");
+    assert_eq!(
+        read(d.path(), "miss.txt"),
+        "ls: cannot access 'nope': No such file or directory\n"
+    );
+    let o = gvnix(
+        d.path(),
+        &[
+            "ls",
+            "nope",
+            "--err_E+=TRUE",
+            "--port",
+            "E=e.jsonl?format=jsonl",
+        ],
+        b"",
+    );
+    assert!(String::from_utf8_lossy(&o.stderr).contains("cannot access 'nope'"));
+    assert_eq!(
+        read(d.path(), "e.jsonl"),
+        "{\"applet\":\"ls\",\"path\":\"nope\",\"errno\":\"ENOENT\",\"code\":2,\"message\":\"cannot access 'nope': No such file or directory\",\"lineno\":null}\n"
+    );
+}
+
+/// Rows are never dropped silently, and nothing runs when the routing is wrong.
+#[test]
+fn routing_mistakes_are_plan_time_errors() {
+    let d = tmp();
+    let p = d.path();
+    refused(
+        p,
+        &["seq", "3", "--out_X=n = 2"],
+        2,
+        "seq: --out_X: no --port X=URI binding",
+    );
+    refused(
+        p,
+        &["seq", "3", "--port", "Y=y.txt"],
+        2,
+        "seq: --port Y: no --out_Y or --err_Y rule uses it",
+    );
+    refused(
+        p,
+        &["seq", "3", "--out_X=nope = 1", "--port", "X=x"],
+        1,
+        "seq: --out_X='nope = 1': column 1: unknown field 'nope' (fields: n, line)",
+    );
+    refused(
+        p,
+        &["seq", "3", "--out_X=n + 1", "--port", "X=x"],
+        1,
+        "seq: --out_X='n + 1'",
+    );
+    refused(
+        p,
+        &[
+            "seq",
+            "3",
+            "--out_X=n = 1",
+            "--port",
+            "X=x",
+            "--port",
+            "X=y",
+        ],
+        2,
+        "bound twice",
+    );
+    refused(
+        p,
+        &["ls", "--out_X=TRUE", "--err_X=TRUE", "--port", "X=x"],
+        2,
+        "port X is used by both --out_ and --err_ rules",
+    );
+    refused(
+        p,
+        &["seq", "3", "--out_X=n = 1", "--port", "X=kafka://h/t"],
+        2,
+        "scheme 'kafka' is not available yet",
+    );
+    refused(
+        p,
+        &["seq", "3", "--out_X=n = 1", "--port", "X=x?format=yaml"],
+        2,
+        "unknown format 'yaml'",
+    );
+    assert!(
+        !p.join("x").exists() && !p.join("y.txt").exists(),
+        "no port was opened"
+    );
+}
+
+/// `?on_error=` (C4.6): `fail` (default) stops the stage and names the port; `drop` discards
+/// the port's rows; `port:Y` sends them to a dead-letter port of the same stage.
+#[test]
+fn on_error_fail_drop_and_dead_letter() {
+    if !Path::new("/dev/full").exists() {
+        return;
+    }
+    let d = tmp();
+    let o = gvnix(
+        d.path(),
+        &["seq", "5", "--out_F=n > 2", "--port", "F=/dev/full"],
+        b"",
+    );
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(o.stdout, b"1\n2\n");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "seq: --port F: write error: No space left on device\n"
+    );
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "5",
+            "--out_F=n > 2",
+            "--port",
+            "F=/dev/full?on_error=drop",
+        ],
+        b"",
+    );
+    assert_eq!(out, "1\n2\n");
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "5",
+            "--out_F=n > 2",
+            "--port",
+            "F=/dev/full?on_error=port:Dead",
+            "--port",
+            "Dead=dead.txt",
+        ],
+        b"",
+    );
+    assert_eq!(out, "1\n2\n");
+    assert_eq!(read(d.path(), "dead.txt"), "3\n4\n5\n");
+    refused(
+        d.path(),
+        &[
+            "seq",
+            "5",
+            "--out_F=n > 2",
+            "--port",
+            "F=x?on_error=port:Nope",
+        ],
+        2,
+        "on_error=port:Nope names no other bound port",
+    );
+}
+
+/// Port profiles (C4.9, 02 §7.1): `@file/name` from `./.gvnix/ports`, an overlay picked by
+/// `--profile`, command-line parameters over both; a typo is refused before anything runs.
+#[test]
+fn port_profiles_resolve_like_uris() {
+    let d = tmp();
+    let p = d.path();
+    std::fs::create_dir_all(p.join(".gvnix/ports/file")).unwrap();
+    std::fs::write(
+        p.join(".gvnix/ports/file/evens.yml"),
+        "kind: file\nversion: 1\npath: evens.txt\n",
+    )
+    .unwrap();
+    std::fs::write(
+        p.join(".gvnix/ports/file/evens.prod.yml"),
+        "path: prod.jsonl\noptions: { format: jsonl }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        ok(
+            p,
+            &["seq", "4", "--out_E=n % 2 = 0", "--port", "E=@file/evens"],
+            b""
+        ),
+        "1\n3\n"
+    );
+    assert_eq!(read(p, "evens.txt"), "2\n4\n");
+    ok(
+        p,
+        &[
+            "seq",
+            "2",
+            "--out_E=n = 2",
+            "--port",
+            "E=@file/evens",
+            "--profile",
+            "prod",
+        ],
+        b"",
+    );
+    assert_eq!(read(p, "prod.jsonl"), "{\"n\":2,\"line\":\"2\"}\n");
+    ok(
+        p,
+        &[
+            "seq",
+            "2",
+            "--out_E=n = 2",
+            "--port",
+            "E=@file/evens?format=csv",
+            "--profile",
+            "prod",
+        ],
+        b"",
+    );
+    assert_eq!(read(p, "prod.jsonl"), "n,line\n2,2\n");
+    std::fs::write(
+        p.join(".gvnix/ports/file/typo.yml"),
+        "kind: file\nversion: 1\npathh: x\n",
+    )
+    .unwrap();
+    refused(
+        p,
+        &["seq", "2", "--out_E=n = 2", "--port", "E=@file/typo"],
+        2,
+        "unknown key 'pathh' for a file profile",
+    );
+    refused(
+        p,
+        &["seq", "2", "--out_E=n = 2", "--port", "E=@file/none"],
+        2,
+        "no profile 'none.yml' in",
+    );
+}
+
+/// `--routes @NAME` / `--routes FILE` (C4.2): the file's rules run first, then the command
+/// line's; a command-line `--port` replaces the file's binding; errors name the file.
+#[test]
+fn routes_file_rules_and_ports() {
+    let d = tmp();
+    std::fs::create_dir_all(d.path().join(".gvnix/routes")).unwrap();
+    std::fs::write(
+        d.path().join(".gvnix/routes/split.yml"),
+        "rules:\n  - out: Big\n    when: n > 7\n  - out: All\n    when: TRUE\n    copy: true\nports:\n  Big: big.txt\n  All: all.txt\n",
+    )
+    .unwrap();
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "10",
+            "--routes",
+            "@split",
+            "--out_Even=n % 2 = 0",
+            "--port",
+            "Even=even.txt",
+        ],
+        b"",
+    );
+    assert_eq!(out, "1\n3\n5\n7\n");
+    assert_eq!(read(d.path(), "big.txt"), "8\n9\n10\n");
+    assert_eq!(read(d.path(), "all.txt"), "1\n2\n3\n4\n5\n6\n7\n");
+    assert_eq!(read(d.path(), "even.txt"), "2\n4\n6\n");
+    // a path works too, and the command line rebinds a port of the file
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "9",
+            "--routes",
+            ".gvnix/routes/split.yml",
+            "--port",
+            "All=null:",
+        ],
+        b"",
+    );
+    assert_eq!(out, "1\n2\n3\n4\n5\n6\n7\n");
+    assert_eq!(read(d.path(), "big.txt"), "8\n9\n");
+    // plan-time errors: nothing runs, nothing is created
+    std::fs::write(
+        d.path().join("bad.yml"),
+        "rules:\n  - out: X\n    wen: TRUE\n",
+    )
+    .unwrap();
+    refused(
+        d.path(),
+        &["seq", "3", "--routes", "bad.yml"],
+        2,
+        "bad.yml: rules[0]: unknown field `wen`",
+    );
+    refused(
+        d.path(),
+        &["seq", "3", "--routes", "@nope"],
+        2,
+        "no nope.yml in",
+    );
+    std::fs::write(
+        d.path().join("unbound.yml"),
+        "rules:\n  - out: X\n    when: TRUE\n",
+    )
+    .unwrap();
+    refused(d.path(), &["seq", "3", "--routes", "unbound.yml"], 2, "X");
+    assert!(!d.path().join("x.txt").exists());
+}
+
+/// `--port out=URI` / `--port err=URI` (C4.3): the rows no rule took, and the error records,
+/// go to the port instead of stdout/stderr, with the port's format.
+#[test]
+fn port_out_and_err_rebind_the_defaults() {
+    let d = tmp();
+    let out = ok(
+        d.path(),
+        &[
+            "seq",
+            "5",
+            "--out_Big=n > 3",
+            "--port",
+            "Big=big.txt",
+            "--port",
+            "out=file:rest.jsonl?format=jsonl",
+        ],
+        b"",
+    );
+    assert_eq!(out, "");
+    assert_eq!(read(d.path(), "big.txt"), "4\n5\n");
+    assert_eq!(
+        read(d.path(), "rest.jsonl"),
+        "{\"n\":1,\"line\":\"1\"}\n{\"n\":2,\"line\":\"2\"}\n{\"n\":3,\"line\":\"3\"}\n"
+    );
+    let o = gvnix(d.path(), &["cat", "nope", "--port", "err=e.txt"], b"");
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(o.stderr, b"");
+    assert_eq!(
+        read(d.path(), "e.txt"),
+        "cat: nope: No such file or directory\n"
+    );
+    refused(
+        d.path(),
+        &["run", "seq 3 --port out=x | cat"],
+        2,
+        "only the last stage's output",
+    );
+    refused(
+        d.path(),
+        &["run", "seq 3 --port out=x > y"],
+        2,
+        "both rebind out",
+    );
+    assert!(!d.path().join("x").exists());
+}

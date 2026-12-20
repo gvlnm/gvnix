@@ -1,0 +1,31 @@
+# G10 benchmarks (06 §9), from spec card §10. `triage` is gvnix-native: no GNU baseline;
+# the numbers are recorded and must not regress (card §10: "record absolute numbers and
+# keep them from regressing by more than 10%").
+#
+# The card's row is
+#   seq 1 10000000 | triage --out_A='line < 1000' --out_B='line < 100000' --port A=/dev/null --port B=/dev/null > /dev/null
+# adapted here two ways, both forced by the harness and the planner, and nothing else:
+#
+# 1. The head. A bench row gives the runner `args` (+ optional `stdin:`), not a pipeline:
+#    the `seq 1 10000000` head becomes the committed corpus `numbers-1e6` (`seq 1 1000000`
+#    exactly — the same shape, a tenth of the rows; the corpus list is xtask's, and a job
+#    changes files only under applets/triage/). The work measured — the routing — is the
+#    card's.
+# 2. The condition. `line` on triage's edge is text (a pass-through stage reads a producer's
+#    text, 02 §6; triage's lowering reads no fields), and the planner refuses
+#    `line < 1000` with "cannot compare line (text) with 1000 (integer) (use CAST(line AS
+#    INTEGER))" — so the row casts, the core's own suggested form.
+benches:
+  - id: triage-1
+    args:
+      - "--out_A=CAST(line AS INTEGER) < 1000"
+      - "--out_B=CAST(line AS INTEGER) < 100000"
+      - "--port"
+      - "A=/dev/null"
+      - "--port"
+      - "B=/dev/null"
+    stdin: "{corpus:numbers-1e6}"
+    # the card's row: the wall ratio is recorded, not gated (no GNU baseline exists)
+    wall_recorded_only: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

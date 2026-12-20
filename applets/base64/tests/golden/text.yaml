@@ -1,0 +1,260 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden base64 --record-from-gnu <id>`. Never write them by hand.
+applet: base64
+suite: text
+cases:
+  - id: base64-basic-stdin  # reads stdin
+    args: []
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: |
+        b25lCnR3bwo=
+      stderr: ''
+      code: 0
+  - id: base64-multi-operand  # more than one operand
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b.txt’
+        Try 'base64 --help' for more information.
+      code: 1
+  - id: base64-encode  # encode text
+    args: []
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-decode  # decode
+    args: ["-d"]
+    stdin: "aGVsbG8gd29ybGQK\n"
+    expect:
+      stdout: |
+        hello world
+      stderr: ''
+      code: 0
+  - id: base64-w0  # `-w 0`
+    args: ["-w", "0"]
+    stdin: "hello world\n"
+    expect:
+      stdout: aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-w10  # `-w 10`
+    args: ["-w", "10"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        aGVsbG8gd2
+        9ybGQK
+      stderr: ''
+      code: 0
+
+  # --- beyond the required set: the places the format is decided byte by byte ---
+  - id: base64-encode-operand  # the operand, not stdin
+    args: ["a.txt"]
+    files: { a.txt: "hello world\n" }
+    expect:
+      stdout: |
+        aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-dash-operand  # `-` is the stage input
+    args: ["-"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-default-wrap  # 76 columns, and the end of a full column
+    args: []
+    stdin: { corpus: one-line }
+    expect:
+      stdout: |
+        aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-w4-exact-column  # the output is exactly one column: one newline, not two
+    args: ["-w", "4"]
+    stdin: "abc"
+    expect:
+      stdout: |
+        YWJj
+      stderr: ''
+      code: 0
+  - id: base64-w4-two-columns
+    args: ["-w", "4"]
+    stdin: "abcd"
+    expect:
+      stdout: |
+        YWJj
+        ZA==
+      stderr: ''
+      code: 0
+  - id: base64-w-idx-max  # the last column count GNU wraps at
+    args: ["-w", "9223372036854775807"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-w-above-idx-max  # above it GNU turns wrapping off, not an error
+    args: ["-w", "9223372036854775808"]
+    stdin: "hello world\n"
+    expect:
+      stdout: aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-w-last-run  # a repeated `-w`: the last value is the one that runs
+    args: ["-w", "5", "--wrap=0"]
+    stdin: "hello world\n"
+    expect:
+      stdout: aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-no-trailing-nl  # input without a final newline
+    args: []
+    stdin: "abc"
+    expect:
+      stdout: |
+        YWJj
+      stderr: ''
+      code: 0
+  - id: base64-empty  # empty input
+    args: []
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: base64-binary  # binary input
+    args: []
+    stdin: { hex: "00010203feff0a0d0900ff" }
+    expect:
+      stdout: |
+        AAECA/7/Cg0JAP8=
+      stderr: ''
+      code: 0
+  - id: base64-nul-bytes  # NULs through encode and decode
+    args: []
+    stdin: { hex: "0000414200430000" }
+    expect:
+      stdout: |
+        AABBQgBDAAA=
+      stderr: ''
+      code: 0
+  - id: base64-round-trip-binary  # decode what the encode of the same bytes gives
+    args: ["-d"]
+    stdin: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="
+    expect:
+      stdout: "\0\x01\x02\x03\x04\x05\x06\a\b\t\n\v\f\r\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\e\x1C\x1D\x1E\x1F !\"#$%&'()*+,-./0123456789:;<=>?"
+      stderr: ''
+      code: 0
+  - id: base64-i  # `-di` with garbage between the characters
+    args: ["-d", "-i"]
+    stdin: "aGVs-bG8g\r-d29y\nbGQK="
+    expect:
+      stdout: |
+        hello world
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-garbage-no-i  # without `-i` a garbage byte still fills its group
+    args: ["-d"]
+    stdin: "aGVs-bG8g-d29y-bGQK"
+    expect:
+      stdout: hel
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-invalid  # invalid input
+    args: ["-d"]
+    stdin: "aGVsbG8!"
+    expect:
+      stdout: hello
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-invalid-tails  # the three partial-group endings
+    args: ["-d"]
+    stdin: "abcde"
+    expect:
+      stdout:
+        hex: 69b71d
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-padding-one  # one padding character
+    args: ["-d"]
+    stdin: "aG8="
+    expect:
+      stdout: ho
+      stderr: ''
+      code: 0
+  - id: base64-padding-two  # two padding characters
+    args: ["-d"]
+    stdin: "aG=="
+    expect:
+      stdout: h
+      stderr: ''
+      code: 0
+  - id: base64-padding-bad  # padding that is not canonical
+    args: ["-d"]
+    stdin: "aG=x"
+    expect:
+      stdout: h
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-padding-three  # `A===` is not padding at all
+    args: ["-d"]
+    stdin: "A==="
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-trailing-bits  # GNU discards the bits it does not look at
+    args: ["-d"]
+    stdin: "aGVx"
+    expect:
+      stdout: heq
+      stderr: ''
+      code: 0
+  - id: base64-cr-is-garbage  # `\r` is not a newline to the decoder
+    args: ["-d"]
+    stdin: { hex: "61475673624738430d" }
+    expect:
+      stdout: "hello\x02"
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-decode-operand  # decode with a bad byte in the operand
+    args: ["-d", "a.txt"]
+    files: { a.txt: "aGVsbG8!" }
+    expect:
+      stdout: hello
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base64-ignore-garbage-encode  # `-i` does not change encoding
+    args: ["-i"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: base64-high-bytes-decode  # bytes outside the alphabet, high half
+    args: ["-d"]
+    stdin: { hex: "c3a9c2bc6147567362473820" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input
+      code: 1

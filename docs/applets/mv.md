@@ -1,0 +1,161 @@
+# `mv` — Applet Spec Card
+
+> Source of truth for scope. Read together with [08-qwen-applet-playbook.md](../08-qwen-applet-playbook.md), [04-linkage-contract.md](../04-linkage-contract.md) and [05-gates.md](../05-gates.md).
+
+| Key | Value |
+|---|---|
+| Owner | Qwen |
+| Milestone | M5 |
+| Kind | Effect |
+| Input | Bytes: answers to the terminal prompt only (stdin, as GNU `yesno()`) |
+| Output | Rows (-v) |
+| Compatible with (`gnu_ref`) | GNU coreutils 9.4 |
+| Upstream (`upstream`) | uutils/coreutils `src/uu/mv` @ `dc1efd89948a9ca4c78c3a4b9a6ac891019a8c69` (tag 0.12.0; `vendor/uutils-coreutils/src/uu/mv`) |
+| Platforms | ALL |
+| `bounded_memory` | true |
+| Input ports (`AppletMeta.inputs`) | `in` (prompt answers) |
+| Output ports (`AppletMeta.outputs`) | `out`, `err` |
+| Initial version | 0.1.0 |
+
+## 1. Purpose
+
+Move (rename) files.
+
+## 1.1 Upstream reuse (08 §1.1)
+
+- **Source:** `vendor/uutils-coreutils/src/uu/mv/`. Reuse is mandatory: copy pure code verbatim into `src/upstream/`, adapt only the I/O of the rest, and start `command()` from its `uu_app()`.
+- **Tests:** `vendor/uutils-coreutils/tests/by-util/test_mv.rs`. Port **every** test for in-scope flags (same function names) into `tests/uutils.rs`; list every other test under "Excluded upstream tests" in `UPSTREAM.md` with a reason.
+- Run `cargo xtask upstream mv --tests` first. Record the approach per function (verbatim / adapted / fresh + reason) in `UPSTREAM.md`.
+
+## 2. Flags — in scope
+
+Implement **all** of these exactly as GNU does, unless the row says otherwise.
+
+| Flag / operand | Meaning / notes |
+|---|---|
+| `-f, --force` |  |
+| `-n, --no-clobber` |  |
+| `-u, --update` |  |
+| `-t DIR, -T` |  |
+| `-v, --verbose` |  |
+| `--strip-trailing-slashes` |  |
+| (no option) | On a terminal, ask before replacing a destination the user cannot write (`replace ‹f›, overriding mode 0444 (r--r--r--)? `), as GNU does without `-f`, `-n` or `--update=none`. Clarified 2026-11-22 (api-0.79): §3 excludes `-i` itself, not this prompt. |
+
+## 3. Flags — out of scope (pilot)
+
+Keep these visible in `--help`, but `parse()` must return `UsageError::unsupported("<flag>")` for them.
+
+- `-i` (tty)
+- `-b/--backup`
+- `-Z`
+- `--exchange`
+
+## 4. Schema
+
+Schema id: `coreutils.mv@1`. Define it with `define_schema!` **in this order** (append-only).
+
+| # | Field | Type | Cost | Platforms | Doc |
+|---|---|---|---|---|---|
+| 1 | `src` | Path | Free | ALL |  |
+| 2 | `dst` | Path | Free | ALL |  |
+| 3 | `op` | Str | Free | ALL | rename / copy+remove |
+
+### 4.1 Field activation (`present` mask)
+
+| When | Fields present |
+|---|---|
+| -v | src, dst, op |
+
+### 4.2 Plan lowering
+
+`opaque`.
+
+### 4.3 Pushdown support
+
+None.
+
+## 5. Actions
+
+`manifest()` must list every distinct action below; `actions()` must implement exactly this mapping. Each row needs a G3 unit test and a G8 golden case.
+
+| When (args) | Action | Class | Resources / attrs |
+|---|---|---|---|
+| always | `mv.move` | Write | Path(destination) |
+| always | `mv.remove_source` | Delete | Path(each source) |
+| -f | `mv.overwrite` | Delete | Path(destination) |
+
+## 6. Platform notes
+
+Cross-device (EXDEV) fallback: copy, preserving attributes, then remove the source. Implement it with `ctx.fs()` calls, not by calling `cp`.
+
+The five `src/platform/` files are mandatory even if empty (04 §6).
+
+## 7. Pitfalls (GNU behaviours to match)
+
+1. Moving a directory into itself: `cannot move 'a' to a subdirectory of itself`.
+2. A file onto a directory: moves into it.
+3. A trailing slash on the source with a symlink.
+4. The copy to another device opens the source without following links and checks its identity, creates the destination with `O_EXCL`, sets attributes on the descriptor, and drops setuid/setgid/sticky when the owner could not be set (`copy_reg`, `set_owner`).
+
+When in doubt: `cargo xtask gnu-run mv -- <args>`. GNU's output wins.
+
+## 8. Required golden cases
+
+These case ids must exist (G4/G6/G8 check them by id). Record the expected output from GNU (`--record-from-gnu`), except for `structured (skip_gnu)` cases.
+
+| Case id | What it covers | Suite |
+|---|---|---|
+| `mv-rename` | rename a file | text |
+| `mv-into-dir` | into dir | text |
+| `mv-dir` | rename dir | text |
+| `mv-n` | `-n` | text |
+| `mv-u` | `-u` | text |
+| `mv-t` | `-t` | text |
+| `mv-v` | `-v` | text |
+| `mv-into-self` | error | errors |
+| `mv-T` | `-T` | text |
+
+The scaffold also generates the standard cases below; fill them in, don't delete them:
+
+- errors (G8): `mv-err-missing-file`, `mv-err-permission`, `mv-err-usage`, `mv-auth-denied`, plus one `mv-actions-<n>` case per row of §5
+- structured (G6): `mv-jsonl`, `mv-describe`, `mv-sql-1`, `mv-sql-2`, `mv-select`, `mv-route`, `mv-unknown-field`
+- pipeline (G7): `mv-middle-stage`, `mv-early-close`, `mv-bounded-mem`, `mv-pipefail`, `mv-cancel`, `mv-panic-isolation`
+- edge (G9): generated by `xtask` (empty, no-trailing-newline, 64 MiB line, invalid UTF-8, NUL, weird file names, FIFO, read-only target)
+
+## 9. GNU differential matrix (G5)
+
+`cargo xtask gnu-diff mv` runs these against the standard corpus:
+
+- the golden set
+
+Also run the ported upstream tests (`cargo xtask uutils-tests mv`, see §1.1).
+
+## 10. Benchmarks (G10)
+
+Default thresholds: wall time ≤ 1.5× GNU, peak RSS ≤ 2× GNU + 8 MiB (gvnix-native: no GNU baseline; record absolute numbers and keep them from regressing by more than 10%).
+
+- `mv on 10k files (script)`
+
+## 11. Allowed extra dependencies
+
+None beyond `gvnix-applet-api` and its re-exports.
+
+## 12. Gate checklist
+
+Copy this into the PR. Every box must be checked (or marked n/a/waived exactly as stated here).
+
+| Gate | Applies | Status |
+|---|---|---|
+| G0 Spec ready | required | [ ] |
+| G1 Build (Linux + check Win/macOS) | required | [ ] |
+| G2 Lint & conventions | required | [ ] |
+| G3 Unit tests + ≥85% coverage | required | [ ] |
+| G4 Golden text | required | [ ] |
+| G5 GNU & uutils compatibility (all upstream tests ported or excluded) | required | [ ] |
+| G6 Structured / SQL / routing | required | [ ] |
+| G7 Pipeline & threading | required | [ ] |
+| G8 Errors, exit codes, actions, auth | required | [ ] |
+| G9 Robustness & fuzz (600 s) | required | [ ] |
+| G10 Performance & memory | required | [ ] |
+| G11 Docs | required | [ ] |
+| G12 Review (Claude) | required | [ ] |

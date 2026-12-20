@@ -1,0 +1,17 @@
+version: 1
+id: files.broken-links
+title: Broken links
+category: files
+help: "Links (shortcuts) whose target is gone."
+command: find {path} -xtype l --sql 'ORDER BY path LIMIT {limit}' --select path,target,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 100
+    min: 1
+    max: 10000

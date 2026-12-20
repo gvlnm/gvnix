@@ -1,0 +1,62 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item in the GNU reference container; stdout,
+# normalized stderr, and the exit code must be identical.
+#
+# `operand: true` writes the corpus item as the file `input` in the case directory; an
+# entry either names it or `-` as its operands, so every row is exercised over the whole
+# corpus in both input shapes (file and stage input, which in this harness is the null
+# device: `-` alone is the empty-column shape). This covers every in-scope option
+# alone and the combinations the card §9 names (`-sd,`) plus the long forms, the value
+# forms of `-d` (separate, attached, `=`), escapes (`\0`, `\\`, `\n`), the invalid
+# trailing backslash, and multi-operand column shapes (repeat of `input`, `-` mixed).
+applet: paste
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  # the two input shapes, with no option
+  - ["input"]
+  - ["-"]
+  # each flag alone, in both spellings where it has one
+  - ["-s", "input"]
+  - ["--serial", "input"]
+  - ["-s", "-"]
+  - ["-z", "input"]
+  - ["--zero-terminated", "input"]
+  - ["-z", "-"]
+  - ["-d", ",", "input"]
+  - ["-d,", "input"]
+  - ["--delimiters=,", "input"]
+  - ["--delimiters", ",", "input"]
+  - ["--del", ",", "input"]
+  - ["-d", ",", "-"]
+  # delimiter lists: cycles, escapes, the empty and invalid ones
+  - ["-d", ",;", "input"]
+  - ["-d", ",;", "input", "input"]
+  - ["-d", "\\0", "input"]
+  - ["-d", "x\\0y", "input", "input"]
+  - ["-d", "\\\\n", "input"]
+  - ["-d", "", "input"]
+  - ["-d", "a b", "input"]
+  - ["-d", "-x", "input"]
+  - ["-d", "\\"]
+  # multi-operand shapes: same file twice, the empty `-` column, three columns
+  - ["input", "input"]
+  - ["-", "input"]
+  - ["input", "-"]
+  - ["input", "input", "input"]
+  - ["-", "input", "-"]
+  # combinations (the card's `-sd,`, and the rest of the pairs)
+  - ["-sd,"]
+  - ["-sd,", "input"]
+  - ["-sd,", "input", "input"]
+  - ["-sz", "input"]
+  - ["-zsd,", "input"]
+  - ["-z", "-s", "-d", ":|", "input"]
+  - ["--serial", "--delimiters=;", "input"]
+  - ["-z", "-", "input"]
+  - ["-z", "input", "input"]
+  - ["--zero-terminated", "--serial", "-", "input"]
+  # options after the operand, as GNU's parser permutes (no `+` optstring)
+  - ["input", "-d", ","]
+  - ["input", "input", "-s"]
+  - ["input", "-z", "-"]

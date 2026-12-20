@@ -1,0 +1,198 @@
+# Golden cases, suite `structured` (05 §G6). gvnix-only: every expectation here is
+# hand-written (`skip_gnu: true`) and reviewed by Claude, in the shape of
+# applets/cut/tests/golden/structured.yaml.
+#
+# Every case is seeded (`GVNIX_SEED`) — a shuffle has no fixed output otherwise (spec card
+# §7.1). The seed is gvnix's own, stable across builds and platforms; these are *not* GNU's
+# orders, which only `--random-source` pins (see tests/golden/text.yaml).
+#
+# The fields are spec card §4: `line` is what GNU prints, `index` is the 1-based position
+# in the input (`-i`: `n - LO + 1`), and `n` is present only with `-i` (§4.1). Nothing is
+# pushed down (§4.2, §4.3): `--sql` runs in a core stage after this one, which is what
+# `shuf-sql-1`, `shuf-sql-2` and `shuf-i-sql` say.
+applet: shuf
+suite: structured
+cases:
+  - id: shuf-seeded  # `GVNIX_SEED=7 shuf -i 1-10`: gvnix's own order, stable
+    args: [-i, "1-10"]
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect: { stdout: "1\n4\n9\n7\n2\n8\n3\n6\n5\n10\n", code: 0 }
+  - id: shuf-i-sql  # the card §4.3 example: 100 drawn numbers, and the query keeps the
+    # ones above 8000 — fewer than 100, because `--sql` sees this applet's rows (04 §2.6).
+    # A `LIMIT` pushed before the shuffle would answer a different question.
+    args: [-i, "1-16000", -n, "100", --sql, "WHERE n > 8000"]
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        12213
+        9386
+        8320
+        9835
+        11316
+        8310
+        10195
+        12380
+        14910
+        11918
+        10678
+        15301
+        12357
+        10605
+        15840
+        11748
+        10347
+        13104
+        11739
+        10282
+        9361
+        10307
+        11091
+        12895
+        9418
+        11446
+        10348
+        11392
+        8322
+        14687
+        14854
+        12186
+        15147
+        13649
+        14369
+        11802
+        10242
+        11137
+        11720
+        15446
+        8942
+        8057
+      code: 0
+
+  - id: shuf-jsonl  # the rows of a text input: `line` and `index`, in the shuffled order
+    # (§4.1: `n` is not present without `-i`)
+    args: [--emit, jsonl, a.txt]
+    files: { a.txt: "apple\nbanana\ncherry\ndurian\n" }
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: apple, index: 1 }
+        - { line: banana, index: 2 }
+        - { line: durian, index: 4 }
+        - { line: cherry, index: 3 }
+      code: 0
+  - id: shuf-rows-input-range  # with `-i`, `n` is the number and `index` is its position
+    # in the range: 5 is the first value of `1-5..8`, so `index` 1, and so on (§4)
+    args: [-i, "5-8", --emit, jsonl]
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "5", n: 5, index: 1 }
+        - { line: "6", n: 6, index: 2 }
+        - { line: "8", n: 8, index: 4 }
+        - { line: "7", n: 7, index: 3 }
+      code: 0
+
+  - id: shuf-describe  # §4.1: `-i` is the only mode that computes `n`
+    describe: [-i, "1-20"]
+    skip_gnu: true
+    expect: { present: [line, n, index] }
+  - id: shuf-describe-default  # §4.1, every other mode: `n` is not present
+    describe: [-e, a]
+    skip_gnu: true
+    expect: { present: [line, index] }
+
+  - id: shuf-sql-1  # the query sees this applet's rows, including their `index` in the
+    # *input*: these are the first two lines of the file, in the shuffled order. A filter
+    # pushed before the shuffle would have seen the same rows, but the shuffle would then
+    # have been over what survived — `LIMIT`-like, which §4.2 says this is not.
+    args: [a.txt, --sql, "WHERE index <= 2"]
+    files: { a.txt: "apple\nbanana\ncherry\ndurian\n" }
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect: { stdout: "apple\nbanana\n", code: 0 }
+  - id: shuf-sql-2  # §4.3's other half: a predicate on `n`, which only exists with `-i`
+    # — 10 drawn numbers, 7 of them even
+    args: [-i, "1-40", -n, "10", --sql, "WHERE n % 2 = 0"]
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect: { stdout: "32\n20\n4\n26\n24\n16\n18\n", code: 0 }
+
+  - id: shuf-select  # a projection of one field; the others are absent from the edge
+    args: [a.txt, --select, line, --emit, jsonl]
+    files: { a.txt: "apple\nbanana\ncherry\ndurian\n" }
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: apple }
+        - { line: banana }
+        - { line: durian }
+        - { line: cherry }
+      absent: [n, index]
+      code: 0
+  - id: shuf-select-input-range  # `n` is selectable when `-i` computes it
+    args: [-i, "1-9", --select, n, --emit, jsonl]
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: 1 }
+        - { n: 4 }
+        - { n: 8 }
+        - { n: 6 }
+        - { n: 7 }
+        - { n: 3 }
+        - { n: 2 }
+        - { n: 5 }
+        - { n: 9 }
+      code: 0
+  - id: shuf-unknown-field  # §7.5: a plan-time error, before any input is read
+    args: [a.txt, --select, nope, --emit, jsonl]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'nope': column 8: unknown field 'nope' (fields: line, n, index)\n"
+      code: 1
+  - id: shuf-select-field-not-present  # the §4.1 mask, enforced: `n` is in the schema but
+    # this run does not compute it, so it cannot be selected
+    args: [a.txt, --select, n, --emit, jsonl]
+    files: { a.txt: "apple\nbanana\ncherry\ndurian\n" }
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'n': column 8: field 'n' is not computed by shuf with these arguments\n"
+      code: 1
+
+  - id: shuf-route  # a routed port takes whole rows, chosen by a predicate over this
+    # applet's fields; the default output keeps the rest
+    args: [a.txt, "--out_Two=index = 1", --port, Two=file:two.txt]
+    files: { a.txt: "apple\nbanana\ncherry\ndurian\n" }
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      stdout: "banana\ndurian\ncherry\n"
+      files: { two.txt: "apple\n" }
+      code: 0
+
+  - id: shuf-structured-input  # a structured upstream: shuf reads no fields (§4.2 is
+    # `opaque`), so the core keeps the edge as text and this applet shuffles the rendered
+    # lines and re-tags them with its own `index` (04 §2.5, the same rule as
+    # `seq 3 | cut -f value`). The order is not the input's.
+    pipeline: "seq 1 6 | shuf --emit jsonl"
+    env: { GVNIX_SEED: "7" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "1", index: 1 }
+        - { line: "3", index: 3 }
+        - { line: "6", index: 6 }
+        - { line: "5", index: 5 }
+        - { line: "4", index: 4 }
+        - { line: "2", index: 2 }
+      code: 0

@@ -1,0 +1,211 @@
+# Golden cases, suite `edge` (06 §4): regressions for the rules docs/applets/kill.md §7
+# states, over the fixture tree. Written from gvnix's output and reviewed by Claude; the same
+# command lines against procps, on a live process table, are in tests/procdiff.yaml.
+#
+# The fixture is the shared one (tests/tools/make_fixture.py); its `self` link is pid 50, and
+# 90 and 120 have a `reused/<pid>` entry whose occupant is not the process the snapshot named.
+# `<proc>/signals` is `<pid> <start time> <signal>` in the order the sends were asked for.
+applet: kill
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  "proc/signals": ""
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: kill-never-signals-itself  # §7.6, the card's "kill never signals itself or its own
+    # pipeline's process": the fixture's `self` is 50 and the signal here is a real 15, not the
+    # `-0` check — the refusal happens before the kernel is asked, whatever the number. procps
+    # has no such rule (kill.c never looks at `myself`), so it would signal itself and die.
+    args: ["50"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (50): refusing to signal its own process
+      code: 1
+      files:
+        proc/signals: ''
+
+  - id: kill-order-with-missing  # §7.1, §7.2 together: a missing pid between two live ones
+    # stops nothing. The notes come in operand order, and so do the sends.
+    args: ["-0", "3999999", "80", "3999998", "81"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (3999999): No such process
+        <prog>: (3999998): No such process
+      code: 1
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n"
+
+  - id: kill-reused-default-signal  # §8's other half: 90 is one of the fixture's reused pids
+    # (the snapshot's `worker`, now a `cat` started at 990000). `kill` is given a number, so it
+    # signals whoever holds it now and the log reads that process's start time — a pid that was
+    # reused is not a pid that is gone, and `kill` has no name to notice the difference.
+    args: ["90"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "90 990000 15\n"
+
+  - id: kill-last-signal-wins  # §7.1: two `--signal` options, the last one is kept (kill.c:119
+    # assigns to `signo` without looking at it), so 80 takes a 9 and not a 15
+    args: ["-s", "TERM", "-s", "KILL", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 9\n"
+
+  - id: kill-signal-beyond-the-list  # `-32`, a number the kernel takes and the name table of
+    # `-l` does not have (§7.4): the row carries the number, because there is no name for it
+    args: ["-32", "80", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"32","result":"sent"}
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 32\n"
+
+  - id: kill-signal-above-the-cap  # `-65`: procps' `signal_name_to_number` answers -1 for it
+    # and the kernel answers EINVAL; gvnix's `signal_number()` would hand the API a number that
+    # is not a signal at all, so `MAX_SIGNAL` (api-0.93) stops it with the same word. The pin
+    # happens first, as it does in the kernel: a process that does not exist is `No such
+    # process` whatever the number (measured: `kill -65 3999999`).
+    args: ["-65", "80", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"65","result":"failed"}
+      stderr: |
+        <prog>: (80): Invalid argument
+      code: 1
+      files:
+        proc/signals: ''
+
+  - id: kill-word-at-argv-one-is-the-signal  # §7.1: `-9` in first position is SIGKILL, not
+    # process group 9 — `skill_sig_option` (kill.c:148-152) reads it before getopt ever runs.
+    # The target is a pid that cannot exist, so nothing is harmed on either side.
+    args: ["-9", "3999999"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 1
+
+  - id: kill-list-takes-the-next-word  # §7.4: `-l` followed by a word converts it, and the
+    # operand loop never happens; 80 is a pid in the fixture and a signal name nowhere
+    args: ["-l", "80"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unknown signal name 80
+      code: 0
+
+  - id: kill-list-attached-word  # `-l0`: the value attached to the letter, which is the one
+    # place `0` is not a signal but the number the table has no name for
+    args: ["-l0"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unknown signal name 0
+      code: 0
+
+  - id: kill-cluster-of-two-words  # §7.1: only argv[1] is read as a signal word, so the second
+    # one arrives in getopt's cluster loop and `K` is not one of kill's letters
+    args: ["-TERM", "-KILL", "3999999"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument K
+      
+        Usage:
+         kill [options] <pid> [...]
+      
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-operand-that-is-a-word  # past `--`, `-B` is a target and not an option;
+    # `strtol_or_err` answers for it (kill.c:157)
+    args: ["-0", "--", "-B"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to parse argument: '-B'
+      code: 1
+
+  - id: kill-missing-then-bad-option  # the option loop runs before any operand, so the bad
+    # letter answers and the pid is never read (kill.c:133-135, then :146)
+    args: ["-0", "3999999", "-B"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument B
+      
+        Usage:
+         kill [options] <pid> [...]
+      
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see kill(1).
+      code: 1

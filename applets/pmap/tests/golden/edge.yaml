@@ -1,0 +1,68 @@
+# Golden cases, suite `edge` (06 §4): the boundary behaviour of the range filter and of
+# several operands at once, over the fixture tree. procps reads the real /proc, so these are
+# `skip_gnu`, written by hand from the applet's own output and reviewed by Claude.
+applet: pmap
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/pmap/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+cases:
+  - id: pmap-edge-twice  # the same pid twice: each operand prints its own table and trailer
+    args: ["1", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555554000      8K r---- sh
+        0000555555556000     20K r-x-- sh
+        000055555555b000      8K rw--- sh
+        00007ffff7fda000      8K r-x-- ld-linux-x86-64.so.2
+        00007ffffffdd000      8K rw---   [ stack ]
+         total               52K
+        1:   /bin/sh -c echo hi
+        0000555555554000      8K r---- sh
+        0000555555556000     20K r-x-- sh
+        000055555555b000      8K rw--- sh
+        00007ffff7fda000      8K r-x-- ld-linux-x86-64.so.2
+        00007ffffffdd000      8K rw---   [ stack ]
+         total               52K
+
+  - id: pmap-edge-range-low  # -A with only a low bound keeps every mapping at or above it
+    args: ["-A", "55555555b000", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: |
+        1:   /bin/sh -c echo hi
+        000055555555b000      8K rw--- sh
+         total                8K
+
+  - id: pmap-edge-range-single  # a range whose bounds are one mapping keeps exactly that mapping
+    args: ["-A", "555555554000,555555554000", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555554000      8K r---- sh
+         total                8K
+
+  - id: pmap-edge-range-empty  # a range no mapping falls in keeps the header and a 0K trailer
+    args: ["-A", "1,2", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: |
+        1:   /bin/sh -c echo hi
+         total                0K
+

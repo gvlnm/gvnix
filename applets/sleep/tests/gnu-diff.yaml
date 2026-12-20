@@ -1,0 +1,127 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU 9.4 and against us in the reference container, and stdout, normalized
+# stderr and the exit code must be identical. Spec card §9 asks for "the golden set"; that is
+# what this is — the operand grammar of spec card §2, one row per shape, since for `sleep`
+# the arguments *are* the whole interface.
+#
+# `inputs` and `operand` are off because `sleep` reads no port and opens no operand: the same
+# argument vector behaves identically whatever is on stdin, so one empty input is enough and
+# the matrix stays fast (every finite interval here is under 0.3 s). `--help` and
+# `--version` are deliberately *not* rows: the text they print is gvnix's, not GNU's (see
+# NOTES.md); their exit codes and the fact that they end option processing are pinned by the
+# errors suite instead. `inf` is the only *endless* row: both sides are then stopped by the
+# runner's `timeout(1)` and report 124, which is the point of the row. `timeout_ms: 2000`
+# below makes that stop come after 2 s instead of 30 (the longest finite row, `1e+0`, takes
+# 1 s), so the row costs 4 s, not 60, and `endless` names it: any other row that ran into the
+# timeout would fail, not pass as two identical 124s. The other accepted spellings of infinity (`INF`, `Infinity`,
+# `infd`, `infinityh`, `+inf`) are pinned as endless intervals by `sleep-cancel-*` in the
+# pipeline suite and by unit tests, and their rejected neighbours (`-inf`, `infD`, `INFD`,
+# `infy`, `inf.`) stay rows here because rejecting is instant.
+applet: sleep
+timeout_ms: 2000
+endless: [["inf"]]
+operand: false
+inputs: [empty]
+matrix:
+  # the accepted forms: zero in every spelling, fractions, suffixes, sums
+  - ["0"]
+  - ["0.0"]
+  - ["0s"]
+  - ["0m"]
+  - ["0h"]
+  - ["0d"]
+  - ["0."]
+  - ["--", "-0"]
+  - ["--", "-0.0"]
+  - ["--", "+0"]
+  - ["0.05"]
+  - [".05"]
+  - ["0.01", "0.02", "0.03"]
+  - ["0.001m"]
+  - ["0.0001h"]
+  - ["0.000001d"]
+  - ["0.01", "0s"]
+  # decimal and hexadecimal floating point (glibc strtod)
+  - ["1e-2"]
+  - ["1E-2"]
+  - ["1e+0"]
+  - ["1.e-2"]
+  - [".5e-1"]
+  - ["0x0"]
+  - ["0x1p-6"]
+  - ["0x.8p-1"]
+  - ["0X1P-6"]
+  - ["0x1.8p-7"]
+  - ["0.000000000001"]
+  # whitespace: only leading, and C isspace (VT and FF included)
+  - [" 0.05"]
+  - ["\t0.05"]
+  - ["\u000b0.05"]
+  - ["\u000c0.05"]
+  - ["\r0.05"]
+  # negative operands are valid exactly when the magnitude rounds to 0.0
+  - ["--", "-1e-500"]
+  - ["--", "-2e-324"]
+  - ["--", "-1e-324"]
+  - ["--", "-0x1p-1075"]
+  - ["--", "-0x0.8p-1074"]
+  - ["--", "-3e-324"]
+  - ["--", "-1e-323"]
+  - ["--", "-0.0000000001"]
+  - ["--", "-0x1p-1074"]
+  - ["--", "-1"]
+  - ["--", "-1s"]
+  # infinity words (lower-case suffix only, no negative)
+  - ["inf"]
+  - ["-inf"]
+  - ["infD"]
+  - ["INFD"]
+  - ["infy"]
+  - ["inf."]
+  - ["nan"]
+  - ["NaN"]
+  - ["nanh"]
+  # the rejected forms
+  - [""]
+  - [" "]
+  - ["\t"]
+  - ["x"]
+  - ["1y"]
+  - ["1S"]
+  - ["1M"]
+  - ["1D"]
+  - ["1sm"]
+  - ["1s0"]
+  - ["1 s"]
+  - ["0.1s "]
+  - ["0x"]
+  - ["0x1p"]
+  - ["1e"]
+  - ["0b1"]
+  - ["0o17"]
+  # A leading zero is not an octal prefix nor an error: strtod reads `017` as 17. The diff
+  # sees the exit code and the output, not the duration, so these spellings ask the same
+  # question as `017` did (which slept 17 s on each side): all digits, and the float path.
+  - ["00"]
+  - ["017e-3"]
+  - [".."]
+  - ["."]
+  - ["1.2.3"]
+  - ["12abc3s"]
+  - ["10€"]
+  - ["1 2"]
+  - ["-"]
+  - ["--", "--help"]
+  - ["--", "-x"]
+  - ["abc", "0.01", "1years", " "]
+  - ["0.1", "abc"]
+  # argument-level rules (glibc option parsing, no `+` in the optstring)
+  - ["-1"]
+  - ["-h"]
+  - ["-V"]
+  - ["-x"]
+  - ["0.01", "-x"]
+  - ["--definitely-invalid"]
+  - ["--s"]
+  - ["--help=x"]
+  - ["--version="]

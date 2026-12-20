@@ -1,0 +1,190 @@
+# Golden cases, suite `pipeline` (05 §G7). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+applet: cut
+suite: pipeline
+cases:
+  - id: cut-middle-stage
+    pipeline: "cat a.txt | cut -d, -f2 | cat"
+    files:
+      a.txt: |
+        a,1,x
+        b,2,y
+        c,3,z
+  - id: cut-middle-stage-bytes
+    pipeline: "cat a.txt | cut -c2-4 | cat"
+    files:
+      a.txt: |
+        abcdefgh
+        12345678
+  - id: cut-middle-stage-complement
+    pipeline: "cat a.txt | cut -d, -f2 --complement | cat"
+    files:
+      a.txt: |
+        a,1,x
+        b,2,y
+  - id: cut-middle-stage-csv  # (a quoted CSV field is just bytes to `cut`)
+    pipeline: "cat a.csv | cut -d, -f2,1 | cat"
+    files:
+      a.csv: |
+        name,size,kind
+        a.txt,1,file
+        "b c.txt",22,file
+  # A live-compared case runs `sh` + the GNU tools with the case's files in one
+  # directory, so it takes its input from `files:` — the generated corpus items stay in
+  # the `skip_gnu` cases, which run on the host.
+  - id: cut-middle-stage-multibyte  # byte ranges over multi-byte text
+    pipeline: "cat mb.txt | cut -c1-8 | head -n 3"
+    files:
+      mb.txt: |
+        café naïve
+        γειά sou
+        ☃ snow ☃
+  # a cut feeding a cut: the second stage sees the first stage's bytes, mid-character
+  - id: cut-middle-stage-two-cuts
+    pipeline: "cat mb.txt | cut -c1-8 | cut -c5-8 | head -n 3"
+    files:
+      mb.txt: |
+        café naïve
+        γειά sou
+        ☃ snow ☃
+  - id: cut-middle-stage-empty-lines
+    # empty records and an unterminated last line, through two cutting stages
+    pipeline: "printf 'a\\t\\tc\\n\\n\\tx\\ty' | cut -f1,3 | cut -f1"
+  - id: cut-z-through-pipe  # NUL records must survive the edge between stages
+    pipeline: "printf 'a\\0b\\0' | cut -z -f2 | od -An -c"
+  - id: cut-dash-twice-file
+    # `- -`: the reference reads the stage input once; what a run leaves on a seekable
+    # stage input is the core's (04 §5, api-0.14), so this is compared with `sh` + GNU.
+    pipeline: "cut -b1 - - < f.txt"
+    files:
+      f.txt: |
+        ab
+        cd
+  - id: cut-dash-twice-pipe
+    pipeline: "printf 'ab\\ncd\\n' | cut -b1 - -"
+  - id: cut-early-close  # `Flow::Stop` from the downstream reader ends the run
+    pipeline: "seq 1 100000000 | cut -c1-3 | head -n 3"
+    skip_gnu: true
+    expect: { stdout: "1\n2\n3\n", code: 0, max_ms: 2000 }
+  - id: cut-upstream-sees-closed  # the producer must see the closed edge, not hang
+    pipeline: "seq 1 100000000 | cut -f1 -d. | head -n 2 | cat"
+    skip_gnu: true
+    expect: { stdout: "1\n2\n", code: 0, max_ms: 2000 }
+  # A name list over a producer whose rows this stage does not project: api-0.18's
+  # PlanCtx::input_rows and the lowering together decide. A name that is not a field of the
+  # upstream schema lowers to no projection at all (`cut -f value`), so the edge stays text
+  # and the list is refused exactly as on any text input — compared live with `sh` + GNU.
+  - id: cut-name-value-after-seq  # `value` is not a field of coreutils.seq either
+    pipeline: "seq 3 | cut -f value"
+  # A name that *is* a field projects (spec card §4.1–§4.3), which is the gvnix extension:
+  # GNU has no field names, so its answer is the invalid-field-value error and these cases
+  # cannot be compared live. `cut -f n` of the same pipeline is `cut-names-from-seq` below.
+  - id: cut-name-list-after-structured
+    pipeline: "seq 3 | cut -f line"
+    skip_gnu: true
+    expect: { stdout: "1\n2\n3\n", code: 0 }
+  # The projection, with its bytes written out rather than compared live: these are the
+  # cases that say what a row edge gives `cut` (spec card §4.1–§4.3). The values are what
+  # `coreutils.seq@1` carries since the seq row fix (applet/seq 0.1.1): `line` is the text
+  # seq prints for the value and `n` is an integer for integer operands.
+  - id: cut-names-from-seq
+    pipeline: "seq 3 | cut -f n"
+    skip_gnu: true
+    expect: { stdout: "1\n2\n3\n", code: 0 }
+  - id: cut-names-order  # the columns are in the order they were asked for (§4.1)
+    pipeline: "seq -f %.1f 2 | cut -f line,n"
+    skip_gnu: true
+    expect: { stdout: "1.0\t1\n2.0\t2\n", code: 0 }
+  - id: cut-names-then-sql  # the core's query stage runs on cut's projected rows
+    pipeline: "seq 5 | cut -f n --sql \"WHERE n > 3\""
+    skip_gnu: true
+    expect: { stdout: "4\n5\n", code: 0 }
+  # The two decisions of NOTES.md "M3: a field-name list on a row edge", end to end.
+  - id: cut-names-from-ls  # a producer that also sends side rows: only its data rows are
+    # `ls` puts its directory-group rows (`coreutils.ls.group@1`, api-0.24) in the same
+    # stream as the entries; a projection asks for fields of the entry schema, so the group
+    # rows are dropped rather than read by position.
+    pipeline: "ls -l d | cut -f name"
+    skip_gnu: true
+    files:
+      d/a.txt: |
+        a
+      d/b.txt: |
+        b
+    expect: { stdout: "a.txt\nb.txt\n", code: 0 }
+  - id: cut-names-complement  # --complement selects the fields that are not named
+    pipeline: "seq -f %.1f 2 | cut -f n --complement"
+    skip_gnu: true
+    expect: { stdout: "1.0\n2.0\n", code: 0 }
+  - id: cut-names-delimiter-refused  # rows have no field delimiter to use
+    pipeline: "seq 3 | cut -f n -d ,"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option ‘-d’ (‘--delimiter’) does not apply to a list of field names\nTry 'cut --help' for more information.\n"
+      code: 1
+  - id: cut-bounded-mem  # 1 GiB streamed: memory stays with the chunk size (spec card: bounded_memory)
+    pipeline: "cat {corpus:1g-lines} | cut -c1-10 | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: cut-bounded-mem-fields  # the field path, one line at a time
+    pipeline: "cat {corpus:1g-lines} | cut -d. -f1-2 | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  # One 300 MiB line with no terminator: `cut` never holds a line (review follow-up 1,
+  # point 3). The reference peaks at 1.8 MiB for `-c1` and `-d: -f1`; before the streaming
+  # change this applet peaked at 608 MiB and 908 MiB on those two.
+  - id: cut-bounded-mem-bytes
+    pipeline: "head -c 314572800 /dev/zero | cut -c1 > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: cut-bounded-mem-one-field
+    pipeline: "head -c 314572800 /dev/zero | cut -d: -f1 > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  # … and the one shape where the reference *does* buffer: `-f2` holds field 1 to decide
+  # whether the undelimited line is printed. 300 MiB of it is ~301 MiB in GNU and ~300 MiB
+  # of growth here, so the ceiling is 384 MiB: honest about what is allowed and low enough
+  # to fail on round 1's 608 MiB (review follow-up 2, point 3 — the first ceiling of 640
+  # would have passed that).
+  - id: cut-buffers-field-one-only
+    pipeline: "head -c 314572800 /dev/zero | cut -d: -f2 > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 384 }
+  - id: cut-pipefail  # the failing stage is in the middle
+    pipeline: "cat a.txt | cut -f1 nope | cat"
+    files:
+      a.txt: |
+        A
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      # the operand error is the reference's own text (see the cut-err-* cases), and the
+      # stage that opened its input still printed nothing: with an operand given, cut
+      # never reads the stage input.
+      stdout: ""
+      stderr: "<prog>: nope: No such file or directory\n"
+      code: 1
+  - id: cut-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | cut -f1 nope | cat"
+    files:
+      a.txt: |
+        A
+  - id: cut-cancel
+    pipeline: "seq 1 1000000000 | cut -c1-10 | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: cut-panic-isolation  # a panic in this stage; the other stages stop
+    pipeline: "seq 1 100000000 | cut -c1-3 | cat"
+    env: { GVNIX_TEST_PANIC: cut }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

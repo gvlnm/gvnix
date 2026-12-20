@@ -1,0 +1,141 @@
+# G10 benchmarks (06 §9, spec card §10). Defaults: wall ≤ 1.5× GNU (gvnix's measured
+# start-up deducted), RSS ≤ 2× GNU + 8 MiB. Measured numbers are in NOTES.md.
+#
+# What a row measures against GNU's `sha224sum` is the wrapper and the reading, not the
+# compression: the digest is the core's (`checksum::Algo::Sha224`, RustCrypto `sha2`,
+# `crates/gvnix-applet-api/Cargo.toml:26`).
+benches:
+  # card §10: `sha224sum {corpus:random-1mib}x100`. hyperfine takes no "repeat this operand
+  # a hundred times" (the corpus item named with `x100` glued to it does not exist, which is
+  # also how `cut`'s and `grep`'s bench files read), so the same 100 MiB volume is asked for
+  # as the corpus item that holds it: one file of a hundred concatenated `random-1mib`s.
+  - id: sha224sum-random-1mib-x100
+    args: ["{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the same bytes a hundred times over, as a hundred *opens*: what the card's `x100` also
+  # says. One operand per open, one line per digest, the stage input unused.
+  - id: sha224sum-random-1mib-x100-operands
+    args:
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the same 1 MiB on the stage input: the streaming path, with no open at all
+  - id: sha224sum-random-1mib-stdin
+    args: []
+    stdin: "{corpus:random-1mib}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # a 1 GiB stream, the card's §8 "large input streams" pin: the digest is rolling and the
+  # memory is bounded (`pipeline.yaml` `sha224sum-bounded-mem` is that pin's G7 case)
+  - id: sha224sum-lines-1g
+    args: []
+    stdin: "{corpus:1g-lines}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # one 64 MiB *line* as an operand: the reading path, which never reaches the digest text
+  # (`pipeline.yaml` `sha224sum-bounded-mem-operand` and `sha224sum-check-long-line-64mib`
+  # are the memory pins of these shapes)
+  - id: sha224sum-line-64mib
+    args: ["{corpus:long-line-64mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

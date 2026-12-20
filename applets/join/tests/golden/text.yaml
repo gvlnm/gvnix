@@ -1,0 +1,875 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` below was recorded from the pinned
+# GNU tool in the reference container:
+#
+#     cargo xtask golden join --suite text --record-from-gnu all
+#
+# Nothing here is typed by hand.
+#
+# `join` takes two inputs, so every case names both: either may be `-`, the stage input
+# (`AppletMeta.inputs`: `left`, `right`; 04 §4). The files `x.txt` and `y.txt` are the
+# two sorted files of the spec card examples; the other cases add their own.
+applet: join
+suite: text
+cases:
+  - id: join-basic-stdin  # FILE1 is the stage input
+    args: ["-", "y.txt"]
+    files:
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    stdin: "1 a\n2 b\n3 c\n"
+    tags: [operand:-]
+    expect:
+      stdout: |
+        1 a X
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-dash-second  # FILE2 is the stage input
+    args: ["x.txt", "-"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    stdin: "1 X\n3 Z\n4 W\n"
+    tags: [operand:-]
+    expect:
+      stdout: |
+        1 a X
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-dash-dash  # both operands are stdin: refused
+    args: ["-", "-"]
+    stdin: "1 a\n2 b\n3 c\n"
+    tags: [operand:-]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: both files cannot be standard input: No such file or directory
+      code: 1
+  - id: join-basic  # the default: join field 1, blanks
+    args: ["x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: |
+        1 a X
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-multi-operand  # a third operand is extra
+    args: ["x.txt", "y.txt", "x.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'x.txt'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-missing-operand  # one operand is not enough
+    args: ["x.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘x.txt’
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-missing-operand-after-option  # the message quotes the last argument
+    args: ["x.txt", "-a1"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘-a1’
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-a1  # also print FILE1's unpairable lines
+    args: ["-a1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-a]
+    expect:
+      stdout: |
+        1 a X
+        2 b
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-a2
+    args: ["-a2", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-a]
+    expect:
+      stdout: |
+        1 a X
+        3 c Z
+        4 W
+      stderr: ''
+      code: 0
+  - id: join-a1-a2
+    args: ["-a1", "-a2", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-a]
+    expect:
+      stdout: |
+        1 a X
+        2 b
+        3 c Z
+        4 W
+      stderr: ''
+      code: 0
+  - id: join-v1  # only FILE1's unpairable lines
+    args: ["-v1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-v]
+    expect:
+      stdout: |
+        2 b
+      stderr: ''
+      code: 0
+  - id: join-v2
+    args: ["-v2", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-v]
+    expect:
+      stdout: |
+        4 W
+      stderr: ''
+      code: 0
+  - id: join-v1-a2
+    args: ["-v1", "-a2", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-v, flag:-a]
+    expect:
+      stdout: |
+        2 b
+        4 W
+      stderr: ''
+      code: 0
+  - id: join-t-comma
+    args: ["-t,", "c1.txt", "c2.txt"]
+    files:
+      "c1.txt": "1,a\n2,b\n3,c\n"
+      "c2.txt": "1,X\n3,Z\n"
+    tags: [flag:-t]
+    expect:
+      stdout: |
+        1,a,X
+        3,c,Z
+      stderr: ''
+      code: 0
+  - id: join-t-empty  # an empty CHAR: the whole line is one field
+    args: ["-t", "", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-t]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: join-t-backzero  # the two characters backslash-zero are a NUL separator
+    args: ["-t", "\\0", "z1.txt", "z2.txt"]
+    files:
+      "z1.txt": {hex: "3100610a3200620a"}
+      "z2.txt": {hex: "3100580a"}
+    tags: [flag:-t]
+    expect:
+      stdout: "1\0a\0X\n"
+      stderr: ''
+      code: 0
+  - id: join-t-tab
+    args: ["-t", "\t", "t1.txt", "t2.txt"]
+    files:
+      "t1.txt": "1\ta\n2\tb\n"
+      "t2.txt": "1\tX\n"
+    tags: [flag:-t]
+    expect:
+      stdout: "1\ta\tX\n"
+      stderr: ''
+      code: 0
+  - id: join-t-multi-char
+    args: ["-t", ";,;", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-t]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘;,;’
+      code: 1
+  - id: join-t-incompatible
+    args: ["-t,", "-t", ";", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-t]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: incompatible tabs
+      code: 1
+  - id: join-t-same-twice
+    args: ["-t,", "-t,", "c1.txt", "c2.txt"]
+    files:
+      "c1.txt": "1,a\n2,b\n3,c\n"
+      "c2.txt": "1,X\n3,Z\n"
+    tags: [flag:-t]
+    expect:
+      stdout: |
+        1,a,X
+        3,c,Z
+      stderr: ''
+      code: 0
+  - id: join-o-format
+    args: ["-o", "1.1,2.2", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-o]
+    expect:
+      stdout: |
+        1 X
+        3 Z
+      stderr: ''
+      code: 0
+  - id: join-o-key  # the specification '0' alone
+    args: ["-o", "0", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-o]
+    expect:
+      stdout: |
+        1
+        3
+      stderr: ''
+      code: 0
+  - id: join-o-spaces  # blank separated specifications
+    args: ["-o", "1.1 2.1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-o]
+    expect:
+      stdout: |
+        1 1
+        3 3
+      stderr: ''
+      code: 0
+  - id: join-o-auto  # auto
+    args: ["-o", "auto", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-o]
+    expect:
+      stdout: |
+        1 a X
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-e  # the spec card case
+    args: ["-e", "Q", "-o", "auto", "-a1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-e, flag:-a]
+    expect:
+      stdout: |
+        1 a X
+        2 b Q
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-e-missing-field  # a field the line does not have
+    args: ["-e", "Q", "-o", "1.1,1.2,1.3", "m1.txt", "y.txt"]
+    files: {"m1.txt": "1 a\n2 b c\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:-e]
+    expect:
+      stdout: |
+        1 a Q
+      stderr: ''
+      code: 0
+  - id: join-e-empty-field  # a present but empty field
+    args: ["-e", "Q", "-o", "1.1,1.2,1.3", "-t", ",", "cm.txt", "y.txt"]
+    files: {"cm.txt": "1,a,\n3,z,\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:-e, flag:-t]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: join-e-conflict
+    args: ["-e", "Q", "-e", "R", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-e]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: conflicting empty-field replacement strings
+      code: 1
+  - id: join-e-same-twice
+    args: ["-e", "Q", "-e", "Q", "-a1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-e]
+    expect:
+      stdout: |
+        1 a X
+        2 b
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-j2
+    args: ["-j2", "m2.txt", "m3.txt"]
+    files:
+      "m2.txt": "a 1\nb 2\n"
+      "m3.txt": "1 X\n2 Y\n"
+    tags: [flag:-j]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: join-j-space
+    args: ["-j", "2", "m2.txt", "m3.txt"]
+    files:
+      "m2.txt": "a 1\nb 2\n"
+      "m3.txt": "1 X\n2 Y\n"
+    tags: [flag:-j]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: join-j1-deferred  # a -j1 takes the next operand as its field
+    args: ["-j1", "2", "m2.txt", "m3.txt"]
+    files:
+      "m2.txt": "a 1\nb 2\n"
+      "m3.txt": "1 X\n2 Y\n"
+    tags: [flag:-j]
+    expect:
+      stdout: |
+        1 a X
+        2 b Y
+      stderr: ''
+      code: 0
+  - id: join-j-bare  # a -j1 with no operand after it is -j 1
+    args: ["-j1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-j]
+    expect:
+      stdout: |
+        1 a X
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-fields
+    args: ["-1", "2", "-2", "1", "f2.txt", "y.txt"]
+    files: {"f2.txt": "a 1\nb 2\nc 3\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:-1, flag:-2]
+    expect:
+      stdout: |
+        1 a X
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-fields-conflict
+    args: ["-1", "2", "-j", "1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-1, flag:-j]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: incompatible join fields 1, 0
+      code: 1
+  - id: join-i
+    args: ["-i", "i1.txt", "i2.txt"]
+    files:
+      "i1.txt": "A 1\nB 2\n"
+      "i2.txt": "a 1\nb 2\n"
+    tags: [flag:-i]
+    expect:
+      stdout: |
+        A 1 1
+        B 2 2
+      stderr: ''
+      code: 0
+  - id: join-i-fold-up  # `-i` folds with `toupper`, as `sort -f` does: `a` is below `[`
+    args: ["-i", "--check-order", "up.txt", "vn.txt"]
+    files: {"up.txt": "a x\n[ y\n", "vn.txt": "A z\n[ w\n"}
+    tags: [flag:-i, flag:--check-order]
+    expect:
+      stdout: |
+        a x z
+        [ y w
+      stderr: ''
+      code: 0
+
+  - id: join-header
+    args: ["--header", "h1.txt", "h2.txt"]
+    files:
+      "h1.txt": "h1 h2\n1 a\n2 b\n"
+      "h2.txt": "h1 h2\n1 X\n"
+    tags: [flag:--header]
+    expect:
+      stdout: |
+        h1 h2 h2
+        1 a X
+      stderr: ''
+      code: 0
+  - id: join-header-auto
+    args: ["--header", "-o", "auto", "h1.txt", "h2.txt"]
+    files:
+      "h1.txt": "h1 h2\n1 a\n2 b\n"
+      "h2.txt": "h1 h2\n1 X\n"
+    tags: [flag:--header]
+    expect:
+      stdout: |
+        h1 h2 h2
+        1 a X
+      stderr: ''
+      code: 0
+  - id: join-header-empty-header  # `--header` prints the first line of each file as a pair
+    args: ["--header", "-t", ",", "-1", "2", "-2", "2", "-a1", "x0.txt", "y0.txt"]
+    files:  # through `prjoin` (`src/join.c:645-657`); an empty header line has no fields
+      "x0.txt": "\na,1\n"  # at all, whatever `-t` says, and the data lines below it are
+      "y0.txt": "\nb,2\n"  # joined as usual.
+    tags: [flag:--header, flag:-t, flag:-1, flag:-a]
+    expect:
+      stdout: |2
+      
+        1,a
+      stderr: ''
+      code: 0
+  - id: join-header-one-file  # one file has only a header
+    args: ["--header", "h1.txt", "e.txt"]
+    files:
+      "h1.txt": "h1 h2\n1 a\n"
+      "e.txt": ""
+    tags: [flag:--header]
+    expect:
+      stdout: |
+        h1 h2
+      stderr: ''
+      code: 0
+  - id: join-dup-keys  # the cross product of one key group
+    args: ["g1.txt", "g2.txt"]
+    files:
+      "g1.txt": "1 a\n1 b\n"
+      "g2.txt": "1 X\n1 Y\n"
+    expect:
+      stdout: |
+        1 a X
+        1 a Y
+        1 b X
+        1 b Y
+      stderr: ''
+      code: 0
+  - id: join-unsorted-default  # the default: warn once per input, keep going
+    args: ["u.txt", "y.txt"]
+    files: {"u.txt": "2 b\n1 a\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: u.txt:2: is not sorted: 1 a
+        <prog>: input is not in sorted order
+      code: 1
+  - id: join-check-order  # fatal
+    args: ["--check-order", "u.txt", "y.txt"]
+    files: {"u.txt": "2 b\n1 a\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:--check-order]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: u.txt:2: is not sorted: 1 a
+      code: 1
+  - id: join-nocheck-order  # silent
+    args: ["--nocheck-order", "u.txt", "y.txt"]
+    files: {"u.txt": "2 b\n1 a\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:--nocheck-order]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: join-check-then-nocheck
+    args: ["--check-order", "--nocheck-order", "u.txt", "y.txt"]
+    files: {"u.txt": "2 b\n1 a\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:--check-order]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: join-nocheck-then-check
+    args: ["--nocheck-order", "--check-order", "u.txt", "y.txt"]
+    files: {"u.txt": "2 b\n1 a\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:--check-order]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: u.txt:2: is not sorted: 1 a
+      code: 1
+  - id: join-unsorted-a1  # the tail of an input is read to its end
+    args: ["-a1", "u.txt", "y.txt"]
+    files: {"u.txt": "2 b\n1 a\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:-a]
+    expect:
+      stdout: |
+        2 b
+        1 a
+      stderr: |
+        <prog>: u.txt:2: is not sorted: 1 a
+        <prog>: input is not in sorted order
+      code: 1
+  - id: join-check-order-a1
+    args: ["--check-order", "-a1", "u.txt", "y.txt"]
+    files: {"u.txt": "2 b\n1 a\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:--check-order, flag:-a]
+    expect:
+      stdout: |
+        2 b
+      stderr: |
+        <prog>: u.txt:2: is not sorted: 1 a
+      code: 1
+  - id: join-sorted-pairs-both  # all lines pair: the default mode never checks
+    args: ["p1.txt", "p2.txt"]
+    files:
+      "p1.txt": "b\na\n"
+      "p2.txt": "b\na\n"
+    expect:
+      stdout: |
+        b
+        a
+      stderr: ''
+      code: 0
+  - id: join-z
+    args: ["-z", "z1.txt", "z2.txt"]
+    files:
+      "z1.txt": {hex: "3120610032206200"}
+      "z2.txt": {hex: "31205800"}
+    tags: [flag:-z]
+    expect:
+      stdout: "1 a X\0"
+      stderr: ''
+      code: 0
+  - id: join-z-empty-record  # `-z`: an empty record has no fields either (`eolchar`
+    args: ["-z", "-t", ",", "-1", "2", "-2", "2", "-a1", "z9.bin", "z8.bin"]  # only changes
+    files:  # the delimiter, not `xfields`: the record terminator is what `lim` points
+      "z9.bin": {hex: "00612c3100"}  # at, so an empty record is an empty line was.
+      "z8.bin": {hex: "782c3100792c3200"}
+    tags: [flag:-z, flag:-t, flag:-1, flag:-a]
+    expect:
+      stdout: "\01,a,x\0"
+      stderr: ''
+      code: 0
+  - id: join-z-unsorted  # NUL-terminated lines: the warning names the line, whose NUL
+    args: ["-z", "uz.bin", "yz.bin"]                     # ends the `%.*s` of the message
+    files: {"uz.bin": {hex: "3220620031206100"}, "yz.bin": {hex: "3120580033205a00"}}
+    tags: [flag:-z]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: uz.bin:2: is not sorted: 1 a
+        <prog>: input is not in sorted order
+      code: 1
+  - id: join-unsorted-nul-line  # `%.*s` stops at an embedded NUL: the reference prints
+    args: ["--check-order", "u2.txt", "y.txt"]          # up to it, and the ordering itself
+    files: {"u2.txt": {hex: "3200780a3100790a"}, "y.txt": "1 X\n3 Z\n4 W\n"}
+    tags: [flag:--check-order]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: u2.txt:2: is not sorted: 1
+      code: 1
+
+  - id: join-no-trailing-newline  # a last line without a terminator
+    args: ["n1.txt", "n2.txt"]
+    files:
+      "n1.txt": "1 a\n2 b"
+      "n2.txt": "1 X"
+    expect:
+      stdout: |
+        1 a X
+      stderr: ''
+      code: 0
+  - id: join-empty-files
+    args: ["e1.txt", "e2.txt"]
+    files:
+      "e1.txt": ""
+      "e2.txt": ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: join-empty-key  # an empty line: an empty key
+    args: ["k1.txt", "k2.txt"]
+    files:
+      "k1.txt": "\n1 a\n"
+      "k2.txt": "\n1 X\n"
+    expect:
+      stdout: |2
+      
+        1 a X
+      stderr: ''
+      code: 0
+  - id: join-t-empty-first  # `-t,`: an empty line has NO fields at all (`xfields` returns
+    args: ["-t", ",", "-1", "2", "-2", "2", "-a1", "x1.txt", "y2.txt"]  # at `src/join.c:277-278`,
+    files:  # before either branch, so a `-t` run that reached its `memchr` loop would
+      "x1.txt": "\na,1\nb,2\n"  # answer one empty field instead, and that count is what
+      "y2.txt": "x,1\ny,2\n"  # `prfields` walks (`src/join.c:566-586`): the unpairable
+    tags: [flag:-t, flag:-1, flag:-a]  # line below is printed as nothing, not as a separator.
+    expect:
+      stdout: |2
+      
+        1,a,x
+        2,b,y
+      stderr: ''
+      code: 0
+  - id: join-t-empty-middle  # the same, with the empty line in the middle of the input
+    args: ["-t", ",", "-1", "2", "-2", "2", "-a1", "x2.txt", "y2.txt"]
+    files:
+      "x2.txt": "a,1\n\nb,2\n"
+      "y2.txt": "x,1\ny,2\n"
+    tags: [flag:-t, flag:-1, flag:-a]
+    expect:
+      stdout: |
+        1,a,x
+      
+        2,b,y
+      stderr: ''
+      code: 0
+  - id: join-t-empty-pair  # two empty lines pair (an empty key pairs with an empty key)
+    args: ["-t", ",", "-1", "2", "-2", "2", "-a1", "x0.txt", "y0.txt"]
+    files:
+      "x0.txt": "\na,1\n"
+      "y0.txt": "\nb,2\n"
+    tags: [flag:-t, flag:-1, flag:-a]
+    expect:
+      stdout: |2
+      
+        1,a
+      stderr: ''
+      code: 0
+  - id: join-t-auto-empty-first-e  # `-o auto` takes the field count of the FIRST line of
+    args: ["-t", ",", "-1", "2", "-2", "2", "-o", "auto", "-e", "X", "-a1", "x1.txt", "y2.txt"]
+    files:  # each file (`autocount_1`/`autocount_2`, `src/join.c:641-643`): an empty
+      "x1.txt": "\na,1\nb,2\n"  # first line counts as zero fields, and every field the
+      "y2.txt": "x,1\ny,2\n"  # line does not have is the `-e` filler.
+    tags: [flag:-t, flag:-o, flag:-e, flag:-a]
+    expect:
+      stdout: |
+        X,X
+        1,x
+        2,y
+      stderr: ''
+      code: 0
+  - id: join-key-missing-vs-empty  # a field the line does not have and a zero-length one are the same empty key
+    args: ["-t", ",", "-j", "2", "m1.txt", "m2.txt"]
+    files:
+      "m1.txt": "b\nc,\n"
+      "m2.txt": "d,\n"
+    tags: [flag:-t, flag:-j]
+    expect:
+      stdout: |
+        ,b,d
+        ,c,d
+      stderr: ''
+      code: 0
+
+  - id: join-field-out-of-range  # clamped, not an error
+    args: ["-1", "99999999999999999999", "-a1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-1]
+    expect:
+      stdout: |2
+         1 a
+         2 b
+         3 c
+      stderr: ''
+      code: 0
+  - id: join-field-zero
+    args: ["-1", "0", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-1]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘0’
+      code: 1
+  - id: join-field-invalid
+    args: ["-1", "x", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-1]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-a-invalid
+    args: ["-a", "0", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-a]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘0’
+      code: 1
+  - id: join-o-invalid
+    args: ["-o", "x", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-o]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid file number in field spec: ‘x’
+      code: 1
+  - id: join-o-comma-only
+    args: ["-o", ",", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-o]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid file number in field spec: ‘’
+      code: 1
+  - id: join-o-list-across-operands  # a `-o` list continues over operands: `-o 1.1 1.2 1.3
+    args: ["-o", "1.1", "1.2", "1.3", "p1.txt", "p2.txt"]  # p q` is three specifications
+    files:  # and two files, because `add_file_name` re-reads the operand in the slot
+      "p1.txt": "1 a\n2 b\n"  # `op0` names as a field spec (`src/join.c:952-973`) and
+      "p2.txt": "1 X\n2 Y\n"  # leaves `MIGHT_BE_O_ARG` for the next argument (`:985-986`).
+    tags: [flag:-o, operand:file]  # Nothing here is an extra operand: GNU joins.
+    expect:
+      stdout: "1 a \n2 b \n"
+      stderr: ''
+      code: 0
+  - id: join-j1-after-operand  # a `-j1` after a real operand takes the NEXT operand
+    args: ["p1.txt", "-j1", "1", "p2.txt"]
+    files:
+      "p1.txt": "1 a\n2 b\n"
+      "p2.txt": "1 X\n2 Y\n"
+    tags: [flag:-j]
+    expect:
+      stdout: |
+        1 a X
+        2 b Y
+      stderr: ''
+      code: 0
+  - id: join-j2-after-operand  # the same on FILE2's side
+    args: ["p1.txt", "-j2", "1", "p2.txt"]
+    files:
+      "p1.txt": "1 a\n2 b\n"
+      "p2.txt": "1 X\n2 Y\n"
+    tags: [flag:-j]
+    expect:
+      stdout: |
+        1 a X
+        2 b Y
+      stderr: ''
+      code: 0
+  - id: join-o-key-after-operand  # `-o 0` then a specification taken from the next operand
+    args: ["p1.txt", "-o", "0", "2.2", "p2.txt"]
+    files:
+      "p1.txt": "1 a\n2 b\n"
+      "p2.txt": "1 X\n2 Y\n"
+    tags: [flag:-o]
+    expect:
+      stdout: |
+        1 X
+        2 Y
+      stderr: ''
+      code: 0
+  - id: join-o-operand-is-field-spec  # an operand displaced into the list is parsed as a
+    args: ["p1.txt", "-o", "1.1", "p2.txt", "1.2"]  # field spec (`src/join.c:960-972`): the
+    files:  # name of a file is the value `decode_field_spec` rejects, and it is quoted
+      "p1.txt": "1 a\n2 b\n"  # as the reference does (`src/join.c:859-889`).
+      "p2.txt": "1 X\n2 Y\n"
+    tags: [flag:-o]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid file number in field spec: ‘p2.txt’
+      code: 1
+  - id: join-o-list-then-flag  # a flag after the operands does not end the list early
+    args: ["-o", "0", "1.1", "2.2", "p1.txt", "p2.txt", "-a1"]
+    files:
+      "p1.txt": "1 a\n2 b\n"
+      "p2.txt": "1 X\n2 Y\n"
+    tags: [flag:-o, flag:-a]
+    expect:
+      stdout: |
+        1 1 X
+        2 2 Y
+      stderr: ''
+      code: 0
+  - id: join-options-after-operands  # GNU parses options after operands
+    args: ["x.txt", "y.txt", "-a1"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:-a]
+    expect:
+      stdout: |
+        1 a X
+        2 b
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-abbrev  # an abbreviated long option
+    args: ["-a1", "--che", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    tags: [flag:--check-order]
+    expect:
+      stdout: |
+        1 a X
+        2 b
+        3 c Z
+      stderr: ''
+      code: 0
+  - id: join-long-sep  # a long flag with a value
+    args: ["-a1", "--check-order=x", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--check-order' doesn't allow an argument
+        Try 'join --help' for more information.
+      code: 1

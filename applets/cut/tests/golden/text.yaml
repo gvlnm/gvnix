@@ -1,0 +1,653 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned GNU tool:
+# `cargo xtask golden cut --record-from-gnu <id>`. Never write them by hand.
+#
+# The ids the spec card §8 requires are marked with a comment; everything after them
+# covers the pitfalls of §7 and the behaviour the ported upstream tests measure.
+applet: cut
+suite: text
+cases:
+  - id: cut-basic-stdin  # REQUIRED: reads stdin
+    args: ["-b1"]
+    stdin: |
+      abc
+      def
+    expect:
+      stdout: |
+        a
+        d
+      stderr: ''
+      code: 0
+  - id: cut-f1  # REQUIRED: `-f1`
+    args: ["-f", "1"]
+    stdin: |
+      a	b	c
+      d	e
+    expect:
+      stdout: |
+        a
+        d
+      stderr: ''
+      code: 0
+  - id: cut-f-order  # REQUIRED: `-f3,1` prints in input order
+    args: ["-f", "3,1"]
+    stdin: |
+      a	b	c
+      d	e	f
+    expect:
+      stdout: "a\tc\nd\tf\n"
+      stderr: ''
+      code: 0
+  - id: cut-f-range  # REQUIRED: `-f2-`
+    args: ["-f", "2-"]
+    stdin: |
+      a	b	c
+      d	e
+    expect:
+      stdout: "b\tc\ne\n"
+      stderr: ''
+      code: 0
+  - id: cut-d-comma  # REQUIRED: `-d, -f2`
+    args: ["-d,", "-f", "2"]
+    stdin: |
+      name,size,kind
+      a.txt,1,file
+    expect:
+      stdout: |
+        size
+        1
+      stderr: ''
+      code: 0
+  - id: cut-s  # REQUIRED: `-s`
+    args: ["-f", "2", "-s"]
+    stdin: |
+      a	b
+      plain line
+      c	d	e
+    expect:
+      stdout: |
+        b
+        d
+      stderr: ''
+      code: 0
+  - id: cut-b-range  # REQUIRED: `-b 2-4`
+    args: ["-b", "2-4"]
+    stdin: |
+      abcdef
+      xy
+    expect:
+      stdout: |
+        bcd
+        y
+      stderr: ''
+      code: 0
+  - id: cut-complement  # REQUIRED: `--complement -f2`
+    args: ["--complement", "-f", "2"]
+    stdin: |
+      a	b	c
+      plain line
+    expect:
+      stdout: "a\tc\nplain line\n"
+      stderr: ''
+      code: 0
+  - id: cut-outdelim  # REQUIRED: `--output-delimiter=:`
+    args: ["-f", "1,2", "--output-delimiter=:"]
+    stdin: |
+      a	b	c
+      d	e
+    expect:
+      stdout: |
+        a:b
+        d:e
+      stderr: ''
+      code: 0
+  - id: cut-z  # REQUIRED: `-z`
+    args: ["-z", "-f", "2"]
+    stdin: { hex: "6109 6209 6300 6409 6500" }  # a\tb\tc\0d\te\0
+    expect:
+      stdout: "b\0e\0"
+      stderr: ''
+      code: 0
+  - id: cut-no-delim-line  # REQUIRED: line without delimiter
+    args: ["-f", "1"]
+    stdin: |
+      no delimiter here
+      a	b
+    expect:
+      stdout: |
+        no delimiter here
+        a
+      stderr: ''
+      code: 0
+
+  # --- -b / -c: the reference treats a character list as a byte list (spec card §2) ---
+  - id: cut-c-same-as-b  # `-c` and `-b` print the same bytes on multi-byte input
+    args: ["-c", "2-4"]
+    stdin: { hex: "61c3 a962 e282 ac78 0a" }  # "aéb€x"
+    expect:
+      stdout: |
+        éb
+      stderr: ''
+      code: 0
+  - id: cut-b-same-input  # the same list as `-b`
+    args: ["-b", "2-4"]
+    stdin: { hex: "61c3 a962 e282 ac78 0a" }
+    expect:
+      stdout: |
+        éb
+      stderr: ''
+      code: 0
+  - id: cut-c-splits-a-character  # `-c` cuts between the bytes of a character
+    args: ["-c", "2"]
+    stdin: { hex: "61c3 a962 0a" }
+    expect:
+      stdout:
+        hex: c30a
+      stderr: ''
+      code: 0
+  - id: cut-n-ignored  # `-n` changes nothing (spec card §2)
+    args: ["-n", "-c", "2"]
+    stdin: { hex: "61c3 a962 0a" }
+    expect:
+      stdout:
+        hex: c30a
+      stderr: ''
+      code: 0
+  - id: cut-c-complement  # `--complement -c`
+    args: ["--complement", "-c", "2"]
+    stdin: { hex: "61c3 a962 e282 ac78 0a" }
+    expect:
+      stdout:
+        hex: 61a962e282ac780a
+      stderr: ''
+      code: 0
+
+  # --- ranges: merge, order, adjacency, complements (spec card §7.1) -----------------
+  - id: cut-b-adjacent-outdelim  # `1,2` are two ranges, so the delimiter prints between
+    args: ["-b", "1,2", "--output-delimiter=:"]
+    stdin: "abcdef\n"
+    expect:
+      stdout: |
+        a:b
+      stderr: ''
+      code: 0
+  - id: cut-b-overlap-merged  # an overlapping pair is one range
+    args: ["-b", "1-2,2-3", "--output-delimiter=:"]
+    stdin: "abcdef\n"
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0
+  - id: cut-b-outdelim  # in byte mode the delimiter only goes between ranges
+    args: ["-b", "1,3-4", "--output-delimiter=:"]
+    stdin: "abcdef\n"
+    expect:
+      stdout: |
+        a:cd
+      stderr: ''
+      code: 0
+  - id: cut-b-complement-outdelim
+    args: ["--complement", "-b", "2", "--output-delimiter=|"]
+    stdin: "abcdef\n"
+    expect:
+      stdout: |
+        a|cdef
+      stderr: ''
+      code: 0
+  - id: cut-b-prefix-suffix  # `-2,4-`
+    args: ["-b", "-2,4-"]
+    stdin: "abcdef\n"
+    expect:
+      stdout: |
+        abdef
+      stderr: ''
+      code: 0
+  - id: cut-b-short-line  # a range past the end of the line prints an empty one
+    args: ["-b", "5-"]
+    stdin: "abc\nabcdef\n"
+    expect:
+      stdout: |2
+      
+        ef
+      stderr: ''
+      code: 0
+  - id: cut-list-with-space  # a blank separates items like a comma
+    args: ["-f", "1 3"]
+    stdin: "a\tb\tc\td\n"
+    expect:
+      stdout: "a\tc\n"
+      stderr: ''
+      code: 0
+  - id: cut-field-out-of-range  # asking past the last field prints an empty line
+    args: ["-f", "3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-field-complement-out-of-range
+    args: ["--complement", "-f", "2-100"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+
+  # --- fields: delimiters and the lines that have none (spec card §7.2) --------------
+  - id: cut-empty-fields  # an empty field is still a field
+    args: ["-f", "2"]
+    stdin: { hex: "6109 0963 0a" }  # a\t\tc
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-leading-empty-field
+    args: ["-f", "1"]
+    stdin: { hex: "0961 0a" }  # \ta
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-trailing-delimiter  # a line that ends with the delimiter has one more field
+    args: ["-f", "2"]
+    stdin: { hex: "6109 0a" }  # a\t
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-complement-undelimited-s  # `-s` drops the lines with no delimiter
+    args: ["--complement", "-f", "2", "-s"]
+    stdin: "a\tb\tc\nplain\n"
+    expect:
+      stdout: "a\tc\n"
+      stderr: ''
+      code: 0
+  - id: cut-complement-undelimited  # without `-s` such a line is printed whole
+    args: ["--complement", "-f", "2"]
+    stdin: "a\tb\tc\nplain\n"
+    expect:
+      stdout: "a\tc\nplain\n"
+      stderr: ''
+      code: 0
+  - id: cut-d-explicit-tab
+    args: ["-d", "\t", "-f", "2"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+  - id: cut-d-equals-sign  # `-d=` is the delimiter `=`, as glibc spells it
+    args: ["-f", "2", "-d="]
+    stdin: "--dir=./out/lib\n"
+    expect:
+      stdout: |
+        ./out/lib
+      stderr: ''
+      code: 0
+  - id: cut-d-equals-comma  # `-d=,` is the two-character delimiter `=,`
+    args: ["-f", "1", "-d=,"]
+    stdin: "a=,b\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the delimiter must be a single character
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-d-empty-nul  # `-d ''` is NUL
+    args: ["-f", "2", "-d", ""]
+    stdin: { hex: "6100 620a 6309 640a" }  # a\0b\nc\td\n
+    expect:
+      stdout: "b\nc\td\n"
+      stderr: ''
+      code: 0
+  - id: cut-d-nul-with-z  # the delimiter is also the record separator
+    args: ["-z", "-f", "2", "-d", ""]
+    stdin: { hex: "6100 6200 6300" }
+    expect:
+      stdout: "b\0"
+      stderr: ''
+      code: 0
+  - id: cut-d-newline  # a newline delimiter makes one record of the input
+    args: ["-f", "2", "-d", "\n"]
+    stdin: "a:1\nb:2\nc:"
+    expect:
+      stdout: |
+        b:2
+      stderr: ''
+      code: 0
+  - id: cut-d-newline-range
+    args: ["-f", "1-", "-d", "\n", "--output-delimiter=:"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        a:b
+      stderr: ''
+      code: 0
+  - id: cut-d-newline-s  # `-s` with no delimiter at all prints nothing
+    args: ["-f", "1", "-d", "\n", "-s"]
+    stdin: "abc"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # `-s` on this path suppresses only a record of exactly one field (GNU 9.4 cut.c:414-
+  # 415): a record that *had* a delimiter and holds no selected field is still emitted,
+  # empty with its terminator. Review follow-up 2, rows 1-5 of its table.
+  - id: cut-d-newline-s-unterminated-record-keeps-terminator
+    args: ["-d", "\n", "-f", "3", "-s"]
+    stdin: "a\nb"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-d-newline-s-record-with-trailing-separator-keeps-terminator
+    args: ["-d", "\n", "-f", "3", "-s"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-d-newline-s-empty-first-field
+    args: ["-d", "\n", "-f", "4-", "-s"]
+    stdin: "\na"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-z-d-empty-s-unterminated-record-keeps-terminator
+    args: ["-z", "-d", "", "-f", "3", "-s"]
+    stdin: { hex: "6100 62" } # a\0b
+    expect:
+      stdout: "\0"
+      stderr: ''
+      code: 0
+  - id: cut-z-d-empty-s-record-with-trailing-separator
+    args: ["-z", "-d", "", "-f", "3", "-s"]
+    stdin: { hex: "6100 6200" } # a\0b\0
+    expect:
+      stdout: "\0"
+      stderr: ''
+      code: 0
+  - id: cut-d-newline-nonexistent  # no delimiter: the whole input is the line
+    args: ["-f", "2", "-d", "\n"]
+    stdin: "a"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: cut-d-newline-out-of-range  # no trailing delimiter for a missing field
+    args: ["-f", "1,3", "-d", "\n"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: cut-d-repeated  # the last `-d` wins
+    args: ["-f", "2", "-d", ",", "-d", ";"]
+    stdin: "a;b,c\n"
+    expect:
+      stdout: |
+        b,c
+      stderr: ''
+      code: 0
+
+  # --- terminators and the end of the input ------------------------------------------
+  - id: cut-unterminated-bytes  # the reference terminates what it prints
+    args: ["-b", "1"]
+    stdin: "abc"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: cut-unterminated-fields
+    args: ["-f", "1"]
+    stdin: "a\tb"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: cut-z-unterminated  # with `-z` the last record gets a NUL too
+    args: ["-z", "-b", "1"]
+    stdin: { hex: "6100 62" }
+    expect:
+      stdout: "a\0b\0"
+      stderr: ''
+      code: 0
+  - id: cut-crlf  # CRLF is data: the `\r` stays
+    args: ["-f", "1"]
+    stdin: "a\tb\r\nc\rd\r\n"
+    expect:
+      stdout: "a\nc\rd\r\n"
+      stderr: ''
+      code: 0
+  - id: cut-nul-in-line  # NUL is ordinary data without `-z`
+    args: ["-f", "1"]
+    stdin: { hex: "6100 6209 630a" }
+    expect:
+      stdout: "a\0b\n"
+      stderr: ''
+      code: 0
+  - id: cut-invalid-utf8-line
+    args: ["-b", "1-3"]
+    stdin: { hex: "fc80 8080 80af 0a" }
+    expect:
+      stdout:
+        hex: fc80800a
+      stderr: ''
+      code: 0
+  - id: cut-empty-input
+    args: ["-f", "1"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # --- operands, options, and their spellings ----------------------------------------
+  - id: cut-multi-operand  # two files, in order
+    args: ["-f", "1", "a.txt", "b.txt"]
+    files:
+      a.txt: "A1\tA2\n"
+      b.txt: "B1\tB2\n"
+    expect:
+      stdout: |
+        A1
+        B1
+      stderr: ''
+      code: 0
+  - id: cut-dash-operand  # `-` is the standard input
+    args: ["-f", "1", "-"]
+    stdin: "S1\tS2\n"
+    expect:
+      stdout: |
+        S1
+      stderr: ''
+      code: 0
+  - id: cut-dash-twice  # the second `-` continues where the first stopped
+    args: ["-f", "1", "-", "-"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: cut-option-after-operand  # glibc permutes: an option after an operand
+    args: ["a.txt", "-f", "2"]
+    files:
+      a.txt: "A1\tA2\n"
+    expect:
+      stdout: |
+        A2
+      stderr: ''
+      code: 0
+  - id: cut-abbrevs  # long options by an unambiguous prefix, `=` and separate
+    args: ["--byt", "1-2", "--output-d", ":"]
+    stdin: "abcdef\n"
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+  - id: cut-abbrev-fields  # `--fie` and `--del`
+    args: ["--fie=-2", "--del=,"]
+    stdin: "a,b,c\n"
+    expect:
+      stdout: |
+        a,b
+      stderr: ''
+      code: 0
+  - id: cut-combined-short  # `-sb2`: a cluster, last option takes the value
+    args: ["-f", "2", "-s"]
+    stdin: "a\tb\tc\nplain\n"
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+  - id: cut-huge-range  # the largest range the reference takes
+    args: ["-b", "1-18446744073709551614"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0
+  - id: cut-huge-field  # a field number that big is accepted and selects nothing
+    args: ["-f", "18446744073709551614"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-field-name-list  # `-f` names are the structured extension; on text input the
+    # reference's own error answers, `Try` line included (spec card §1, §4.1)
+    args: ["-f", "name"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field value ‘name’
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-corpus-csv  # the G10 benchmark's shape, at corpus size
+    args: ["-d,", "-f", "2", "csv.txt"]
+    files:
+      csv.txt: { corpus: csv-sample }
+    expect:
+      stdout: |
+        size
+        1
+        22
+        4096
+      stderr: ''
+      code: 0
+
+  # --- the last line has no terminator (review follow-up 1, both bugs) -------------
+  # A range list whose ranges only touch (`1-7` and `8`), an explicit output delimiter,
+  # and an unterminated last line: the reference prints the tail once.
+  - id: cut-unterminated-touching-ranges  # `fXgXh`, not `fXgXhXh`
+    args: ["-d:", "-f", "-7,8", "--output-delimiter=X"]
+    stdin: "f:g:h"
+    expect:
+      stdout: |
+        fXgXh
+      stderr: ''
+      code: 0
+  - id: cut-unterminated-touching-ranges-empty-tail  # `fXgX`, not `fXgXX`
+    args: ["-d:", "-f", "-7,8", "--output-delimiter=X"]
+    stdin: "f:g:"
+    expect:
+      stdout: |
+        fXgX
+      stderr: ''
+      code: 0
+  - id: cut-unterminated-outdelim-equals-delim  # `:`, not `::`
+    args: ["-d:", "-f", "3,8,-7", "--output-delimiter=:"]
+    stdin: ":"
+    expect:
+      stdout: |
+        :
+      stderr: ''
+      code: 0
+  - id: cut-unterminated-empty-field-join  # `aX`: an empty selected field still joins
+    args: ["-d:", "-f", "1,2", "--output-delimiter=X"]
+    stdin: "a:"
+    expect:
+      stdout: |
+        aX
+      stderr: ''
+      code: 0
+  - id: cut-unterminated-no-output-delimiter  # the implicit writer was already right
+    args: ["-d:", "-f", "-7,8"]
+    stdin: "f:g:h"
+    expect:
+      stdout: |
+        f:g:h
+      stderr: ''
+      code: 0
+  # `cut.c`'s terminator test at end of input: with `-z` the terminator is NUL, and the
+  # field-1 buffer resets `c`, so `prev_c == line_delim` and nothing terminates the record.
+  - id: cut-z-unterminated-after-delim  # nothing at all
+    args: ["-z", "-d:", "-f", "2"]
+    stdin: { hex: "783a" }  # x:
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: cut-z-unterminated-after-delim-s  # `x`, no NUL
+    args: ["-z", "-d:", "-f", "1", "-s"]
+    stdin: { hex: "783a" }
+    expect:
+      stdout: x
+      stderr: ''
+      code: 0
+  - id: cut-z-unterminated-second-record  # `q\0` only
+    args: ["-z", "-d:", "-f", "5"]
+    stdin: { hex: "7100 783a" }  # q\0x:
+    expect:
+      stdout: "q\0"
+      stderr: ''
+      code: 0
+  - id: cut-z-unterminated-not-buffered  # field 1 is not buffered: the NUL is written
+    args: ["-z", "-d:", "-f", "1,2"]
+    stdin: { hex: "783a" }
+    expect:
+      stdout: "x:\0"
+      stderr: ''
+      code: 0
+  - id: cut-z-unterminated-field-after  # the record does not end at its delimiter
+    args: ["-z", "-d:", "-f", "2"]
+    stdin: { hex: "783a 79" }  # x:y
+    expect:
+      stdout: "y\0"
+      stderr: ''
+      code: 0
+  - id: cut-newline-unterminated-after-delim  # 0 is not `\n`: an empty line is printed
+    args: ["-d:", "-f", "2"]
+    stdin: "x:"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: cut-z-unterminated-s-two-delims  # the record is ":" → nothing at all
+    args: ["-z", "-d:", "-f", "1", "-s"]
+    stdin: { hex: "3a" }  # :
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

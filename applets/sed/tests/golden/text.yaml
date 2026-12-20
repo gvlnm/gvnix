@@ -1,0 +1,507 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU sed 4.9 in the
+# reference container: `cargo xtask golden sed --record-from-gnu <id>`. Cases that write
+# files list them in `record_files`: their contents are recorded from GNU too.
+applet: sed
+suite: text
+cases:
+  - id: sed-basic-stdin  # reads stdin
+    args: ["s/o/0/"]
+    stdin: "hello world\nfoo\n"
+    expect:
+      stdout: |
+        hell0 world
+        f0o
+      stderr: ''
+      code: 0
+  - id: sed-multi-operand  # more than one operand
+    args: ["-n", "$=;1p", "a.txt", "-", "b.txt"]
+    files: { a.txt: "a1\na2\n", b.txt: "b1" }
+    stdin: "s1\n"
+    expect:
+      stdout: |
+        a1
+        4
+      stderr: ''
+      code: 0
+  - id: sed-s-basic  # `s/a/b/`
+    args: ["s/a/b/", "in.txt"]
+    files: &in { in.txt: "banana\napple\ncherry\n\nlast line" }
+    expect:
+      stdout: |-
+        bbnana
+        bpple
+        cherry
+      
+        lbst line
+      stderr: ''
+      code: 0
+  - id: sed-s-g  # `s/a/b/g`
+    args: ["s/a/b/g", "in.txt"]
+    files: *in
+    expect:
+      stdout: |-
+        bbnbnb
+        bpple
+        cherry
+      
+        lbst line
+      stderr: ''
+      code: 0
+  - id: sed-n-p  # `-n /x/p`
+    args: ["-n", "/an/p", "in.txt"]
+    files: *in
+    expect:
+      stdout: |
+        banana
+      stderr: ''
+      code: 0
+  - id: sed-d-range  # `2,4d`
+    args: ["2,4d", "num.txt"]
+    files: &num { num.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    expect:
+      stdout: |
+        1
+        5
+        6
+        7
+        8
+        9
+        10
+      stderr: ''
+      code: 0
+  - id: sed-step  # `0~2d`
+    args: ["0~2d", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        1
+        3
+        5
+        7
+        9
+      stderr: ''
+      code: 0
+  - id: sed-hold  # `1!G;h;$!d` (tac)
+    args: ["1!G;h;$!d", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        10
+        9
+        8
+        7
+        6
+        5
+        4
+        3
+        2
+        1
+      stderr: ''
+      code: 0
+  - id: sed-branch  # `:a;N;$!ba;s/\n/,/g`
+    args: [":a;N;$!ba;s/\\n/,/g", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        1,2,3,4,5,6,7,8,9,10
+      stderr: ''
+      code: 0
+  - id: sed-t  # `t` loop
+    args: [":a;s/\\([0-9]\\)\\([0-9]\\{3\\}\\)\\($\\|,\\)/\\1,\\2\\3/;ta"]
+    stdin: "1234567\n42\n1000\n"
+    expect:
+      stdout: |
+        1,234,567
+        42
+        1,000
+      stderr: ''
+      code: 0
+  - id: sed-y  # `y/abc/xyz/`
+    args: ["y/abc/xyz/", "in.txt"]
+    files: *in
+    expect:
+      stdout: |-
+        yxnxnx
+        xpple
+        zherry
+      
+        lxst line
+      stderr: ''
+      code: 0
+  - id: sed-aic  # `a`, `i`, `c`
+    args: ["-e", "2a\\", "-e", "after two", "-e", "4i before four", "-e", "6,8c\\changed", "-e", "$a end", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        1
+        2
+        after two
+        3
+        before four
+        4
+        5
+        changed
+        9
+        10
+        end
+      stderr: ''
+      code: 0
+  - id: sed-w-file  # `w out`
+    args: ["-n", "/a/w out.txt", "in.txt"]
+    files: *in
+    record_files: [out.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        out.txt: |-
+          banana
+          apple
+          last line
+  - id: sed-i-inplace  # `-i.bak`
+    args: ["-i.bak", "s/a/A/g", "in.txt"]
+    files: *in
+    record_files: [in.txt, in.txt.bak]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        in.txt: |-
+          bAnAnA
+          Apple
+          cherry
+      
+          lAst line
+        in.txt.bak: |-
+          banana
+          apple
+          cherry
+      
+          last line
+  - id: sed-E-groups  # `-E 's/(a)(b)/\2\1/'`
+    args: ["-E", "s/(an)(a|$)/\\2\\1/", "in.txt"]
+    files: *in
+    expect:
+      stdout: |-
+        baanna
+        apple
+        cherry
+      
+        last line
+      stderr: ''
+      code: 0
+  - id: sed-q  # `5q`
+    args: ["5q", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        1
+        2
+        3
+        4
+        5
+      stderr: ''
+      code: 0
+  - id: sed-l  # `l`
+    args: ["-n", "l;l 6"]
+    stdin: "tab\there\u0001\\back é long line\n"
+    expect:
+      stdout: |
+        tab\there\001\\back \303\251 long line$
+        tab\t\
+        here\
+        \001\
+        \\bac\
+        k \
+        \303\
+        \251 \
+        long \
+        line$
+      stderr: ''
+      code: 0
+  # ---- more of §2 ----
+  - id: sed-addresses
+    args: ["-n", "-e", "/^2/,/^4/p", "-e", "7,+1p", "-e", "9,~4p", "-e", "0,/1/s//one/p", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        one
+        2
+        3
+        4
+        7
+        8
+        9
+        10
+      stderr: ''
+      code: 0
+  - id: sed-negation-blocks
+    args: ["-n", "2,8!{p;=}", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        1
+        1
+        9
+        9
+        10
+        10
+      stderr: ''
+      code: 0
+  - id: sed-n-N-D-P
+    args: ["$!N;P;D", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        1
+        2
+        3
+        4
+        5
+        6
+        7
+        8
+        9
+        10
+      stderr: ''
+      code: 0
+  - id: sed-next-at-eof  # GNU prints the pattern space when n/N find no next line
+    args: ["n;n;s/./X/;N"]
+    stdin: "1\n2\n3\n4\n"
+    expect:
+      stdout: |
+        1
+        2
+        X
+        4
+      stderr: ''
+      code: 0
+  - id: sed-hold-commands
+    args: ["-n", "h;x;G;H;g;p;$!d;x;l"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        a
+        a
+        a
+        b
+        b
+        b
+        b\nb\nb$
+      stderr: ''
+      code: 0
+  - id: sed-s-flags
+    args: ["-e", "s/a/[&]/2g", "-e", "s/N/n/Ig", "-e", "s/\\(.\\)\\(.\\)/\\U\\2\\E\\1/p", "in.txt"]
+    files: *in
+    expect:
+      stdout: |-
+        Abn[a]n[a]
+        Abn[a]n[a]
+        Paple
+        Paple
+        Hcerry
+        Hcerry
+      
+        Alst line
+        Alst line
+      stderr: ''
+      code: 0
+  - id: sed-s-empty-matches
+    args: ["s/x*/-/g;s/b*/[&]/2"]
+    stdin: "abc\nbaaac\n"
+    expect:
+      stdout: |
+        -[]a-b-c-
+        -[b]-a-a-a-c-
+      stderr: ''
+      code: 0
+  - id: sed-s-multiline-flag
+    args: ["N;N;s/^/>/Mg;s/$/</Mg;s/\\`/[/;s/'\\'/]/M"]
+    stdin: "a\nb\nc\n"
+    expect:
+      stdout: |
+        [>a<
+        >b<
+        >c<
+      stderr: ''
+      code: 0
+  - id: sed-leftmost-longest  # POSIX: of the matches that start first, the longest
+    args: ["-E", "s/a|ab/X/;s/(c|cd)(e|def)?/[\\1|\\2]/"]
+    stdin: "abcdef\n"
+    expect:
+      stdout: |
+        X[c|def]
+      stderr: ''
+      code: 0
+  - id: sed-y-escapes
+    args: ["N;y/\\nab/|AB/"]
+    stdin: "ab\nba\n"
+    expect:
+      stdout: |
+        AB|BA
+      stderr: ''
+      code: 0
+  - id: sed-quit-codes
+    args: ["3q5", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        1
+        2
+        3
+      stderr: ''
+      code: 5
+  - id: sed-Q
+    args: ["3Q;s/^/>/", "num.txt"]
+    files: *num
+    expect:
+      stdout: |
+        >1
+        >2
+      stderr: ''
+      code: 0
+  - id: sed-separate
+    args: ["-s", "-n", "$=;1F", "a.txt", "b.txt"]
+    files: { a.txt: "a1\na2\n", b.txt: "b1\nb2\nb3\n" }
+    expect:
+      stdout: |
+        a.txt
+        2
+        b.txt
+        3
+      stderr: ''
+      code: 0
+  - id: sed-z
+    args: ["-z", "s/^./X/;$!d"]
+    stdin: { hex: "6f6e650074776f0074687265650a00" }
+    expect:
+      stdout: "Xhree\n\0"
+      stderr: ''
+      code: 0
+  - id: sed-no-final-newline
+    args: ["-e", "$a end", "-e", "p", "in.txt"]
+    files: *in
+    expect:
+      stdout: |
+        banana
+        banana
+        apple
+        apple
+        cherry
+        cherry
+      
+      
+        last line
+        last line
+        end
+      stderr: ''
+      code: 0
+  - id: sed-r-R-W
+    args: ["-e", "1r extra.txt", "-e", "2R lines.txt", "-e", "3R lines.txt", "-e", "W first.txt", "in.txt"]
+    files: { in.txt: "x\ny\nz\n", extra.txt: "EXTRA\n", lines.txt: "L1\nL2\n" }
+    record_files: [first.txt]
+    expect:
+      stdout: |
+        x
+        EXTRA
+        y
+        L1
+        z
+        L2
+      stderr: ''
+      code: 0
+      files:
+        first.txt: |
+          x
+          y
+          z
+  - id: sed-w-stdout-stderr
+    args: ["-e", "w /dev/stdout", "-e", "/y/w /dev/stderr"]
+    stdin: "x\ny\n"
+    expect:
+      stdout: |
+        x
+        x
+        y
+        y
+      stderr: |
+        y
+      code: 0
+  - id: sed-f-script
+    args: ["-n", "-f", "script.sed", "in.txt"]
+    files:
+      in.txt: "banana\napple\n"
+      script.sed: "# a comment\n/an/{\n  s//AN/g\n  p\n}\n$a\\\nthe end\n"
+    expect:
+      stdout: |
+        bANANa
+        the end
+      stderr: ''
+      code: 0
+  - id: sed-hash-n
+    args: ["#n\n/apple/p", "in.txt"]
+    files: *in
+    expect:
+      stdout: |
+        apple
+      stderr: ''
+      code: 0
+  - id: sed-i-several-files
+    args: ["-i", "-e", "1i head", "-e", "$s/$/ (end)/", "a.txt", "b.txt"]
+    files: { a.txt: "a1\na2\n", b.txt: "b1" }
+    record_files: [a.txt, b.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a.txt: |
+          head
+          a1
+          a2 (end)
+        b.txt: |-
+          head
+          b1 (end)
+  - id: sed-i-backup-star
+    args: ["-i", "old_*", "-e", "s/1/one/"]
+    files: { a.txt: "1\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: can't read old_*: No such file or directory
+      code: 2
+  - id: sed-i-backup-star-inline
+    args: ["-iold_*", "s/1/one/", "a.txt"]
+    files: { a.txt: "1\n" }
+    record_files: [a.txt, old_a.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a.txt: |
+          one
+        old_a.txt: |
+          1
+  - id: sed-line-length
+    args: ["-n", "-l", "8", "l"]
+    stdin: "0123456789abcdefghij\n"
+    expect:
+      stdout: |
+        0123456\
+        789abcd\
+        efghij$
+      stderr: ''
+      code: 0
+  - id: sed-utf8
+    args: ["s/./[&]/2;y/é/e/;s/É/E/"]
+    env: { LC_ALL: "C.UTF-8" }
+    stdin: "café\nÉcole\n"
+    expect:
+      stdout: |
+        c[a]fe
+        E[c]ole
+      stderr: ''
+      code: 0

@@ -1,0 +1,33 @@
+[package]
+name = "gvnix-store"
+description = "gvnix store backends (F16): add rows, read them back sorted, grouped or distinct; memory, spill, sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-core.workspace = true
+gvnix-sql.workspace = true
+tempfile.workspace = true
+
+# The sqlite backend is built on Linux only for now: the bundled SQLite is C, and the cross
+# checks of the other targets (ci/run.sh) have no C toolchain for them. Elsewhere
+# `ByteStore::new` reports Unsupported and every sort stays in the spill backend.
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite.workspace = true
+# old weekly locate databases (01 M5.7), compressed when configured
+zstd.workspace = true
+
+# macOS (owner 2026-12-12: updatedb/locate/snapshots on the Mac): the same C crates behind
+# the `mac` feature, built with cargo zigbuild (the plain cross check has no Mac C compiler).
+[target.'cfg(target_os = "macos")'.dependencies]
+rusqlite = { workspace = true, optional = true }
+zstd = { workspace = true, optional = true }
+
+[features]
+mac = ["dep:rusqlite", "dep:zstd"]
+
+[lints]
+workspace = true

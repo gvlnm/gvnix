@@ -1,0 +1,62 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The `skip_gnu`
+# cases test gvnix-only behaviour; their expectations are hand-written and reviewed by Claude.
+#
+# Three notes, in the shape the `echo` and `sleep` reviews accepted for the other source
+# applets:
+# - `uname` reads no port and writes one line, so as a middle stage it *drops* its input and
+#   the stage behind it sees only that line. A shell does exactly the same with
+#   `cat F | uname | cat`, which is why those cases can be compared live with GNU.
+# - The live cases must print bytes that are equal on the host (where the golden runner runs
+#   gvnix) and in the reference container (where it runs GNU), so they never use `-n`: the
+#   container's hostname is `gvnix-ref` (api-0.12), the host's is its own. They also never set
+#   `GVNIX_TEST_UNAME`, which GNU would ignore. `uname -s` prints `Linux` on both sides; the
+#   `skip_gnu` cases pin their bytes with the hook.
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case below keeps the shape (a 1 GiB upstream edge that is never read must
+#   not turn into a buffer in the runner) and checks the observable contract: right bytes, no
+#   hang, flat RSS.
+applet: uname
+suite: pipeline
+cases:
+  - id: uname-middle-stage  # uname drops a file's bytes; both sides print the kernel name
+    pipeline: 'cat a.txt | uname -s | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: uname-first-stage  # as the first stage it feeds two stages that read their own file
+    pipeline: 'uname -s | cat a.txt | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: uname-middle-stage-several-flags  # one cluster, and a flag on the *next* stage
+    pipeline: 'cat a.txt | uname -m -s | cat -n | cat'
+    files: { a.txt: "ignored\n" }
+  - id: uname-early-close  # the downstream stops after the first line; the upstream is
+    pipeline: 'seq 1 3000000 | uname -s | head -n 1'  # never read: both sides finish at once
+  - id: uname-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | uname -s | cat > out.txt'  # the bytes go to a file,
+    skip_gnu: true  # so the case can check them as well as the memory
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "Linux\n"
+  - id: uname-pipefail  # a failing stage behind a successful source
+    pipeline: 'uname -s | cat - nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "Linux\n"
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: uname-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'uname -s | cat - nope | cat'
+  - id: uname-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'uname -s | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: uname-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'uname -s | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: uname }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

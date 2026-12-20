@@ -1,0 +1,109 @@
+# Golden cases, suite `structured` (06 §4.1, spec card §4). gvnix-only: `--sql`, `--select`,
+# `--emit`, `--out_…`/`--port` and `describe` are the core's, and plocate has no rows at all
+# (its database is a file format of its own), so `--record-from-gnu` cannot produce any of
+# these bytes; they are written by hand against the card and reviewed there.
+#
+# The rows are `gvnix.locate@1` over one chain fixture — `alpha` (dir), `beta` (dir),
+# `leaf` (file) — in the order they are stored, which is plocate's sort (§7.1, and §7.3's
+# "the root itself is not a row"). Projections name `name` and `kind`, never `path` or
+# `depth`: those two carry the case directory and its length, which no expectation can fix
+# (the absolute-path form of both is compared against plocate by locatediff, where both
+# sides walk `/work/t`). `mtime`, `inode` and friends name the run, so no case here asks for
+# them; §4.1's "all fields present" is what `updatedb-describe` pins instead.
+applet: updatedb
+suite: structured
+cases:
+  - id: updatedb-sql  # §4: `--sql "SELECT count(*)"` counts what was stored
+    args: ["-U", "t", "--sql", "SELECT count(*)"]
+    files:
+      t/alpha/beta/leaf: "x"
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: "3\n"
+      stderr: ''
+
+  - id: updatedb-jsonl  # §4's rows through the core's JSONL: `--select` projects, and the
+    # order is the stored one (plocate's sort, §7.1)
+    args: ["-U", "t", "--emit", "jsonl", "--select", "name,kind"]
+    files:
+      t/alpha/beta/leaf: "x"
+    skip_gnu: true
+    expect:
+      code: 0
+      stderr: ''
+      rows:
+        - { name: "alpha", kind: "dir" }
+        - { name: "beta", kind: "dir" }
+        - { name: "leaf", kind: "file" }
+
+  - id: updatedb-describe  # §4.1: the fields are all present whatever the arguments, since
+    # `updatedb` stats every entry for its own database
+    describe: ["-U", "t"]
+    files:
+      t/alpha/beta/leaf: "x"
+    skip_gnu: true
+    expect:
+      present: [path, name, depth, kind, size, mode, uid, gid, mtime, ctime, inode, nlink, target]
+
+  - id: updatedb-sql-1  # §4's pushdown: a fragment over the applet's own output (`FROM` is
+    # implicit — the core says so), here counting the directories among the stored rows
+    args: ["-U", "t", "--sql", "SELECT count(*) WHERE kind = 'dir'"]
+    files:
+      t/alpha/beta/leaf: "x"
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: "2\n"
+      stderr: ''
+
+  - id: updatedb-sql-2  # the same fragment style naming one row: `leaf` is the only file
+    args: ["-U", "t", "--sql", "SELECT name WHERE kind = 'file'"]
+    files:
+      t/alpha/beta/leaf: "x"
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: "leaf\n"
+      stderr: ''
+
+  - id: updatedb-select  # §4: `--select` alone, rendered by the text formatter (one column,
+    # one row per line) rather than JSONL
+    args: ["-U", "t", "--select", "name"]
+    files:
+      t/alpha/beta/leaf: "x"
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: "alpha\nbeta\nleaf\n"
+      stderr: ''
+
+  - id: updatedb-route  # §7.4's projection routed to a second port: the `name`-only projection
+    # goes to `out_Dirs`, so the predicate is written against the projection too — the full
+    # record is not there any more, and asking for `kind` says `unknown field 'kind' (fields:
+    # name)`. `alpha`, the one directory, leaves the main stream for the file.
+    # (plocate has neither `--select` nor ports.)
+    args: ["-U", "t", "--emit", "jsonl", "--select", "name",
+           "--out_Dirs", "name = 'alpha'", "--port", "Dirs=file:dirs.jsonl?format=jsonl"]
+    skip_gnu: true
+    files:
+      t/alpha/beta/leaf: "x"
+    expect:
+      code: 0
+      stderr: ''
+      stdout: "{\"name\":\"beta\"}\n{\"name\":\"leaf\"}\n"
+      files:
+        dirs.jsonl: "{\"name\":\"alpha\"}\n"
+      rows:
+        - { name: beta }
+        - { name: leaf }
+
+  - id: updatedb-unknown-field  # §4: a field the schema does not have, in the core's words
+    args: ["-U", "t", "--select", "nope"]
+    files:
+      t/alpha/beta/leaf: "x"
+    skip_gnu: true
+    expect:
+      code: 1
+      stdout: ''
+      stderr: "<prog>: --select 'nope': column 8: unknown field 'nope' (fields: path, name, depth, kind, size, mode, uid, gid, mtime, ctime, inode, nlink, target)\n"

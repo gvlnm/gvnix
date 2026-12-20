@@ -1,0 +1,138 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# The spec card's rows are the first block (every in-scope flag alone, then -cd, -ci,
+# -u -f1, -D --all-repeated=prepend). The rest is what the review asks to see: the
+# value-taking forms with their values, the obsolete `-N`/`+N` spellings and their
+# accumulation, the METHOD families of `--all-repeated` and `--group`, `-z` combined with
+# the selection flags, `-f/-s/-w/-i/-z` together (the combination the reviewer fuzzes), the
+# METHOD families under a comparison option (what puts two divided duplicate groups in the
+# corpus inputs), zero and huge values, and the usage-error combinations.
+applet: uniq
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  # --- spec card §9: each flag alone, and the four listed combinations ---------------
+  - []
+  - ["-c"]
+  - ["--count"]
+  - ["-d"]
+  - ["--repeated"]
+  - ["-D"]
+  - ["--all-repeated"]
+  - ["--group"]
+  - ["-f"]
+  - ["--skip-fields"]
+  - ["-s"]
+  - ["--skip-chars"]
+  - ["-w"]
+  - ["--check-chars"]
+  - ["-i"]
+  - ["--ignore-case"]
+  - ["-u"]
+  - ["--unique"]
+  - ["-z"]
+  - ["--zero-terminated"]
+  - ["-cd"]
+  - ["-ci"]
+  - ["-u", "-f1"]
+  - ["-D", "--all-repeated=prepend"]
+  # --- the value-taking forms, inline and separate (glibc takes both) ----------------
+  - ["-f1"]
+  - ["-f", "1"]
+  - ["--skip-fields=2"]
+  - ["--skip-fields", "2"]
+  - ["-s1"]
+  - ["-s", "1"]
+  - ["--skip-chars=2"]
+  - ["-w1"]
+  - ["-w", "1"]
+  - ["--check-chars=2"]
+  # zero and huge values: `size_opt` accepts both (uniq.c:233-245, MIN (size, SIZE_MAX))
+  - ["-f0"]
+  - ["-s0"]
+  - ["-w0"]
+  - ["-f", "99999999999999999999999"]
+  - ["-w", "99999999999999999999999"]
+  # --- the obsolete spellings (uniq.c:530-537, 547-566) ------------------------------
+  - ["-2"]
+  - ["-21"]
+  - ["-1", "-0"]
+  - ["-0", "-1"]
+  - ["-f5", "-2"]
+  - ["+1"]
+  - ["+3", "-f1"]
+  # --- the METHOD families (uniq.c:92-97, 123-128, 585-597) -------------------------
+  - ["--all-repeated=none"]
+  - ["--all-repeated=prepend"]
+  - ["--all-repeated=separate"]
+  - ["--all-repeated=s"]
+  - ["--group=separate"]
+  - ["--group=prepend"]
+  - ["--group=append"]
+  - ["--group=both"]
+  - ["--group=b"]
+  - ["-Dseparate"]
+  # --- the comparison options together (the combination the reviewer fuzzes) ---------
+  - ["-f1", "-s1"]
+  - ["-f1", "-w2"]
+  - ["-s1", "-w2"]
+  - ["-i", "-f1"]
+  - ["-i", "-w2"]
+  - ["-f1", "-s1", "-w2", "-i"]
+  - ["-f1", "-s1", "-w2", "-i", "-z"]
+  - ["-f1", "-s1", "-w2", "-i", "-z", "-c"]
+  # --- -z with the selection flags: NUL-delimited records, CRLF and NUL corpora -----
+  - ["-z", "-c"]
+  - ["-z", "-d"]
+  - ["-z", "-D"]
+  - ["-z", "-u"]
+  - ["-z", "--group=both"]
+  # --- the selection flags against each other ---------------------------------------
+  - ["-d", "-u"]
+  - ["-D", "-u"]
+  - ["-d", "-D"]
+  - ["-u", "-c"]
+  - ["-du"]
+  - ["-iz"]
+  # --- divided groups: `a a b a a`, the shape the METHOD families get wrong (review 1) ---
+  # No corpus item has it in its own lines: run against the inputs as they are, none of
+  # today's rows differs between a fixed build and cee69dbc (measured over all nine
+  # inputs). The comparison options make the inputs produce it thousands of times: with a
+  # key of one field or one byte, random-1mib's lines fall into duplicate groups divided by
+  # lines whose key differs. These rows are the ones that fail at cee69dbc and pass here.
+  - ["-w1", "--all-repeated=separate"]
+  - ["-w1", "--all-repeated=prepend"]
+  - ["-f1", "--all-repeated=separate"]
+  - ["-f1", "--all-repeated=prepend"]
+  - ["-s2", "--all-repeated=separate"]
+  - ["-i", "-w2", "--all-repeated=separate"]
+  - ["-f1", "-s1", "--all-repeated=separate"]
+  - ["-f1", "-u", "--all-repeated=prepend"]
+  - ["-w1", "-d", "--all-repeated=separate"]
+  - ["-w1", "-z", "--all-repeated=separate"]
+  - ["-f1", "--group=separate"]
+  - ["-w1", "--group=both"]
+  # --- usage errors: the post-loop conflicts (uniq.c:642-660) -----------------------
+  - ["-c", "-D"]
+  - ["-c", "--all-repeated"]
+  - ["--group", "-c"]
+  - ["--group", "-d"]
+  - ["--group", "-u"]
+  - ["--group", "-D"]
+  # --- a bad value and a bad option on one line (OPTIONS_IN_ORDER, api-0.80) -------
+  - ["-f", "x", "-Q"]
+  - ["-s", "x", "-Q"]
+  - ["-w", "x", "-Q"]
+  - ["--group=x", "-Q"]
+  - ["--all-repeated=x", "-Q"]
+  - ["-Q", "-f", "x"]
+  - ["--group", "-d", "-Q"]
+  # --- operands: two, three, and a name that needs quoting -------------------------
+  - ["-"]
+  - ["-", "-"]
+  - ["input", "output"]
+  - ["input", "output", "extra"]
+  - ["--", "-i"]

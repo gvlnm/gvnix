@@ -1,0 +1,71 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` here was recorded from the pinned
+# GNU coreutils 9.4 in the reference container
+# (`cargo xtask golden link --record-from-gnu <id>`); none is written by hand.
+# `record_files:` lists what the command created, so its bytes are compared too.
+#
+# `link` prints nothing on success (card §4: no rows are produced), so the interesting
+# part of a success case is what it leaves behind. That the two names are one file —
+# same device and inode, link count 2 — is pinned by `src/run.rs`'s unit test
+# (`a_success_makes_one_file_of_two_names`) and by the ported upstream test
+# `test_link_existing_file` in `tests/uutils.rs`, which stat both names; the bytes of
+# the created name are what the goldens here can see.
+applet: link
+suite: text
+cases:
+  # ---- the card's §8 cases ---------------------------------------------------------
+  - id: link-basic  # pitfall 6: same inode for both names (checked in run.rs and uutils.rs), nothing on stdout
+    args: ["a", "b"]
+    files: { a: "x\n" }
+    record_files: [a, b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: |
+          x
+        b: |
+          x
+  # pitfall 7: FILE1 a symlink — the new name is a hard link to the symlink itself.
+  # The source is a DANGLING symlink on purpose: the bytes of a recorded `h` cannot tell
+  # "a link to the link" from "a link to its target" (reading either follows the link to
+  # the same file), so a recorded file would not catch a follower. A dangling source
+  # does: GNU links the symlink itself and succeeds (exit 0, nothing printed), while an
+  # implementation that follows the source would fail with ENOENT on the missing target.
+  # The link-to-the-link identity is pinned by run.rs's unit test
+  # `a_symlink_source_is_linked_as_itself` (inode of `lk` equals `h`, its own nlink).
+  - id: link-symlink
+    args: ["lk", "h"]
+    files: { lk: { symlink: "nonexist" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- more shapes of the one call --------------------------------------------------
+  - id: link-quiet-success  # nothing at all is printed, on either port
+    args: ["s", "t"]
+    files: { s: "hello\n" }
+    record_files: [t]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        t: |
+          hello
+  - id: link-name-with-space  # a name is bytes: the space stays inside it
+    args: ["a b", "l ink"]
+    files: { "a b": "x\n" }
+    record_files: ["l ink"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l ink: |
+          x

@@ -1,0 +1,12 @@
+version: 1
+id: locate.name
+title: Find files by name (fast index)
+category: locate
+help: Names from the file index (made by updatedb), matching a pattern.
+command: locate -i {pattern}
+params:
+  - name: pattern
+    label: Name contains
+    type: pattern
+    default: report
+    required: true

@@ -1,0 +1,157 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: the expectations are written here
+# and reviewed by Claude.
+#
+# du's rows are `coreutils.du@1` (spec card §4): one per printed entry, in the walk's order
+# (post-order, pitfall 1), with the fields its arguments activate (§4.1) or, under
+# projection, exactly the fields downstream reads (§4.3). A fragment that keeps the schema
+# (WHERE / ORDER BY / LIMIT) is rendered by du's own formatter, `<size>\t<path>`; a SELECT
+# list is tab-separated.
+#
+# Numbers: every value case uses `--apparent-size`, so `size` is a byte count of the case's
+# own contents rather than the file system's allocation (`st_blocks` differs between file
+# systems; the card's §6 makes device usage UNIX-only anyway). What du's text formatter
+# prints is `size` scaled by the block size (§4 row 4), so with the default 1024 a row of
+# size 3 prints `1`; the `--select`/`SELECT` cases show the raw field. The one device-usage
+# case checks routing, not arithmetic.
+applet: du
+suite: structured
+cases:
+  - id: du-jsonl
+    args: ["--apparent-size", "-a", "--emit", "jsonl", "d"]
+    files:
+      d/a: "x"
+      d/b: "yy"
+      d/sub/c: "zzz"
+    skip_gnu: true
+    expect:
+      unordered: true   # the walk's order is the file system's (docs/12 §2 rule 1b)
+      rows:
+        - { path: "d/a", size: 1, apparent_size: 1, blocks: 1, depth: 1, kind: "file" }
+        - { path: "d/sub/c", size: 3, apparent_size: 3, blocks: 1, depth: 2, kind: "file" }
+        - { path: "d/sub", size: 3, apparent_size: 3, blocks: 1, depth: 1, kind: "dir" }
+        - { path: "d/b", size: 2, apparent_size: 2, blocks: 1, depth: 1, kind: "file" }
+        - { path: "d", size: 6, apparent_size: 6, blocks: 1, depth: 0, kind: "dir" }
+      absent: [inodes, mtime, btime, is_total]
+      code: 0
+
+  - id: du-jsonl-depth-zero  # `-d 0` still walks the subtree: only the rows change
+    args: ["--apparent-size", "-d", "0", "--emit", "jsonl", "d"]
+    files:
+      d/a: "x"
+      d/sub/c: "zzz"
+    skip_gnu: true
+    expect:
+      rows:
+        - { path: "d", size: 4, apparent_size: 4, blocks: 1, depth: 0, kind: "dir" }
+      absent: [inodes, mtime, is_total]
+      code: 0
+
+  - id: du-describe
+    describe: []
+    expect:
+      present: [path, size, blocks, depth, kind]
+
+  - id: du-describe-flags  # §4.1: the flags add their own fields and nothing else
+    describe: ["-a", "-c", "-b", "--inodes", "--time"]
+    expect:
+      present:
+        [path, size, apparent_size, blocks, inodes, depth, kind, mtime, is_total]
+
+  - id: du-describe-time-only  # `--time` alone, and `-t`/`-d`, change no mask
+    describe: ["--time", "-t", "1K", "-d", "2", "-x", "-l"]
+    expect:
+      present: [path, size, blocks, depth, kind, mtime]
+
+  - id: du-sql-1  # WHERE keeps the schema: du's own text, rows in the walk's order
+    args: ["--apparent-size", "-a", "d", "--sql", "WHERE size > 1"]
+    files:
+      d/a: "x"
+      d/b: "yy"
+      d/sub/c: "zzz"
+    skip_gnu: true
+    # the walk's order is the file system's (`readdir`), exactly as GNU's is: both sides were
+    # run over this tree in the reference container before writing the expectation
+    expect: { stdout_unordered: true, stdout: "1\td/sub/c\n1\td/sub\n1\td/b\n1\td\n", code: 0 }
+
+  - id: du-sql-2  # a SELECT list over the rows, ordered by the aggregate a directory holds
+    args: ["--apparent-size", "d", "--sql", "SELECT path, size WHERE kind = 'dir' ORDER BY size DESC"]
+    files:
+      d/a: "x"
+      d/sub/c: "zzz"
+    skip_gnu: true
+    expect: { stdout: "d\t4\nd/sub\t3\n", code: 0 }
+
+  - id: du-sql-threshold-and-depth  # `-d`/`-t` stay in the applet (§4.2); the query adds to them
+    args: ["--apparent-size", "-d", "1", "-t", "2", "d", "--sql", "WHERE depth = 1"]
+    files:
+      d/a: "x"
+      d/b: "yy"
+      d/sub/c: "zzz"
+    skip_gnu: true
+    expect: { stdout: "1\td/sub\n", code: 0 }
+
+  - id: du-select  # projection: the fields named, and nothing else computed
+    args: ["--apparent-size", "-a", "d", "--select", "path, size", "--emit", "jsonl"]
+    files:
+      d/a: "x"
+      d/sub/c: "zzz"
+    skip_gnu: true
+    expect:
+      rows:
+        - { path: "d/a", size: 1 }
+        - { path: "d/sub/c", size: 3 }
+        - { path: "d/sub", size: 3 }
+        - { path: "d", size: 4 }
+      absent: [blocks, depth, kind, apparent_size, btime, inodes, mtime, is_total]
+      code: 0
+
+  - id: du-select-text  # `--select` without `--emit`: tab-separated fields
+    args: ["--apparent-size", "-a", "d", "--select", "path AS p, kind"]
+    files:
+      d/a: "x"
+    skip_gnu: true
+    expect: { stdout: "d/a\tfile\nd\tdir\n", code: 0 }
+
+  - id: du-route  # §4.3: a consumer's condition, not the applet's
+    args:
+      ["--apparent-size", "-a", "d", "--out_Big=size > 1", "--port", "Big=file:big.txt"]
+    files:
+      d/a: "x"
+      d/b: "yy"
+    skip_gnu: true
+    expect:
+      stdout: "1\td/a\n"
+      files: { big.txt: "1\td/b\n1\td\n" }
+      code: 0
+
+  - id: du-route-showcase  # the card's §1: `size` and `btime` in one condition. The rows
+    # are created by the case, so `btime` is after `now() - 7d` for all of them
+    # (`now()` is the test clock, 06 §2) — the point is that the field is computed for the
+    # route and for nothing else.
+    args:
+      ["-a", "r", "--out_Max=size > 8K AND btime >= now() - 7d", "--port", "Max=file:max.txt"]
+    files:
+      r/big: { content: { corpus: random-1mib } }
+      r/small: "x"
+    skip_gnu: true
+    expect:
+      stdout: "4\tr/small\n"
+      files:
+        max.txt: |
+          1028	r/big
+          1036	r
+      code: 0
+
+  - id: du-unknown-field
+    args: ["d", "--sql", "WHERE nope = 1"]
+    files:
+      d/a: "x"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  - id: du-field-not-activated  # `mtime` is in no argument's set without --time (§4.1)
+    args: ["d", "--sql", "WHERE mtime > 0"]
+    files:
+      d/a: "x"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

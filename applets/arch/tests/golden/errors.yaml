@@ -1,0 +1,114 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from the pinned GNU
+# (`cargo xtask golden arch --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) with hand-written expectations for Claude to review.
+#
+# GNU 9.4 `arch` reports every argument error through glibc's model (verified with
+# `cargo xtask gnu-run arch -- …`), so a usage error exits **1** and the core keeps its
+# `USAGE_EXIT` default of 1. `arch` opens no file, so there are no missing-file / permission
+# cases: its only operand complaint is `extra operand`, and the machine name itself cannot
+# fail on Linux (`cannot get system name` needs a failing `uname(2)`).
+applet: arch
+suite: errors
+cases:
+  - id: arch-extra-operand  # pitfall 2: GNU's only operand complaint (spec card §8)
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-usage  # `-x` is not an option of GNU arch
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-no-short-help  # GNU has no `-h`: glibc reports an invalid option
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-no-short-version  # GNU has no `-V`
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-unknown-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-flag-with-value  # a boolean flag never takes a value
+    args: ["--help=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-options-end-at-dash-dash  # `--` ends option parsing, so `x` is an
+    args: ["--", "x"]  # operand, and GNU reports it as one
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-first-operand-only  # GNU names the first extra operand and stops
+    args: ["one", "two"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘one’
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-operand-dash  # a lone `-` is an operand for GNU
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'arch --help' for more information.
+      code: 1
+  - id: arch-err-operand-quoted  # GNU quotes the operand in the locale style
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘a b’
+        Try 'arch --help' for more information.
+      code: 1
+
+  # G8.5: with the policy DenyAll the applet does nothing (the core refuses the action)
+  - id: arch-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, one case per row of the spec card's Actions table (§5): `always` → `arch.read`,
+  # Read, no resources — no argument changes that, so the invocations are what the cases vary.
+  - id: arch-actions-1  # actions table row 1 (spec card §5): the default call
+    actions: []  # actions table row 1: always `arch.read`, class Read, no resources —
+    skip_gnu: true  # `arch` opens no file and touches no device
+    expect:
+      actions:
+        - { name: "arch.read", class: "Read", resources: [] }
+  - id: arch-actions-display  # `--help`/`--version` still announce the same action
+    actions: ["--version"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "arch.read", class: "Read", resources: [] }

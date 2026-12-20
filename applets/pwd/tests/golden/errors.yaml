@@ -1,0 +1,57 @@
+# Golden cases, suite `errors` (06 §4). `pwd-bad-option` recorded from GNU with
+# `cargo xtask golden pwd --record-from-gnu` (job 154, 2026-12-02); the `skip_gnu`
+# cases are the gvnix-only ones (actions, auth policy), reviewed by hand.
+applet: pwd
+suite: errors
+cases:
+  - id: pwd-bad-option  # `--bogus` (spec card §8)
+    args: ["--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'pwd --help' for more information.
+      code: 1
+  - id: pwd-bad-short-option  # GNU has no `-q` for pwd; the getopt letter error
+    args: ["-q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'q'
+        Try 'pwd --help' for more information.
+      code: 1
+  - id: pwd-bad-option-after-L  # a usage error before any output, exit 1 all the same
+    args: ["-L", "-q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'q'
+        Try 'pwd --help' for more information.
+      code: 1
+  - id: pwd-actions-read  # card §5 row 1: always one `pwd.read` on the current directory
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - name: pwd.read
+          class: Read
+          resources: [{ path: "." }]
+  - id: pwd-actions-logical  # no flag changes the actions
+    actions: ["-L", "x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: pwd.read
+          class: Read
+          resources: [{ path: "." }]
+  - id: pwd-auth-denied  # `pwd.read` denied: the stage never names the directory
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

@@ -1,0 +1,122 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden printf --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: printf
+suite: edge
+cases:
+  # review follow-up 1, point 1: a hex operand inside the long-double subnormal range
+  # aborted the process (a negative shift became a `usize` and asked for 2^61 limbs).
+  # These rows are here so that can never come back as a crash.
+  - id: printf-edge-subnormal-hex
+    args: ['%La;%La;%La\n', '0x1p-16383', '0x1p-16384', '0x1p-16400']
+    expect:
+      stdout: |
+        0x4p-16385;0x2p-16385;0x0.0002p-16385
+      stderr: ''
+      code: 0
+  - id: printf-edge-subnormal-floor
+    args: ['%La;%La\n', '0x1p-16445', '0x0038fc5f69ad42ab5bp-16445']
+    expect:
+      stdout: |
+        0x0.000000000000001p-16385;0x3.8fc5f69ad42ab5bp-16385
+      stderr: ''
+      code: 0
+  - id: printf-edge-subnormal-under
+    args: ['%La;%La;%La\n', '0x1p-16446', '0x0.8p-16445', '0x0.0000000000000001p-16385']
+    expect:
+      stdout: |
+        0x0p+0;0x0p+0;0x0p+0
+      stderr: |
+        <prog>: ‘0x1p-16446’: Numerical result out of range
+        <prog>: ‘0x0.8p-16445’: Numerical result out of range
+        <prog>: ‘0x0.0000000000000001p-16385’: Numerical result out of range
+      code: 1
+  - id: printf-edge-subnormal-upper
+    args: ['%La;%La\n', '0x1p-16382', '0x7fffffffffffffff.8p-16445']
+    expect:
+      stdout: |
+        0x8p-16385;0x8p-16385
+      stderr: |
+        <prog>: ‘0x7fffffffffffffff.8p-16445’: Numerical result out of range
+      code: 1
+  # A subnormal long double keeps the 64-bit field it parsed: x87 numbers all carry the
+  # explicit integer bit, so glibc prints the raw field at the fixed exponent -16385
+  # instead of renormalizing. (Qwen's first pass printed `0xc.777e8p-16429` here; the
+  # reference prints `0x0.0000000000000c777ep-16385`.) `printf.c:277` only calls
+  # set_errno(ERANGE) when the value was rounded, so the exact ones say nothing.
+  - id: printf-edge-la-subnormal-fields
+    args: ['%La;%La;%La;%La;%La;%La\n', '0x1p-16445', '0x1.4p-16445', '0x1.8p-16445',
+           '0x1p-16446', '0x0.8p-16445', '0x0.0000000000000001p-16385']
+    expect:
+      stdout: |
+        0x0.000000000000001p-16385;0x0.000000000000001p-16385;0x0.000000000000002p-16385;0x0p+0;0x0p+0;0x0p+0
+      stderr: |
+        <prog>: ‘0x1.4p-16445’: Numerical result out of range
+        <prog>: ‘0x1.8p-16445’: Numerical result out of range
+        <prog>: ‘0x1p-16446’: Numerical result out of range
+        <prog>: ‘0x0.8p-16445’: Numerical result out of range
+        <prog>: ‘0x0.0000000000000001p-16385’: Numerical result out of range
+      code: 1
+  # An inexact subnormal: the value comes out denormalized and ERANGE is reported.
+  - id: printf-edge-la-denormal
+    args: ['%La %.40Le %Lg %Lf\n', '4e-4950']
+    expect:
+      stdout: |
+        0x0.00000000000000bp-16385 0.0000000000000000000000000000000000000000e+00 0 0.000000
+      stderr: |
+        <prog>: ‘4e-4950’: Numerical result out of range
+      code: 1
+  - id: printf-edge-la-exponent-low
+    args: ['%La;%La;%La\n', '0x1.1p-16444', '0x1.1p-16390', '0x1.1p-16383']
+    expect:
+      stdout: |
+        0x0.000000000000002p-16385;0x0.088p-16385;0x4.4p-16385
+      stderr: |
+        <prog>: ‘0x1.1p-16444’: Numerical result out of range
+      code: 1
+  - id: printf-edge-la-exponent-high
+    args: ['%La;%La;%La\n', '0x1.1p-16382', '0x1.0000000000000002p-16383', '0x1.8p-16445']
+    expect:
+      stdout: |
+        0x8.8p-16385;0x4p-16385;0x0.000000000000002p-16385
+      stderr: |
+        <prog>: ‘0x1.0000000000000002p-16383’: Numerical result out of range
+        <prog>: ‘0x1.8p-16445’: Numerical result out of range
+      code: 1
+  - id: printf-edge-la-underflow-zero
+    args: ['%La;%La;%La\n', '0x1p-16500', '0.0p-16446', '1e-4940']
+    expect:
+      stdout: |
+        0x0p+0;0x0p+0;0x0.000000663278e62p-16385
+      stderr: |
+        <prog>: ‘0x1p-16500’: Numerical result out of range
+        <prog>: ‘0.0p-16446’: value not completely converted
+        <prog>: ‘1e-4940’: Numerical result out of range
+      code: 1
+  # the review's point 1 rows: a hex operand in the long-double subnormal range used to abort
+  # the process ("memory allocation of 2305843009213693948 bytes failed"), because the shift
+  # from its own exponent to the subnormal grid was negative and was asked for as a usize
+  - id: printf-edge-la-review-subnormal-rows
+    args: ['%La;%La;%La;%La;%La;%La;%La\n', '0x0.0000000000001p-16382',
+           '0x0.000000000001p-16382', '0x0.0000000001p-16382', '0x0.000000001p-16382',
+           '0x0.0000001p-16382', '0x0.000001p-16382', '0x1p-16382']
+    expect:
+      stdout: |
+        0x0.0000000000008p-16385;0x0.000000000008p-16385;0x0.0000000008p-16385;0x0.000000008p-16385;0x0.0000008p-16385;0x0.000008p-16385;0x8p-16385
+      stderr: ''
+      code: 0
+  # and its point 2 rows, the ones near the ends of the grid
+  - id: printf-edge-la-review-grid-rows
+    args: ['%La;%La;%La;%La;%La\n', '0x0.0000000000000001p-16385',
+           '0x0.0000000000000001p-16384', '0x0.0000000000000001p-16383',
+           '0x0.0000000000000001p-16382', '0x1p-16450']
+    expect:
+      stdout: |
+        0x0p+0;0x0p+0;0x0p+0;0x0p+0;0x0p+0
+      stderr: |
+        <prog>: ‘0x0.0000000000000001p-16385’: Numerical result out of range
+        <prog>: ‘0x0.0000000000000001p-16384’: Numerical result out of range
+        <prog>: ‘0x0.0000000000000001p-16383’: Numerical result out of range
+        <prog>: ‘0x0.0000000000000001p-16382’: Numerical result out of range
+        <prog>: ‘0x1p-16450’: Numerical result out of range
+      code: 1

@@ -1,0 +1,72 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true` and every
+# expectation is hand-written from the spec card §4/§4.1 — then checked against what the
+# binary really prints (the `rows:`/`present:`/`absent:` forms are the harness's, as in
+# applets/sleep/tests/golden/structured.yaml, the applet closest to `unlink`: an Effect
+# with the shared text schema and no rows at all).
+#
+# What is specific to `unlink`: it produces **no rows ever** (card §4.1: "No rows are
+# produced"), so its output kind is `Bytes`, the schema is `gvnix.text@1` with an empty
+# present mask, and every query over it is over an empty stream. There is no `expect:
+# null` here.
+applet: unlink
+suite: structured
+cases:
+  - id: unlink-jsonl  # the removal happens; no row is emitted, so the output is empty
+    args: ["f", "--emit", "jsonl"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+
+  - id: unlink-describe  # spec card §4.1: `line` present, always — and nothing else
+    describe: ["f"]
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: unlink-describe-display  # `--help`/`--version` change the mask not at all
+    describe: ["--version"]
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: unlink-sql-1  # filtering an empty stream is empty; the removal still happens
+    args: ["f", "--sql", "WHERE line = 'x'"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+
+  - id: unlink-sql-2  # `--sql SELECT` over a stage with no present field: no rows
+    args: ["f", "--sql", "SELECT line"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+
+  - id: unlink-select  # projection of a field the applet never computes: the stream stays
+    args: ["f", "--select", "line", "--emit", "jsonl"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+
+  - id: unlink-route  # routing has nothing to route; the removal is the applet's only
+    args: ["f", "--out_One=line = 'x'", "--port", "One=file:one.txt"]  # effect
+    files:
+      f: "x"
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+
+  - id: unlink-unknown-field  # a field that is not in the schema at all: plan-time error
+    args: ["f", "--sql", "WHERE nope = 1"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

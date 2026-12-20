@@ -1,0 +1,99 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed in G12.
+#
+# `od`'s rows (spec card §4): the text schema `gvnix.text@1` until rows are requested —
+# `line` is one line as od prints it, `lineno` its 1-based number (§4.1 "always: line",
+# and `lineno` is the text schema's own field, absent from the mask) — and `gvnix.od@1`,
+# the text schema's two fields plus `offset` (the line's first byte offset) and `bytes`
+# (the raw input the line dumps), once a query asks for rows. The two rules the cases
+# below pin:
+#
+#   * the mask follows §4.1 — `line` alone with no request, `line, offset, bytes` plus
+#     whatever the query names once rows are requested;
+#   * the text a row renders is GNU's line (`src/text.rs`), so a `--sql WHERE` that keeps
+#     the schema prints the surviving lines exactly as GNU would have printed them, and a
+#     `--select`/`SELECT` projection switches to the core's own rendering.
+applet: od
+suite: structured
+cases:
+  # ---- --emit ----
+  - id: od-jsonl  # no rows requested: `line` only; `lineno` is not in the mask (§4.1)
+    args: ["-A", "o", "-t", "x1", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "0000000 61 62" }
+        - { line: "0000002" }
+      absent: [lineno]
+      code: 0
+  # ---- describe (spec card §4) ----
+  - id: od-describe
+    describe: ["-t", "x1z"]
+    expect:
+      present: [line]
+  # ---- --sql on this applet's fields (§4 schema) ----
+  - id: od-sql-1  # WHERE on `lineno`: the surviving rows are rendered by our formatter,
+    args: ["-A", "o", "-t", "x1", "a.txt", "--sql", "WHERE lineno > 1"]  # byte for byte as GNU
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect: { stdout: "0000002\n", code: 0 }
+  - id: od-sql-2  # WHERE on `offset`: the line's first byte offset
+    args: ["-A", "o", "-t", "x1", "a.txt", "--sql", "WHERE offset >= 2"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect: { stdout: "0000002\n", code: 0 }
+  - id: od-sql-3  # the card's example: `SELECT offset WHERE bytes LIKE …`. `offset` is
+    args: ["-A", "o", "-t", "x1", "a.txt", "--sql", "SELECT \"offset\" WHERE bytes LIKE 'a%'", "--emit", "jsonl"]  # quoted here: gvnix-sql's clause scan reads an unquoted `offset` in a SELECT list as the OFFSET clause (NOTES.md); `bytes` needs no quoting. The `*` and the final offset line dump no bytes (Null), so only the data row matches
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { offset: 0 }
+      code: 0
+  # ---- --select / SELECT ----
+  - id: od-select  # §4.3 declares no pushdown: od computed every row's fields, and the
+    args: ["-A", "o", "-t", "x1", "a.txt", "--select", "line,lineno", "--emit", "jsonl"]  # projection keeps only `line` and `lineno`
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "0000000 61 62", lineno: 1 }
+        - { line: "0000002", lineno: 2 }
+      absent: [offset, bytes]
+      code: 0
+  - id: od-select-offset  # `offset` in a select list must be quoted (gvnix-sql reads an
+    args: ["-A", "o", "-t", "x1", "a.txt", "--select", "line,\"offset\"", "--emit", "jsonl"]  # unquoted `offset` there as the OFFSET clause; see od-sql-3)
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "0000000 61 62", offset: 0 }
+        - { line: "0000002", offset: 2 }
+      absent: [lineno, bytes]
+      code: 0
+  - id: od-select-rename  # `AS x` renames (05 G6.4)
+    args: ["-A", "o", "-t", "x1", "a.txt", "--select", "line AS text", "--emit", "jsonl"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { text: "0000000 61 62" }
+        - { text: "0000002" }
+      code: 0
+  # ---- routing (02 §6, api-0.32) ----
+  - id: od-route  # G6.5: the late rows leave stdout for the port
+    args: ["-A", "o", "-t", "x1", "a.txt", "--out_Late=offset >= 2", "--port", "Late=late.txt"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      stdout: "0000000 61 62\n"
+      files:
+        late.txt: "0000002\n"
+      code: 0
+  # ---- plan-time errors ----
+  - id: od-unknown-field  # G6.7: a field that is not in the schema at all
+    args: ["-A", "o", "-t", "x1", "a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

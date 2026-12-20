@@ -1,0 +1,7 @@
+pgpgin 10000
+pgpgout 20000
+pswpin 300
+pswpout 400
+nr_dirty 12
+nr_writeback 0
+nr_free_pages 25000

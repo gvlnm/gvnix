@@ -1,0 +1,66 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. `skip_gnu`
+# cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the runner writes
+# them).
+#
+# Three notes, in the shape the `uname` and `sleep` reviews accepted for the other stages
+# that read no port:
+# - `mkdir` reads no input and writes only what `-v` reports, so as a middle stage it
+   # *drops* its input and the stage behind it sees just those lines. A shell does exactly
+   # the same with `cat F | mkdir -v m | cat`, so those cases are compared live with GNU.
+# - The early-close case is where `Flow::Stop` matters: the runner's downstream leaves
+#   after one line, and the `mkdir` stage must stop writing (GNU dies of SIGPIPE at the
+#   same point). What each side leaves *on disk* is not compared — it is the applet's own
+#   side effect, not its output.
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case keeps the shape (a 1 GiB upstream edge that is never read must not
+#   turn into a buffer in the runner) and checks the observable contract: right bytes, no
+#   hang, flat RSS.
+applet: mkdir
+suite: pipeline
+cases:
+  - id: mkdir-middle-stage  # the input is dropped; the -v line reaches the next stage
+    pipeline: 'cat a.txt | mkdir -v m1 | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: mkdir-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'mkdir -v m1 | cat a.txt'
+    files: { a.txt: "A\nB\n" }
+  - id: mkdir-three-stages  # -p lines for every component, through two `cat`s
+    pipeline: 'mkdir -pv a/b/c | cat | cat'
+  - id: mkdir-flags-after-a-pipe  # one flag on this stage, one on the next
+    pipeline: 'cat a.txt | mkdir -pv d/e | cat -n | cat'
+    files: { a.txt: "ignored\n" }
+  - id: mkdir-early-close  # the downstream stops after the first line
+    pipeline: 'mkdir -pv z1/z2/z3/z4/z5/z6/z7/z8/z9/z10/z11/z12/z13/z14/z15/z16/z17/z18/z19/z20/z21/z22/z23/z24/z25/z26/z27/z28/z29/z30 | head -n 1'
+  - id: mkdir-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | mkdir -v m1 | cat > out.txt'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "mkdir: created directory 'm1'\n"
+  - id: mkdir-pipefail  # a failing mkdir in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | mkdir f/x | cat'
+    files: { a.txt: "A\n", f: "" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot create directory ‘f/x’: Not a directory\n"
+      code: 1
+  - id: mkdir-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | mkdir f2/x | cat'
+    files: { a.txt: "A\n", f2: "" }
+  - id: mkdir-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'mkdir -v m1 | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: mkdir-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'mkdir -v m1 | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: mkdir }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

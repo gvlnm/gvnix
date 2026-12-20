@@ -1,0 +1,26 @@
+[package]
+name = "applet-pkill"
+version = "0.1.0"
+description = "gvnix applet `pkill` (spec card: docs/applets/pkill.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+# the matcher, shared as upstream shares `pgrep/src/process_matcher.rs` between pgrep,
+# pkill and pidwait (docs/applets/pkill.md §1, §11): pkill depends on pgrep's crate by
+# path and builds the same `matcher::Query`; it does not copy the matcher.
+applet-pgrep = { path = "../pgrep" }
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

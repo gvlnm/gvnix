@@ -1,0 +1,136 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "applets/*", "xtask"]
+exclude = ["vendor", "third_party", "applets/*/fuzz", "target"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+version = "0.1.0"
+
+[workspace.metadata.gvnix]
+# The milestone whose work is in progress on main. `xtask catalog-check` expects every
+# CATALOG.md applet of an earlier milestone to be registered, and `xtask gate` reports
+# gates whose core support lands later as `SKIP (core not ready)`.
+milestone = "M5"
+
+[workspace.dependencies]
+# internal
+gvnix-core = { path = "crates/gvnix-core" }
+gvnix-applet-api = { path = "crates/gvnix-applet-api" }
+gvnix-cli = { path = "crates/gvnix-cli" }
+gvnix-test = { path = "crates/gvnix-test" }
+gvnix-ports = { path = "crates/gvnix-ports" }
+gvnix-sys = { path = "crates/gvnix-sys" }
+gvnix-auth = { path = "crates/gvnix-auth" }
+gvnix-runner = { path = "crates/gvnix-runner" }
+gvnix-shell = { path = "crates/gvnix-shell" }
+gvnix-mqtt = { path = "crates/gvnix-mqtt" }
+gvnix-nats = { path = "crates/gvnix-nats" }
+gvnix-s3 = { path = "crates/gvnix-s3" }
+gvnix-http = { path = "crates/gvnix-http" }
+gvnix-serve = { path = "crates/gvnix-serve" }
+gvnix-secrets = { path = "crates/gvnix-secrets" }
+gvnix-macros = { path = "crates/gvnix-macros" }
+gvnix-sql = { path = "crates/gvnix-sql" }
+gvnix-plan = { path = "crates/gvnix-plan" }
+gvnix-store = { path = "crates/gvnix-store" }
+gvnix-formats = { path = "crates/gvnix-formats" }
+# re-exported to applets by gvnix-applet-api (04 §1)
+clap = { version = "4.5", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+bstr = "1"
+memchr = "2"
+regex = "1"
+# POSIX leftmost-longest matching (gnu::posix_regex): already in the tree under `regex`
+regex-automata = "0.4"
+# locale collation (02 §11.1); compiled data, no runtime files
+icu_collator = "2.4.0"
+icu_locale_core = "2"
+icu_properties = "2"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+# platform/mod.rs template (04 §6)
+cfg-if = "1"
+# core
+inventory = "0.3"
+bytes = { version = "1", features = ["serde"] }
+crossbeam-channel = "0.5"
+signal-hook = { version = "0.3", default-features = false }
+signal-hook-registry = "1.4"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+# SQL fragments (02 §5); no recursive-protection: it pulls in a C build (psm), and the parser
+# keeps its own recursion limit.
+sqlparser = { version = "0.64", default-features = false, features = ["std"] }
+# tooling and tests
+anyhow = "1"
+serde_norway = "0.9"
+secrecy = "0.10"
+toml = "0.9"
+syn = { version = "2", features = ["full", "visit", "extra-traits"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+sha2 = "0.10"
+# s3 ports (gvnix-s3, 2026-12-06): the TLS stack liburlx (vendor/urlx) uses too
+hmac = "0.12"
+httparse = "1.10"
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
+rustls-native-certs = "0.8"
+# the checksum family (api-0.110, gvnix_applet_api::checksum): RustCrypto at the digest 0.10 line
+md-5 = "0.10"
+sha1 = "0.10"
+blake2 = "0.10"
+sm3 = "0.4"
+tempfile = "3"
+# gvnix-sql property tests compare the evaluator with SQLite (C3.3); dev-only.
+rusqlite = { version = "0.42", features = ["bundled"] }
+zstd = { version = "0.13", default-features = false }
+jiff-tzdb = "=0.1.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+walkdir = "2"
+wait-timeout = "0.2"
+ctor = "1"
+libc = "0.2"
+nix = { version = "0.31", features = ["fs", "term", "signal", "process", "user"] }
+# M5.5 processes (docs/03 §8.5): /proc on Linux and Android, pidfd signals
+procfs = { version = "0.18", default-features = false }
+rustix = { version = "1.1", features = ["process", "event"] }
+netlink-sys = { version = "0.9", default-features = false }
+netlink-packet-core = "0.9"
+netlink-packet-route = "0.34"
+rlimit = "0.11"
+xattr = "1"
+pretty_assertions = "1"
+rand = { version = "0.10", features = ["std_rng"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+# `wasi_runner` appears in tests ported verbatim from uutils.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(wasi_runner)'] }
+missing_debug_implementations = "allow"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+
+# Release profiles (02 §15). Never `panic = "abort"`: each applet thread uses catch_unwind.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+# `cargo build --profile core`: the size-optimised default distribution.
+[profile.core]
+inherits = "release"
+opt-level = "z"
+
+# `cargo build --profile full --features full`: core + arrow/parquet/wasm (M6).
+[profile.full]
+inherits = "release"
+opt-level = 3
+
+[profile.dev.package."*"]
+debug = false

@@ -1,0 +1,632 @@
+# Golden cases, suite `text` (06 §4), the ids the spec card §8 requires. Every expectation
+# was recorded from the pinned GNU 9.4 (`cargo xtask golden split --record-from-gnu all`);
+# none of it is written by hand. `split` writes files, so the cases that produce pieces
+# name them in `record_files` and the runner compares those contents on both sides.
+#
+# The input of most cases is the 12-line `in.txt` (84 bytes, every line 7 bytes), which
+# makes the byte and line boundaries of the strategies fall where the spec card §7 says
+# they do; `uneven.txt` has lines of different lengths, so that `-n l/3` can be told
+# apart from `-n 3`.
+applet: split
+suite: text
+cases:
+  - id: split-basic-stdin  # reads stdin: no operand, the default `-l 1000`, one file
+    args: []
+    stdin: "one\ntwo\nthree\n"
+    record_files: [xaa]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          one
+          two
+          three
+
+  - id: split-multi-operand  # a third operand: the reference's `extra operand` error.
+    # Two operands are legal (`split INPUT PREFIX`), which is why this case names three:
+    # with two, `other.txt` would be the output prefix (`split.c:1536-1542`).
+    args: [in.txt, other.txt, third.txt]
+    files:
+      in.txt: "one\ntwo\n"
+      other.txt: "three\n"
+      third.txt: "four\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘third.txt’
+        Try 'split --help' for more information.
+      code: 1
+
+  - id: split-l2  # `-l 2`: two lines per file
+    args: ["-l", "2", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa, xab, xac, xad, xae, xaf]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+          line02
+        xab: |
+          line03
+          line04
+        xac: |
+          line05
+          line06
+        xad: |
+          line07
+          line08
+        xae: |
+          line09
+          line10
+        xaf: |
+          line11
+          line12
+
+  - id: split-b10  # `-b 10`: ten bytes per file, the last one short
+    args: ["-b", "10", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa, xab, xac, xad, xae, xaf, xag, xah, xai]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |-
+          line01
+          lin
+        xab: |-
+          e02
+          line03
+        xac: |2-
+      
+          line04
+          li
+        xad: |-
+          ne05
+          line0
+        xae: |-
+          6
+          line07
+          l
+        xaf: |-
+          ine08
+          line
+        xag: |
+          09
+          line10
+        xah: |-
+          line11
+          lin
+        xai: |
+          e12
+
+  - id: split-C  # `-C 10`: at most ten bytes of whole lines, so one line per file
+    args: ["-C", "10", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa, xab, xac, xad, xae, xaf, xag, xah, xai, xaj, xak, xal]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+        xab: |
+          line02
+        xac: |
+          line03
+        xad: |
+          line04
+        xae: |
+          line05
+        xaf: |
+          line06
+        xag: |
+          line07
+        xah: |
+          line08
+        xai: |
+          line09
+        xaj: |
+          line10
+        xak: |
+          line11
+        xal: |
+          line12
+
+  - id: split-n3  # `-n 3`: three files of equal size
+    args: ["-n", "3", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa, xab, xac]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+          line02
+          line03
+          line04
+        xab: |
+          line05
+          line06
+          line07
+          line08
+        xac: |
+          line09
+          line10
+          line11
+          line12
+
+  - id: split-n-l  # `-n l/3`: three files, cut at line ends, none longer than needed
+    args: ["-n", "l/3", "uneven.txt"]
+    files:
+      uneven.txt: "aaaa\nbbbbbbbbbb\nc\ndddddddddddddddd\neeee\nffffff\n gg \nhhhhhhhh\niiiii\njjjjjjjjjjjjjjjjj\n"
+    record_files: [xaa, xab, xac]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          aaaa
+          bbbbbbbbbb
+          c
+          dddddddddddddddd
+        xab: "eeee\nffffff\n gg \nhhhhhhhh\n"
+        xac: |
+          iiiii
+          jjjjjjjjjjjjjjjjj
+
+  - id: split-d  # `-d -a 3`: numeric suffixes of a fixed width
+    args: ["-d", "-a", "3", "-l", "5", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [x000, x001, x002]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        x000: |
+          line01
+          line02
+          line03
+          line04
+          line05
+        x001: |
+          line06
+          line07
+          line08
+          line09
+          line10
+        x002: |
+          line11
+          line12
+
+  - id: split-additional  # `--additional-suffix=.txt` joins after the generated suffix
+    args: ["--additional-suffix=.txt", "-l", "5", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa.txt, xab.txt, xac.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa.txt: |
+          line01
+          line02
+          line03
+          line04
+          line05
+        xab.txt: |
+          line06
+          line07
+          line08
+          line09
+          line10
+        xac.txt: |
+          line11
+          line12
+
+  - id: split-e  # `-e -n 10` on a small file: the empty pieces make no file
+    args: ["-e", "-n", "10", "tiny.txt"]
+    files:
+      tiny.txt: "abcde"
+    record_files: [xaa, xab, xac, xad, xae]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: a
+        xab: b
+        xac: c
+        xad: d
+        xae: e
+
+  - id: split-verbose  # `--verbose`: `creating file 'xaa'` before each open
+    args: ["--verbose", "-l", "5", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa, xab, xac]
+    expect:
+      stdout: |
+        creating file 'xaa'
+        creating file 'xab'
+        creating file 'xac'
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+          line02
+          line03
+          line04
+          line05
+        xab: |
+          line06
+          line07
+          line08
+          line09
+          line10
+        xac: |
+          line11
+          line12
+
+  - id: split-exhausted  # suffix exhaustion: ten names of `-a 1 -d`, then the error
+    args: ["-a", "1", "-d", "-l", "1", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: output file suffixes exhausted
+      code: 1
+      files:
+        x0: |
+          line01
+        x1: |
+          line02
+        x2: |
+          line03
+        x3: |
+          line04
+        x4: |
+          line05
+        x5: |
+          line06
+        x6: |
+          line07
+        x7: |
+          line08
+        x8: |
+          line09
+        x9: |
+          line10
+
+  - id: split-huge-a-no-input  # a `-a` no allocation can hold, and no file to name: the
+    # reference allocates the suffix in `make_name` (`split.c:211-296`), so this run never
+    # reaches the allocation and exits 0 with no output (measured on GNU 9.4:
+    # `split -a 66542562175252 </dev/null` -> rc=0). The id pins the reviewer's
+    # `finding-huge-suffix`, which this applet answered with 22 GB of diagnostics.
+    args: ["-a", "66542562175252"]
+    stdin: ''
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: split-huge-a-input  # the same `-a` with an input: the first name cannot be
+    # allocated, which is gnulib's `xalloc_die` — `split: memory exhausted`, exit 1, at
+    # once (measured: `echo hi | split -a 66542562175252`).
+    args: ["-a", "66542562175252"]
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: memory exhausted
+      code: 1
+
+  # The fixed `-C` rule: a file holds at most N bytes cut at line ends, and the last line
+  # of the input counts as though it had a terminator, so `ccc` (3 bytes) does not fit
+  # what is left after `bb\n`. Recorded from GNU; the same rule is spelled out in the
+  # pinned uutils at split.rs:1339-1347.
+  - id: split-C-line-tail
+    args: ["-C", "3"]
+    stdin: "a\nbb\nccc"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # `-n l/K/N` writes only chunk K. With a chunk count this large the first chunk is the
+  # first line of the input; the run must not read the rest to find that out.
+  - id: split-n-l-kth-huge-chunk-count
+    args: ["-n", "l/1/9999999999"]
+    stdin: "a\nbb\nccc\n"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+
+  # ---- the obsolete digit options, and where the operands sit (REVIEW round 1, finding 4).
+  # glibc permutes argv, so `this_optind` (`split.c:1376`) is the argument getopt had to
+  # *search from*, not the one holding the digits: an operand between two numbers restarts
+  # the count, an option before them does not (`split.c:1500-1502`). Every answer here is
+  # what the reference wrote for the same 12-line `in.txt`.
+  - id: split-digits-after-operand  # `split in.txt -12`: `-l 2`, not `-l 12`
+    args: [in.txt, "-12"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa, xab, xac, xad, xae, xaf]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+          line02
+        xab: |
+          line03
+          line04
+        xac: |
+          line05
+          line06
+        xad: |
+          line07
+          line08
+        xae: |
+          line09
+          line10
+        xaf: |
+          line11
+          line12
+
+  - id: split-digits-after-operand-cluster  # `in.txt -123`: the digits after the first are
+    # still one number, so this is `-l 23` and the input fits in one file.
+    args: [in.txt, "-123"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+          line02
+          line03
+          line04
+          line05
+          line06
+          line07
+          line08
+          line09
+          line10
+          line11
+          line12
+
+  - id: split-digits-two-groups  # `in.txt -1 -2`: two groups, read at two indices: the
+    # second is the number, and the first is discarded.
+    args: [in.txt, "-1", "-2"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa, xab, xac, xad, xae, xaf]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+          line02
+        xab: |
+          line03
+          line04
+        xac: |
+          line05
+          line06
+        xad: |
+          line07
+          line08
+        xae: |
+          line09
+          line10
+        xaf: |
+          line11
+          line12
+
+  - id: split-digits-before-operand  # `-12 in.txt`: nothing precedes the digits, so they
+    # are one argument's number — `-l 12`, which is this whole input in one file.
+    args: ["-12", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [xaa]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xaa: |
+          line01
+          line02
+          line03
+          line04
+          line05
+          line06
+          line07
+          line08
+          line09
+          line10
+          line11
+          line12
+
+  - id: split-digits-option-then-operand  # `-d in.txt -12`: `-d` is not an operand, so
+    # glibc's index passes it and the first digit is read at the operand's index: `-l 2`.
+    args: ["-d", "in.txt", "-12"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [x00, x01, x02, x03, x04, x05]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        x00: |
+          line01
+          line02
+        x01: |
+          line03
+          line04
+        x02: |
+          line05
+          line06
+        x03: |
+          line07
+          line08
+        x04: |
+          line09
+          line10
+        x05: |
+          line11
+          line12
+
+  - id: split-digits-operand-then-option  # `in.txt -d -12`: the option comes after the
+    # operand, so glibc reads both digits at the argument's own index — one number, `-l 12`.
+    args: ["in.txt", "-d", "-12"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    record_files: [x00]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        x00: |
+          line01
+          line02
+          line03
+          line04
+          line05
+          line06
+          line07
+          line08
+          line09
+          line10
+          line11
+          line12
+
+  - id: split-digits-zero-after-operand  # `in.txt -10`: the group that survives is `0`,
+    # which the reference rejects after its option loop (`split.c:1576-1579`).
+    args: [in.txt, "-10"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘0’
+        Try 'split --help' for more information.
+      code: 1
+
+  # ---- the round robin's names, asked for before anything is written (REVIEW round 1,
+  # finding 5). `lines_rr` generates all N names before it reads a byte
+  # (`split.c:1170-1180`) and opens a file only for a line it has (`ofile_open`), so a
+  # suffix sequence that runs out is answered with no file at all. The pair of cases is the
+  # difference: with `-e` the elided tail makes no names either, and a run that named its
+  # files as it wrote them would end with exit 0 and two pieces.
+  - id: split-rr-names-exhaust  # `-n r/3 -a 1 --numeric-suffixes=8`: two names exist, the
+    # third does not, and the reference says so without writing either of the two.
+    args: ["-n", "r/3", "-a", "1", "--numeric-suffixes=8", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: output file suffixes exhausted
+      code: 1
+
+  - id: split-rr-names-exhaust-elide  # the same with `-e` and an input that fills fewer
+    # files than there are chunks: naming a file when it is first written would write `x8`
+    # and `x9` and exit 0, because the third name is never reached. The reference answers in
+    # the name loop, before reading, with exit 1 and no file.
+    args: ["-e", "-n", "r/3", "-a", "1", "--numeric-suffixes=8", "in.txt"]
+    files:
+      in.txt: "line01\nline02\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: output file suffixes exhausted
+      code: 1
+
+  - id: split-rr-names-fit  # `-n r/20 -a 1`: twenty names fit in one character, so all
+    # twenty files are written. The count the names must cover is the number of chunks.
+    args: ["-n", "r/20", "-a", "1", "in.txt"]
+    files:
+      in.txt: "line01\nline02\nline03\nline04\nline05\nline06\nline07\nline08\nline09\nline10\nline11\nline12\nline13\nline14\nline15\nline16\nline17\nline18\nline19\nline20\nline21\nline22\nline23\nline24\nline25\n"
+    record_files: [xa, xb, xc, xd, xe, xf, xg, xh, xi, xj, xk, xl, xm, xn, xo, xp, xq, xr, xs, xt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        xa: |
+          line01
+          line21
+        xb: |
+          line02
+          line22
+        xc: |
+          line03
+          line23
+        xd: |
+          line04
+          line24
+        xe: |
+          line05
+          line25
+        xf: |
+          line06
+        xg: |
+          line07
+        xh: |
+          line08
+        xi: |
+          line09
+        xj: |
+          line10
+        xk: |
+          line11
+        xl: |
+          line12
+        xm: |
+          line13
+        xn: |
+          line14
+        xo: |
+          line15
+        xp: |
+          line16
+        xq: |
+          line17
+        xr: |
+          line18
+        xs: |
+          line19
+        xt: |
+          line20

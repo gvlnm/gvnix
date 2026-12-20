@@ -1,0 +1,86 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the exit
+# code must be identical.
+#
+# `dirname` reads no input port and opens no file: a stdin corpus item cannot change what
+# it does, and a FILE operand reaches it as just another NAME. So `operand: false` with a
+# single empty input is the honest shape here (as for `echo` and `basename`); the variation
+# is entirely in the argument vectors: the golden set of spec card §8 (every `args:` row of
+# tests/golden/text.yaml and tests/golden/errors.yaml, listed below), the §7 pitfalls, the
+# flag combinations of §2 (`-z`/`--zero` alone, clustered, repeated, abbreviated, before and
+# after operands), and the option rules of GNU's optstring `z` — no `+`, so an
+# option-looking token is an option wherever it appears, while anything after `--` is a name.
+#
+# `--help`/`--version` *as the option that is acted on* are not in the matrix: the bytes
+# they print are gvnix's own text, not GNU's (G11 checks that the text lists every in-scope
+# option), and their recognition is pinned by unit tests and by the two `*-ends-options`
+# errors cases. What IS in the matrix is the rest of their behaviour: `-h` is rejected as
+# GNU 9.4 does, `--zero -h` reaches the `-h` because GNU parses options everywhere, and a
+# name spelled `--help` after `--` is a name.
+applet: dirname
+operand: false
+inputs: [empty]
+matrix:
+  - ["/usr/bin/"]
+  - ["stdio.h"]
+  - ["dir1/str", "dir2/str"]
+  - ["//", "a//b//"]
+  - ["-z", "/a/b", "c"]
+  - ["/"]
+  - ["///"]
+  - ["a"]
+  - ["/a"]
+  - ["/a/b/", "a/b///"]
+  - ["/root/alpha/beta/gamma/delta/epsilon/omega//"]
+  - ["foo/."]
+  - ["foo//.", "foo/./"]
+  - ["/.", "/.//"]
+  - ["foo/./bar", "a/./b/./c", "/path/./to/file"]
+  - ["/home/dos/..", "/home/dos/."]
+  - [""]
+  - [".", "..", "-"]
+  - ["a/.hidden"]
+  - ["/home/dos/.", "/var/log", ".", "/tmp/.", "", "/", "relative/path"]
+  - ["/usr/bin/sed", "/etc/passwd", "a/b/c", "./x", "..", "/", "//a/b", "stdio.h", "x/-z", "/"]
+  - ["--zero", "/foo/bar"]
+  - ["--zero", "--zero", "foo/bar"]
+  - ["-zz", "foo/bar"]
+  - ["--zer", "/x/y"]
+  - ["--z", "x"]
+  - ["-z"]
+  - ["--zero"]
+  - ["--"]
+  - ["-x", "/x/y"]
+  - ["x", "-q"]
+  - ["-z", "-z", "a/b"]
+  - ["-zzz", "a/b"]
+  - ["--zero", "--zero", "--zero", "a/b"]
+  - ["-z", "--zero", "a/b"]
+  - ["--zero", "-z", "a/b"]
+  - ["a/b", "-z", "c/d", "--zero"]
+  - ["-z", "//", "a//b//", "/a"]
+  - ["--zero", "/", ".", "..", ""]
+  - ["a", "-x"]
+  - ["-x", "a"]
+  - ["--zero=1", "a"]
+  - ["-z", "--", "--zero"]
+  - ["--", "-z", "--zero"]
+  - ["-h", "-z"]
+  - ["--zero", "-h"]
+  - ["-z", "a/b/", "a/b//", "a///"]
+  - ["-z", "./", "..//", "foo/./bar"]
+  - ["--zero", "/x/./"]
+  - ["-z", "///x"]
+  - ["--z", "--zer", "--zero", "a/b"]
+  - ["-z", "x/y/z/w/v/u"]
+  - ["--zero", "/root/alpha/beta//"]
+  - ["-z", "."]
+  - ["-z", "-"]
+  - ["--zero", "--"]
+  - ["-z", "--", "-z"]
+  - ["a//b//", "-z", "//"]
+  - ["--zero", "a/b//."]
+  - ["-z", "/a/b/.c"]
+  - ["--zero", "x/.hidden"]
+  - ["-z", "x/.", "x/./."]

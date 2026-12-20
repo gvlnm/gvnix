@@ -1,0 +1,27 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. The harness sends stdout to
+# /dev/null itself, so the spec card's `> /dev/null` is not repeated here.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # spec card: base64 {corpus:random-1mib}x100 > /dev/null — 100 MiB of encoding.
+  # hyperfine cannot repeat an operand 100 times, so the same shape comes from the
+  # 1 GiB corpus item (ten times the volume, which is also the steadier measurement);
+  # same for cat's row.
+  - id: base64-encode
+    args: ["{corpus:1g-lines}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # spec card: base64 -d {corpus:b64-100mib} > /dev/null. There is no `b64-100mib`
+  # corpus item (the corpus is Claude's to define), and `long-line-64mib` is exactly
+  # what the row needs: 64 MiB of a base64 alphabet character, a whole number of
+  # groups, so the decoder runs on valid input for its full length.
+  - id: base64-decode
+    args: ["-d", "{corpus:long-line-64mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the bounded-memory claim of spec card header: the wrap column costs nothing, so a
+  # tiny column must not be slower than the default one
+  - id: base64-encode-wrapped
+    args: ["-w", "10", "{corpus:1g-lines}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

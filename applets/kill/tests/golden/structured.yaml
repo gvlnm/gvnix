@@ -1,0 +1,216 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the fixture tree
+# (tests/fixtures/proc), written from gvnix's output and reviewed by Claude.
+#
+# kill's rows are the ledger of one run: the target, the signal, and how it ended
+# (docs/applets/kill.md §4.1). In text a `kill` row prints nothing — procps says nothing about
+# a signal that went through, and its words about one that did not are on stderr — so the rows
+# are how a pipeline sees what a kill did. Three of `proc.kill@1`'s four fields are present,
+# always, whatever the flags, and `comm` joins when a query names it (job 326): the name is
+# read from the pinned process and is empty for a pid that is gone (`kill-select-comm-*`).
+# The lowering is opaque and nothing is pushed down (§4.2, §4.3): a `--sql`
+# predicate filters the ledger after the signals are away, and cannot decide who is signalled —
+# which is what the two `kill-sql-*` cases show in opposite directions.
+applet: kill
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  "proc/signals": ""
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: kill-jsonl  # §8: the default row. `signal` is the number as a word, and 0 — the check
+    # that sends nothing — has no name in procps' table (local/signals.c starts at 1), so the
+    # number stands in.
+    args: ["-0", "80", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"0","result":"sent"}
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-jsonl-signal-name  # `-9` reaches the row by its name, as `signal_name` says it
+    args: ["-9", "80", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"KILL","result":"sent"}
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 9\n"
+
+  - id: kill-jsonl-gone  # §7.2: the missing pid is a row of its own and the line on stderr;
+    # the run's status is the failure it earned
+    args: ["-0", "3999999", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":3999999,"signal":"0","result":"gone"}
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 1
+      files:
+        proc/signals: ''
+
+  - id: kill-jsonl-self  # §7.6: its own pid is `denied` without a word to the kernel, and the
+    # note on stderr is the pilot's (§8, NOTES.md) — procps has no reason to refuse itself
+    args: ["-0", "50", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":50,"signal":"0","result":"denied"}
+      stderr: |
+        <prog>: (50): refusing to signal its own process
+      code: 1
+      files:
+        proc/signals: ''
+
+  - id: kill-jsonl-order  # §7.1: the rows come out in operand order, with the signal the whole
+    # run used; 90's line is the reused pid's, and reads the replacement's start time
+    args: ["-0", "120", "80", "90", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":120,"signal":"0","result":"sent"}
+        {"pid":80,"signal":"0","result":"sent"}
+        {"pid":90,"signal":"0","result":"sent"}
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "120 912000 0\n80 700000 0\n90 990000 0\n"
+
+  - id: kill-describe  # the mask does not move with the signal or the number of targets
+    describe: ["-TERM", "80", "81"]
+    skip_gnu: true
+    expect:
+      present: [pid, signal, result]
+
+  - id: kill-describe-check  # nor for `-0`, which is the same run with a signal of 0
+    describe: ["-0", "80"]
+    skip_gnu: true
+    expect:
+      present: [pid, signal, result]
+
+  - id: kill-describe-list  # `-l` is the text schema: the block it prints, and no ledger
+    describe: ["-l"]
+    skip_gnu: true
+    expect:
+      present: [line, lineno]
+
+  - id: kill-sql-1  # a predicate over the rows, after every signal is already away: the
+    # missing pid is still what it was, and still made the run fail (§4.3)
+    args: ["-0", "3999999", "80", "--emit", "jsonl", "--sql", "WHERE result = 'sent'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"0","result":"sent"}
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 1
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-sql-2  # the same the other way: the predicate hides 80's row, and 80 was still
+    # signalled. This is the case that says what "the lowering is opaque" costs.
+    args: ["-0", "120", "80", "--emit", "jsonl", "--sql", "WHERE pid > 100"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":120,"signal":"0","result":"sent"}
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "120 912000 0\n80 700000 0\n"
+
+  - id: kill-select  # two of the three fields, tab-separated
+    args: ["-0", "--select", "pid,result", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "80\tsent\n"
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-select-comm  # job 326: `--select pid,comm` fills the column — fixture 80 is a
+    # live `sleep`, and the name comes from the pinned process, as `ps`/`pgrep` read it
+    args: ["-0", "--select", "pid,comm", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "80\tsleep\n"
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-select-comm-gone  # and a pid that is not there leaves the column empty (§4.1)
+    args: ["-0", "--select", "pid,comm", "3999999"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "3999999\t\n"
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 1
+      files:
+        proc/signals: ''
+
+  - id: kill-route  # the targets the signal did not reach, to a port of their own
+    args: ["-0", "3999999", "80", "--out_r=result = 'gone'", "--port", "r=file:r.txt",
+           "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"0","result":"sent"}
+      stderr: |
+        <prog>: (3999999): No such process
+      files:
+        r.txt: |
+          {"pid":3999999,"signal":"0","result":"gone"}
+        proc/signals: "80 700000 0\n"
+      code: 1
+
+  - id: kill-unknown-field  # the core names the schema's whole field list here, the four of
+    # `proc.kill@1` — including `comm`, which kill declares and never presents (§4)
+    args: ["-0", "80", "--sql", "WHERE bogus = 1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE bogus = 1': column 7: unknown field 'bogus' (fields: pid, comm, signal, result)
+      code: 1
+      files:
+        proc/signals: ''

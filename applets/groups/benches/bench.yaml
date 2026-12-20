@@ -1,0 +1,30 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # card §10 row 1: start-up bound — no operands, the process's own list.
+  #
+  # A one-stage pipeline row, not `args: []`, for the reason `whoami-1` gives: the
+  # container runs as the runner's own uid (api-0.42's `--user`), and `groups`'s exit
+  # status is the name look-ups' — 0 where the image names every gid the process carries
+  # (the dev host), 1 where it does not (the CI runner: uid 995's supplementary gids have
+  # no entries there, and `groups` refuses a nameless gid, group-list.c:96-104, on both
+  # sides). Deep round 2 of this job was red exactly there. An `args` row's `exit_code` is
+  # one fixed number and cannot be both; `|| true` — the stages-row convention, a pipeline's
+  # status is its last stage's — normalises the two sides alike, after the same work: the
+  # list itself, the same ids, against the same /etc/group.
+  - id: groups-1
+    gvnix_stages: ["groups || true"]
+    gnu_stages: ["groups || true"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # card §10 row 2: 50 users as operands. The names are the reference container's own
+  # users (the fixtures), the same on both sides of the comparison; thirty-one of them are
+  # not users anywhere, which both sides answer with the same no-such-user record — so the
+  # line exits 1 on both sides and hyperfine needs the declared exit code (xtask tools.rs,
+  # `-i`).
+  - id: groups-2
+    args: ["root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp", "proxy", "www-data", "backup", "list", "irc", "_apt", "nobody", "ubuntu", "nouser-01", "nouser-02", "nouser-03", "nouser-04", "nouser-05", "nouser-06", "nouser-07", "nouser-08", "nouser-09", "nouser-10", "nouser-11", "nouser-12", "nouser-13", "nouser-14", "nouser-15", "nouser-16", "nouser-17", "nouser-18", "nouser-19", "nouser-20", "nouser-21", "nouser-22", "nouser-23", "nouser-24", "nouser-25", "nouser-26", "nouser-27", "nouser-28", "nouser-29", "nouser-30", "nouser-31"]
+    exit_code: 1
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

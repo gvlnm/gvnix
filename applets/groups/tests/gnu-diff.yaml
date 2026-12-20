@@ -1,0 +1,83 @@
+# GNU differential matrix (G5, spec card §9: "the golden set"), and the rows the review of
+# the M2-M5 applets asks for: the operand forms GNU's `groups` actually takes (`getpwnam`
+# on the operand as typed — no numeric form, `groups.c:113`), the `--` spellings, and the
+# refusals glibc's empty optstring produces.
+#
+# Both sides run inside the reference container (xtask/src/diff.rs), so this is the one
+# suite where no test hook is needed: `groups` and gvnix `groups` are asked about the same
+# system, with the same `/etc/passwd`, `/etc/group` and the same uid/gid (the container runs
+# as the caller's, api-0.42's `--user`). The golden suites need the fakes because *their*
+# gvnix side runs on the host; here they would only hide differences.
+#
+# `operand: false`, `inputs: [empty]`, as for the other source applets (`id`, `uname`):
+# `groups` reads no port, and its operands are users, not files — the interesting dimension
+# is the argument vector, which is what the rows below multiply, not the corpus.
+#
+# Rows left out, with the reason (the review of the other applets asks for this list):
+#   * `["--help"]`, `["--version"]`, and every unambiguous abbreviation that would print
+#     one (`--h`, `--v`, `--he`, `--vers`, …): the text they print is gvnix's, not GNU's (as
+#     in the other applets' matrices). The *order* rule they would test — `--help` ends
+#     option processing (04 §2, api-0.4) — is the core's.
+#   * `["-u"]`, `["-g"]`, `["-G"]`, `["-n"]` and friends: GNU has no options of its own
+#     (`groups.c:87`, optstring `""`); these are all `invalid option` rows, and the four
+#     spellings the matrix does carry (`-x`, `-1`, `-h`, `-V`) are the whole class.
+applet: groups
+operand: false
+inputs: [empty]
+matrix:
+
+  - []
+  - ["--"]
+  - ["root"]
+  - ["ubuntu"]
+  - ["daemon"]
+  - ["lp"]
+  - ["root", "ubuntu"]
+  - ["ubuntu", "root"]
+  - ["root", "daemon", "lp"]
+  - ["nouser-xyz"]
+  - ["root", "nouser-xyz", "ubuntu"]
+  - ["nouser1", "nouser2"]
+  - ["root", "root"]
+  - [""]
+  - ["-"]
+  - [".", "root."]
+  - ["root:wheel"]
+  # the number forms: GNU's `groups` has no numeric operand parsing (`groups.c:113` is
+  # `getpwnam`), and the container has no user *named* like these — every one is the
+  # no-such-user message, which is the class `id`'s `userspec` parsing does not reach
+  - ["1000"]
+  - ["0"]
+  - ["+0"]
+  - ["+root"]
+  - [" 1000"]
+  - ["1000 "]
+  - ["0x10"]
+  - ["007"]
+  - ["1000abc"]
+  - ["4294967295"]
+  - ["18446744073709551616"]
+  - ["99999999999999999999999"]
+  - ["+"]
+  - ["  "]
+  # glibc's `getopt_long` permutes argv (optstring `""`, `groups.c:87`): a bad option is
+  # found even after a good operand, and `--` after an operand ends the scan with the rest
+  # as operands
+  - ["root", "-x"]
+  - ["-x", "root"]
+  - ["root", "--"]
+  - ["root", "--", "ubuntu"]
+  - ["--", "-"]
+  - ["--", "-x"]
+  # the refusals glibc's empty optstring produces: every letter is an invalid option, and
+  # `-h`/`-V` are not GNU's help/version (`groups.c:82-83` are long-only)
+  - ["-x"]
+  - ["-1"]
+  - ["-h"]
+  - ["-V"]
+  - ["--foo"]
+  - ["--s"]
+  - ["--g"]
+  - ["--h=x"]
+  - ["--version=x"]
+  - ["--help=x"]

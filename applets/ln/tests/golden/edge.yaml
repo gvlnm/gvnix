@@ -1,0 +1,13 @@
+# Why this suite has no case now (REVIEW.md round 1): its one case pinned `run.rs`'s
+# own bound on `-r`'s `CAN_MISSING` walk — a name that re-embeds itself (`self` a link
+# to `self/self`) leaves different text at every step of gnulib's cycle test
+# (`lib/canonicalize.c:344-362`), so neither the reference nor the applet answers it
+# (measured: GNU was still running after 120 s, memory 3.26 GB — NOTES.md). Item 2
+# replaces that walk with the core's canonicalizer, and a case for a question with
+# no answer cannot be recorded or asserted: `skip_gnu` exists for a *gvnix* answer,
+# not for a run that never ends. The shape stays documented in NOTES.md and stays
+# open in `CONTRACT_REQUEST.md` §3 (a bound in the core, where `ln` could ask for
+# one); `fuzz/fuzz_targets/fuzz_args.rs` no longer seeds it for the same reason.
+applet: ln
+suite: edge
+cases: []

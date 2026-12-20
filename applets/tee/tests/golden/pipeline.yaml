@@ -1,0 +1,108 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour (a closed downstream is not an error, the
+# exit status of a cancelled run); their expectations are hand-written and reviewed by
+# Claude, and each was checked against the reference by hand first — see NOTES.md.
+applet: tee
+suite: pipeline
+cases:
+  - id: tee-middle-stage
+    pipeline: "cat a.txt | tee | cat"
+    files: { a.txt: "1\n\n2é3\nhéllo" }
+  - id: tee-middle-stage-two  # three native stages, the sinks in the middle one
+    pipeline: "cat a.txt | tee o1 o2 | cat"
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\nb\n"
+      code: 0
+      files:
+        o1: "a\nb\n"
+        o2: "a\nb\n"
+  - id: tee-stdout-full-default  # no MODE, and the stage's own output is /dev/full: a
+    # non-pipe error is still diagnosed under the name GNU gives that output, the output is
+    # dropped, and the FILE is written. That is why the applet takes a non-`EPIPE` error out
+    # of the core even with no MODE (NOTES.md, open question 3).
+    pipeline: "cat in.txt | tee f > /dev/full"
+    files: { in.txt: "x" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'standard output': No space left on device
+      code: 1
+      files:
+        f: x
+  - id: tee-stdout-full-exit-nopipe  # review follow-up 1's probe: the stage's own output
+    # is /dev/full, a real write error and never an EPIPE, so `exit-nopipe` ends the run at
+    # `descriptors[0]` — the FILE never gets a byte. Answering a failed write to the stage's
+    # output as it happens is `Output::take_error` (api-0.16).
+    pipeline: "cat in.txt | tee --output-error=exit-nopipe f > /dev/full"
+    files: { in.txt: "x" }
+    tags: ["flag:--output-error"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'standard output': No space left on device
+      code: 1
+      # …and this is the half only the ordering of the outputs can decide: the FILE is left
+      # as the open made it, because the run ended at `descriptors[0]`.
+      files:
+        f: ""
+  - id: tee-stdout-full-warn  # the other half of the same rule: a MODE that only warns
+    # diagnoses the failure of the stage's output and writes the FILE all the same.
+    pipeline: "cat in.txt | tee --output-error=warn f > /dev/full"
+    files: { in.txt: "x" }
+    tags: ["flag:--output-error"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'standard output': No space left on device
+      code: 1
+      files:
+        f: "x"
+  - id: tee-append-in-pipeline  # `-a` to an existing file, through two other stages
+    pipeline: "cat a.txt | tee --append log | cat"
+    files: { a.txt: "new\n", log: "old\n" }
+  - id: tee-early-close  # a downstream that stops reading is not an error (04 §4)
+    pipeline: "seq 1 100000000 | tee | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 2000 }
+  - id: tee-bounded-mem
+    pipeline: "cat {corpus:1g-lines} | tee out1 out2 | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: tee-pipefail  # the failing stage is in the middle: with an unwritable sink, tee
+    # still copies and still fails, and pipefail makes its status the pipeline's
+    pipeline: "cat a.txt | tee nodir/x | cat"
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "A\n"
+      stderr: "<prog>: nodir/x: No such file or directory\n"
+      code: 1
+  - id: tee-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | tee nodir/x | cat"
+    files: { a.txt: "A\n" }
+  - id: tee-pipefail-exit-mode  # `exit` ends the copy where the open failed: nothing on
+    # stdout, and the later operand is never opened
+    pipeline: "cat a.txt | tee --output-error=exit nodir/x ok | cat"
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nodir/x: No such file or directory\n"
+      code: 1
+  - id: tee-cancel
+    pipeline: "cat {corpus:1g-lines} | tee out | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: tee-panic-isolation  # a panic in the native stage; the other stages stop cleanly
+    pipeline: "seq 1 100000000 | tee | head -n 1"
+    env: { GVNIX_TEST_PANIC: tee }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

@@ -1,0 +1,135 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; the
+# `skip_gnu` ones test gvnix-only behaviour (memory, cancellation, a panic) and their
+# expectations are hand-written for Claude to review.
+#
+# `sha256sum` is a Transform that reads each operand to its end before it writes that
+# operand's line, so two things matter here: it must not hold what it reads (a digest is
+# computed chunk by chunk, `src/run.rs`), and it must stop at `Flow::Stop` like any other
+# row producer — a `head` downstream that takes one line of a three-file run ends the stage,
+# with 0, as GNU ends it with SIGPIPE.
+applet: sha256sum
+suite: pipeline
+cases:
+  - id: sha256sum-middle-stage  # the stage input, between two `cat`s
+    pipeline: "cat a.txt | sha256sum | cat"
+    files: { a.txt: "abc" }
+  - id: sha256sum-middle-stage-tag  # --tag through a pipe: the line is the BSD form
+    pipeline: "cat a.txt | sha256sum --tag | cat"
+    files: { a.txt: "abc" }
+  - id: sha256sum-middle-stage-binary  # -b through a pipe, and two operands
+    pipeline: "sha256sum -b a.txt b.txt | cat"
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+  - id: sha256sum-roundtrip  # a digest run feeding a check run on the same files
+    pipeline: "sha256sum a.txt b.txt | sha256sum -c -"
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+  - id: sha256sum-roundtrip-fail  # the same, with a mismatch in the middle
+    pipeline: "sha256sum a.txt | sed 's/^./0/' | sha256sum -c -"
+    files: { a.txt: "abc" }
+  - id: sha256sum-early-close  # `head` takes the first line of three: the stage stops
+    pipeline: "sha256sum a.txt b.txt c.txt | head -n 1"
+    files: { a.txt: "abc", b.txt: "x\ny\n", c.txt: "" }
+  - id: sha256sum-bounded-mem  # 1 GiB through the digest: a fixed amount of memory
+    pipeline: "cat {corpus:1g-lines} | sha256sum | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: sha256sum-bounded-mem-operand  # the same size as an operand, read in chunks
+    pipeline: "sha256sum {corpus:1g-lines} | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: sha256sum-bounded-mem-check  # a 1 GiB file checked against its own digest
+    pipeline: "sha256sum {corpus:1g-lines} | sha256sum -c - > /dev/null"
+    skip_gnu: true
+    timeout_ms: 240000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  # A 64 MiB *line*, read by `-c`. This guards the line reader only: the corpus line is
+  # 64 MiB of `x` with no digest field, so it is not a checksum line — `split_3` answers
+  # "improperly formatted", and the run never reaches the name, the open or the message
+  # (`src/digest.c:1331-1335` counts it in `misformatted`, which is why the exit is 1).
+  # What it proves is therefore that reading a line of any length costs the line and not a
+  # multiple of it (`Input::lines` reuses one buffer,
+  # `crates/gvnix-applet-api/src/input.rs:504-529`): the budget allows one copy and refuses
+  # two. The name/open/message chain is the *next* case's subject.
+  # It is not a `benches/bench.yaml` row because `-c` on a line that is not a checksum line
+  # exits 1 and `xtask bench` runs hyperfine without `--ignore-failure`
+  # (`xtask/src/tools.rs:332`); the digest reading of the same corpus item is the bench row
+  # sha256sum-line-64mib.
+  - id: sha256sum-check-long-line-64mib
+    pipeline: "sha256sum -c {corpus:long-line-64mib} > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 1, max_rss_growth_mib: 128 }
+  # The same 64 MiB line, made into a checksum line: `printf` and `cat` (both applets on
+  # main) put `<digest>  ` in front of it, so the whole line is one 64 MiB *name*, which
+  # the run must carry all the way to the open and to the message that reports it. `cat`
+  # is what keeps the copy count at the applet's: it streams bytes, while a line-oriented
+  # stage such as `sed` would hold the line again. Measured, debug build and
+  # `/usr/bin/time -f %M`: the peak grows 271 MiB over `gvnix --version` — 4.26x the line
+  # (NOTES.md "Check-mode memory" measures the same shape by hand at 20 MiB and 80 MiB)
+  # — so the budget below, 4.5x, refuses both the 5x the first review asked for (320 MiB)
+  # and the 13x of the 0.1.0 check loop (832 MiB), which is what this case is for.
+  - id: sha256sum-check-long-name-64mib
+    pipeline: "printf 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  ' | cat - {corpus:long-line-64mib} | sha256sum -c - > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 1, max_rss_growth_mib: 288 }
+  - id: sha256sum-pipefail  # the failing stage is in the middle
+    pipeline: "cat a.txt | sha256sum a.txt nope.txt | cat"
+    files: { a.txt: "abc" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.txt\n"
+      stderr: "<prog>: nope.txt: No such file or directory\n"
+      code: 1
+  - id: sha256sum-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | sha256sum a.txt nope.txt | cat"
+    files: { a.txt: "abc" }
+  - id: sha256sum-check-pipefail  # a check that fails, in the middle of a pipeline
+    pipeline: "cat sums.txt | sha256sum -c - | cat"
+    files:
+      sums.txt: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  gone.txt\n"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "gone.txt: FAILED open or read\n"
+      stderr: "<prog>: gone.txt: No such file or directory\n<prog>: WARNING: 1 listed file could not be read\n"
+      code: 1
+  - id: sha256sum-cancel  # SIGINT while hashing an endless input stops within a second
+    pipeline: "cat /dev/zero | sha256sum | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sha256sum-cancel-check  # … and while reading a list, before it reaches any file:
+    pipeline: "cat {corpus:1g-lines} | sha256sum -c - > /dev/null"  # 1 GiB of lines, none of
+    skip_gnu: true  # them a checksum line, so the loop is all the run does
+    signal: { after_ms: 300 }
+    timeout_ms: 15000
+    expect: { code: 130, max_ms: 2000 }
+  - id: sha256sum-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "seq 1 100000000 | sha256sum | head -n 1"
+    env: { GVNIX_TEST_PANIC: sha256sum }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+  - id: sha256sum-sql-middle-stage  # rows on: a query stage after the digest
+    pipeline: "sha256sum a.txt b.txt --emit jsonl | cat"
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"file":"a.txt","hash":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","algo":"sha256"}
+        {"file":"b.txt","hash":"09834d488008f5f1ef589a2d7cedc52425bee9dd23b2212e4c1d673c5cbb54e4","algo":"sha256"}
+      code: 0
+  - id: sha256sum-rows-path  # the same pipeline on the row path (04 §9.1, G4/G7 rule)
+    pipeline: "sha256sum a.txt b.txt | cat"
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    env: { GVNIX_TEST_FORCE_ROWS: "1" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.txt
+        09834d488008f5f1ef589a2d7cedc52425bee9dd23b2212e4c1d673c5cbb54e4  b.txt
+      code: 0

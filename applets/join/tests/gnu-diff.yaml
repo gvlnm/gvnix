@@ -1,0 +1,88 @@
+# GNU differential matrix (G5, spec card §9): every `matrix` entry is one argument vector,
+# run against every `inputs` corpus item in the GNU reference container and against the
+# gvnix binary built from this branch; stdout, normalized stderr and the exit code must
+# be identical.
+#
+# `operand: true` writes the corpus item as the file `input` and appends it as the LAST
+# operand, so an entry carries the options and the first operand: `["input"]` joins the file
+# with itself (every line pairs) and `["-"]` joins the empty stage input with it (every line
+# is unpairable on one side). Two *different* non-empty files cannot be built by this
+# harness, and that is the shape the merge turns on, so `golden/text.yaml` carries it
+# recorded from the same container (`join-basic`, `join-a1`, `join-dup-keys`,
+# `join-unsorted-default`, the `-t` and `-o` cases, and the rest).
+#
+# `join - -` is not in the matrix: `operand: true` appends a file, so that row would reach
+# the reference as three operands. It is pinned by the `join-dash-dash` case in
+# `golden/text.yaml` and by `join-err-both-stdin` in `golden/errors.yaml`.
+applet: join
+operand: true
+stdin: false
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, csv-sample, random-1mib]
+matrix:
+  # the two input shapes, with no option
+  - ["input"]
+  - ["-"]
+  # each field option alone
+  - ["-1", "2", "input"]
+  - ["-2", "2", "input"]
+  - ["-j", "2", "input"]
+  - ["-j", "1", "input"]
+  # the combination the spec card names
+  - ["-1", "2", "-2", "1", "input"]
+  # -j1/-j2 written as one argument: the next operand is its field
+  - ["-j1", "2", "input"]
+  - ["-j2", "2", "input"]
+  - ["-j1", "input"]
+  - ["-j2", "input"]
+  # -a and -v, alone and combined
+  - ["-a1", "input"]
+  - ["-a2", "input"]
+  - ["-a1", "-a2", "input"]
+  - ["-v1", "input"]
+  - ["-v2", "input"]
+  - ["-v1", "-a2", "input"]
+  - ["-a1", "-v2", "input"]
+  # -t with a single byte, the empty separator, and the two-character NUL
+  - ["-t", ",", "input"]
+  - ["-t", ";", "input"]
+  - ["-t", "\t", "input"]
+  - ["-t", "", "input"]
+  - ["-t", "\\0", "input"]
+  - ["-t", ",", "-t", ",", "input"]
+  # -o: the field list, the join field alone, blanks and auto
+  - ["-o", "0", "input"]
+  - ["-o", "1.1", "input"]
+  - ["-o", "1.1,2.2", "input"]
+  - ["-o", "1.1 2.1", "input"]
+  - ["-o", "auto", "input"]
+  - ["-o", "1.1", "2.1", "input"]
+  # -e with -o and -a (the spec card case)
+  - ["-e", "Q", "-o", "auto", "-a1", "input"]
+  - ["-e", "Q", "-o", "1.1,1.2,2.1", "input"]
+  - ["-e", "", "-o", "1.1,1.2", "input"]
+  # -i alone and with a field
+  - ["-i", "input"]
+  - ["-i", "-1", "2", "input"]
+  - ["-i", "-a1", "input"]
+  # --check-order, --nocheck-order and their combination
+  - ["--check-order", "input"]
+  - ["--nocheck-order", "input"]
+  - ["--check-order", "--nocheck-order", "input"]
+  - ["--nocheck-order", "--check-order", "input"]
+  - ["--check-order", "-a1", "input"]
+  # --header alone and with -o auto
+  - ["--header", "input"]
+  - ["--header", "-o", "auto", "input"]
+  - ["--header", "-a2", "input"]
+  # -z alone and with -t and -a
+  - ["-z", "input"]
+  - ["-z", "-a1", "input"]
+  - ["-z", "-t", ",", "input"]
+  - ["-z", "-o", "auto", "input"]
+  # options combined across the groups
+  - ["-a1", "-t", ",", "input"]
+  - ["-v1", "-o", "0", "input"]
+  - ["-1", "2", "-a1", "-e", "Q", "-o", "2.1", "input"]
+  - ["-i", "--check-order", "-a2", "input"]
+  - ["-a1", "-a2", "--nocheck-order", "-o", "auto", "input"]
+  - ["--nocheck-order", "-z", "-a1", "-a2", "input"]

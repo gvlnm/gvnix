@@ -1,0 +1,69 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the same input against the pinned GNU 9.4 and against us in the reference container;
+# stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one empty input: `rmdir` reads no port (card: Input = None), and a
+# file the runner would hand as an operand is just one more `Not a directory` row — the
+# rows below name a real file (`f`) themselves. The `files:` fixture is materialised fresh
+# into every case directory on both sides (the goldens' `files:` syntax), so a row can
+# remove a real directory, a real non-empty directory, a real file and a real symlink.
+#
+# `.`/`..`/`/` are deliberately *not* rows: for `rmdir` they name directories that live
+# outside the case directory, and a row must never remove anything outside the test's own
+# temp dir. Their behaviour is pinned by the golden `errors`/`text` suites and the ported
+# upstream tests instead.
+#
+# `--help` and `--version` are deliberately *not* rows: the text they print is gvnix's, not
+# GNU's (see NOTES.md). Their exit code, and the fact that they end option processing, are
+# pinned by the `errors` suite and by `src/args.rs`.
+applet: rmdir
+operand: false
+inputs: [empty]
+files:
+  d: { dir: true }            # an empty directory
+  ne: { dir: true }           # a non-empty directory
+  ne/f: { content: "x" }
+  f: { content: "x" }         # a plain file
+  lnk: { symlink: "d" }       # a symlink to a directory
+  a/b/c: { dir: true }        # a nested empty chain for -p
+  a b: { dir: true }          # a name with a space, for -v quoting
+  we'ird: { dir: true }       # a name with a quote, for -v quoting
+matrix:
+  # ---- one operand, and several in one run -----------------------------------------
+  - ["d"]
+  - ["d", "d"]                # the second is ENOENT: the first removed it
+  - ["a/b/c"]                 # the operand itself (its parents are left alone)
+  - ["a"]                     # a non-empty parent: ENOTEMPTY
+  # ---- the error paths (card §7.1, §7.4, §7.5) -------------------------------------
+  - ["ne"]
+  - ["ne", "d"]               # the non-empty one errors, the rest are still tried
+  - ["f"]
+  - ["lnk"]
+  - ["lnk/"]
+  # ---- -p: the walk up, and where it stops -----------------------------------------
+  - ["-p", "a/b/c"]
+  - ["-pv", "a/b/c"]
+  - ["-pv", "a/b/"]           # a trailing separator: a/b then a
+  - ["-p", "nope/deep"]       # a missing operand under -p
+  # ---- --ignore-fail-on-non-empty (card §7.3) --------------------------------------
+  - ["--ignore-fail-on-non-empty", "ne"]
+  - ["-v", "--ignore-fail-on-non-empty", "ne"]
+  # ---- -v alone, and the quoting of names ------------------------------------------
+  - ["-v", "d"]
+  - ["-v", "a b"]
+  - ["-v", "we'ird"]
+  - ["--verbose", "--parents", "q1/q2"]
+  # ---- empty operand ----------------------------------------------------------------
+  - [""]
+  - ["-v", ""]
+  # ---- the usage paths, so the error text and exit code are compared too ------------
+  - []
+  - ["-x"]
+  - ["-h"]
+  - ["-V"]
+  - ["--definitely-invalid"]
+  - ["--ve"]                  # ambiguous: GNU lists --verbose before --version
+  - ["--v"]
+  - ["--parents=x"]           # a flag that takes no value refuses one
+  # ---- long-option abbreviations that must reach the same behaviour -----------------
+  - ["--verb", "--paren", "q1/q2"]

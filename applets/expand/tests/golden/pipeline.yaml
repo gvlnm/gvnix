@@ -1,0 +1,104 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and are
+# reviewed by Claude.
+applet: expand
+suite: pipeline
+cases:
+  - id: expand-middle-stage
+    pipeline: "expand a.txt | cat"
+    files: { a.txt: "\ta\tb\nx\ty\tz\n" }
+  - id: expand-middle-stage-flags  # expanded twice: the spaces of one are the columns of the next
+    pipeline: "expand -t 4 a.txt | expand -t 2 | cat"
+    files: { a.txt: "\ta\tb\tc\n" }
+  - id: expand-initial-middle-stage
+    pipeline: "printf '\\ta\\tb\\n \\tc\\td\\n' | expand -i | cat"
+  - id: expand-then-collapse  # tr turns the runs of spaces back into one blank each
+    pipeline: "expand -t 4 a.txt | tr -s ' ' | cat"
+    files: { a.txt: "a\tbb\tccc\n" }
+  - id: expand-last-stage-no-newline  # the missing newline of the last line survives a pipe
+    pipeline: "printf 'a\\tb' | expand -t 4 | cat"
+  - id: expand-early-close  # our reader stops after one line: expand must stop, not spin
+    pipeline: "seq 1 1000000 | expand | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 2000 }
+  # Three memory shapes, because G7 runs every case twice — once through the text fast
+  # path, once through the row path (04 §9.1) — and the two have different floors here: a
+  # text port may see one input line in `PART_LIMIT` pieces, a row may not, because a row
+  # *is* a line. Card §1: `bounded_memory: true (one line at a time)`.
+  #
+  # 1 GiB of tab-rich lines (the `rev`, `nl`, `tr` and `cut` convention): nothing may
+  # accumulate across lines. Measured with the release binary on this host: peak 4 864 KiB
+  # (text) and 5 632 KiB (rows) against a 2 304 KiB baseline.
+  - id: expand-bounded-mem
+    pipeline: "cat {corpus:1g-lines} | expand | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  # One 64 MiB line, no tab in it. Text path: 5 888 KiB peak, the line goes out in
+  # PART_LIMIT pieces as GNU's `putchar` loop writes it. Rows path: 73 984 KiB peak, i.e.
+  # 70 MiB of growth, because the row holds the line whole — the same cost `rev` (71 424
+  # KiB peak) and `nl` (137 472 KiB) pay on this input, which is the core's row model and
+  # not this applet's buffer. 96 MiB is therefore the tightest ceiling that describes the
+  # design; it still fails an implementation that holds the line twice (buffer + row =
+  # 131 MiB of growth) or holds the run.
+  - id: expand-bounded-mem-one-line
+    pipeline: "cat {corpus:long-line-64mib} | expand > /dev/null"
+    skip_gnu: true
+    timeout_ms: 60000
+    expect: { code: 0, max_rss_growth_mib: 96 }
+  # A tab that chases to column 1000000, twice, through two more stages: the expanded runs
+  # are 1 MiB each, so a per-line buffer is fine and a per-*expansion* one would not be.
+  # Measured: 5 632 KiB (text), 7 424 KiB (rows); the host's GNU 9.4 peaks at 2 048 KiB.
+  # (`-t 1000000000` is the same shape a thousand times bigger, and the rows path cannot
+  # hold that in 64 MiB: a row of a billion spaces is a billion bytes. NOTES.md.)
+  - id: expand-bounded-mem-far-stop
+    pipeline: "printf 'a\\t\\tb\\n' | expand -t 1000000 | cat | wc -c > /dev/null"
+    skip_gnu: true
+    timeout_ms: 60000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: expand-pipefail  # the failing stage is in the middle
+    pipeline: "cat a.txt | expand nope | cat"
+    files: { a.txt: "a\tb\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""  # with an operand, expand reads no stdin at all
+      stderr: "<prog>: nope: No such file or directory\n"
+      code: 1
+  - id: expand-pipefail-sh  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | expand nope | cat"
+    files: { a.txt: "a\tb\n" }
+  - id: expand-cancel
+    pipeline: "cat /dev/zero | expand | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: expand-panic-isolation  # a panic in the native stage; the external stages stop
+    pipeline: "seq 1 100000000 | expand -t 9 | head -n 1"
+    env: { GVNIX_TEST_PANIC: expand }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  # ---- a stream far longer than one read buffer (128 KiB), with tab stops all through it:
+  # the column and tab-stop index have to cross chunk boundaries exactly as GNU's do. The
+  # data is generated in the pipeline, so the reference side gets the same bytes; a
+  # `{corpus:…}` file is not mounted in the container.
+  - id: expand-pipe-many-lines
+    pipeline: 'seq 1 200000 | expand | cat'
+  - id: expand-pipe-many-tabs  # tab-separated numbers: a stop is crossed every few columns
+    pipeline: 'seq -s "\t" 1 20000 | expand | cat'
+  - id: expand-pipe-many-tabs-four  # the same at 4-column stops
+    pipeline: 'seq -s "\t" 1 20000 | expand -t 4 | cat'
+  - id: expand-pipe-many-tabs-initial  # `-i` on a stream whose tabs are all after a digit
+    pipeline: 'seq -s "\t" 1 20000 | expand -i | cat'
+  - id: expand-pipe-one-long-line  # one 1.2 MB line with tabs in it and no newline at all
+    pipeline: "seq -s '\\t' 1 200000 | tr -d '\\n' | expand | cat"
+  - id: expand-pipe-tabs-and-cr
+    pipeline: "printf 'a\\tb\\tc\\r123456789\\t\\n' | expand -t 5 | cat"
+  - id: expand-pipe-two-files
+    pipeline: "expand a.txt b.txt | cat"
+    files: { a.txt: "a\tb", b.txt: "\tc\n" }
+  - id: expand-pipe-backspace  # `\b` in a stream: the column moves back across a chunk
+    pipeline: "printf 'aaaa\\b\\t\\tb\\n%.0sa\\t\\tb\\n' 1000 | expand -t 4 | cat"

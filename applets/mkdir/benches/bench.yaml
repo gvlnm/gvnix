@@ -1,0 +1,21 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Card §10 waives the thresholds for `mkdir` ("trivial or side-effect only") and asks for
+# one recorded timing instead — see NOTES.md. The rows are here anyway: `mkdir` is a
+# process start plus one `mkdir(2)` per component, so measuring it costs seconds and keeps
+# the numbers honest if a later change makes it slower.
+#
+# Every row uses `-p`, and hyperfine runs each command many times in one directory: a bare
+# `mkdir NAME` would report `File exists` (exit 1) from the second run on for *both*
+# commands, which measures the error path. With `-p` the repeated run is the quiet success
+# GNU has, and the interesting work — walking the components, the mode, the announce — is
+# what is timed.
+benches:
+  - id: mkdir-p-one
+    args: ["-p", "bench-1"]
+  - id: mkdir-p-five
+    args: ["-p", "bench-a/b/c/d/e"]
+  - id: mkdir-pv-five-mode
+    args: ["-pv", "-m", "700", "bench-v/w/x/y/z"]

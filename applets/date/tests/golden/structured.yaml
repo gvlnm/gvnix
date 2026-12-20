@@ -1,0 +1,173 @@
+# Golden cases, suite `structured` (06 §4.1). All gvnix-only (`skip_gnu`): the rows, the
+# describe, the queries and the routes have no GNU equivalent. Every expectation here is
+# written by hand from the spec card §4 (fields `time` and `text`, §4.1 both always
+# present) and checked by Claude in review.
+#
+# `time` is nanoseconds since the epoch (02 §2.1), which is what makes these cases worth
+# having: an instant that no format prints in a comparable way — a file's mtime under
+# libfaketime, an epoch that is not a valid date string — is exact here. `--emit jsonl`
+# writes a `Time` as that integer (crates/gvnix-formats/src/json.rs:92).
+applet: date
+suite: structured
+cases:
+  - id: date-jsonl  # the card's §4: both fields, in field order
+    args: ["-u", "-d", "@0", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { time: 0, text: "Thu Jan  1 00:00:00 UTC 1970" }
+      code: 0
+  - id: date-jsonl-utc-off  # without -u the same instant is read in the run's zone (TZ=UTC)
+    args: ["-d", "@0", "--emit", "jsonl", "+%s"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { time: 0, text: "0" }
+      code: 0
+  - id: date-jsonl-relative  # a relative string: the pinned clock, exactly
+    args: ["-u", "-d", "2 days ago", "--emit", "jsonl", "+%F"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { time: 1767052800000000000, text: "2025-12-30" }
+      code: 0
+  - id: date-jsonl-far  # an instant with no nanosecond form carries no `time` (see NOTES.md)
+    args: ["-u", "-d", "@99999999999999", "+%Y", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { time: null, text: "3170843" }
+      code: 0
+  - id: date-r-row  # the exact instant of `-r FILE`: the mtime the case set, in ns
+    args: ["-u", "-r", "ref", "+%s", "--emit", "jsonl"]
+    files: { ref: { content: "x", mtime: 1580515200 } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { time: 1580515200000000000, text: "1580515200" }
+      code: 0
+  - id: date-f-rows  # `-f` is one row per line of its file, in order
+    args: ["-u", "-f", "dates.txt", "+%s", "--emit", "jsonl"]
+    files: { dates.txt: "2020-01-01\n@0\n2020-02-29T12:00:00Z\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { time: 1577836800000000000, text: "1577836800" }
+        - { time: 0, text: "0" }
+        - { time: 1582977600000000000, text: "1582977600" }
+      code: 0
+  - id: date-jsonl-nanoseconds  # nanoseconds are part of the instant, not only of the text
+    args: ["-u", "-d", "@1767323045.123456789", "+%N", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { time: 1767323045123456789, text: "123456789" }
+      code: 0
+
+  # ---- describe (G6.2): the mask is the card's §4.1 for every argument vector -------
+  - id: date-describe
+    describe: []
+    expect:
+      present: [time, text]
+  - id: date-describe-options  # no flag turns a field off (spec card §4.1)
+    describe: ["-u", "-d", "@0", "-Iseconds"]
+    expect:
+      present: [time, text]
+  - id: date-describe-file  # nor does one that reads a file
+    describe: ["-r", "ref"]
+    expect:
+      present: [time, text]
+
+  # ---- --sql (G6.3): two fields of the schema, and the values behind them ----------
+  # A `time` column is compared with a *text* time, which the binder converts (its
+  # `coerce_time`, crates/gvnix-sql/src/bind.rs:189-204): the form is the one that error
+  # message itself names, `YYYY-MM-DD[ HH:MM[:SS]][Z|±HH:MM]`.
+  - id: date-sql-1  # `time` is an instant a query can compare
+    args: ["-u", "-d", "2020-01-02", "+%s", "--sql", "WHERE time >= '2020-01-01 00:00:00Z'"]
+    skip_gnu: true
+    expect: { stdout: "1577923200\n", stderr: "", code: 0 }
+  - id: date-sql-1-drops  # the same query against an instant below it: no row, no output
+    args: ["-u", "-d", "2020-01-01", "+%s", "--sql", "WHERE time > '2020-01-01 00:00:00Z'"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 0 }
+  - id: date-sql-2  # `text` is the formatted line, so a query can match it
+    args: ["-u", "-d", "@0", "--sql", "WHERE text LIKE 'Thu%'"]
+    skip_gnu: true
+    expect:
+      stdout: "Thu Jan  1 00:00:00 UTC 1970\n"
+      stderr: ""
+      code: 0
+  - id: date-sql-2-not  # and reject it
+    args: ["-u", "-d", "@0", "--sql", "WHERE text LIKE 'Fri%'"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 0 }
+  - id: date-sql-aggregate  # a `date` stage has a definite end, so an aggregate over its
+    args: ["-u", "-f", "dates.txt", "--sql", "SELECT count(*)"]  # rows is answerable
+    files: { dates.txt: "2020-01-01\n2021-01-01\n" }
+    skip_gnu: true
+    expect: { stdout: "2\n", code: 0 }
+  - id: date-sql-f-lines  # `-f` rows are filtered one by one, in order
+    args: ["-u", "-f", "dates.txt", "+%s", "--sql", "WHERE time > '1970-01-01 00:00:00Z'"]
+    files: { dates.txt: "2020-01-01\n@0\n1970-01-01 00:00:01 UTC\n" }
+    skip_gnu: true
+    expect: { stdout: "1577836800\n1\n", code: 0 }
+
+  # ---- --select (G6.4): the core projects; the applet only honours the request -----
+  - id: date-select  # `text` alone: the row keeps the text, and the line is that text
+    args: ["-u", "-d", "@0", "--select", "text"]
+    skip_gnu: true
+    expect:
+      stdout: "Thu Jan  1 00:00:00 UTC 1970\n"
+      code: 0
+  - id: date-select-time  # `time` alone: the text is not computed for it, and the line is empty
+    args: ["-u", "-d", "@0", "--select", "time", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ time: 0 }]
+      absent: [text]
+      code: 0
+  - id: date-select-rename  # `AS` renames the column; the value is the field's
+    args: ["-u", "-d", "@0", "--select", "text AS line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "Thu Jan  1 00:00:00 UTC 1970" }]
+      code: 0
+
+  # ---- routing (G6.5) --------------------------------------------------------------
+  - id: date-route  # a condition on `time` sends matching rows to a port
+    args: ["-u", "-f", "dates.txt", "+%s", "--out_Future=time > '2020-06-01'", "--port", "Future=file:future.txt"]
+    files: { dates.txt: "2020-01-01\n2021-01-01\n" }
+    skip_gnu: true
+    expect:
+      stdout: "1577836800\n"
+      files: { future.txt: "1609459200\n" }
+      code: 0
+  - id: date-route-err  # the error record carries errno and code (04 §8, api-0.32), and
+    args:  # routing it to a port takes it away from stderr
+      ["-u", "-f", "nope.txt", "--err_Missing=errno = 'ENOENT'",
+       "--port", "Missing=file:missing.jsonl?format=jsonl"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        missing.jsonl: |
+          {"applet":"date","path":"nope.txt","errno":"ENOENT","code":2,"message":"nope.txt: No such file or directory","lineno":null}
+      code: 1
+  - id: date-err-record  # the same record unrouted: the text form on stderr, and its
+    args: ["-u", "-f", "nope.txt", "--emit", "jsonl"]  # errno visible to a consumer
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope.txt: No such file or directory\n"
+      code: 1
+
+  # ---- the plan-time errors (G6.7) -------------------------------------------------
+  - id: date-unknown-field  # a field the schema has not got
+    args: ["-u", "-d", "@0", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: date-select-unknown-field  # the same through --select
+    args: ["-u", "-d", "@0", "--select", "mtime"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

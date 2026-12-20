@@ -1,0 +1,244 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: the expectations are written by
+# hand and reviewed by Claude. `mktemp` is not a `VERBATIM_ARGS` applet (04 §8), so the
+# gvnix options are recognized anywhere in its arguments — except `--dry-run`, whose long
+# name is GNU's own and is claimed (`Mktemp::CLAIMED_OPTIONS`): the gvnix meaning needs the
+# `--gvnix` marker (the last two cases here pin both halves of that).
+#
+# A name is random and stays random: the X's come from the OS CSPRNG, which `--seed` and
+# `GVNIX_SEED` do not replace (api-0.49, review Finding 1). So no case here can name the
+# created file. Two shapes of expectation are used instead, and each says something a fixed
+# name could not:
+#   - `stdout_regex` over the whole of stdout. Because the harness anchors it (`^(?:…)$`)
+#     and the row is one JSON object per line, matching `\{"line":"…"\}` proves the field
+#     set exactly as well: no other key — not `lineno` — can be present.
+#   - `rows:` on a projection of the name that is fixed: `length(line)`, or
+#     `line LIKE 'prefix.__________'` (`_` in SQL LIKE is exactly one character). That
+#     pins the shape *and* the length, and it is the only way `absent: [lineno]` can be
+#     checked, since `absent` belongs to a `rows:` expectation.
+# That the name really is created — as a file or a directory, empty, with mode 0600/0700
+# minus the umask — is pinned in `src/run.rs` and in the ported upstream tests, which can
+# stat it; a golden case cannot, because its name is random (the same note as in
+# `text.yaml`).
+applet: mktemp
+suite: structured
+cases:
+  - id: mktemp-jsonl  # one row: the created path. The anchored regex is the whole stdout,
+    args: ["--emit", "jsonl"]  # so the object has exactly one key, `line`, and `lineno`
+    env: { TMPDIR: "t" }  # is not in it
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout_regex: '\{"line":"t/tmp\.[A-Za-z0-9]{10}"\}\n'
+      code: 0
+
+  - id: mktemp-jsonl-length  # the same row measured instead of matched: a 10-X default
+    args: ["--emit", "jsonl", "--sql", "SELECT length(line) AS n"]  # TEMPLATE in `t/` is
+    env: { TMPDIR: "t" }  # "t/tmp." + 10 characters, and `lineno` stays absent
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: 16 }
+      absent: [lineno]
+      code: 0
+
+  - id: mktemp-jsonl-shape  # `line LIKE '…'` with ten `_`: SQL's `_` matches exactly one
+    args: ["--emit", "jsonl", "--sql",  # character, so this row is true only for a name
+           "SELECT line LIKE 't/tmp.__________' AS ok"]  # of that prefix and length
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { ok: true }
+      code: 0
+
+  - id: mktemp-jsonl-shape-not-longer  # the control for the case above: eleven `_` is one
+    args: ["--emit", "jsonl", "--sql",  # character too many, so the shape really is
+           "SELECT line LIKE 't/tmp.___________' AS ok"]  # ten, not "ten or more"
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { ok: false }
+      code: 0
+
+  - id: mktemp-jsonl-dir  # -d: a row of the same shape, for a directory
+    args: ["-d", "--emit", "jsonl", "--sql", "SELECT length(line) AS n"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: 16 }
+      absent: [lineno]
+      code: 0
+
+  - id: mktemp-jsonl-dry-run  # -u: a row with the name, and nothing created (creating
+    args: ["-u", "--emit", "jsonl"]  # nothing at all is pinned in `src/run.rs`
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout_regex: '\{"line":"t/tmp\.[A-Za-z0-9]{10}"\}\n'
+      code: 0
+
+  - id: mktemp-jsonl-template  # a TEMPLATE: the prefix kept, 3 random characters
+    args: ["-p", ".", "fooXXX", "--emit", "jsonl"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout_regex: '\{"line":"\./foo[A-Za-z0-9]{3}"\}\n'
+      code: 0
+
+  - id: mktemp-jsonl-name-bytes  # bytes above 0x7F are ordinary name bytes, and the row
+    args: ["-p", ".", "aÿbXXX", "--emit", "jsonl"]  # carries them as they are: JSON does
+    files: {}  # not escape them here
+    skip_gnu: true
+    expect:
+      stdout_regex: '\{"line":"\./aÿb[A-Za-z0-9]{3}"\}\n'
+      code: 0
+
+  - id: mktemp-csv  # the same row in another format: the header is the field's name
+    args: ["-p", ".", "fooXXX", "--emit", "csv"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout_regex: 'line\n\./foo[A-Za-z0-9]{3}\n'
+      code: 0
+
+  - id: mktemp-describe  # card §4.1: `line` is present for every argument vector
+    describe: ["-d", "-p", "sub"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: mktemp-describe-default  # the default TEMPLATE changes nothing about the mask
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: mktemp-describe-quiet-dry  # -q and -u neither add nor remove a field
+    describe: ["-q", "-u", "-t", "f.XXXX"]
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: mktemp-sql-1  # a WHERE that matches nothing: no row, still exit 0, and the file
+    args: ["--sql", "WHERE line LIKE 'zz%'", "--emit", "jsonl"]  # was created anyway
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+
+  - id: mktemp-sql-2  # a WHERE on the one field the stage presents, written so it can only
+    args: ["--sql", "WHERE line LIKE 't/tmp.__________'", "--emit", "jsonl"]  # match the
+    env: { TMPDIR: "t" }  # name that was drawn
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout_regex: '\{"line":"t/tmp\.[A-Za-z0-9]{10}"\}\n'
+      code: 0
+
+  - id: mktemp-sql-select  # `SELECT` of the stage's own field, with a WHERE on it: the
+    args: ["--sql", "SELECT length(line) AS n WHERE line LIKE 't/%'",  # row that survives
+           "--emit", "jsonl"]  # is the name's length, so it is fixed
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: 16 }
+      absent: [lineno]
+      code: 0
+
+  - id: mktemp-select  # projection: only the asked-for field, renamed
+    args: ["-p", ".", "fooXXX", "--select", "line AS name", "--emit", "jsonl"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout_regex: '\{"name":"\./foo[A-Za-z0-9]{3}"\}\n'
+      code: 0
+
+  - id: mktemp-route  # routing on a projected field: the row goes to the port instead of
+    args: ["-p", "t", "--emit", "jsonl",  # stdout, and the port file holds it — `n` is the
+           "--sql", "SELECT length(line) AS n",  # name's length, so the routed row is the
+           "--out_Foo", "n = 16", "--port", "Foo=t.txt"]  # same bytes every run
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        "t.txt": "{\"n\":16}\n"
+      code: 0
+
+  - id: mktemp-unknown-field  # a field the schema does not have: plan-time error
+    args: ["--sql", "WHERE nope = 1"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  # An error record carries its errno, so `--err_*` can route it (04 §8, api-0.32). The
+  # port holds the text rendering of the record; stderr stays empty and the status is
+  # still GNU's 1: routing moves the record, it does not forgive it.
+  - id: mktemp-err-route-enoent  # a directory that does not exist
+    args: ["-d", "-p", "nope", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "mktemp: failed to create directory via template ‘nope/tmp.XXXXXXXXXX’: No such file or directory\n"
+      code: 1
+
+  - id: mktemp-err-route-eacces  # a directory the user cannot write
+    args: ["-p", "nw", "--err_Perm=errno = 'EACCES'", "--port", "Perm=p.txt"]
+    files: { nw: { dir: true, mode: "0000" } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        p.txt: "mktemp: failed to create file via template ‘nw/tmp.XXXXXXXXXX’: Permission denied\n"
+      code: 1
+
+  - id: mktemp-err-usage-has-no-errno  # a template diagnostic has no I/O error behind it,
+    args: ["aXX", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]  # so no
+    files: {}  # `errno =` rule matches it and it stays on stderr (04 §8)
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘aXX’
+      code: 1
+
+  # `--dry-run` is claimed for GNU's `-u` (04 §8): before the marker it is ours, after it
+  # it is the core's plan-only run — the file is not created. The review of 0.1.0 approves
+  # both cases ("CLAIMED_OPTIONS exists for exactly this").
+  - id: mktemp-claimed-our-dry-run  # GNU's -u: the name is printed, nothing is created
+    args: ["-u", "-p", "sub", "fXXX"]
+    files: { sub: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout_regex: 'sub/f[A-Za-z0-9]{3}\n'
+      code: 0
+  - id: mktemp-claimed-core-dry-run  # after `--gvnix`, `--dry-run` is the core's: no run,
+    args: ["-p", "sub", "fXXX", "--gvnix", "--dry-run"]  # and no file
+    files: { sub: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: |
+        stage 1: mktemp -p sub fXXX --gvnix --dry-run
+          runs: in process
+          input: bytes
+          output: text (gvnix.text {line})
+          lowering: opaque
+        actions:
+          mktemp.create (Write) sub
+        authorization: allowed
+      code: 0

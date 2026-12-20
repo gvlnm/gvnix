@@ -1,0 +1,39 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file (mounted in the reference
+# container, so both sides read the same bytes).
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The spec card asks for a 50 MB prose file and a 50 MB file of 100-line paragraphs.
+# The corpus registry (xtask/src/corpus.rs, outside this applet's scope) has no prose or
+# paragraph item; the closest large text corpus is `random-1mib-x100` (100 MiB of short
+# prose lines with the occasional blank line), so it stands in for both. Rows 1-3 feed it
+# on stdin; row 4 reads it as a FILE operand (the card's "a 50 MB file"), the path a
+# 100-line-paragraph file would take. Chunking on truly large paragraphs is covered by the
+# golden `fmt-long-paragraph`, not here.
+benches:
+  # from the spec card: fmt of a 50 MB text of prose lines (GNU 0.55 s)
+  - id: fmt-1
+    args: []
+    stdin: "{corpus:random-1mib-x100}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # from the spec card: fmt -w 60 -u of the same text
+  - id: fmt-2
+    args: ["-w", "60", "-u"]
+    stdin: "{corpus:random-1mib-x100}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # from the spec card: fmt -s of the same text
+  - id: fmt-3
+    args: ["-s"]
+    stdin: "{corpus:random-1mib-x100}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # from the spec card: fmt of a 50 MB file, read as a FILE operand rather than stdin
+  - id: fmt-4
+    args: ["{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

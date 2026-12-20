@@ -1,0 +1,449 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU sort 9.4 in the
+# reference container (`cargo xtask golden sort --record-from-gnu <id>`), with
+# LC_ALL=C.UTF-8. Large inputs are checked through `| cksum` (a pipeline) so the YAML
+# stays small; `cksum` is the reference container's on both sides. Corpus inputs are
+# copied into the case directory (`files:`), where the reference container sees them.
+applet: sort
+suite: text
+cases:
+  - id: sort-basic-stdin  # reads stdin
+    args: []
+    stdin: "pear\napple\nBanana\n\nbanana\n10\n9\n"
+    expect:
+      stdout: |2
+      
+        10
+        9
+        Banana
+        apple
+        banana
+        pear
+      stderr: ''
+      code: 0
+  - id: sort-multi-operand  # more than one operand, one without a final newline, and stdin
+    args: ["b.txt", "-", "a.txt"]
+    files: { a.txt: "zeta\nalpha", b.txt: "mid\nbeta\n" }
+    stdin: "gamma\n"
+    expect:
+      stdout: |
+        alpha
+        beta
+        gamma
+        mid
+        zeta
+      stderr: ''
+      code: 0
+  - id: sort-default  # lines, byte order in C.UTF-8 (UTF-8, invalid bytes, empty lines)
+    args: ["in.txt"]
+    files: { in.txt: { hex: "62616e616e610a0a41707069650ac3a9636c6169720a656e640a0aff6f64640a61707069650a" } }
+    expect:
+      stdout:
+        hex: 0a0a41707069650a61707069650a62616e616e610a656e640ac3a9636c6169720aff6f64640a
+      stderr: ''
+      code: 0
+  - id: sort-n  # `-n`: signs, decimals, leading blanks and zeros, non-numbers as zero
+    args: ["-n", "n.txt"]
+    files: { n.txt: "10\n9\n-1\n-10\n 3\n003\n1.5\n.5\n-0\nabc\n+4\n1e3\n\n2,000\n" }
+    expect:
+      stdout: |
+        -10
+        -1
+      
+        +4
+        -0
+        abc
+        .5
+        1e3
+        1.5
+        2,000
+         3
+        003
+        9
+        10
+      stderr: ''
+      code: 0
+  - id: sort-rn  # `-rn`
+    args: ["-rn", "n.txt"]
+    files: { n.txt: "10\n9\n-1\n-10\n 3\n003\n1.5\n.5\nabc\n" }
+    expect:
+      stdout: |
+        10
+        9
+        003
+         3
+        1.5
+        .5
+        abc
+        -1
+        -10
+      stderr: ''
+      code: 0
+  - id: sort-k2  # `-k2`: from field 2 to the end of the line, leading blanks included
+    args: ["-k2", "k.txt"]
+    files: { k.txt: "a  zeta 1\nb beta 2\nc beta 1\nd\ne   alpha\n" }
+    expect:
+      stdout: |
+        d
+        e   alpha
+        a  zeta 1
+        c beta 1
+        b beta 2
+      stderr: ''
+      code: 0
+  - id: sort-k2n-t  # `-t, -k2,2n`
+    args: ["-t,", "-k2,2n", "csv.txt"]
+    files: { csv.txt: "x,10,a\ny,9,b\nz,,c\nw,-3,d\nv,9,a\n" }
+    expect:
+      stdout: |
+        w,-3,d
+        z,,c
+        v,9,a
+        y,9,b
+        x,10,a
+      stderr: ''
+      code: 0
+  - id: sort-u  # `-u`: the first of each equal run
+    args: ["-u", "u.txt"]
+    files: { u.txt: "b\na\nb\nc\na\n\n\n" }
+    expect:
+      stdout: |2
+      
+        a
+        b
+        c
+      stderr: ''
+      code: 0
+  - id: sort-u-k  # `-u -k1,1`: equal keys keep the first line read
+    args: ["-u", "-k1,1", "u.txt"]
+    files: { u.txt: "b 2\na 1\nb 1\na 0\n" }
+    expect:
+      stdout: |
+        a 1
+        b 2
+      stderr: ''
+      code: 0
+  - id: sort-s  # `-s -k1,1`: equal keys stay in input order
+    args: ["-s", "-k1,1", "s.txt"]
+    files: { s.txt: "b 3\na 2\nb 1\na 1\nb 2\n" }
+    expect:
+      stdout: |
+        a 2
+        a 1
+        b 3
+        b 1
+        b 2
+      stderr: ''
+      code: 0
+  - id: sort-last-resort  # without -s the whole line breaks ties
+    args: ["-k1,1", "s.txt"]
+    files: { s.txt: "b 3\na 2\nb 1\na 1\nb 2\n" }
+    expect:
+      stdout: |
+        a 1
+        a 2
+        b 1
+        b 2
+        b 3
+      stderr: ''
+      code: 0
+  - id: sort-h  # `-h`: K < M < G …
+    args: ["-h", "h.txt"]
+    files: { h.txt: "2G\n1K\n100\n1.5M\n-1G\n1M\n0K\n1024\n3T\n" }
+    expect:
+      stdout: |
+        -1G
+        0K
+        100
+        1024
+        1K
+        1M
+        1.5M
+        2G
+        3T
+      stderr: ''
+      code: 0
+  - id: sort-V  # `-V`
+    args: ["-V", "v.txt"]
+    files: { v.txt: "file-1.10.tar.gz\nfile-1.9.tar.gz\nfile-1.2~rc1\nfile-1.2\nfile-10\n.hidden\n" }
+    expect:
+      stdout: |
+        .hidden
+        file-1.2~rc1
+        file-1.2
+        file-1.9.tar.gz
+        file-1.10.tar.gz
+        file-10
+      stderr: ''
+      code: 0
+  - id: sort-M  # `-M`
+    args: ["-M", "m.txt"]
+    files: { m.txt: "Mar 3\njan 1\n  FEB 2\nDecember\nnot a month\nApr\n" }
+    expect:
+      stdout: |
+        not a month
+        jan 1
+          FEB 2
+        Mar 3
+        Apr
+        December
+      stderr: ''
+      code: 0
+  - id: sort-f  # `-f`
+    args: ["-f", "f.txt"]
+    files: { f.txt: "b\nB\na\nA\n_x\nZ\n" }
+    expect:
+      stdout: |
+        A
+        a
+        B
+        b
+        Z
+        _x
+      stderr: ''
+      code: 0
+  - id: sort-g  # `-g`: exponents, hex, inf, nan, conversion errors first
+    args: ["-g", "g.txt"]
+    files: { g.txt: "1e3\n0x10\nnan\n-inf\ninf\nabc\n2.5E-1\n-0\n100\n" }
+    expect:
+      stdout: |
+        abc
+        nan
+        -inf
+        -0
+        2.5E-1
+        0x10
+        100
+        1e3
+        inf
+      stderr: ''
+      code: 0
+  - id: sort-d-i  # `-d` and `-i`
+    args: ["-d", "-k1,1", "-i", "-k2,2", "di.txt"]
+    files: { di.txt: { hex: "612d6320780a616220790a612b622001780a" } }
+    expect:
+      stdout: "a+b \x01x\nab y\na-c x\n"
+      stderr: ''
+      code: 0
+  - id: sort-b-key-options  # `-k2b,2` and per-key options overriding the global ones
+    args: ["-n", "-k2b,2", "-k1,1r", "b.txt"]
+    files: { b.txt: "x    2\ny 10\nz 2\nw  1\n" }
+    expect:
+      stdout: |
+        w  1
+        y 10
+        z 2
+        x    2
+      stderr: ''
+      code: 0
+  - id: sort-chars  # `-k1.2,1.3`: character positions
+    args: ["-k1.2,1.3", "c.txt"]
+    files: { c.txt: "xbc9\nyab1\nzbb5\nwab0\n" }
+    expect:
+      stdout: |
+        wab0
+        yab1
+        zbb5
+        xbc9
+      stderr: ''
+      code: 0
+  - id: sort-R-source  # `-R --random-source`: GNU's exact shuffle; equal lines together
+    args: ["-R", "--random-source=r.bin", "r.txt"]
+    files:
+      r.txt: "a\nb\nc\nd\ne\na\nf\ng\nb\n"
+      r.bin: "0123456789abcdefghijklmnopqrstuv"
+    expect:
+      stdout: |
+        e
+        f
+        d
+        g
+        b
+        b
+        a
+        a
+        c
+      stderr: ''
+      code: 0
+  - id: sort-c-sorted  # `-c`
+    args: ["-c", "s.txt"]
+    files: { s.txt: "a\nb\nb\nc\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sort-C-unsorted  # `-C`: silent, status 1
+    args: ["-C", "s.txt"]
+    files: { s.txt: "b\na\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: sort-m  # `-m`
+    args: ["-m", "a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "a\nd\ng\n", b.txt: "b\ne\nh", c.txt: "c\nf\n" }
+    expect:
+      stdout: |
+        a
+        b
+        c
+        d
+        e
+        f
+        g
+        h
+      stderr: ''
+      code: 0
+  - id: sort-m-unsorted  # `-m` merges unsorted input as GNU does, without sorting it
+    args: ["-m", "a.txt", "b.txt"]
+    files: { a.txt: "d\na\n", b.txt: "c\nb\n" }
+    expect:
+      stdout: |
+        c
+        b
+        d
+        a
+      stderr: ''
+      code: 0
+  - id: sort-o-inplace  # `-o same-file`: everything is read before the file is truncated
+    # (the file's expected content was checked with GNU sort 9.4: `sort -o f.txt f.txt`)
+    args: ["-o", "f.txt", "f.txt"]
+    files: { f.txt: "c\nb\na\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f.txt: |
+          a
+          b
+          c
+  - id: sort-m-o-inplace  # `-m -o same-file`: the input is copied first (checked with GNU)
+    args: ["-m", "-o", "f.txt", "f.txt", "g.txt"]
+    files: { f.txt: "a\nc\n", g.txt: "b\nd\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f.txt: |
+          a
+          b
+          c
+          d
+  - id: sort-z  # `-z`
+    args: ["-z", "z.bin"]
+    files: { z.bin: { hex: "620a780061006300" } }
+    expect:
+      stdout: "a\0b\nx\0c\0"
+      stderr: ''
+      code: 0
+  - id: sort-z-k  # `-z` with a key: a newline is a blank inside a record
+    args: ["-z", "-k2", "z.bin"]
+    files: { z.bin: { hex: "610a320062203100" } }
+    expect:
+      stdout: "a\n2\0b 1\0"
+      stderr: ''
+      code: 0
+  - id: sort-debug  # `--debug`: warnings, then the keys underlined
+    args: ["--debug", "-k2n", "-k1,1", "d.txt"]
+    files: { d.txt: "b 10\ta\na  2\n" }
+    expect:
+      stdout: |
+        a  2
+           _
+        _
+        ____
+        b 10>a
+          __
+        _
+        ______
+      stderr: |
+        <prog>: text ordering performed using ‘C.UTF-8’ sorting rules
+        <prog>: key 1 is numeric and spans multiple fields
+        <prog>: leading blanks are significant in key 2; consider also specifying 'b'
+        <prog>: note numbers use ‘.’ as a decimal point in this locale
+      code: 0
+  - id: sort-files0-from  # `--files0-from`
+    args: ["--files0-from=list"]
+    files: { list: { hex: "612e74787400622e74787400" }, a.txt: "z\nx\n", b.txt: "y\n" }
+    expect:
+      stdout: |
+        x
+        y
+        z
+      stderr: ''
+      code: 0
+  - id: sort-batch-size  # more inputs than `--batch-size` (temporary files)
+    args: ["-m", "--batch-size=2", "a", "b", "c", "d", "e"]
+    files: { a: "1\n6\n", b: "2\n7\n", c: "3\n8\n", d: "4\n9\n", e: "5\n0\n" }
+    expect:
+      stdout: |
+        1
+        2
+        3
+        4
+        5
+        0
+        6
+        7
+        8
+        9
+      stderr: ''
+      code: 0
+  - id: sort-obsolete-key  # `+1 -2`
+    args: ["+1", "-2", "k.txt"]
+    files: { k.txt: "a 3 x\nb 1 y\nc 2 z\n" }
+    expect:
+      stdout: |
+        b 1 y
+        c 2 z
+        a 3 x
+      stderr: ''
+      code: 0
+  - id: sort-n-huge-negative  # a 257-digit negative: job 358's 40-bit mask put it above -1
+    args: ["-n", "n.txt"]
+    files: { n.txt: "-1\n-10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\n-2\n5\n" }
+    expect:
+      stdout: |
+        -10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+        -2
+        -1
+        5
+      stderr: ''
+      code: 0
+  - id: sort-no-final-newline  # the last line of each file ends there
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "b", b.txt: "a" }
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: sort-chunk-boundary  # 1 MiB through 128 KiB chunks, spilling with -S 64K
+    pipeline: "sort -S 64K -k2 r.txt | cksum"
+    files: { r.txt: { corpus: random-1mib } }
+    timeout_ms: 120000
+    expect:
+      stdout: |
+        639390652 1048633
+      stderr: ''
+      code: 0
+  - id: sort-chunk-boundary-n-u  # numeric unique, spilled
+    pipeline: "sort -S 100K -nu -k3 r.txt | cksum"
+    files: { r.txt: { corpus: random-1mib } }
+    timeout_ms: 120000
+    expect:
+      stdout: |
+        1854103120 93
+      stderr: ''
+      code: 0
+  - id: sort-big-spill  # 1 GiB input with `-S 32M`: about 40 runs, two merge passes
+    pipeline: "sort -S 32M big.txt | cksum"
+    files: { big.txt: { corpus: 1g-lines } }
+    timeout_ms: 600000
+    expect:
+      stdout: |
+        184882984 1073741835
+      stderr: ''
+      code: 0

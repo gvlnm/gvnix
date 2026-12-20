@@ -1,0 +1,572 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` with a body was recorded from GNU
+# coreutils 9.4 with `cargo xtask golden cksum --record-from-gnu <id>`, one invocation per
+# case; nothing was typed by hand except the two `skip_gnu` cases (the `--version` text,
+# which gvnix says about itself, and the spec card §3 out-of-scope refusal), and those are
+# marked.
+#
+# The shapes these cases pin, all of them measured against the reference:
+#
+#   * the default algorithm is the CRC and its line is `<crc> <bytes> <name>` — with the
+#     name only when the command line named files: `cksum a.txt` names, `cksum < f` does
+#     not, `cksum -` names the stage input `-` (spec card §7 pitfalls 1 and 8);
+#   * an empty input is `4294967295 0`: the CRC register's initial value, not zero;
+#   * `-a sysv` and `-a bsd` print `<sum> <blocks>` with 512- and 1024-byte blocks, and
+#     `bsd` prints its sum `%05u` and its size `%5u` (`sum.c`'s `output_sysv`/`output_bsd`);
+#   * with `-a <digest>` the line is tagged (`MD5 (a.txt) = …`) and `--untagged` gives the
+#     standalone `HASH  FILE`; `-b` moves the marker to `*`; for the three checksums `--tag`
+#     changes nothing;
+#   * `--base64` prints base64, `--raw` prints the digest itself — 16 bytes for MD5, 4 for
+#     the CRC big-endian, 2 for `sysv` (and `bsd`), with no size and no name at all;
+#   * `-a blake2b -l 256` puts the length in the tag (`BLAKE2b-256 (…)`) and `-l 512`, the
+#     default, does not;
+#   * `-z` ends the line with NUL and disables the name escaping; a `\` or a newline in a
+#     name is escaped and the line starts with `\` — in the digest forms only, never in the
+#     three checksums, which print the name as it is;
+#   * `-c` takes the algorithm from each line's tag, needs `-a` for an untagged list, cannot
+#     be used with `-a crc`/`sysv`/`bsd` at all, and prints `name: OK`, `name: FAILED` or
+#     `name: FAILED open or read` with GNU's `WARNING:` counts on stderr; `--quiet`,
+#     `--status`, `-w` and `--strict` choose which of those appear.
+applet: cksum
+suite: text
+cases:
+  # ---- the CRC: the default ----
+  - id: cksum-crc  # spec card §8: the default, one file (`1219131554 3 a.txt`)
+    args: ["a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-crc-redirected  # pitfall 8: the stage input by redirection prints no name
+    args: []
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        1219131554 3
+      stderr: ''
+      code: 0
+  - id: cksum-crc-dash  # the same input, named `-` on the command line
+    args: ["-"]
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        1219131554 3 -
+      stderr: ''
+      code: 0
+  - id: cksum-empty-stdin  # spec card §8: empty stdin is the CRC register, not 0
+    args: []
+    files: {}
+    stdin: ''
+    expect:
+      stdout: |
+        4294967295 0
+      stderr: ''
+      code: 0
+  - id: cksum-two-files  # one line per operand, in operand order
+    args: ["b.txt", "a.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        462184121 4 b.txt
+        1219131554 3 a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-file-and-stdin  # an operand and the stage input in one run
+    args: ["a.txt", "-"]
+    files: { a.txt: "abc" }
+    stdin: "x\ny\n"
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+        462184121 4 -
+      stderr: ''
+      code: 0
+  - id: cksum-algo-crc  # `-a crc` is the default and says so
+    args: ["-a", "crc", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+      stderr: ''
+      code: 0
+
+  # ---- the two old checksums ----
+  - id: cksum-sysv  # spec card §8: `sum -s`'s 512-byte blocks
+    args: ["-a", "sysv", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        294 1 a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-bsd  # spec card §8: `sum -r`'s 1024-byte blocks, `%05u %5u`
+    args: ["-a", "bsd", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        16556     1 a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-sysv-blocks  # the size column counts 512-byte blocks (1 MiB → 2048)
+    args: ["-a", "sysv", "big.bin"]
+    files: { big.bin: { corpus: random-1mib } }
+    expect:
+      stdout: |
+        43696 2049 big.bin
+      stderr: ''
+      code: 0
+  - id: cksum-bsd-blocks  # … 1024-byte ones for `bsd` (1 MiB → 1024), with the two widths
+    args: ["-a", "bsd", "big.bin"]
+    files: { big.bin: { corpus: random-1mib } }
+    expect:
+      stdout: |
+        22151  1025 big.bin
+      stderr: ''
+      code: 0
+  - id: cksum-crc-bytes  # … and the byte count for the CRC (the same file, 1 MiB)
+    args: ["big.bin"]
+    files: { big.bin: { corpus: random-1mib } }
+    expect:
+      stdout: |
+        2877303712 1048633 big.bin
+      stderr: ''
+      code: 0
+
+  # ---- the digests: tagged by default (pitfall 3) ----
+  - id: cksum-md5  # spec card §8: `-a md5` is `md5sum --tag`
+    args: ["-a", "md5", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72
+      stderr: ''
+      code: 0
+  - id: cksum-untagged  # spec card §8: `-a md5 --untagged` is `md5sum`
+    args: ["-a", "md5", "--untagged", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72  a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-untagged-binary  # `-b` puts the binary marker between the two spaces
+    args: ["-a", "md5", "--untagged", "-b", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        900150983cd24fb0d6963f7d28e17f72 *a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-tag-crc  # `--tag` changes nothing for a checksum (measured)
+    args: ["-a", "crc", "--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-tag-sha256  # `--tag` explicitly, the same as the default
+    args: ["-a", "sha256", "--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        SHA256 (a.txt) = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+      stderr: ''
+      code: 0
+  - id: cksum-sm3  # spec card §8: sm3, the type only `cksum` has
+    args: ["-a", "sm3", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        SM3 (a.txt) = 66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0
+      stderr: ''
+      code: 0
+  - id: cksum-sha512  # the longest of the SHA-2 family
+    args: ["-a", "sha512", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        SHA512 (a.txt) = ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+      stderr: ''
+      code: 0
+
+  # ---- the encodings ----
+  - id: cksum-base64  # spec card §8: `-a sha256 --base64`
+    args: ["-a", "sha256", "--base64", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        SHA256 (a.txt) = ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=
+      stderr: ''
+      code: 0
+  - id: cksum-base64-md5  # base64 of a short digest, and the untagged form with it
+    args: ["-a", "md5", "--base64", "--untagged", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        kAFQmDzST7DWlj99KOF/cg==  a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-raw  # spec card §8: the 16 bytes of the MD5, nothing else
+    args: ["-a", "md5", "--raw", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout:
+        hex: 900150983cd24fb0d6963f7d28e17f72
+      stderr: ''
+      code: 0
+  - id: cksum-raw-crc  # spec card §8 too: the CRC as 4 bytes big-endian (1219131554 = 0x48AA78A2)
+    args: ["--raw", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout:
+        hex: 48aa78a2
+      stderr: ''
+      code: 0
+  - id: cksum-raw-sysv  # `sysv` as 2 bytes (294 = 0x0126)
+    args: ["-a", "sysv", "--raw", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: "\x01&"
+      stderr: ''
+      code: 0
+  - id: cksum-raw-bsd  # … and `bsd` as 2 bytes too (16556 = 0x40AC)
+    args: ["-a", "bsd", "--raw", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout:
+        hex: 40ac
+      stderr: ''
+      code: 0
+
+  # ---- BLAKE2b's length ----
+  - id: cksum-blake2b-length  # spec card §8: `-l 256` is in the tag
+    args: ["-a", "blake2b", "-l", "256", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        BLAKE2b-256 (a.txt) = bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319
+      stderr: ''
+      code: 0
+  - id: cksum-blake2b-default  # the default length is the whole 512 bits, unnamed in the tag
+    args: ["-a", "blake2b", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        BLAKE2b (a.txt) = ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923
+      stderr: ''
+      code: 0
+  - id: cksum-blake2b-untagged  # the length chooses the digest, not the line form
+    args: ["-a", "blake2b", "-l", "256", "--untagged", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319  a.txt
+      stderr: ''
+      code: 0
+
+  # ---- -z and the escaping of names (pitfall 8) ----
+  - id: cksum-zero  # NUL after the line, no newline
+    args: ["-z", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: "1219131554 3 a.txt\0"
+      stderr: ''
+      code: 0
+  - id: cksum-zero-digest  # the same for a digest line
+    args: ["-z", "-a", "md5", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\0"
+      stderr: ''
+      code: 0
+  - id: cksum-escape-backslash  # a digest line escapes `\` and starts with `\`
+    args: ["-a", "md5", "we\\ird"]
+    files: { "we\\ird": "abc" }
+    expect:
+      stdout: |
+        \MD5 (we\\ird) = 900150983cd24fb0d6963f7d28e17f72
+      stderr: ''
+      code: 0
+  - id: cksum-escape-newline  # … and a newline in the name becomes `\n`
+    args: ["-a", "md5", "new\nline"]
+    files: { "new\nline": "abc" }
+    expect:
+      stdout: |
+        \MD5 (new\nline) = 900150983cd24fb0d6963f7d28e17f72
+      stderr: ''
+      code: 0
+  - id: cksum-checksum-name-not-escaped  # the CRC line prints the name as it is
+    args: ["we\\ird"]
+    files: { "we\\ird": "abc" }
+    expect:
+      stdout: |
+        1219131554 3 we\ird
+      stderr: ''
+      code: 0
+  - id: cksum-checksum-newline-name  # which can put a real newline in the output
+    args: ["new\nline"]
+    files: { "new\nline": "abc" }
+    expect:
+      stdout: |
+        1219131554 3 new
+        line
+      stderr: ''
+      code: 0
+
+  # ---- -c: the algorithm comes from the tag (pitfall 6) ----
+  - id: cksum-check  # spec card §8: `-c` of a tagged list
+    args: ["-c", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: cksum-check-failed  # a digest that does not match
+    args: ["-c", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 00000000000000000000000000000000\n"
+    expect:
+      stdout: |
+        a.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: cksum-check-open  # a listed file that cannot be opened: GNU's third verdict
+    args: ["-c", "sums.md5"]
+    files:
+      sums.md5: "MD5 (gone.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        gone.txt: FAILED open or read
+      stderr: |
+        <prog>: gone.txt: No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: cksum-check-sha256-tag  # another tag in the same program
+    args: ["-c", "sums.sha256"]
+    files:
+      a.txt: "abc"
+      sums.sha256: "SHA256 (a.txt) = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: cksum-check-b2-tag  # spec card §8: the BLAKE2b-256 tag names its length
+    args: ["-c", "sums.b2"]
+    files:
+      a.txt: "abc"
+      sums.b2: "BLAKE2b-256 (a.txt) = bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: cksum-check-two-lists  # one `-c` per list, each list in order
+    args: ["-c", "sums.md5", "-c", "sums.sha256"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+      sums.sha256: "SHA256 (a.txt) = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: cksum-check-untagged-no-a  # spec card §8: an untagged list without `-a` is not a list
+    args: ["-c", "plain.md5"]
+    files:
+      a.txt: "abc"
+      plain.md5: "900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: plain.md5: no properly formatted checksum lines found
+      code: 1
+  - id: cksum-check-untagged-with-a  # … and `-a` makes it one
+    args: ["-a", "md5", "-c", "plain.md5"]
+    files:
+      a.txt: "abc"
+      plain.md5: "900150983cd24fb0d6963f7d28e17f72  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: cksum-check-crc-list  # a `cksum` line is not a checksum list `-c` can use
+    args: ["-c", "sums.crc"]
+    files:
+      a.txt: "abc"
+      sums.crc: "1219131554 3 a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.crc: no properly formatted checksum lines found
+      code: 1
+  - id: cksum-check-binary  # the `*` marker form of an untagged list
+    args: ["-a", "md5", "-c", "plain.md5"]
+    files:
+      a.txt: "abc"
+      plain.md5: "900150983cd24fb0d6963f7d28e17f72 *a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: cksum-check-mixed  # a mismatch and an unopenable file and a bad line, one run
+    args: ["-c", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 00000000000000000000000000000000\nMD5 (gone.txt) = 900150983cd24fb0d6963f7d28e17f72\nnot a checksum line\n"
+    expect:
+      stdout: |
+        a.txt: FAILED
+        gone.txt: FAILED open or read
+      stderr: |
+        <prog>: gone.txt: No such file or directory
+        <prog>: WARNING: 1 line is improperly formatted
+        <prog>: WARNING: 1 listed file could not be read
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: cksum-check-warn  # `-w` names the line GNU only counts
+    args: ["-c", "-w", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nnot a checksum line\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: sums.md5: 2: improperly formatted MD5 checksum line
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 0
+  - id: cksum-check-strict  # `--strict` makes that line end the run with 1
+    args: ["-c", "-w", "--strict", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nnot a checksum line\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: sums.md5: 2: improperly formatted MD5 checksum line
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 1
+  - id: cksum-check-quiet  # `--quiet` drops the OK lines and keeps the rest
+    args: ["-c", "--quiet", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nMD5 (b.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+      b.txt: "x\ny\n"
+    expect:
+      stdout: |
+        b.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: cksum-check-status  # `--status` is silent; the exit code says it
+    args: ["-c", "--status", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 00000000000000000000000000000000\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: cksum-check-ignore-missing  # `--ignore-missing` with nothing else verified
+    args: ["-c", "--ignore-missing", "sums.md5"]
+    files:
+      sums.md5: "MD5 (gone.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.md5: no file was verified
+      code: 1
+  - id: cksum-check-ignore-missing-mixed  # … and with one file verified
+    args: ["-c", "--ignore-missing", "sums.md5"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nMD5 (gone.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: cksum-check-escaped-name  # a list line whose name is escaped names the real file
+    args: ["-c", "sums.md5"]
+    files:
+      "we\\ird": "abc"
+      sums.md5: "\\MD5 (we\\\\ird) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        \we\\ird: OK
+      stderr: ''
+      code: 0
+
+  # ---- `-c` end of the suite: the texts gvnix says about itself live in edge.yaml,
+  # where `skip_gnu` cases belong (06 §4) ----
+  - id: cksum-help  # every in-scope option, in GNU's wording
+    args: ["--help"]
+    files: {}
+    expect:
+      stdout: |
+        Usage: cksum [OPTION]... [FILE]...
+        Print or verify checksums.
+        By default use the 32 bit CRC algorithm.
+      
+        With no FILE, or when FILE is -, read standard input.
+      
+        Mandatory arguments to long options are mandatory for short options too.
+          -a, --algorithm=TYPE  select the digest type to use.  See DIGEST below.
+              --base64          emit base64-encoded digests, not hexadecimal
+          -c, --check           read checksums from the FILEs and check them
+          -l, --length=BITS     digest length in bits; must not exceed the max for
+                                  the blake2 algorithm and must be a multiple of 8
+              --raw             emit a raw binary digest, not hexadecimal
+              --tag             create a BSD-style checksum (the default)
+              --untagged        create a reversed style checksum, without digest type
+          -z, --zero            end each output line with NUL, not newline,
+                                  and disable file name escaping
+      
+        The following five options are useful only when verifying checksums:
+              --ignore-missing  don't fail or report status for missing files
+              --quiet           don't print OK for each successfully verified file
+              --status          don't output anything, status code shows success
+              --strict          exit non-zero for improperly formatted checksum lines
+          -w, --warn            warn about improperly formatted checksum lines
+      
+              --debug           indicate which implementation used
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        DIGEST determines the digest algorithm and default output format:
+          sysv      (equivalent to sum -s)
+          bsd       (equivalent to sum -r)
+          crc       (equivalent to cksum)
+          md5       (equivalent to md5sum)
+          sha1      (equivalent to sha1sum)
+          sha224    (equivalent to sha224sum)
+          sha256    (equivalent to sha256sum)
+          sha384    (equivalent to sha384sum)
+          sha512    (equivalent to sha512sum)
+          blake2b   (equivalent to b2sum)
+          sm3       (only available through cksum)
+      
+        When checking, the input should be a former output of this program,
+        or equivalent standalone program.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/cksum>
+        or available locally via: info '(coreutils) cksum invocation'
+      stderr: ''
+      code: 0

@@ -1,0 +1,123 @@
+# Golden cases, suite `errors` (05 §G8, 06 §4). The GNU-comparable cases are recorded from
+# the pinned GNU 9.4 with `cargo xtask golden yes --record-from-gnu <id>`; the two gvnix-only
+# kinds (the auth policy, the actions table) are `skip_gnu` and hand-written for Claude to
+# review, which 06 §4 allows in this suite for exactly those two.
+#
+# GNU's `yes` reports every option error with exit code **1** — not 2 — and the message is
+# glibc's own: `yes: unrecognized option '--bogus'` / `yes: invalid option -- 'Z'` /
+# `yes: option '--help' doesn't allow an argument`, each followed by
+# `Try 'yes --help' for more information.` and nothing on stdout. `AppletImpl::USAGE_EXIT`
+# keeps its default and the core's option loop prints the wording (04 §2), which is why these
+# cases need no per-applet message formatting. `yes` has no other diagnostics at all: it reads
+# nothing, and its only operand complaint would be about a character set, which GNU does not
+# have (§2).
+#
+# `yes-full` is the write-error case §8 names (pitfall 4). It is a pipeline case because the
+# shell, not `args:`, is what puts `yes`'s stdout on `/dev/full`; the GNU side of the case is
+# the same `sh -c` line in the reference container. GNU writes
+# `yes: standard output: No space left on device` and exits 1, and that is what `run.rs`'s
+# write path produces: the failure is reported once, at the first block that cannot be written,
+# whatever the block's size — which is the other reason this case is here and not in
+# tests/golden/edge.yaml, where a 1 MiB cap would decide where the failure lands.
+#
+# The other output failure the card names — a stdout whose reader went away — is *not* here,
+# because a golden `args:` case cannot produce it (the runner reads all of stdout) and a golden
+# pipeline case does not see it either: inside `gvnix run` an early-closed downstream ends the
+# stage quietly, which is pitfall 3 and what tests/golden/pipeline.yaml's `yes-default` and
+# tests/golden/edge.yaml's `yes-early-close` pin. The 141 belongs to a `yes` that is its own
+# process, and it is pinned in tests/uutils.rs, where upstream's shared `run` helper stops
+# every endless test by closing stdout: upstream asserts a death by `SIGPIPE`, gvnix exits 141
+# itself (04 §4). See NOTES.md "Known differences from GNU" 1.
+applet: yes
+suite: errors
+cases:
+  - id: yes-bad-option  # spec card §8: a long option that is not one of yes's two
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'yes --help' for more information.
+      code: 1
+  - id: yes-full  # §8: stdout on /dev/full — the write fails, once, and `yes` exits 1
+    pipeline: "yes > /dev/full"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: standard output: No space left on device
+      code: 1
+
+  # the rest of the option loop's shapes, all finite and all GNU's own wording
+  - id: yes-bad-short-option  # `-Z`: glibc spells a short-option error differently
+    args: ["-Z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+        Try 'yes --help' for more information.
+      code: 1
+  - id: yes-bad-two-short-options  # GNU stops at the first letter it cannot take
+    args: ["-Z", "-Y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+        Try 'yes --help' for more information.
+      code: 1
+  - id: yes-help-takes-no-argument  # `--help=x`: refused, and not turned into an operand
+    args: ["--help=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'yes --help' for more information.
+      code: 1
+  - id: yes-version-takes-no-argument  # the same on the other in-scope option (§2)
+    args: ["--version=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--version' doesn't allow an argument
+        Try 'yes --help' for more information.
+      code: 1
+  - id: yes-option-after-operand-is-an-option  # §3: only after `--` does a word stop being an
+    # option, so `--bogus` here is still an option and still an error — `yes` is not `echo`
+    args: ["hello", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'yes --help' for more information.
+      code: 1
+  - id: yes-word-after-dashdash-is-data  # the shape of `yes-dashdash`, on the error side: `--`
+    # before a word that looks like an option makes it an operand, so `yes` prints it until
+    # `head` ends the run (§3)
+    pipeline: "yes -- --bogus | head -n 2"
+    expect:
+      stdout: |
+        --bogus
+        --bogus
+      stderr: ''
+      code: 0
+
+  # ---- gvnix-only: the auth policy and the actions table (05 §G8.2, and the actions table) ----
+  - id: yes-auth-denied  # the policy denies the single Read action: nothing is printed, and
+    # the run ends at the check rather than after the first block (04 §5.1: `check_auth` runs
+    # before `StageIo` is built)
+    args: ["hi"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: yes-actions-1  # actions table row 1 (spec card §5): always yes.print, class Read,
+    # and no resource — `yes` names no file, port, path or service
+    actions: ["a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "yes.print", class: "Read", resources: [] }
+  - id: yes-actions-no-args  # the same action with no operands at all (the `y` default)
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "yes.print", class: "Read", resources: [] }

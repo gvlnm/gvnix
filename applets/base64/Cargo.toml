@@ -1,0 +1,25 @@
+[package]
+name = "applet-base64"
+version = "0.1.0"
+description = "gvnix applet `base64` (spec card: docs/applets/base64.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+# spec card §11 and 04 §1: the codec upstream uses too — `uucore::encoding`'s
+# `Base64SimdWrapper` is a wrapper over this crate (see src/upstream/base_common.rs).
+base64 = "0.22.1"
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

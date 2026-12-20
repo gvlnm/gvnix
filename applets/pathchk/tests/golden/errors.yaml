@@ -1,0 +1,142 @@
+# Golden cases, suite `errors` (06 §4). Every `expect:` is recorded from GNU 9.4 with
+# `cargo xtask golden pathchk --record-from-gnu <id>`; nothing here was typed by hand.
+#
+# The card §8 cases, in GNU's check order (spec card §7):
+#
+#   * pitfall 2: a non-portable character is reported with the character quoted ‘‘ and
+#     the name quoted ‘’ (`aé`, `a b/c`);
+#   * pitfall 1: `-P` reports a leading `-` in any component, the whole name quoted
+#     (`-x` alone, and `a/-b` where the `-` is not the first component);
+#   * pitfall 3: the empty name is `empty file name` in the portability modes and
+#     `'': No such file or directory` without them; a name that does not exist is
+#     length-checked against the file system (`no-such-dir-42/<256 a's>`);
+#   * pitfall 4: the `-p` limits are 255 for the name and 14 for a component;
+#   * pitfall 6: option processing stops at the first operand (`--version` after `x`
+#     is a name, and `-P` reports its leading `-`);
+#   * pitfall 7: no operand at all is a usage error.
+#
+# `pathchk-empty` is the `-p` form of the empty name; the other two forms (no option:
+# `'': No such file or directory`; `-P`: the same `empty file name`) are the cases
+# below it, and all three are also in `src/run.rs::bad_names_are_reported`.
+applet: pathchk
+suite: errors
+cases:
+  - id: pathchk-p-char  # card §8, pitfall 2: `aé`
+    args: ["-p", "aé"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: non-portable character ‘é’ in file name 'aé'
+      code: 1
+  - id: pathchk-p-space  # card §8, pitfall 2: `a b/c`
+    args: ["-p", "a b/c"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: non-portable character ‘ ’ in file name 'a b/c'
+      code: 1
+  - id: pathchk-P-hyphen  # card §8, pitfall 1, both forms: `-x` and `a/-b`
+    args: ["-P", "--", "-x", "a/-b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: leading '-' in a component of file name '-x'
+        <prog>: leading '-' in a component of file name 'a/-b'
+      code: 1
+  - id: pathchk-empty  # card §8, pitfalls 1 and 3: `''` with `-p`
+    args: ["-p", ""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: empty file name
+      code: 1
+  - id: pathchk-empty-P  # `''` with `-P` (card §8 `pathchk-empty`, second form)
+    args: ["-P", ""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: empty file name
+      code: 1
+  - id: pathchk-empty-default  # `''` with no option (card §8 `pathchk-empty`, third form)
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: pathchk-p-component  # card §8, pitfall 4, component: 15 a's over the limit 14
+    args: ["-p", "aaaaaaaaaaaaaaa"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: limit 14 exceeded by length 15 of file name component ‘aaaaaaaaaaaaaaa’
+      code: 1
+  - id: pathchk-p-name  # card §8, pitfall 4, whole name: 256 a's over the limit 255
+    args: ["-p", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: limit 255 exceeded by length 256 of file name 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+      code: 1
+  - id: pathchk-too-long  # card §8, pitfall 3: a 256-character component without `-p`
+    args: ["no-such-dir-42/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: limit 255 exceeded by length 256 of file name component ‘aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa’
+      code: 1
+  - id: pathchk-not-dir  # card §8, pitfall 3: `ENOTDIR`, the name unquoted
+    args: ["/etc/passwd/x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /etc/passwd/x: Not a directory
+      code: 1
+  - id: pathchk-option-after-operand  # card §8, pitfall 6: `--version` after `x` is a name
+    args: ["--portability", "x", "--version"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: leading '-' in a component of file name '--version'
+      code: 1
+  - id: pathchk-several  # card §8: a good and a bad name: both checked, exit 1
+    args: ["-p", "good", "a b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: non-portable character ‘ ’ in file name 'a b'
+      code: 1
+  - id: pathchk-missing-operand  # card §8, pitfall 7: no operand at all
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'pathchk --help' for more information.
+      code: 1

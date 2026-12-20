@@ -1,0 +1,114 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the recording
+# (tests/fixtures/net.txt, the same file the text suite reads), written from gvnix's own
+# output and reviewed by Claude. netstat lowers to the core's socket table, so the fields
+# are ss's (`family`, `state`, `local_port`, ...) and the formatter is the core's: the
+# rows below are what `ss` prints for the same dump.
+applet: netstat
+suite: structured
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  hosts: { content: { file: "../fixtures/hosts" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+x-proc-files: &proc-files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  hosts: { content: { file: "../fixtures/hosts" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_ETC_HOSTS: hosts
+  GVNIX_TEST_CGROUP: cgroups
+  COLUMNS: "200"
+x-proc-env: &proc-env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_ETC_HOSTS: hosts
+  GVNIX_TEST_CGROUP: cgroups
+  GVNIX_TEST_PROC: proc
+  COLUMNS: "200"
+cases:
+  # The parity case, as one applet: netstat's rows come out of the core's socket table, so
+  # what `netstat -an --emit jsonl` reports per row is exactly what `ss -an` reports for
+  # the same dump -- the local port, the uid and the inode, with a null port where the
+  # socket has none (a UNIX socket, and the two v4-mapped v6 rows' peers).
+  - id: netstat-rows-equal-ss
+    args: ["-an", "--emit", "jsonl", "--select", "local_port,uid,inode"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"local_port\":38906,\"uid\":0,\"inode\":371051}\n{\"local_port\":2222,\"uid\":0,\"inode\":368295}\n{\"local_port\":2223,\"uid\":0,\"inode\":357292}\n{\"local_port\":2222,\"uid\":0,\"inode\":383679}\n{\"local_port\":5353,\"uid\":0,\"inode\":361748}\n{\"local_port\":5354,\"uid\":0,\"inode\":393182}\n{\"local_port\":null,\"uid\":0,\"inode\":386655}\n{\"local_port\":null,\"uid\":0,\"inode\":386654}\n{\"local_port\":null,\"uid\":0,\"inode\":368296}\n{\"local_port\":null,\"uid\":0,\"inode\":386656}\n{\"local_port\":null,\"uid\":0,\"inode\":350099}\n{\"local_port\":null,\"uid\":0,\"inode\":383678}\n{\"local_port\":null,\"uid\":0,\"inode\":383676}\n{\"local_port\":null,\"uid\":0,\"inode\":350100}\n{\"local_port\":null,\"uid\":0,\"inode\":361743}\n{\"local_port\":null,\"uid\":0,\"inode\":350092}\n{\"local_port\":null,\"uid\":0,\"inode\":383677}\n{\"local_port\":null,\"uid\":0,\"inode\":350091}\n{\"local_port\":null,\"uid\":0,\"inode\":350096}\n{\"local_port\":null,\"uid\":0,\"inode\":350098}\n{\"local_port\":null,\"uid\":0,\"inode\":361744}\n{\"local_port\":null,\"uid\":0,\"inode\":357291}\n{\"local_port\":null,\"uid\":0,\"inode\":350094}\n{\"local_port\":null,\"uid\":0,\"inode\":350090}\n{\"local_port\":null,\"uid\":0,\"inode\":393180}\n{\"local_port\":null,\"uid\":0,\"inode\":368291}\n{\"local_port\":null,\"uid\":0,\"inode\":350097}\n{\"local_port\":null,\"uid\":0,\"inode\":350093}\n{\"local_port\":null,\"uid\":0,\"inode\":371048}\n{\"local_port\":null,\"uid\":0,\"inode\":357290}\n{\"local_port\":null,\"uid\":0,\"inode\":368290}\n{\"local_port\":null,\"uid\":0,\"inode\":371047}\n{\"local_port\":null,\"uid\":0,\"inode\":393181}\n"
+      stderr: ""
+      code: 0
+  - id: netstat-jsonl
+    args: ["-tln", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"family\":\"inet6\",\"state\":\"LISTEN\",\"recv_q\":0,\"send_q\":5,\"local_addr\":\"*\",\"local_port\":2222,\"remote_addr\":\"*\",\"remote_port\":null,\"uid\":0,\"inode\":368295}\n{\"family\":\"inet6\",\"state\":\"LISTEN\",\"recv_q\":0,\"send_q\":5,\"local_addr\":\"::\",\"local_port\":2223,\"remote_addr\":\"::\",\"remote_port\":null,\"uid\":0,\"inode\":357292}\n"
+      stderr: ""
+      code: 0
+  - id: netstat-jsonl-unix
+    args: ["-xl", "--emit", "jsonl", "--select", "netid,state,local_addr,uid,inode"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"netid\":\"u_str\",\"state\":\"LISTEN\",\"local_addr\":\"/tmp/u.sock\",\"uid\":0,\"inode\":383678}\n"
+      stderr: ""
+      code: 0
+  - id: netstat-describe
+    describe: ["-tln"]
+    expect:
+      present: [family, state, recv_q, send_q, local_addr, local_port, remote_addr, remote_port, uid, inode]
+  - id: netstat-sql-1  # a `WHERE` on the port, in netstat's own INET layout: no fixture
+                       # listener is below 1024, so only the headers print
+    args: ["-tlnp", "--sql", "WHERE local_port < 1024"]
+    files: *proc-files
+    env: *proc-env
+    skip_gnu: true
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name    \n"
+      stderr: ""
+      code: 0
+  - id: netstat-sql-2  # SELECT/ORDER BY over the ports
+    args: ["-tln", "--emit", "jsonl", "--sql", "SELECT netid, state, local_port WHERE local_port > 2000 ORDER BY local_port"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"netid\":\"tcp\",\"state\":\"LISTEN\",\"local_port\":2222}\n{\"netid\":\"tcp\",\"state\":\"LISTEN\",\"local_port\":2223}\n"
+      stderr: ""
+      code: 0
+  - id: netstat-select  # four fields, tab-separated (no header: a projection prints rows only)
+    args: ["-tln", "--select", "netid,state,local_addr,local_port"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "tcp\tLISTEN\t*\t2222\ntcp\tLISTEN\t::\t2223\n"
+      stderr: ""
+      code: 0
+  - id: netstat-route  # the listener on 2222 to a file, the rest to stdout
+    args: ["-tln", "--out_K=state = 'LISTEN' AND local_port = 2222", "--port", "K=file:k.txt"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2223                 :::*                    LISTEN     \n"
+      stderr: ""
+      files:
+        k.txt: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2222                 :::*                    LISTEN     \n"
+  - id: netstat-unknown-field  # a field the socket table has no column for
+    args: ["-tln", "--select", "nope"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'nope': column 8: unknown field 'nope' (fields: netid, family, state, recv_q, send_q, local_addr, local_port, remote_addr, remote_port, iface, uid, user, inode, cookie, v6only, peer_inode, pid, program, fd, users, timer, timer_left, retrans, congestion, rtt, rttvar, cwnd, bytes_sent, bytes_received, rmem, rcvbuf, wmem, sndbuf, drops)\n"
+      code: 1

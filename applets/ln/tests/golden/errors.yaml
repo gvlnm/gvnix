@@ -1,0 +1,823 @@
+# Golden cases, suite `errors` (06 §4.3). The usage and I/O cases are recorded from GNU
+# (`cargo xtask golden ln --record-from-gnu <id>`); the actions and auth cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to
+# review. Two cases (`ln-err-help-ends-options`, `ln-version-ends-options`) keep only the
+# parts of what GNU printed that are not the help/version *text*, whose wording is gvnix's
+# (NOTES.md, "Deliberate deviations").
+applet: ln
+suite: errors
+cases:
+  # ---- the card's §8 case ---------------------------------------------------------
+  - id: ln-exists  # the destination exists: `EEXIST` with GNU's message, exit 1
+    args: ["a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link 'b': File exists
+      code: 1
+
+  # ---- I/O errors (G8.1: GNU's text and status, and the run continues) -----------
+  - id: ln-err-missing-file  # a hard link needs its source
+    args: ["nope", "l"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access 'nope': No such file or directory
+      code: 1
+  - id: ln-err-missing-source-in-dir  # the next operand is still linked
+    args: ["nope", "ok", "d"]
+    files: { ok: "x\n", d: { dir: true } }
+    record_files: ["d/ok"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access 'nope': No such file or directory
+      code: 1
+      files:
+        d/ok: |
+          x
+  - id: ln-err-permission  # a destination directory that is not writable
+    args: ["-s", "a", "d/l"]
+    files: { a: "x\n", d: { dir: true, mode: "0500" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'd/l': Permission denied
+      code: 1
+  - id: ln-err-dest-not-a-directory  # `ENOTDIR` from the link call itself
+    args: ["-s", "a", "f/l"]
+    files: { a: "x\n", f: "z\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'f/l': Not a directory
+      code: 1
+  - id: ln-err-target-not-a-directory  # the last operand of a 3-operand run
+    args: ["a", "b", "f"]
+    files: { a: "x\n", b: "y\n", f: "z\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'f': Not a directory
+      code: 1
+  - id: ln-err-target-missing  # `-t` of a name that does not exist
+    args: ["-t", "nodir", "a"]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access 'nodir': No such file or directory
+      code: 1
+  - id: ln-err-source-is-a-directory  # spec card §7.3
+    args: ["d", "x"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: hard link not allowed for directory
+      code: 1
+  - id: ln-err-dest-is-a-directory  # `cannot overwrite directory` (ln.c:228-232)
+    args: ["-fT", "a", "d"]
+    files: { a: "x\n", d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: cannot overwrite directory
+      code: 1
+  - id: ln-err-same-file  # `ln a a` is EEXIST, not the same-file message
+    args: ["a", "a"]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link 'a': File exists
+      code: 1
+  - id: ln-err-same-file-f  # with `-f` the C's same-entry check answers (ln.c:242-271)
+    args: ["-f", "a", "a"]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a' and 'a' are the same file
+      code: 1
+  - id: ln-err-just-created  # a destination this same run made (ln.c:233-241)
+    args: ["-f", "a/f", "b/f", "c"]
+    files: { a/f: "1\n", b/f: "2\n", c: { dir: true } }
+    record_files: ["c/f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: will not overwrite just-created 'c/f' with 'b/f'
+      code: 1
+      files:
+        c/f: |
+          1
+  - id: ln-err-dangling-source-L  # `-L` needs the source to resolve
+    args: ["-L", "al", "bl"]
+    files: { al: { symlink: "nope" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access 'al': No such file or directory
+      code: 1
+  # The shape the fuzzer reached for `-L` (G9): a name that expands to itself. The C hands
+  # the follow to `linkat`'s `AT_SYMLINK_FOLLOW`, which the kernel answers in at most 40
+  # hops; `run.rs` asks it the same question before walking the name itself (NOTES.md).
+  - id: ln-err-L-source-expands-to-itself  # `-L`, `self` a link to `self/self`
+    args: ["-L", "self", "h"]
+    files: { self: { symlink: "self/self" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access 'self': Too many levels of symbolic links
+      code: 1
+  - id: ln-err-empty-source  # an empty target text: GNU's `… %s -> %s` form
+    args: ["-s", "", "l"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'l' -> '': No such file or directory
+      code: 1
+  - id: ln-err-empty-dest  # an empty destination name
+    args: ["a", ""]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link '' => 'a': No such file or directory
+      code: 1
+  - id: ln-err-n-t-dir-symlink  # `-n` makes the target directory open fail (ELOOP)
+    args: ["-n", "-t", "dl", "a"]
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'dl': Not a directory
+      code: 1
+
+  # ---- usage errors: GNU's text, `Try 'ln --help'`, and status 1 (04 §2) ---------
+  - id: ln-err-usage  # no operand at all
+    args: []
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-usage-options-only
+    args: ["-s", "-v"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-usage-after-dash  # `--` leaves nothing
+    args: ["--"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-bad-option
+    args: ["-x", "a", "b"]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-bad-option-after-operand  # the optstring has no `+`
+    args: ["a", "b", "-x"]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-unknown-long
+    args: ["--definitely-invalid", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-ambiguous-no  # glibc lists the possibilities in `longopts` order
+    args: ["--no", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--no' is ambiguous; possibilities: '--no-dereference' '--no-target-directory'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-ambiguous-s
+    args: ["--s", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--suffix' '--symbolic'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-t-needs-value
+    args: ["-t"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-S-needs-value
+    args: ["-S"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'S'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-missing-destination  # `-T` with one operand (ln.c:588-591)
+    args: ["-T", "a"]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing destination file operand after 'a'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-extra-operand  # `-T` with three (ln.c:593): it names `file[2]`
+    args: ["-T", "a", "b", "c"]
+    files: { a: "x\n", b: "y\n", c: "z\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'c'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-extra-operand-quotes  # `quoteaf`, not `quotef`
+    args: ["-T", "a", "b", "x y"]
+    files: { a: "x\n", b: "y\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'x y'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-T-with-t  # a `die()` in the option loop: no "Try" line, status 1
+    args: ["-T", "-t", "d", "a", "b"]
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot combine --target-directory and --no-target-directory
+      code: 1
+  - id: ln-err-relative-without-symbolic  # ln.c:571-572, also a `die()`
+    args: ["-r", "a", "b"]
+    files: { a: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot do --relative without --symbolic
+      code: 1
+  - id: ln-err-relative-before-operands  # the `-r` check comes after the operand check
+    args: ["-r"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-multiple-target-directories  # ln.c:530-531
+    args: ["-t", "d1", "-t", "d2", "a"]
+    files: { a: "x\n", d1: { dir: true }, d2: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+  - id: ln-err-t-checked-before-operands  # `-t` is a `die()` inside the loop, so it
+    args: ["-t", "f"]  # precedes even "missing file operand" (measured)
+    files: { f: "z\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'f' is not a directory
+      code: 1
+  - id: ln-err-t-before-help  # the same rule against `--help`: the `-t` came first
+    args: ["-t", "f", "--help"]
+    files: { f: "z\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'f' is not a directory
+      code: 1
+
+  # ---- `-t`'s value is the next argument, whatever it starts with ----------------
+  # glibc reads `-t`'s argument inside its own loop (`ln.c:529-543`: `case 't': target_directory
+  # = optarg;`), so the word after `-t` is the directory name even when it looks like an
+  # option: the error is the `stat (optarg, &st)` of `ln.c:534-541`, GNU's text, exit 1,
+  # no `Try` line. `command()` needs `allow_hyphen_values(true)` on the argument (REVIEW.md
+  # round 1, item 1); without it the applet answered with clap's
+  # `a value is required for '--target-directory <DIRECTORY>'`.
+  - id: ln-err-t-value-hyphen-short
+    args: ["-t", "-f"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access '-f': No such file or directory
+      code: 1
+    stdin: null
+  - id: ln-err-t-value-hyphen-invalid
+    args: ["-t", "-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access '-Q': No such file or directory
+      code: 1
+  - id: ln-err-t-value-end-of-options  # `-t --`: glibc takes `--` as the value
+    args: ["-t", "--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access '--': No such file or directory
+      code: 1
+  - id: ln-err-t-value-hyphen-long
+    args: ["-t", "--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access '--bogus': No such file or directory
+      code: 1
+  - id: ln-err-t-long-value-hyphen  # the long spelling, next argument
+    args: ["--target-directory", "-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access '-x': No such file or directory
+      code: 1
+  - id: ln-err-t-value-then-operands  # the value is taken, the operands stay operands
+    args: ["-t", "-f", "a", "b"]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access '-f': No such file or directory
+      code: 1
+
+  # ---- out of scope (spec card §3): listed in `--help`, refused ------------------
+  - id: ln-err-out-of-scope-i
+    args: ["-i", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '-i' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-out-of-scope-interactive-long
+    args: ["--interactive", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '--interactive' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-out-of-scope-b
+    args: ["-b", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '-b' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-out-of-scope-backup
+    args: ["--backup", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '--backup' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-out-of-scope-S
+    args: ["-S", ".z", "a", "b"]
+    files: { a: "x\n", b: "y\n" }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '-S' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-out-of-scope-d
+    args: ["-d", "d", "x"]
+    files: { d: { dir: true } }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '-d' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-out-of-scope-F
+    args: ["-F", "d", "x"]
+    files: { d: { dir: true } }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '-F' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-out-of-scope-directory-long
+    args: ["--directory", "d", "x"]
+    files: { d: { dir: true } }
+    # Out of scope for the pilot (spec card §3): the option is listed in `--help` and
+    # `parse()` refuses it, so this is not what GNU does (GNU acts on it) — `skip_gnu`,
+    # with the refusal text the contract's `UsageError::unsupported` and status 1
+    # (GNU `ln`'s usage status: `default: usage (EXIT_FAILURE)` at `ln.c:556-557`, and `exit (status)` at `ln.c:462`).
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '--directory' is not supported by gvnix yet\nTry 'ln --help' for more information.\n"
+      code: 1
+
+  - id: ln-err-help-ends-options  # `--help` stops the option loop where glibc reaches it
+    args: ["--help", "--definitely-invalid"]
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help text is
+    # gvnix's, not GNU's bytes (G11 asks that every in-scope option is listed, not that
+    # the wording matches). What is recorded here, and what this case pins, is the rest:
+    # exit 0 and nothing at all on stderr — `--definitely-invalid` is never looked at.
+    expect:
+      stderr: ''
+      code: 0
+  - id: ln-version-ends-options  # the same for `--version`
+    args: ["--version", "--definitely-invalid"]
+    # `stdout:` dropped for the same reason as the case above.
+    expect:
+      stderr: ''
+      code: 0
+  - id: ln-err-h-is-not-an-option  # GNU `ln` has no `-h`/-V; the optstring decides
+    args: ["-h"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-err-capital-v
+    args: ["-V"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'ln --help' for more information.
+      code: 1
+
+  # --- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) ------
+  # `ln.c` validates its only valued option *inside* the option loop: `case 't':` at
+  # `ln.c:529-543` of the `while ((c = getopt_long (…)) != -1)` at `ln.c:491-560`). A
+  # refused `-t` therefore comes before a getopt error at a later argument, and every
+  # check the reference makes *after* its loop — the operand rules (`ln.c:565-569`),
+  # `-r` without `-s` (571-572), `-T` (580-596) — stays behind it. `args::parse` splits
+  # its checks exactly there (NOTES.md, "In-loop and post-loop checks"); the core calls
+  # it on the arguments before the failing one with `ctx.options_cut` set
+  # (`crates/gvnix-applet-api/src/registry.rs:217-234`).
+  - id: ln-order-t-twice-unknown-short  # a second `-t`, then an unknown short option
+    args: ["-t", "d1", "-t", "d2", "-Q"]
+    files: { d1: { dir: true }, d2: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+  - id: ln-order-t-twice-unknown-long  # the same, spelled with long options
+    args: ["--target-directory=d1", "--target-dir=d2", "--bogus"]
+    files: { d1: { dir: true }, d2: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+  - id: ln-order-t-twice-after-operand  # the optstring has no `+`: an operand first
+    args: ["a", "-t", "d1", "-t", "d2", "-Q"]
+    files: { a: "x\n", d1: { dir: true }, d2: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+  - id: ln-order-t-twice-before-help  # the in-loop `die()` vs `case_GETOPT_HELP_CHAR`
+    args: ["-t", "d1", "-t", "d2", "--help"]
+    files: { d1: { dir: true }, d2: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+  # The loop's own repeat check precedes this applet's refusal of a spec card §3 flag,
+  # which GNU's loop reads without complaint (`ln.c:510-513`): `parse()` leaves the
+  # refusals while a carried repeat is outstanding (`args::parse`).
+  - id: ln-order-t-twice-refused-flag
+    args: ["-t", "d1", "-t", "d2", "-i"]
+    files: { d1: { dir: true }, d2: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+  - id: ln-order-refused-flag-then-getopt  # `-i` is accepted by GNU's loop (ln.c:510-513)
+    args: ["-i", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-order-S-stored-then-getopt  # `-S` only stores a value (ln.c:550-553)
+    args: ["-S", ".z", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-order-relative-then-getopt  # `-r` without `-s` is checked after the loop
+    args: ["-r", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-order-T-count-then-getopt  # the `-T` operand counts are after the loop too
+    args: ["-T", "a", "b", "c", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'ln --help' for more information.
+      code: 1
+  - id: ln-order-help-wins-over-a-refused-flag  # `ln.c:554` ends the loop with usage
+    args: ["-i", "--help"]
+    files: {}
+    # Recorded from GNU, then the `stdout:` key dropped on purpose, as for
+    # `ln-err-help-ends-options`: the help text is gvnix's (NOTES.md, "Deliberate
+    # deviations"). What this case pins is the rest: refusing a spec card §3 flag must
+    # not overtake `--help`, so stderr is empty and the status is 0.
+    expect:
+      stderr: ''
+      code: 0
+  # ---- REVIEW.md round 1, item 4: `-t`'s directory check (`ln.c:529-543`, inside the
+  # loop) comes before *every* check after the loop (`ln.c:565-596`). `args::parse`
+  # computes the post-loop checks in GNU's order and carries the first one in `Args.post`;
+  # `run.rs` reports it after its `check_target_dir`, which is the `stat (optarg, &st)`
+  # half of `case 't'` that `parse()` cannot do (04 §3, `CONTRACT_REQUEST.md` §4).
+  - id: ln-order-t-not-a-dir-before-T  # `-T` and a bad `-t` on one line
+    args: ["-T", "-t", "lnk", "d/a"]
+    files: { lnk: { symlink: a }, a: "x\n", d: { dir: true }, "d/a": "y\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'lnk' is not a directory
+      code: 1
+  - id: ln-order-t-not-a-dir-before-relative  # `-r` without `-s`, and a bad `-t`
+    args: ["e", "-r", "-t", "lnk", "x"]
+    files: { e: { dir: true }, lnk: { symlink: a }, a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'lnk' is not a directory
+      code: 1
+  - id: ln-order-t-missing-before-post-loop  # a `-t` that is not there beats both
+    args: ["-r", "-t", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access 'nope': No such file or directory
+      code: 1
+  # `case 't':` inspects the value of the occurrence it is reading (`ln.c:534-541`) before
+  # the *next* occurrence reaches `if (target_directory)` (`:530-531`), so a second `-t`
+  # never outranks a bad first value. `args::parse` carries the repeat and `run.rs`
+  # reports it after `check_target_dir`.
+  - id: ln-order-t-first-value-before-multiple
+    args: ["-t", "nope", "-t", "d"]
+    files: { d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to access 'nope': No such file or directory
+      code: 1
+  - id: ln-order-t-first-value-not-a-dir-before-multiple
+    args: ["-T", "-t", "lnk", "-t", "d", "d/a"]
+    files: { lnk: { symlink: a }, a: "x\n", d: { dir: true }, "d/a": "y\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'lnk' is not a directory
+      code: 1
+
+  # ---- REVIEW.md round 1, item 3: the post-loop checks in GNU's order -------------
+  # `missing file operand` (`ln.c:565-569`), then `cannot do --relative without
+  # --symbolic` (`:571-572`), then the `-T` block (`:580-596`); one case per adjacent
+  # pair, each with both mistakes on the one line.
+  - id: ln-err-relative-before-T  # `-r` without `-s`, and `-T` with one operand
+    args: ["-r", "-T", "a"]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot do --relative without --symbolic
+      code: 1
+  - id: ln-err-usage-T  # no operand at all, and `-T`: the operand check is first
+    args: ["-T"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'ln --help' for more information.
+      code: 1
+
+  - id: ln-order-t-not-a-directory-under-cut  # the half of `case 't'` `parse()` cannot do
+    args: ["-t", "f", "-Q"]
+    files: { f: "z\n" }
+    # GNU: `target 'f' is not a directory`, exit 1, no `Try` (`stat` at ln.c:534-541,
+    # the `error (EXIT_FAILURE, …)` at 539-540). That check needs the file system, which
+    # `parse()` does not have (04 §3, `crates/gvnix-applet-api/src/ctx.rs:33`), so under
+    # a cut only the core's getopt message prints. Without a cut the same rule is
+    # `ln-err-t-checked-before-operands`, which `run.rs:check_target_dir` answers. The
+    # ask (a file system reachable from `parse()`) is CONTRACT_REQUEST.md §4. The policy
+    # is `allow` because the rule of 06 §4 lets a case be `skip_gnu` in the `errors`
+    # suite only when it is gvnix-only — an actions case or one that sets a policy.
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'ln --help' for more information.
+      code: 1
+
+  # ---- actions (G8.4, spec card §5) ----------------------------------------------
+  - id: ln-actions-1  # row 1: `ln.create`, Write, the destination names
+    actions: ["-s", "a", "l"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: ln.create
+          class: Write
+          resources:
+            - { path: "l" }
+            - { path: "l/a" }
+  - id: ln-actions-2  # row 2: with `-f`, `ln.replace` (Delete) on the same names
+    actions: ["-f", "a", "l"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: ln.create
+          class: Write
+          resources:
+            - { path: "l" }
+            - { path: "l/a" }
+        - name: ln.replace
+          class: Delete
+          resources:
+            - { path: "l" }
+            - { path: "l/a" }
+  - id: ln-actions-into-dir  # the 3rd form: one name per operand, in the last one's directory
+    actions: ["-v", "a", "b", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: ln.create
+          class: Write
+          resources:
+            - { path: "d/a" }
+            - { path: "d/b" }
+  - id: ln-actions-target-directory  # the 4th form
+    actions: ["-t", "d", "sub/x", "y"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: ln.create
+          class: Write
+          resources:
+            - { path: "d/x" }
+            - { path: "d/y" }
+  - id: ln-actions-one-operand  # the 2nd form: the current directory, as GNU's `./x`
+    actions: ["x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: ln.create
+          class: Write
+          resources:
+            - { path: "./x" }
+  - id: ln-actions-T  # `-T`: the second operand, whatever it is
+    actions: ["-T", "a", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: ln.create
+          class: Write
+          resources:
+            - { path: "d" }
+  - id: ln-actions-dash  # a `-` operand is a name for `ln`, not the stage input
+    actions: ["-s", "a", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: ln.create
+          class: Write
+          resources:
+            - { path: "-" }
+            - { path: "-/a" }
+
+  # ---- auth (G8.5) ---------------------------------------------------------------
+  - id: ln-auth-denied  # the test policy refuses the run: nothing is created
+    args: ["-s", "a", "d/l"]
+    files: { a: "x\n", d: { dir: true } }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: ln-auth-denied-f  # the same with both actions declared
+    args: ["-f", "-s", "a", "l"]
+    files: { a: "x\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

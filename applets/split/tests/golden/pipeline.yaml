@@ -1,0 +1,116 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. `split` is a
+# sink: in a pipeline it takes the stage input, writes files, and passes nothing downstream
+# (spec card §4.2, `opaque`), which is what the first cases pin. The `skip_gnu` cases
+# test gvnix-only behaviour — a closed downstream is not an error (04 §4), the status of a
+# cancelled run, a panic in the native stage — and their expectations are hand-written.
+applet: split
+suite: pipeline
+cases:
+  - id: split-middle-stage  # a sink between two other stages: nothing downstream, the
+    # bytes are in the file it wrote; GNU's `sh` pipeline answers the same
+    pipeline: "cat a.txt | split | cat"
+    files: { a.txt: "1\n\n2é3\nhéllo" }
+
+  - id: split-middle-stage-two  # the same, with the pieces compared: `-l 1` splits the
+    # stage input into one file per line, and `cat` prints nothing
+    pipeline: "cat a.txt | split -l 1 | cat"
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+      files:
+        xaa: "a\n"
+        xab: "b\n"
+
+  - id: split-structured-in  # a structured upstream: the rows become bytes on the way in
+    # (04 §6), and `split` cuts those bytes at their separators, so the pieces are the
+    # rendered rows with their terminators — the same bytes the upstream read.
+    pipeline: "cat jsonl-sample.jsonl | split -l 1 | cat"
+    files: { jsonl-sample.jsonl: "{\"a\":1}\n{\"a\":2}\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+      files:
+        xaa: "{\"a\":1}\n"
+        xab: "{\"a\":2}\n"
+
+  - id: split-early-close  # a downstream that stops reading: the run ends quietly, with
+    # the pieces written so far and no diagnostic (04 §4)
+    pipeline: "seq 1 1000000 | split --verbose -l 100000 | head -n 1"
+    skip_gnu: true
+    expect:
+      stdout: "creating file 'xaa'\n"
+      code: 0
+      max_ms: 5000
+
+  - id: split-bounded-mem  # 1 GiB through a sink: one chunk at a time (04 §11)
+    pipeline: "cat {corpus:1g-lines} | split -b 1m | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: split-n-bounded-mem  # the same 1 GiB through `-n 4`, the strategy that needs the
+    # size before it can cut: the pipe is copied to an unnamed temporary file in the run's
+    # temporary directory and read back a window at a time (`copy_to_tmpfile`,
+    # split.c:279-307), so the input is not held in memory (08 §2). This is the review's
+    # finding 2a: 0.1.0 read it into a `Vec` — measured on 300 MB, 299 MB of RSS then,
+    # 11 MB now against GNU's 2.3 MB, and the four pieces the same 78 643 200 bytes.
+    pipeline: "cat {corpus:1g-lines} | split -n 4 | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: split-huge-a-bounded-mem  # the same 1 GiB with a `-a` no allocation can hold: the
+    # suffix is allocated at the first name, so the run fails there (`split: memory
+    # exhausted`, exit 1) without holding the input or a 66-terabyte name. This is the
+    # reviewer's `finding-huge-suffix`: the old code paid for the length at option parsing
+    # and wrote 22 GB of diagnostics in 10 s. GVNIX_PIPEFAIL is what makes that failing
+    # middle stage's status the pipeline's, as in `split-pipefail`; without it the tail
+    # `cat` decides the pipeline's status, which is `split-no-pipefail`'s point and not
+    # this case's. The same run outside a pipeline, at exit 1, is text.yaml
+    # `split-huge-a-input`.
+    pipeline: "cat {corpus:1g-lines} | split -a 66542562175252 | cat > /dev/null"
+    skip_gnu: true
+    env: { GVNIX_PIPEFAIL: "1" }
+    timeout_ms: 30000
+    expect:
+      code: 1
+      stderr: |
+        <prog>: memory exhausted
+      max_rss_growth_mib: 64
+
+  - id: split-pipefail  # the failing stage is the middle one: `GVNIX_PIPEFAIL` makes its
+    # status the pipeline's, which is what `sh` does *not* do (its status is the last
+    # stage's), so this is a gvnix-only comparison.
+    pipeline: "cat a.txt | split nosuch.txt | cat"
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: cannot open 'nosuch.txt' for reading: No such file or directory
+      code: 1
+
+  - id: split-no-pipefail  # without it the last stage's status wins, exactly as in `sh`,
+    # and the diagnostic is still the middle stage's
+    pipeline: "cat a.txt | split nosuch.txt | cat"
+    files: { a.txt: "A\n" }
+
+  - id: split-cancel  # SIGINT after 300 ms: the run stops, and the status is the
+    # cancellation's (04 §4); the pieces already written stay written
+    pipeline: "cat {corpus:1g-lines} | split -b 1m | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: split-panic-isolation  # a panic in the native stage: the other stages stop, and
+    # the pipeline's status is the internal-error one
+    pipeline: "seq 1 100000000 | split -l 1 | cat"
+    env: { GVNIX_TEST_PANIC: split }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

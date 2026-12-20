@@ -1,0 +1,185 @@
+# Golden cases, suite `text` (06 §4). Expectations recorded from GNU:
+# `cargo xtask golden od --record-from-gnu <id>`. Never write them by hand.
+# The ids are the spec card's §8 list (docs/applets/od.md); the extra cases deepen
+# the shapes the card calls out without new ids.
+applet: od
+suite: text
+cases:
+  - id: od-default  # pitfall 1: octal, one bare final offset, odd last byte zero-padded
+    args: []
+    stdin: {bytes_hex: "6162636465666768696a6b6c6d6e6f70717273"}
+    expect:
+      stdout: |
+        0000000 061141 062143 063145 064147 065151 066153 067155 070157
+        0000020 071161 000163
+        0000023
+      stderr: ''
+      code: 0
+  - id: od-chars  # `-c` with escapes (`\0`, `\n`, `\t`)
+    args: ["-c"]
+    stdin: {bytes_hex: "ff0001000a4142097a"}
+    expect:
+      stdout: |
+        0000000 377  \0 001  \0  \n   A   B  \t   z
+        0000011
+      stderr: ''
+      code: 0
+  - id: od-hex-z  # pitfall 2: the `>…<` column, alignment by the widest type
+    args: ["-t", "x2z"]
+    stdin: {bytes_hex: "30313233343536373839616263646566"}
+    expect:
+      stdout: |
+        0000000 3130 3332 3534 3736 3938 6261 6463 6665  >0123456789abcdef<
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-dup-star  # pitfall 3: repeated blocks collapse to one `*`
+    args: []
+    stdin: {bytes_hex: "0000000000000000000000000000000000000000000000000000000000000000"}
+    expect:
+      stdout: |
+        0000000 000000 000000 000000 000000 000000 000000 000000 000000
+        *
+        0000040
+      stderr: ''
+      code: 0
+  - id: od-dup-v  # pitfall 3, `-v`: every block printed
+    args: ["-v"]
+    stdin: {bytes_hex: "0000000000000000000000000000000000000000000000000000000000000000"}
+    expect:
+      stdout: |
+        0000000 000000 000000 000000 000000 000000 000000 000000 000000
+        0000020 000000 000000 000000 000000 000000 000000 000000 000000
+        0000040
+      stderr: ''
+      code: 0
+  - id: od-skip-count  # pitfall 4: `-j 3 -N 4 -c` starts at 0000003
+    args: ["-j", "3", "-N", "4", "-c"]
+    stdin: {bytes_hex: "6162636465666768696a"}
+    expect:
+      stdout: |
+        0000003   d   e   f   g
+        0000007
+      stderr: ''
+      code: 0
+  - id: od-width  # `-w4`: 4 bytes per line
+    args: ["-w4"]
+    stdin: {bytes_hex: "303132333435363738396162"}
+    expect:
+      stdout: |
+        0000000 030460 031462
+        0000004 032464 033466
+        0000010 034470 061141
+        0000014
+      stderr: ''
+      code: 0
+  - id: od-floats  # pitfall 6: `-tf4 -tf8`, right-aligned
+    args: ["-tf4", "-tf8"]
+    stdin: {bytes_hex: "0000c03f000050c0555555555555d53f9c7500883ce4377e"}
+    expect:
+      stdout: |
+        0000000             1.5           -3.25   1.4660155e+13       1.6666666
+                             -64.00001519918442              0.3333333333333333
+        0000020   -3.865685e-34   6.1108446e+37
+                                         1e+300
+        0000030
+      stderr: ''
+      code: 0
+  - id: od-radix  # pitfall 7: `-Ax` prints 6-digit addresses
+    args: ["-Ax"]
+    stdin: {bytes_hex: "616263"}
+    expect:
+      stdout: |
+        000000 061141 000143
+        000003
+      stderr: ''
+      code: 0
+  - id: od-empty  # pitfall 8: one offset line, nothing else
+    args: []
+    stdin: ""
+    expect:
+      stdout: |
+        0000000
+      stderr: ''
+      code: 0
+  - id: od-traditional  # `od FILE +10` in compatibility mode: skip 8, final offset
+    # (+8 would NOT parse: the traditional offset is octal and 8 is not an octal digit.)
+    args: ["--traditional", "f", "+10"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: |
+        0000010 065151
+        0000012
+      stderr: ''
+      code: 0
+  - id: od-trad-offset2  # release sweep 7b (job 366), measured: `od --traditional f +2`
+    # skips 2 and dumps the rest (GNU 9.4 exit 0)
+    args: ["--traditional", "f", "+2"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: |
+        0000002 062143 063145 064147 065151
+        0000012
+      stderr: ''
+      code: 0
+  - id: od-trad-num-label  # job 366, measured: `od --traditional f +2 5` — the LABEL
+    # operand is a number too (od.c's parse_old_offset: "the offset and label have
+    # the same syntax"); the pseudo-address prints in the paren form
+    args: ["--traditional", "f", "+2", "5"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: |
+        0000002 (0000005) 062143 063145 064147 065151
+        0000012 (0000015)
+      stderr: ''
+      code: 0
+  - id: od-trad-num-label-b  # job 366, measured: `--traditional f +2 5b` — the label
+    # takes the B/b suffix like the offset (5b = 2560 = 0o5000)
+    args: ["--traditional", "f", "+2", "5b"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: |
+        0000002 (0005000) 062143 063145 064147 065151
+        0000012 (0005010)
+      stderr: ''
+      code: 0
+  - id: od-trad-stdin-offset  # job 366, measured: `od --traditional +2` with no FILE —
+    # the offset parses from stdin (case 1 of od.c's traditional branch)
+    args: ["--traditional", "+2"]
+    stdin: {bytes_hex: "6162636465666768696a"}
+    expect:
+      stdout: |
+        0000002 062143 063145 064147 065151
+        0000012
+      stderr: ''
+      code: 0
+  - id: od-trad-flags  # the traditional type flags `-b -x -d`
+    args: ["-b", "-x", "-d"]
+    stdin: {bytes_hex: "ffff0100"}
+    expect:
+      stdout: |
+        0000000 377 377 001 000
+                   ffff    0001
+                  65535       1
+        0000004
+      stderr: ''
+      code: 0
+  - id: od-strings  # `-S3`: string constants of at least 3 printables + NUL
+    args: ["-S3"]
+    stdin: {bytes_hex: "666f6f0062617200000062617a207175782071757578000173686f7274"}
+    expect:
+      stdout: |
+        0000000 foo
+        0000004 bar
+        0000012 baz qux quux
+      stderr: ''
+      code: 0
+  - id: od-endian  # `--endian=big`: the words swapped
+    args: ["--endian", "big", "-t", "x4"]
+    stdin: {bytes_hex: "04030201bbaaddcc"}
+    expect:
+      stdout: |
+        0000000 04030201 bbaaddcc
+        0000010
+      stderr: ''
+      code: 0

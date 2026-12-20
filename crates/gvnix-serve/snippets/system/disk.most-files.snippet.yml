@@ -1,0 +1,23 @@
+version: 1
+id: disk.most-files
+title: Folders with the most files
+category: disk
+help: "The folders holding the most files and folders: slow to back up and to search."
+command: du --inodes {path} --sql "WHERE kind = 'dir' AND depth <= {depth} ORDER BY inodes DESC LIMIT {limit}" --select path,inodes,size
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: depth
+    label: Levels down
+    type: int
+    default: 2
+    min: 1
+    max: 10
+  - name: limit
+    label: How many
+    type: int
+    default: 30
+    min: 1
+    max: 10000

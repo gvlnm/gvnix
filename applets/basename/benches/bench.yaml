@@ -1,0 +1,21 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 for this applet ("trivial or side-effect only") and asks for one
+# timing in NOTES.md — the timing is there. A benchmark list is provided anyway, because the
+# gate tool has no "waived" state: an empty file reports FAIL. For a command this small the
+# numbers measure process startup, not the algorithm; the third case is the one that does
+# real work (20 names, `-a` with a suffix).
+benches:
+  - id: basename-single
+    args: ["/usr/bin/sort"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: basename-suffix
+    args: ["include/stdio.h", ".h"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: basename-many
+    args: ["-a", "-s", ".py", "/usr/lib/python3.12/package_0/module_0.py", "/usr/lib/python3.12/package_1/module_1.py", "/usr/lib/python3.12/package_2/module_2.py", "/usr/lib/python3.12/package_3/module_3.py", "/usr/lib/python3.12/package_4/module_4.py", "/usr/lib/python3.12/package_5/module_5.py", "/usr/lib/python3.12/package_6/module_6.py", "/usr/lib/python3.12/package_7/module_7.py", "/usr/lib/python3.12/package_8/module_8.py", "/usr/lib/python3.12/package_9/module_9.py", "/usr/lib/python3.12/package_10/module_10.py", "/usr/lib/python3.12/package_11/module_11.py", "/usr/lib/python3.12/package_12/module_12.py", "/usr/lib/python3.12/package_13/module_13.py", "/usr/lib/python3.12/package_14/module_14.py", "/usr/lib/python3.12/package_15/module_15.py", "/usr/lib/python3.12/package_16/module_16.py", "/usr/lib/python3.12/package_17/module_17.py", "/usr/lib/python3.12/package_18/module_18.py", "/usr/lib/python3.12/package_19/module_19.py"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

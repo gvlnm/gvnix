@@ -1,0 +1,207 @@
+# Golden cases, suite `edge` (G9, 06 §4.2). The suite is this file **plus** the rows the
+# tool generates for the applet (`xtask/src/edge.rs`: the option/operand matrix, the corpus
+# shapes, the long argument vectors) — 86 generated rows already run under G9, so what is
+# written here is only the hand-picked grammar and name shapes they do not reach: the size
+# parser's corners, GNU's arithmetic at the ends of `intmax_t`, and operands whose names a
+# shell could not carry. Every expectation below is recorded from the pinned reference with
+# `cargo xtask golden truncate --suite edge --record-from-gnu all`.
+#
+# Deliberately absent: a `-r` reference that is a **directory** (GNU's answer is its
+# file system's — `File too large` on ext4, `Invalid argument` on tmpfs — see NOTES.md and
+# docs/04-api-request.md) and a FIFO reference (GNU's open waits for a writer and hangs; the
+# port's ENXIO is pinned in `src/run.rs` and in the upstream port `test_fifo_error_*`).
+applet: truncate
+suite: edge
+cases:
+  - id: truncate-reference-is-the-operand  # -r f -s +1 f: the reference is read before the
+      # operand is opened, so the size it gives is the length before the growth
+    args: ["-r", "f", "-s", "+1", "f"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "1234567890\0"
+
+  - id: truncate-round-down-past-the-file  # /N with N larger than the length lands on 0
+    args: ["-s", "/20", "f"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: ''
+
+  - id: truncate-at-most-zero  # <0 is a size, not no size: the file empties
+    args: ["-s", "<0", "f"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: ''
+
+  - id: truncate-at-least-past-the-file  # >N with N past the length grows to N
+    args: ["-s", ">12", "f"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "1234567890\0\0"
+
+  - id: truncate-zero-padded-number  # leading zeros are digits, not octal
+    args: ["-s", "007", "f"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: '1234567'
+
+  - id: truncate-space-after-a-sign  # a space may follow a mode letter, never a sign
+    args: ["-s", "+ 5", "f"]
+    files:
+      f: "1234567890"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘+ 5’
+      code: 1
+
+  - id: truncate-two-mode-letters  # <>5 is not a mode and a size
+    args: ["-s", "<>5", "f"]
+    files:
+      f: "1234567890"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘>5’
+      code: 1
+
+  - id: truncate-junk-after-the-unit
+    args: ["-s", "1KiBx", "f"]
+    files:
+      f: "1234567890"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘1KiBx’
+      code: 1
+
+  - id: truncate-unit-overflow  # the multiplication the unit asks for is out of intmax_t
+    args: ["-s", "9223372036854775807K", "f"]
+    files:
+      f: "1234567890"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘9223372036854775807K’: Value too large for defined data type
+      code: 1
+
+  - id: truncate-relative-overflow  # 10 + INTMAX_MAX saturates and says so; the file stays
+    args: ["-s", "+9223372036854775807", "f"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: overflow extending size of file 'f'
+      code: 1
+      files:
+        f: '1234567890'
+
+  - id: truncate-relative-negative-zero  # -0 reduces by nothing
+    args: ["-s", "-0", "f"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: '1234567890'
+
+  - id: truncate-later-reference-wins  # two -r: the last one's size is used, as with -s
+    args: ["-r", "a", "-r", "b", "f"]
+    files:
+      a: "1234"
+      b: "1234567890"
+      f: "x"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "x\0\0\0\0\0\0\0\0\0"
+
+  - id: truncate-option-after-the-operand  # glibc permutes: -s may follow its operand
+    args: ["f", "-s", "3"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: '123'
+
+  - id: truncate-double-dash-operands  # after -- nothing is an option: `-s` and `3` are
+      # both operands now, so the run has no size left to ask with
+    args: ["--", "-s", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must specify either ‘--size’ or ‘--reference’
+        Try 'truncate --help' for more information.
+      code: 1
+
+  - id: truncate-operand-with-a-newline  # quoteaf leaves a name a shell could not carry alone
+    args: ["-s", "0", "a\nb"]
+    files:
+      "a\nb": "xyz"
+    record_files: ["a\nb"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        ? |-
+          a
+          b
+        : ''
+
+  - id: truncate-operand-dot  # the directory itself, refused by the open
+    args: ["-s", "0", "."]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open '.' for writing: Is a directory
+      code: 1
+
+  - id: truncate-operand-empty-name  # the empty path, refused by the open
+    args: ["-s", "0", ""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open '' for writing: No such file or directory
+      code: 1

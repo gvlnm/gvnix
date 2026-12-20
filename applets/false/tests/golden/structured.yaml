@@ -1,0 +1,107 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `false` sets `VERBATIM_ARGS` (spec card §3), so its gvnix options follow
+# the `--gvnix` marker: `false --help --gvnix --emit jsonl`. Without the marker `--emit` is one
+# of the ignored arguments and nothing prints at all (the `false-jsonl-unmarked` case).
+#
+# `false` emits no rows on a plain run (spec card §4: the text schema is there for the
+# `--help`/`--version` text only), so every case with rows asks for one of those texts first.
+# The row contents below are the lines of GNU's `--help` text, recorded from the reference
+# image into tests/golden/text.yaml as `false-help`; `run()` writes those bytes and the core
+# splits them into rows at the newlines. `lineno` is never present (spec card §4.1). The
+# `--version` text appears in no expectation here: it names gvnix's own version.
+#
+# Every case exits 1 except the two plan-time ones, and that is the point of the suite for this
+# applet: printing the help is a `false` run like any other (`--gvnix` options do not rescue the
+# status), so the row-level and text-level expectations differ from `true`'s only in `code`.
+applet: false
+suite: structured
+cases:
+  - id: false-jsonl  # a plain run: the text schema, but no rows at all (spec card §4)
+    args: ["--gvnix", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [lineno]
+      code: 1
+  - id: false-jsonl-ignored-args  # the ignored arguments make no rows either
+    args: ["a", "--bogus", "-x", "--gvnix", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [lineno]
+      code: 1
+  - id: false-jsonl-unmarked  # without the marker `--emit` is data: nothing prints (§3)
+    args: ["--emit", "jsonl"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: false-jsonl-help  # `--help`: one row per line of GNU's help text, and still exit 1
+    args: ["--help", "--gvnix", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "Usage: false [ignored command line arguments]" }
+        - { line: "  or:  false OPTION" }
+        - { line: "Exit with a status code indicating failure." }
+        - { line: "" }
+        - { line: "      --help        display this help and exit" }
+        - { line: "      --version     output version information and exit" }
+        - { line: "" }
+        - { line: "NOTE: your shell may have its own version of false, which usually supersedes" }
+        - { line: "the version described here.  Please refer to your shell's documentation" }
+        - { line: "for details about the options it supports." }
+        - { line: "" }
+        - { line: "GNU coreutils online help: <https://www.gnu.org/software/coreutils/>" }
+        - { line: "Report any translation bugs to <https://translationproject.org/team/>" }
+        - { line: "Full documentation <https://www.gnu.org/software/coreutils/false>" }
+        - { line: "or available locally via: info '(coreutils) false invocation'" }
+      absent: [lineno]
+      code: 1
+  - id: false-describe  # spec card §4.1: only `line` is present
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: false-describe-help  # `--help` changes nothing about the mask (§4.1)
+    describe: ["--help"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: false-describe-ignored-args  # nor do the arguments `false` ignores
+    describe: ["a", "--bogus", "-x"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: false-sql-1  # one WHERE on `line`: only the `Usage:` row survives
+    args: ["--help", "--gvnix", "--sql", "WHERE line LIKE 'Usage%'"]
+    skip_gnu: true
+    expect:
+      stdout: |
+        Usage: false [ignored command line arguments]
+      stderr: ''
+      code: 1
+  - id: false-sql-2  # the three blank lines of the help text, and nothing else
+    args: ["--help", "--gvnix", "--sql", "WHERE line = ''"]
+    skip_gnu: true
+    expect:
+      stdout: "\n\n\n"
+      stderr: ''
+      code: 1
+  - id: false-select  # projection on `line`, the only field there is (§4.1)
+    args: ["--help", "--gvnix", "--select", "line", "--sql", "WHERE line LIKE '  or:%'", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "  or:  false OPTION" }
+      absent: [lineno]
+      code: 1
+  - id: false-route  # the blank rows to a port, the rest stays on stdout
+    args: ["--help", "--gvnix", "--out_Blank=line = ''", "--port", "Blank=blank.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "Usage: false [ignored command line arguments]\n  or:  false OPTION\nExit with a status code indicating failure.\n      --help        display this help and exit\n      --version     output version information and exit\nNOTE: your shell may have its own version of false, which usually supersedes\nthe version described here.  Please refer to your shell's documentation\nfor details about the options it supports.\nGNU coreutils online help: <https://www.gnu.org/software/coreutils/>\nReport any translation bugs to <https://translationproject.org/team/>\nFull documentation <https://www.gnu.org/software/coreutils/false>\nor available locally via: info '(coreutils) false invocation'\n"
+      files: { blank.txt: "\n\n\n" }
+      code: 1
+  - id: false-unknown-field  # a field the schema does not have is a plan-time error
+    args: ["--gvnix", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

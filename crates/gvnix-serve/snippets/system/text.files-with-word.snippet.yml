@@ -1,0 +1,22 @@
+version: 1
+id: text.files-with-word
+title: Files containing a word
+category: text
+help: The files under a folder that contain the word at least once.
+command: grep -rIl --sql 'LIMIT {limit}' -- {pattern} {path}
+params:
+  - name: pattern
+    label: Word
+    type: pattern
+    default: TODO
+    required: true
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

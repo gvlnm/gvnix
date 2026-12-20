@@ -1,0 +1,127 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the same (empty) input against the pinned GNU 9.4 and against us in the reference
+# container; stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one empty input: `mknod` reads no port (card: Input = None), and
+# the file the runner would hand as an operand is one more `File exists` row — which the
+# rows below produce themselves, by naming `.` or `/`. Keeping the matrix to one input
+# keeps it fast; every path shape that GNU and we must agree on is a row here or a golden
+# case (tests/golden/, recorded from the same reference).
+#
+# `--help` and `--version` are deliberately *not* rows: the text they print is gvnix's, not
+# GNU's (see NOTES.md). Their exit code and the fact that they end option processing are
+# pinned by the errors suite and by `src/args.rs` tests.
+#
+# The modes themselves are not in the output of any row (a successful `mknod` prints
+# nothing): the `-m` rows pin that nothing is printed and no error is given. The modes are
+# checked where the test can stat the node: `tests/uutils.rs` (ported upstream tests) and
+# `src/run.rs` (measured tables).
+#
+# Device rows (`c 1 3`, `b 7 0`) run unprivileged in the reference container and both
+# sides answer `Operation not permitted` (card §7 pitfall 3); the numbers are parsed
+# before the syscall, so the accepted forms and the rejected ones are compared here too.
+#
+# One former difference is now a row: `c 4294967295 4294967295` packs to NODEV, and the
+# applet refuses it with GNU's `invalid device 4294967295 4294967295` before the syscall
+# (review round 1, job 223; the `device == NODEV` check src/mknod.c makes), so both sides
+# answer the same. NOTES.md records that none remains.
+applet: mknod
+operand: false
+inputs: [empty]
+matrix:
+  # one node, and the mnemonic spellings of the types
+  - ["d", "p"]
+  - ["e", "pipe"]
+  - ["f", "fifo"]
+  - ["g", "character"]
+  - ["h", "block"]
+  # names that exist before anything runs
+  - ["."]
+  - [".."]
+  - ["/"]
+  - ["/dev/null"]
+  # device nodes, unprivileged: both sides say Operation not permitted (pitfall 3)
+  - ["c1", "c", "1", "3"]
+  - ["c2", "b", "7", "0"]
+  - ["c3", "u", "1", "3"]
+  - ["c4", "c", "0x1", "3"]  # the hex number parsed, then EPERM
+  - ["c5", "c", "010", "1"]  # and the octal one
+  - ["c6", "c", "4294967294", "4294967295"]  # over the useful range: kernel's EINVAL on both sides
+  - ["c7", "c", "07777777777", "1"]  # over the bound: `Invalid argument` from the kernel
+  - ["c8", "c", "4294967295", "4294967295"]  # the NODEV pair: `invalid device` on both sides
+  # -m: octal and symbolic; a hyphen value, as glibc's `m:` takes it
+  - ["-m", "600", "d", "p"]
+  - ["-m", "0", "d", "p"]
+  - ["-m", "777", "d", "p"]
+  - ["-m", "a=rw", "d", "p"]
+  - ["-m", "a=rw,u+x", "d", "p"]
+  - ["-m", "u+x", "d", "p"]
+  - ["-m", "-w", "d", "p"]
+  - ["-m600", "d", "p"]
+  - ["--mode=600", "d", "p"]
+  - ["--mode", "u=rx", "d", "p"]
+  - ["--mo", "600", "d", "p"]
+  - ["d", "p", "-m", "600"]  # GNU's optstring has no `+`: options may follow operands
+  # -m with a bad specification: one line, exit 1, no "Try" line
+  - ["-m", "", "d", "p"]
+  - ["-m", "bogus", "d", "p"]
+  - ["-m", "u+rw?x", "d", "p"]
+  - ["-m", "0999", "d", "p"]
+  # -m naming the special bits: refused before anything is made (measured)
+  - ["-m", "1777", "d", "p"]
+  - ["-m", "2755", "d", "p"]
+  - ["-m", "07777", "d", "p"]
+  - ["-m", "+t", "d", "p"]
+  - ["-m", "u+s", "d", "p"]
+  # operand counts and TYPE dispatch (pitfall 4)
+  - []
+  - ["d"]
+  - ["p"]
+  - ["d", "c"]
+  - ["d", "c", "1"]
+  - ["d", "p", "1"]
+  - ["d", "p", "1", "2"]
+  - ["d", "p", "1", "2", "3"]
+  - ["", "p"]
+  - ["", "", "1", "2"]
+  # unknown TYPEs
+  - ["d", "z", "1", "2"]
+  - ["d", "z"]
+  - ["d", "C", "1", "3"]
+  - ["d", "P"]
+  # bad device numbers (pitfall 5)
+  - ["d", "c", "abc", "1"]
+  - ["d", "c", "1", "abc"]
+  - ["d", "c", "12abc", "1"]
+  - ["d", "c", "08", "1"]
+  - ["d", "c", "", "1"]
+  - ["d", "c", "0x", "1"]
+  - ["d", "c", "4294967296", "1"]
+  - ["d", "c", "18446744073709551616", "1"]
+  - ["d", "c", "+1", "3"]
+  # GNU's xstrtoumax refuses any `-`, `-0` included (measured after `--`, which is where
+  # a `-` operand can be given at all: without it getopt reads `-0` as an option)
+  - ["--", "d", "c", "-0", "1"]
+  - ["--", "d", "c", "1", "-0"]
+  - ["d", "c", "-0", "1"]  # and without `--`: the invalid-option row on both sides
+  # names: quoting, dots and separators are ordinary bytes
+  - ["na me", "p"]
+  - ["we'ird", "p"]
+  - ["nl\nname", "p"]
+  - ["nodir/x", "p"]
+  - ["na me/x", "p"]
+  - ["--", "-m"]
+  # the usage paths, so the error text and exit code are compared too
+  - ["-m", "600"]
+  - ["-x"]
+  - ["-h"]
+  - ["-V"]
+  - ["--definitely-invalid"]
+  - ["--m"]
+  - ["--mode"]
+  - ["-m"]
+  # Out of scope (card §3): GNU accepts -Z and --context (with no SELinux it only warns
+  # for --context), so these are not comparable rows here — we refuse all of them.
+  # tests/golden/errors.yaml (mknod-context, mknod-context-value-refused,
+  # mknod-context-bare-refused) pins what we do instead.
+  #   ["-Z", "d", "p"]   ["--context=x", "d", "p"]   ["--context", "d", "p"]   ["--co", "d", "p"]

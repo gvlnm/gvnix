@@ -1,0 +1,192 @@
+# Golden cases, suite `edge` (06 §4): regressions for the rules spec card §7 states, over the
+# fixture tree (tests/fixtures/proc). Written from gvnix's output and reviewed by Claude; the
+# same command lines against sysvinit's pidof are in tests/procdiff.yaml, which carries `-d ""`,
+# the empty and `/` operands, `-o` with `%PPID`, `0` and a list, and `--` alone as `same`.
+
+# Line numbers in these comments are sysvinit 3.08's vanilla `src/killall5.c` (the source of
+# the `sysvinit-utils=3.08-6ubuntu3` the reference container pins, per
+# tests/gnu-ref/Dockerfile); the quoted code is what to grep for.
+applet: pidof
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pidof-delim-nul  # §7's `-d ""` pitfall: glibc hands `-d` an empty value, killall5 takes
+    # `optarg[0]` — the terminating NUL — and the pids come out separated by a byte that no
+    # terminal and no YAML string can show. This is the whole reason `-d` is a byte, not a string.
+    args: ["-d", "", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "142\u000080\n"
+      stderr: ''
+      code: 0
+  - id: pidof-delim-several-bytes  # `-d ';:'`: one argument, three characters, and only the
+    # first byte is the separator (killall5.c:965-966)
+    args: ["-d", ";:", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142;80
+      stderr: ''
+      code: 0
+  - id: pidof-operand-twice  # §7.4: the print loop runs once per operand (killall5.c:1030), so
+    # the same pid is printed twice — pidof's "unique pids" promise is per operand, not overall
+    args: ["sleep", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 80 142 80
+      stderr: ''
+      code: 0
+  - id: pidof-empty-operand  # an empty operand: killall5.c:754-755 has no basename to compare,
+    # so the search does not even start, and "nothing" is silent status 1
+    args: [""]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-root-operand  # `/` on its own: the basename of `/` is the empty string again
+    args: ["/"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-directory-operand  # a path that exists and is no program: `/tmp` is a directory,
+    # no `<pid>/exe` reads it, and no command line says it
+    args: ["/tmp"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-numeric-operand  # a name that is a number: pidof never reads the pids of the table
+    # as a pid, only as a match answer
+    args: ["1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-long-operand  # an operand of 100 bytes: pidof's comparison is the whole name, so
+    # a long operand costs a comparison per process and matches nothing here (unlike pgrep, it
+    # has no 15-byte `comm` truncation warning to give)
+    args: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-omit-ppid  # §7's `-o %PPID`: killall5's `getppid()`, which is no pid of the
+    # fixture, so only the second `-o` drops anything; a separate `-o` per pid, as the usage says
+    args: ["-o", "%PPID", "-o", "142", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80
+      stderr: ''
+      code: 0
+  - id: pidof-omit-lowercase-ppid  # `%ppid` is not `%PPID` (killall5.c:974 compares the whole
+    # token): it is an illegal omit, dropped with a note that goes to syslog because stdin is not
+    # a terminal, and the search carries on with the one real omit
+    args: ["-o", "%ppid", "-o", "80", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142
+      stderr: ''
+      code: 0
+  - id: pidof-omit-zero  # `-o 0`: `opid < 1` reports it and drops it (killall5.c:979-983), so
+    # nothing is omitted and the warning is not on stderr
+    args: ["-o", "0", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 80
+      stderr: ''
+      code: 0
+  - id: pidof-omit-everything  # every match omitted is "nothing found": the omits are applied
+    # while printing, so the status is still the search's and the line stays unwritten
+    args: ["-o", "142", "-o", "80", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-omit-then-single  # `-s` and `-o` together: the omit runs first in the print loop
+    # (killall5.c:1035-1046 before 1049-1053), so the single pid is 80, not the newest 142
+    args: ["-s", "-o", "142", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80
+      stderr: ''
+      code: 0
+  - id: pidof-only-dash-dash  # `--` alone: option processing stops, no operand is left, and the
+    # search never runs
+    args: ["--"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-option-after-operand  # glibc's permutation: `-s` after the operand is still an
+    # option, so one pid comes out and not two
+    args: ["sleep", "-s"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142
+      stderr: ''
+      code: 0
+  - id: pidof-dash-operand  # a lone `-` is an operand to glibc, so pidof looks for a program
+    # literally called `-` (§7.1: nothing in the table is one)
+    args: ["-", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 80
+      stderr: ''
+      code: 0

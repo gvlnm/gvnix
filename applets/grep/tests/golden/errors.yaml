@@ -1,0 +1,334 @@
+# Golden cases, suite `errors` (05 §G8): every diagnostic GNU grep 3.11 writes, where it
+# writes it, and the exit status it leaves. Recorded from GNU with
+# `cargo xtask golden grep --record-from-gnu <id>`; the `skip_gnu` cases are gvnix-only
+# (auth, the actions table) and hand-written.
+#
+# The order of the messages is part of the expectation: grep reads its operands in
+# argument order and prints each diagnostic as it happens (grep.c:3028-3032), so a case
+# with several operands pins that a diagnostic follows the output written before it.
+applet: grep
+suite: errors
+cases:
+  - id: grep-err-missing-file
+    args: ["ab", "missing.txt"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing.txt: No such file or directory
+      code: 2
+
+  - id: grep-err-permission  # an operand whose directory cannot be searched
+    args: ["ab", "d/x"]
+    files:
+      d: { dir: true, mode: "0000" }
+      d/x: "ab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d/x: Permission denied
+      code: 2
+
+  - id: grep-err-dir  # a directory operand without `-r`
+    args: ["ab", "d"]
+    files:
+      d: { dir: true }
+      d/a: "ab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 2
+
+  - id: grep-err-usage  # an unknown short option
+    args: ["-Q", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Usage: grep [OPTION]... PATTERNS [FILE]...
+        Try 'grep --help' for more information.
+      code: 2
+
+  - id: grep-err-usage-long  # an unknown long option
+    args: ["--bogus", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Usage: grep [OPTION]... PATTERNS [FILE]...
+        Try 'grep --help' for more information.
+      code: 2
+
+  - id: grep-err-no-pattern  # no pattern and no operand: `usage (EXIT_TROUBLE)`
+    args: []
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: grep [OPTION]... PATTERNS [FILE]...
+        Try 'grep --help' for more information.
+      code: 2
+
+  - id: grep-err-value-before-getopt  # api-0.80: `-A`'s bad value, then `-Q`
+    args: ["-A", "x", "-Q", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid context length argument
+      code: 2
+
+  - id: grep-err-max-count-value  # `invalid max count`
+    args: ["-m", "x", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid max count
+      code: 2
+
+  - id: grep-err-binary-files-value  # `unknown binary-files type`
+    args: ["--binary-files=zz", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unknown binary-files type
+      code: 2
+
+  - id: grep-err-f-missing  # `-f` of a file that is not there
+    args: ["-f", "nope.txt", "ab"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 2
+
+  - id: grep-err-f-dir  # `-f` of a directory
+    args: ["-f", "d", "ab"]
+    files:
+      d: { dir: true }
+      d/p: "ab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 2
+
+  # --- review round 1, finding 12: `-f FILE` is read inside GNU's option loop
+  # (grep.c:2614-2650), so its error is reported before any later option is refused;
+  # `parse()` reads no files (04 §3), so the later error wins here. The expectation below
+  # is what `cargo xtask gvnix-run` gives, not GNU's — NOTES.md, Known differences.
+  - id: grep-err-f-missing-before-getopt
+    args: ["-f", "nosuch", "-A", "x", "a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid context length argument
+      code: 2
+
+  - id: grep-err-f-missing-before-badopt
+    args: ["-f", "nosuch", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Usage: grep [OPTION]... PATTERNS [FILE]...
+        Try 'grep --help' for more information.
+      code: 2
+
+  # review round 1, finding 11: past the 21 digits it keeps, the reference names the run with
+  # `...` and refuses it (`get_nondigit_option`, grep.c:2163-2169).
+  - id: grep-num-context-cut
+    args: ["-99999999999999999999999", "b1", "c.txt"]
+    files: { c.txt: "a1\nb1\nc1\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 999999999999999999999...: invalid context length argument
+      code: 2
+
+  # --- review round 1, finding 5: `grep.c:2911-2915` ("fail without reading the input")
+  # comes before the patterns are compiled (2977-2990), so `-m 0` ends the run with 1 and
+  # no message whatever the pattern is. A `-f` FILE is different: it is read inside the
+  # option loop (2614-2650), so its I/O error is still reported.
+  - id: grep-m0-bad-pattern  # `-m 0 -E '('`: exit 1, nothing said
+    args: ["-m", "0", "-E", "(", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-m0-bad-pattern-file  # the `-f` pattern is read but never compiled
+    args: ["-m", "0", "-f", "bp", "a.txt"]
+    files: { bp: "a\\\n", a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-m0-unreadable-pattern-file  # `-f` I/O happens in the option loop
+    args: ["-m", "0", "-f", "nosuch", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nosuch: No such file or directory
+      code: 2
+
+  # --- review round 1, finding 4: a context or max-count value is checked at its own
+  # `case` in the option loop (`grep.c:1017-1018`, 1045-1046, 1111-1112, 1147-1148), so
+  # the first bad one is named and the run stops there.
+  - id: grep-context-value-first-wins  # `-C x -C y`: `x`, not `y`
+    args: ["-C", "x", "-C", "y", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid context length argument
+      code: 2
+
+  - id: grep-max-count-value-first-wins  # `-m x -m 1`: invalid max count
+    args: ["-m", "x", "-m", "1", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid max count
+      code: 2
+
+  # --- review round 1, finding 3(b): every pattern that fails to compile is reported, in
+  # pattern order, before the run leaves with 2 (`dfasearch.c:264-266`, 279-280).
+  - id: grep-err-two-bad-patterns  # two `-e`, both bad
+    args: ["-e", "a\\", "-e", "\\(", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Trailing backslash
+        <prog>: Unmatched ( or \(
+      code: 2
+
+  - id: grep-err-f-two-bad-lines  # one `-f` FILE with both on its lines
+    args: ["-f", "bp", "a.txt"]
+    files: { bp: "a\\\n\\(\n", a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: bp:1: Trailing backslash
+        <prog>: bp:2: Unmatched ( or \(
+      code: 2
+
+  - id: grep-err-order  # a match, then a missing file, then a match (message order)
+    args: ["ab", "a.txt", "missing.txt", "b.txt"]
+    files: { a.txt: "abc\n", b.txt: "abd\n" }
+    expect:
+      stdout: |
+        a.txt:abc
+        b.txt:abd
+      stderr: |
+        <prog>: missing.txt: No such file or directory
+      code: 2
+
+  - id: grep-err-2-with-match  # pitfall 1: an error outranks a match
+    args: ["ab", "missing.txt", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: |
+        a.txt:abc
+      stderr: |
+        <prog>: missing.txt: No such file or directory
+      code: 2
+
+  - id: grep-err-s-keeps-status  # `-s` hides the message, not the status
+    args: ["-s", "ab", "missing.txt"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 2
+
+  - id: grep-err-q-error-no-match  # `-q` with an error and no match
+    args: ["-q", "zz", "missing.txt"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing.txt: No such file or directory
+      code: 2
+
+  - id: grep-err-q-error-before-match  # `-q` matches after an error: status 0
+    args: ["-q", "ab", "missing.txt", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing.txt: No such file or directory
+      code: 0
+
+  - id: grep-err-binary-note-not-error  # `binary file matches` is not an error status
+    args: ["ab", "bin.txt"]
+    files: { bin.txt: "ab\nx\x00y\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: bin.txt: binary file matches
+      code: 0
+
+  # Card §3 puts `-P` out of scope and asks for a refusal; GNU 3.11 accepts it (measured:
+  # `grep -P ab` reads its input). The expectation is ours — NOTES.md, "Known differences".
+  - id: grep-err-unsupported-pcre
+    args: ["-P", "ab"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-P' is not supported by gvnix yet
+        Usage: grep [OPTION]... PATTERNS [FILE]...
+        Try 'grep --help' for more information.
+      code: 2
+
+  - id: grep-auth-denied  # the test policy refuses the read
+    args: ["ab", "a.txt"]
+    files: { a.txt: "abc\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # Card §5 row 1: `grep.read` with every operand and every `-f` FILE.
+  - id: grep-actions-1
+    actions: ["ab", "f1", "f2"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: grep.read
+          class: Read
+          resources: [{ path: f1 }, { path: f2 }]
+
+  # Card §5 row 1, the `-f FILE` half of it.
+  - id: grep-actions-2
+    actions: ["-f", "pat.txt", "-e", "x", "f1"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: grep.read
+          class: Read
+          resources: [{ path: f1 }, { path: pat.txt }]
+
+  # Card §5 row 2: `-r`/`-R` is the same action with `attr recursive`; the names the walk
+  # finds are authorized by the walk itself (`AuthFs::open_dir`, `DirHandle::entries`).
+  - id: grep-actions-3
+    actions: ["-r", "ab", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: grep.read
+          class: Read
+          resources: [{ path: d }]
+          attrs: { recursive: true }
+
+  - id: grep-actions-4  # `-` is the stage input, not a path grant
+    actions: ["ab", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: grep.read
+          class: Read
+          resources: []

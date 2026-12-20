@@ -1,0 +1,17 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 ("trivial or side-effect only") and asks for one timing in
+# NOTES.md; the timing is there. A benchmark list is still provided, because the gate tool
+# has no "waived" state: an empty file reports FAIL. Both cases are startup-dominated for a
+# command this small — that is what the numbers below measure, not any algorithmic work.
+benches:
+  - id: echo-words
+    args: ["hello", "world"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: echo-escapes
+    args: ["-e", '\a\b\e\f\n\r\t\v\\0100\x41']
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

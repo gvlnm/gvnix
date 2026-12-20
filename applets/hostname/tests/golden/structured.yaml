@@ -1,0 +1,63 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `hostname` has no custom schema (spec card §4: the shared text schema
+# `gvnix.text@1`, one field `line` present always, §4.1), so the cases below are the shared
+# text-schema shapes `echo`, `uname` and `arch` use — with the name pinned by
+# `GVNIX_TEST_UNAME` (spec card §7 pitfall 1), so the rows are exact and the same on every
+# host.
+applet: hostname
+suite: structured
+cases:
+  - id: hostname-jsonl  # one row: the nodename; `lineno` is not part of the bytes `hostname` writes
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_UNAME: "Linux gvnix-ref 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "gvnix-ref" }
+      absent: [lineno]
+      code: 0
+  - id: hostname-describe  # the mask is spec card §4.1: `line`, always
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: hostname-describe-display  # no argument changes the mask
+    describe: ["--version"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: hostname-sql-1  # a predicate on the line that matches: the row comes through
+    args: ["--sql", "WHERE line = 'gvnix-ref'"]
+    env: { GVNIX_TEST_UNAME: "Linux gvnix-ref 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: "gvnix-ref\n"
+      code: 0
+  - id: hostname-sql-2  # a predicate that does not match: no row
+    args: ["--sql", "WHERE line = 'nowhere'"]
+    env: { GVNIX_TEST_UNAME: "Linux gvnix-ref 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+  - id: hostname-select  # projection over the one field
+    args: ["--select", "line", "--emit", "jsonl"]
+    env: { GVNIX_TEST_UNAME: "Linux gvnix-ref 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "gvnix-ref" }
+      code: 0
+  - id: hostname-route  # G6.5: the matching row goes to the named port, stdout stays empty
+    args: ["--out_M=line = 'gvnix-ref'", "--port", "M=file:m.txt"]
+    env: { GVNIX_TEST_UNAME: "Linux gvnix-ref 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        m.txt: "gvnix-ref\n"
+      code: 0
+  - id: hostname-unknown-field  # G6.7: a field that is not in the schema at all
+    args: ["--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

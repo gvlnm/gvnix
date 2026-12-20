@@ -1,0 +1,32 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+#
+# Spec card §10 waives G10 for this applet ("trivial or side-effect only") and asks for one
+# timing in NOTES.md instead — the timing is there. The rows are here anyway, because the
+# gate tool has no "waived" state: an empty file reports FAIL, and `chown -R` over 11 001
+# paths is the one part of this applet whose cost grows with input.
+#
+# Every row uses the empty specification `:`, which asks for neither an owner nor a group:
+# `chown(2)` is still called with `-1, -1` (`chown.c:145-146` passes "leave alone" that way)
+# and always succeeds, so hyperfine's repeated runs measure the same successful walk and no
+# row depends on which uid the container happens to run as. `writable: true` because the
+# command names the corpus it may change (06 §9).
+#
+# The third row is the `--from` filter, which answers for every file and changes none: it
+# measures the `stat` half of the walk, which is the half `CONTRACT_REQUEST.md` 1 is about.
+benches:
+  - id: chown-R-tree
+    args: ["-R", ":", "{corpus:tree-10k}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: chown-Rv-tree
+    args: ["-Rv", ":", "{corpus:tree-10k}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: chown-R-from-no-match
+    args: ["-R", "--from=1:1", ":", "{corpus:tree-10k}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

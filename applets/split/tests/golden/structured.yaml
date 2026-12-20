@@ -1,0 +1,184 @@
+# Golden cases, suite `structured` (06 §4), the ids the spec card §8 requires. All are
+# `skip_gnu: true`: the reference has no rows, no SQL, no routing — what `split` writes is
+# files, and its only output-port data is the `--verbose` diagnostics (spec card §4.1:
+# `line` is present exactly then). The expectations state that contract; the same mask,
+# lowering and pushdown answer are checked by the G3 unit tests in `src/plan.rs`.
+#
+# With no `--verbose` the applet declares `OutputKind::Bytes` and an empty mask, so a
+# structured run produces no rows at all and the pieces are only in the files.
+applet: split
+suite: structured
+cases:
+  - id: split-jsonl  # the `creating file` lines are the rows; the pieces are in the files
+    args: ["--emit", "jsonl", "--verbose", "-l", "1"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "creating file 'xaa'" }
+        - { line: "creating file 'xab'" }
+      files:
+        xaa: "ab\n"
+        xab: "cd\n"
+      code: 0
+
+  - id: split-describe  # the declaration is the expectation (04 §8): the mask is exactly
+    # §4.1 (`line` present, `lineno` not), the lowering is `opaque` (§4.2) and no
+    # pushdown is claimed (§4.3); the rows kind follows from the mask, so `--verbose`
+    # is the only argument that can change any of it.
+    describe: ["--verbose"]
+    skip_gnu: true
+    expect:
+      code: 0
+      stderr: ""
+      stdout: |
+        {
+          "applet": "split",
+          "lowering": "Opaque",
+          "output": "Rows",
+          "present": [
+            "line"
+          ],
+          "schema": {
+            "fields": [
+              {
+                "cost": "Free",
+                "doc": "one text line without the terminator",
+                "name": "line",
+                "platforms": [
+                  "linux",
+                  "macos",
+                  "windows",
+                  "other-unix"
+                ],
+                "present": true,
+                "type": "StrOrBytes"
+              },
+              {
+                "cost": "Free",
+                "doc": "1-based number of the line in the stream the row was read from: a command's output (tail -n 2 gives 1 and 2)",
+                "name": "lineno",
+                "platforms": [
+                  "linux",
+                  "macos",
+                  "windows",
+                  "other-unix"
+                ],
+                "present": false,
+                "type": "U64"
+              }
+            ],
+            "id": "gvnix.text@1"
+          },
+          "supports": {
+            "filter_pushdown": "None",
+            "projection_pushdown": false
+          }
+        }
+
+  - id: split-describe-default  # without `--verbose` nothing is printed: the mask is empty,
+    # and the port carries no rows at all (`OutputKind::Bytes`), which is how the stage
+    # renders "this applet's data went to files".
+    describe: []
+    skip_gnu: true
+    expect:
+      code: 0
+      stderr: ""
+      stdout: |
+        {
+          "applet": "split",
+          "lowering": "Opaque",
+          "output": "Bytes",
+          "present": [],
+          "schema": {
+            "fields": [
+              {
+                "cost": "Free",
+                "doc": "one text line without the terminator",
+                "name": "line",
+                "platforms": [
+                  "linux",
+                  "macos",
+                  "windows",
+                  "other-unix"
+                ],
+                "present": false,
+                "type": "StrOrBytes"
+              },
+              {
+                "cost": "Free",
+                "doc": "1-based number of the line in the stream the row was read from: a command's output (tail -n 2 gives 1 and 2)",
+                "name": "lineno",
+                "platforms": [
+                  "linux",
+                  "macos",
+                  "windows",
+                  "other-unix"
+                ],
+                "present": false,
+                "type": "U64"
+              }
+            ],
+            "id": "gvnix.text@1"
+          },
+          "supports": {
+            "filter_pushdown": "None",
+            "projection_pushdown": false
+          }
+        }
+
+  - id: split-sql-1  # SQL filters the diagnostics, not the files: the pieces are all written
+    args: ["--verbose", "--sql", "WHERE lineno > 2", "-l", "1"]
+    stdin: "a\nb\nc\nd\n"
+    skip_gnu: true
+    expect:
+      stdout: |
+        creating file 'xac'
+        creating file 'xad'
+      files:
+        xaa: "a\n"
+        xab: "b\n"
+        xac: "c\n"
+        xad: "d\n"
+      code: 0
+
+  - id: split-sql-2  # a predicate on the text field
+    args: ["--verbose", "--sql", "WHERE line LIKE '%xaa%'", "-l", "1"]
+    stdin: "a\nb\n"
+    skip_gnu: true
+    expect:
+      stdout: "creating file 'xaa'\n"
+      files:
+        xaa: "a\n"
+        xab: "b\n"
+      code: 0
+
+  - id: split-select  # a projection cannot widen the mask (§4.1), and drops the other field
+    args: ["--emit", "jsonl", "--select", "line", "--verbose", "-l", "1"]
+    stdin: "ab\n"
+    skip_gnu: true
+    expect:
+      rows: [ { line: "creating file 'xaa'" } ]
+      absent: [lineno]
+      code: 0
+
+  - id: split-route  # the second diagnostic goes to another port; the files are unaffected
+    args: ["--verbose", "-l", "1", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    stdin: "a\nb\n"
+    skip_gnu: true
+    expect:
+      stdout: "creating file 'xaa'\n"
+      files:
+        xaa: "a\n"
+        xab: "b\n"
+        two.txt: "creating file 'xab'\n"
+      code: 0
+
+  - id: split-unknown-field  # a field the arguments do not print is not computed (04 §2.2)
+    args: ["--sql", "WHERE nosuch = 1"]
+    stdin: "a\n"
+    skip_gnu: true
+    expect:
+      code: 1
+      stderr: |
+        <prog>: --sql 'WHERE nosuch = 1': column 7: unknown field 'nosuch' (fields: line, lineno)

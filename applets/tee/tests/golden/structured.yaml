@@ -1,0 +1,131 @@
+# Golden cases, suite `structured` (06 §4). G6 is `SKIP (core not ready)` in M2: this build
+# answers `--emit`/`--sql`/`--select`/`--out_…` with "not supported by this gvnix build yet",
+# so nothing here can be recorded from anything — the case ids required by spec card §8 are
+# present with their arguments so they can be recorded when the core grows SQL (M3) and
+# routing (M4); see NOTES.md, open question 2. The expectations were written by Claude on
+# 2026-11-10: a stage's --sql/--select/--out_ act on what tee passes downstream, never on
+# the FILE operands, which always get the full copy.
+#
+# What is already checkable is `gvnix describe tee`, and it is checked by the G3 unit tests
+# in src/plan.rs: schema `gvnix.text@1`, `present: [line, lineno]` for every flag set
+# (§4.1 "always: pass-through"), `lowering: None` (§4.2 "Identity; files are extra sinks"),
+# `supports` empty (§4.3), `output: Bytes`.
+applet: tee
+suite: structured
+cases:
+  - id: tee-jsonl  # rows on stdout; the FILE operand still gets the bytes
+    args: ["--emit", "jsonl", "out"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "ab", lineno: 1 }
+        - { line: "cd", lineno: 2 }
+      files: { out: "ab\ncd\n" }
+      code: 0
+  - id: tee-describe
+    describe: []
+    skip_gnu: true
+    # The declaration itself is the expectation (04 §8): the text schema, `line` and
+    # `lineno` present because the copy is line-structured, `lowering: none` (spec card
+    # §4.2, "identity; files are extra sinks"), and no pushdown (§4.3 — see NOTES.md open
+    # question 1). If any of that changes, this case says so.
+    expect:
+      code: 0
+      stderr: ""
+      stdout: |
+        {
+          "applet": "tee",
+          "lowering": "None",
+          "output": "Bytes",
+          "present": [
+            "line",
+            "lineno"
+          ],
+          "schema": {
+            "fields": [
+              {
+                "cost": "Free",
+                "doc": "one text line without the terminator",
+                "name": "line",
+                "platforms": [
+                  "linux",
+                  "macos",
+                  "windows",
+                  "other-unix"
+                ],
+                "present": true,
+                "type": "StrOrBytes"
+              },
+              {
+                "cost": "Free",
+                "doc": "1-based number of the line in the stream the row was read from: a command's output (tail -n 2 gives 1 and 2)",
+                "name": "lineno",
+                "platforms": [
+                  "linux",
+                  "macos",
+                  "windows",
+                  "other-unix"
+                ],
+                "present": true,
+                "type": "U64"
+              }
+            ],
+            "id": "gvnix.text@1"
+          },
+          "supports": {
+            "filter_pushdown": "None",
+            "projection_pushdown": false
+          }
+        }
+      recorded_from_gnu: false
+  - id: tee-sql-1  # the filter applies to the stage's output, not to the files tee writes
+    args: ["--sql", "WHERE lineno > 1", "out"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      stdout: "cd\n"
+      files: { out: "ab\ncd\n" }
+      code: 0
+  - id: tee-sql-2
+    args: ["--sql", "WHERE line = 'ab'", "out"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      stdout: "ab\n"
+      files: { out: "ab\ncd\n" }
+      code: 0
+  - id: tee-select
+    args: ["--select", "line", "--emit", "jsonl", "out"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      rows: [ { line: "ab" }, { line: "cd" } ]
+      absent: [lineno]
+      files: { out: "ab\ncd\n" }
+      code: 0
+  - id: tee-route
+    # a named port as an extra sink, next to the FILE operands
+    args: ["--out_Two=lineno = 2", "--port", "Two=file:two.txt", "out"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      stdout: "ab\n"
+      files: { two.txt: "cd\n", out: "ab\ncd\n" }
+      code: 0
+  - id: tee-unknown-field  # spec card §7.5: a plan-time error, before any file is opened
+    args: ["--select", "nosuch", "out"]
+    stdin: "ab\n"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: tee-structured-input
+    # a producer feeding `tee`, whose input kind is `Either`: the copy is of the text the
+    # producer renders (04 §9), so the bytes are `seq`'s own text output, to stdout and to
+    # the FILE operand
+    pipeline: "seq 1 3 | tee out"
+    skip_gnu: true
+    expect:
+      stdout: "1\n2\n3\n"
+      code: 0
+      files:
+        out: "1\n2\n3\n"

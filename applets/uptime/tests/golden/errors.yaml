@@ -1,0 +1,61 @@
+# Golden cases, suite `errors` (06 §4). glibc getopt sets its own `opterr` message per
+# rejection and procps prints its usage block behind it (`usage()` exits 1, src/uptime.c:96),
+# so the reference cases below are recorded from the reference container with
+# `cargo xtask golden uptime --record-from-gnu <id>`; the same wordings are in the
+# gnu-diff matrix (tests/gnu-diff.yaml), which checks them without fixtures.
+applet: uptime
+suite: errors
+cases:
+  - id: uptime-invalid-option  # glibc's short-option rejection, then the usage block, exit 1
+    args: ["-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+      
+        Usage:
+         uptime [options]
+      
+        Options:
+         -p, --pretty   show uptime in pretty format
+         -h, --help     display this help and exit
+         -s, --since    system up since
+         -V, --version  output version information and exit
+      
+        For more details see uptime(1).
+      code: 1
+  - id: uptime-invalid-long  # the long-option rejection, then the usage block
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+      
+        Usage:
+         uptime [options]
+      
+        Options:
+         -p, --pretty   show uptime in pretty format
+         -h, --help     display this help and exit
+         -s, --since    system up since
+         -V, --version  output version information and exit
+      
+        For more details see uptime(1).
+      code: 1
+  - id: uptime-operand  # no operand exists: argv left over is the usage block alone
+    args: ["file1"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         uptime [options]
+      
+        Options:
+         -p, --pretty   show uptime in pretty format
+         -h, --help     display this help and exit
+         -s, --since    system up since
+         -V, --version  output version information and exit
+      
+        For more details see uptime(1).
+      code: 1

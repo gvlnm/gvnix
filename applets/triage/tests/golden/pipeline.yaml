@@ -1,0 +1,40 @@
+# Golden cases, suite `pipeline` (06 §4.2). `triage` is gvnix-native: no GNU reference, so
+# every case is skip_gnu and its expectation written by hand from the core's documented
+# behaviour (card §7 pitfall 4), checked by running it. The six shapes are cat's
+# (applets/cat/tests/golden/pipeline.yaml): the same pipeline positions with `triage` in
+# each — a middle stage, a closed consumer, a bounded-memory copy, a failing neighbour, a
+# cancelled run and a panicking stage.
+applet: triage
+suite: pipeline
+cases:
+  - id: triage-middle-stage
+    pipeline: "cat a.txt | triage | cat"
+    files: { a.txt: "1\n\n2\n3" }
+    skip_gnu: true
+    expect: { stdout: "1\n\n2\n3\n", code: 0 }
+  - id: triage-early-close  # the consumer takes one row and closes: triage stops, no error
+    pipeline: "seq 1 100000000 | triage | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 2000 }
+  - id: triage-bounded-mem  # a 1 GiB copy: the rows stream, nothing is held
+    pipeline: "cat {corpus:1g-lines} | triage | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: triage-pipefail  # the failing operand is in the middle; pipefail keeps its status
+    pipeline: "cat a.txt | triage - nope | cat"
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect: { stdout: "A\n", stderr: "<prog>: nope: No such file or directory\n", code: 1 }
+  - id: triage-cancel  # the run is cancelled: 130, and the applet stops promptly
+    pipeline: "cat /dev/zero | triage | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: triage-panic-isolation  # a panic in the native stage; the external stages stop
+    pipeline: "seq 1 100000000 | triage | head -n 1"
+    env: { GVNIX_TEST_PANIC: triage }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

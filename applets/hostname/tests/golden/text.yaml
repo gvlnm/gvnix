@@ -1,0 +1,73 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned GNU with
+# `cargo xtask golden hostname --record-from-gnu <id>` — none of them is written by hand.
+#
+# `hostname` prints the nodename, so the cases that print it pin `GVNIX_TEST_UNAME` to
+# the system GNU was run on — five words in `uname -srvm` order with the nodename second
+# (spec card §1, §7 pitfall 1; the same pin the `uname` and `arch` templates use). The
+# expectation is GNU's bytes, recorded from the container whose nodename is `gvnix-ref`
+# (api-0.12); the hook only removes the dependence on which host replays the case.
+#
+# `hostname-fqdn` and `hostname-all-ip` are `skip_gnu: true`: `-f` goes through the
+# resolver (`GVNIX_TEST_RESOLVE`) and `-I` through the interfaces (`GVNIX_TEST_NETLINK`,
+# the same recording `ip` replays), which the GNU reference has no test hooks for. Their
+# expectations are hand-written and reviewed by Claude (NOTES.md records the deviations).
+applet: hostname
+suite: text
+x-files: &files
+  net.txt: { content: { file: "../fixtures/hostname/net.txt" } }
+x-env: &env-uname
+  GVNIX_TEST_UNAME: "Linux gvnix-ref 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64"
+cases:
+  - id: hostname-plain  # pitfall 1: the full name, one line, exit 0
+    args: []
+    env: *env-uname
+    expect:
+      stdout: |
+        gvnix-ref
+      stderr: ''
+      code: 0
+  - id: hostname-short  # pitfall 1: `-s` cuts at the first dot; this name has none
+    args: ["-s"]
+    env: *env-uname
+    expect:
+      stdout: |
+        gvnix-ref
+      stderr: ''
+      code: 0
+  - id: hostname-fqdn  # `-f` with the resolver hook: the canonical name stands in for
+    args: ["-f"]       # the resolved name itself (gvnix has no canonical-name API; NOTES.md)
+    env:
+      GVNIX_TEST_UNAME: "Linux host.example.org 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64"
+      GVNIX_TEST_RESOLVE: "host.example.org=10.0.0.1"
+    skip_gnu: true
+    expect:
+      stdout: "host.example.org\n"
+      stderr: ""
+      code: 0
+  - id: hostname-all-ip  # pitfall 3: the trailing space, the recorded interfaces
+    args: ["-I"]
+    files: *files
+    env: { GVNIX_TEST_NETLINK: net.txt }
+    skip_gnu: true
+    expect:
+      # lo and the DOWN interface drop out, the IPv6 link-locals drop out, every other
+      # address prints with a trailing space (hostname.c:274-330); the order is glibc's
+      # `getifaddrs` — the v4 group before the v6 one, each in ifindex order (measured
+      # against the reference in the netdiff container)
+      stdout: "10.9.0.1 10.9.0.2 10.10.0.2 10.10.0.1 2001:db8:9::1 \n"
+      stderr: ""
+      code: 0
+  - id: hostname-version  # pitfall 4: the core's text (08 §2, api-0.137), hostname 3.23 in its shape
+    args: ["-V"]
+    expect:
+      stdout: |
+        hostname 3.23 (gvnix, hostname compatible)
+        Tested against hostname 3.23; gvnix's own version: hostname --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix, from uutils/coreutils.
+      stderr: ''
+      code: 0

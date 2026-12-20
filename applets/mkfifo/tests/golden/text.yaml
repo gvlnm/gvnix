@@ -1,0 +1,95 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden mkfifo --record-from-gnu <id>` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+#
+# The paths are relative, as the reference sees them: the case directory is mounted at
+# `/work` in the container and is the working directory of the live run, so the same bytes
+# come out of both. `-m` modes are not in the output of any case (GNU prints nothing for
+# a successful `mkfifo`); they are checked against the reference in
+# `src/run.rs::mode_is_exact_with_m`/`the_mode_computation_is_gnus` and in the ported
+# upstream tests (`tests/uutils.rs`), where the test can stat the FIFO.
+applet: mkfifo
+suite: text
+cases:
+  - id: mkfifo-basic  # pitfall 1: one FIFO; the mode itself is checked in the tests
+    args: ["d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-basic-several  # two operands, in order
+    args: ["a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-mode  # `-m 600` (card §8); the mode is checked in the tests
+    args: ["-m", "600", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-mode-symbolic  # `-m a=rw,u+x` (card §8); the mode is checked in the tests
+    args: ["-m", "a=rw,u+x", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-multi  # two names, one existing (pitfall 4): the other is still made
+    args: ["p", "q"]
+    files:
+      p: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'p': File exists
+      code: 1
+  - id: mkfifo-dash  # a FIFO called `-`: an operand, not the stage input
+    args: ["-"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-mode-after-operand  # GNU's optstring has no `+`: options may follow operands
+    args: ["d", "-m", "600"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-mode-abbrev  # abbreviated long options, `=` and a separate value
+    args: ["--mo", "600", "a", "--mode=0", "b", "--mode", "777", "c"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-dash-after-dashdash  # `--` ends the options: `-m` names a FIFO
+    args: ["--", "-m"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkfifo-name-dots  # leading and trailing dots are ordinary name bytes
+    args: [".hidden", "test.", "...test", "test "]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

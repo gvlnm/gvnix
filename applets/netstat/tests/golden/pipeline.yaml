@@ -1,0 +1,92 @@
+# Golden cases, suite `pipeline` (06 §4.2) over the recording (tests/fixtures/net.txt, the
+# file the text suite reads); reviewed by Claude. netstat reads no stdin, so the middle and
+# volume cases drop whatever the pipe carries and print the dump.
+applet: netstat
+suite: pipeline
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  hosts: { content: { file: "../fixtures/hosts" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+  a.txt: "A\nB\n"
+x-proc-files: &proc-files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  hosts: { content: { file: "../fixtures/hosts" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_ETC_HOSTS: hosts
+  GVNIX_TEST_CGROUP: cgroups
+  COLUMNS: "200"
+x-proc-env: &proc-env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_ETC_HOSTS: hosts
+  GVNIX_TEST_CGROUP: cgroups
+  GVNIX_TEST_PROC: proc
+  COLUMNS: "200"
+cases:
+  - id: netstat-middle-stage  # netstat reads no stdin: the pipe's content is dropped, its rows printed
+    pipeline: 'cat a.txt | netstat | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Active Internet connections (w/o servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 localhost:38906         localhost:ubtest        ESTABLISHED\ntcp6       0      0 localhost:ubtest        localhost:38906         ESTABLISHED\nActive UNIX domain sockets (w/o servers)\nProto RefCnt Flags       Type       State         I-Node   Path\nunix  3      [ ]         DGRAM      CONNECTED     386655   \nunix  3      [ ]         DGRAM      CONNECTED     386654   \nunix  3      [ ]         STREAM     CONNECTED     368296   /tmp/u.sock\nunix  3      [ ]         STREAM     CONNECTED     386656   \nunix  3      [ ]         STREAM     CONNECTED     350099   \nunix  3      [ ]         DGRAM      CONNECTED     383676   \nunix  2      [ ]         STREAM     CONNECTED     350100   \nunix  3      [ ]         DGRAM      CONNECTED     361743   \nunix  3      [ ]         STREAM     CONNECTED     350092   \nunix  3      [ ]         DGRAM      CONNECTED     383677   \nunix  3      [ ]         DGRAM      CONNECTED     350091   \nunix  3      [ ]         DGRAM      CONNECTED     350096   \nunix  3      [ ]         STREAM     CONNECTED     350098   \nunix  3      [ ]         DGRAM      CONNECTED     361744   \nunix  3      [ ]         DGRAM      CONNECTED     357291   \nunix  2      [ ]         STREAM     CONNECTED     350094   \nunix  3      [ ]         DGRAM      CONNECTED     350090   \nunix  3      [ ]         DGRAM      CONNECTED     393180   \nunix  3      [ ]         DGRAM      CONNECTED     368291   \nunix  3      [ ]         DGRAM      CONNECTED     350097   \nunix  3      [ ]         STREAM     CONNECTED     350093   \nunix  3      [ ]         DGRAM      CONNECTED     371048   \nunix  3      [ ]         DGRAM      CONNECTED     357290   \nunix  3      [ ]         DGRAM      CONNECTED     368290   \nunix  3      [ ]         DGRAM      CONNECTED     371047   \nunix  3      [ ]         DGRAM      CONNECTED     393181   \n"
+      stderr: ""
+      code: 0
+  - id: netstat-early-close  # the downstream stops after the first line
+    pipeline: 'netstat -tln | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Active Internet connections (only servers)\n"
+      stderr: ""
+      code: 0
+  - id: netstat-bounded-mem  # an endless stdin behind the applet: it is never read, the dump prints, RSS stays flat
+    pipeline: 'yes | netstat -an --select local_port,uid,inode | cat > /dev/null'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+  - id: netstat-pipefail  # a failing stage behind a successful one, with pipefail
+    pipeline: 'netstat -tln | cat - nope | cat'
+    files: *files
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_ETC_HOSTS: hosts
+      GVNIX_TEST_CGROUP: cgroups
+      GVNIX_PIPEFAIL: "1"
+      COLUMNS: "200"
+    skip_gnu: true
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \n"
+      stderr: "cat: nope: No such file or directory\n"
+      code: 1
+  - id: netstat-cancel  # SIGINT while the pipeline is still alive (the sleep stage)
+    pipeline: 'netstat -tln | sleep 30'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: netstat-panic-isolation  # a panic in the netstat stage; the other stages stop
+    pipeline: 'netstat -tln | cat | head -n 1'
+    files: *files
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_ETC_HOSTS: hosts
+      GVNIX_TEST_CGROUP: cgroups
+      GVNIX_TEST_PANIC: netstat
+      COLUMNS: "200"
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

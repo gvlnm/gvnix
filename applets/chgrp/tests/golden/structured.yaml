@@ -1,0 +1,410 @@
+# Golden cases, suite `structured` (G6, 06 §4.1): gvnix-only, so `skip_gnu: true` and
+# every expectation is written by hand from the spec card's §4/§4.1 — and then checked
+# against what the binary really prints (each one was run; the `rows:`/`present:`/
+# `absent:`/`files:` forms are the harness's, as in applets/chown/tests/golden/
+# structured.yaml). There is no `expect: null` here.
+#
+# What is specific to `chgrp`: the four fields exist only to be reported, so `-v` or `-c`
+# activates all four and nothing else does — a query naming `path` without them is a
+# plan-time error (04 §2.2). There is no pushdown (card §4.3), so a query never widens
+# the mask. The two group fields carry the strings GNU builds for `describe_change`
+# (`chown-core.c:120-137`) and nothing else: `new_group` is GNU's `spec` byte for byte,
+# so `chgrp 1000 f` leaves `1000` and `chgrp +1000 f` leaves `+1000` (GROUP as typed,
+# card §7 pitfall 4, corrected 2026-12-06) and the line that distinguishes a named request from a numbered one
+# comes from the request, not the row — `src/schema.rs` and `text.rs::parts_of_request`.
+# A null in either group field means "this row did not read the file's ids", which is how
+# a row for a file that could not be statted says so.
+#
+# Names come from the pinned group database, as `text.yaml` explains.
+applet: chgrp
+suite: structured
+cases:
+  - id: chgrp-jsonl  # card §8: `-v` rows as JSONL, one per file processed, in GNU's
+    # order; the file that is not there carries no ids and changed=null
+    args: ["-v", "{gid}", "a", "nope", "--emit", "jsonl"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      a: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a"
+          old_group: "ubuntu"
+          new_group: "{gid}"
+          changed: false
+        - path: "nope"
+          old_group: null
+          new_group: "{gid}"
+          changed: null
+      code: 1
+
+  - id: chgrp-jsonl-name-vs-number  # the same request text — the bare number — whether
+    # the group was asked by name-in-the-database (whose *name* would print in a `-v`
+    # line's `to` part, not in the row) or by number: the row carries exactly what GNU
+    # prints for it, and the wording follows the request (`text.rs`)
+    args: ["-v", "ubuntu", "f", "--emit", "jsonl"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_group: "ubuntu"
+          new_group: "ubuntu"
+          changed: false
+      code: 0
+
+  - id: chgrp-jsonl-digit-name-first  # card §7 item 4, corrected 2026-12-06
+    # (`chgrp.c:83-93`): a GROUP made of digits is looked up as a NAME first. A group
+    # named `0` whose gid is the runner's own wins over the number 0, so the row is a
+    # retained no-op where the number alone would ask gid 0 and answer EPERM (`changed:
+    # null`, code 1 — as chgrp-sql-nulls above shows). `0:x:{gid}:` sits after
+    # `ubuntu:x:{gid}:` so `old_group` (getgrgid, first match) still names ubuntu.
+    # skip_gnu: the reference container's group database is fixed and the run is
+    # unprivileged, so it has no group named `0` to pin; GNU's rule is getgrnam first,
+    # measured with a group `1000` of gid 0: `chgrp -v 1000 f` → `retained as root`.
+    args: ["-v", "0", "f", "--emit", "jsonl"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+        0:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_group: "ubuntu"
+          new_group: "0"
+          changed: false
+      code: 0
+
+  - id: chgrp-jsonl-nothing-asked  # `''` asks for no group at all: no strings at all
+    args: ["-v", "", "f", "--emit", "jsonl"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_group: null
+          new_group: null
+          changed: false
+      code: 0
+
+  - id: chgrp-jsonl-refused  # a `chgrp` the system refused: the id it read, the id it
+    # asked for, and changed=null
+    args: ["-v", "0", "f", "--emit", "jsonl"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_group: "ubuntu"
+          new_group: "0"
+          changed: null
+      code: 1
+
+  - id: chgrp-jsonl-no-verbose  # without `-v`/`-c` the stage emits nothing at all (§4.1)
+    args: ["{gid}", "f", "--emit", "jsonl"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: chgrp-jsonl-walk  # `-R`: every file the walk reaches is a row, in the walk's
+    # order — the contents first and the directory last — and a symbolic link inside the
+    # tree is a row for the link itself (`chown.c:231-240`)
+    args: ["-Rv", "{gid}", "d", "--emit", "jsonl"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/a: { content: "", mode: "0644" }
+      d/b: { symlink: a }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      unordered: true   # the walk's order is the file system's (docs/12 §2 rule 1b)
+      rows:
+        - path: "d/a"
+          old_group: "ubuntu"
+          new_group: "{gid}"
+          changed: false
+        - path: "d/b"
+          old_group: "ubuntu"
+          new_group: "{gid}"
+          changed: false
+        - path: "d"
+          old_group: "ubuntu"
+          new_group: "{gid}"
+          changed: false
+      code: 0
+
+  - id: chgrp-jsonl-unreadable-dir  # a directory the walk cannot open is never changed:
+    # that row has no ids and changed=null (`chown-core.c:352-357`)
+    args: ["-Rv", "{gid}", "d", "--emit", "jsonl"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/sub: { dir: true, mode: "0000" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d/sub"
+          old_group: null
+          new_group: "{gid}"
+          changed: null
+        - path: "d"
+          old_group: "ubuntu"
+          new_group: "{gid}"
+          changed: false
+      code: 1
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: chgrp-describe  # card §8: no -v/-c: no field present
+    describe: ["{gid}", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: chgrp-describe-verbose  # -v: all four fields
+    describe: ["-v", "{gid}", "f"]
+    skip_gnu: true
+    expect:
+      present: [path, old_group, new_group, changed]
+
+  - id: chgrp-describe-changes  # -c activates the same four (§4.1 lists them together)
+    describe: ["-c", "ubuntu", "f"]
+    skip_gnu: true
+    expect:
+      present: [path, old_group, new_group, changed]
+
+  - id: chgrp-describe-flags  # -R, -h, -H, -L, -P, -f and --reference and
+    # --preserve-root activate nothing
+    describe:
+      ["-R", "-h", "-L", "-P", "-f", "--reference=r", "--preserve-root", "{gid}", "d"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  # G6.3: `--sql` over the schema's fields, matching and not matching
+  - id: chgrp-sql-1  # a predicate on the Bool field — a group that cannot be taken, so
+    # the one row is the failed one
+    args: ["-v", "0", "f", "--emit", "jsonl", "--sql", "WHERE changed IS NULL"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_group: "ubuntu"
+          new_group: "0"
+          changed: null
+      code: 1
+
+  - id: chgrp-sql-2  # a second fragment, over the Str fields: `SELECT` and `ORDER BY`
+    args:
+      [
+        "-v",
+        "{gid}",
+        "b",
+        "a",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT path, new_group ORDER BY path",
+      ]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      a: { content: "", mode: "0644" }
+      b: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a"
+          new_group: "{gid}"
+        - path: "b"
+          new_group: "{gid}"
+      code: 0
+
+  - id: chgrp-sql-like  # a LIKE over the group string: the rows whose request text is
+    # the bare number of a group asked by number
+    args:
+      ["-v", "{gid}", "f", "--emit", "jsonl", "--sql", "WHERE new_group NOT LIKE '%ubuntu%'"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_group: "ubuntu"
+          new_group: "{gid}"
+          changed: false
+      code: 0
+
+  - id: chgrp-sql-count  # an aggregate over the rows
+    args:
+      [
+        "-Rv",
+        "{gid}",
+        "d",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT count(*) AS n WHERE changed = false",
+      ]
+    files:
+      d: { dir: true }
+      d/a: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - n: 2
+      code: 0
+
+  - id: chgrp-select  # G6.4: projection: the two reported fields, in the order asked
+    args: ["-Rv", "{gid}", "d", "--emit", "jsonl", "--select", "path,changed"]
+    files:
+      d: { dir: true }
+      d/a: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d/a"
+          changed: false
+        - path: "d"
+          changed: false
+      absent: [old_group, new_group]
+      code: 0
+
+  - id: chgrp-select-rename  # `AS` renames the column, and text rendering follows
+    args: ["-v", "{gid}", "f", "--select", "path AS file,changed"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: "f\tfalse\n"
+      code: 0
+
+  - id: chgrp-select-no-verbose  # `path` is not computed without -v/-c: a plan error
+    args: ["{gid}", "f", "--select", "path"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'path': column 8: field 'path' is not computed by chgrp with these arguments\n"
+      code: 1
+
+  - id: chgrp-sql-no-verbose  # the same through --sql
+    args: ["{gid}", "f", "--sql", "WHERE path = 'f'"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE path = 'f'\": column 7: field 'path' is not computed by chgrp with these arguments\n"
+      code: 1
+
+  - id: chgrp-route  # G6.5: the matching rows go to the named port, the rest to stdout
+    args:
+      [
+        "-v",
+        "0",
+        "f",
+        "nope",
+        "--emit",
+        "jsonl",
+        "--out_Refused=old_group IS NOT NULL",
+        "--port",
+        "Refused=file:refused.jsonl",
+      ]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"path":"nope","old_group":null,"new_group":"0","changed":null}
+      files:
+        refused.jsonl: |
+          {"path":"f","old_group":"ubuntu","new_group":"0","changed":null}
+      code: 1
+
+  - id: chgrp-err-route  # the error record carries errno and code (04 §8, api-0.32), and
+    # routing it to a port takes it away from stderr
+    args:
+      [
+        "{gid}",
+        "nope",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""  # routed to the port: the record is not printed to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"chgrp","path":"nope","errno":"ENOENT","code":2,"message":"cannot access 'nope': No such file or directory","lineno":null}
+      code: 1
+
+  - id: chgrp-err-route-eacces  # a permission error carries EACCES
+    args:
+      [
+        "-R",
+        "{gid}",
+        "d",
+        "--err_Denied=errno = 'EACCES'",
+        "--port",
+        "Denied=file:denied.jsonl?format=jsonl",
+      ]
+    files:
+      d: { dir: true }
+      d/no-x: { dir: true, mode: "0600" }
+      d/no-x/y: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        denied.jsonl: |
+          {"applet":"chgrp","path":"d/no-x/y","errno":"EACCES","code":13,"message":"changing group of 'd/no-x/y': Permission denied","lineno":null}
+      code: 1

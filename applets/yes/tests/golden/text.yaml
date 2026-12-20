@@ -1,0 +1,28 @@
+# Golden cases, suite `text` (05 §G4, 06 §4). There are none, and that is the spec card's
+# arrangement rather than a gap: §8's four data cases — `yes-default`, `yes-words`,
+# `yes-empty-string`, `yes-dashdash` — are listed under the **pipeline** suite precisely
+# because `yes` has no finite invocation that writes anything. Pitfall 5 says it flatly: "It
+# never ends on its own: every test bounds it (a `head`, a byte cap)". A `text` case is run as
+# `gvnix yes <args>` with the runner reading all of its stdout, so the only thing an `args:`
+# case here could be is one that ends before any output — and §8 puts those in `errors`.
+#
+# So the suite is empty, and the five things a text suite would otherwise pin are pinned
+# where they can be:
+#
+# - the line each operand form produces (the join, the empty operand, the word after `--`),
+#   as GNU's own bytes: tests/golden/pipeline.yaml, `yes-default`, `yes-words`,
+#   `yes-empty-string` and `yes-dashdash`, each recorded with `--record-from-gnu`;
+# - the volume of it, that a 200 000-byte stream is GNU's stream byte for byte: the same file,
+#   `yes-byte-exact-at-volume`;
+# - that operands are data and options are GNU's, on both sides of `--`: the same file, plus
+#   `yes-option-after-operand-is-an-option` and `yes-word-after-dashdash-is-data` in
+#   tests/golden/errors.yaml;
+# - what `yes --help` and `yes --version` print: nothing here, deliberately — both are gvnix's
+#   own text, never GNU's (04 §11), so they cannot be recorded from GNU, and 06 §4 forbids
+#   `skip_gnu` in this suite. `tests/gnu-diff.yaml` explains the same exclusion from the
+#   other side, and `--version` is checked for *existing* (exit 0) by the ported
+#   `test_version` in tests/uutils.rs;
+# - the option errors, with glibc's wording and exit 1: tests/golden/errors.yaml.
+applet: yes
+suite: text
+cases: []

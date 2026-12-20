@@ -1,0 +1,230 @@
+# Golden cases, suite `text` (06 §4). Expectations recorded from GNU with
+# `cargo xtask golden pwd --record-from-gnu <id>` (job 154, 2026-12-02).
+#
+# Two shapes need a note:
+#
+# * `stdout_regex` cases: the printed working directory is the case's own directory,
+#   which is a different path in the reference container (`/work/cN`) than on the host
+#   run the expectation is compared against — the realpath header (06 §4, added for
+#   `realpath-f`) states the device: the pattern pins everything after the directory,
+#   and the recorder filled `stderr:` and `code:` from GNU around it.
+# * `PWD=/proc/self/cwd`: the case cannot know its own directory's path, and a `-L`
+#   case needs a `$PWD` that *names* it. `/proc/self/cwd` is the stage's directory
+#   through a link on Linux, `stat`-equal to `.` on both sides (NOTES.md), so it pins
+#   the logical form byte-exactly and literally — the only line of output that is the
+#   same string in the container and on the host.
+applet: pwd
+suite: text
+cases:
+  - id: pwd-physical  # in a linked directory, default (the link part is upstream's
+                      # `test_symlinked_physical`; the golden files: cannot make one)
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-logical  # `-L` with a good `$PWD`
+    args: ["-L"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      stderr: ''
+      code: 0
+  - id: pwd-logical-bad-pwd  # `-L`, `$PWD` with `..` (pitfall 2): silent fallback
+    args: ["-L"]
+    env: { PWD: /proc/self/cwd/.. }
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-posixly-correct  # pitfall 3: the bare form becomes `-L`
+    args: []
+    env: { PWD: /proc/self/cwd, POSIXLY_CORRECT: "1" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      stderr: ''
+      code: 0
+  - id: pwd-operand  # pitfall 4: ignored, with one warning line, exit 0
+    args: ["x"]
+    files: {}
+    stdin: null
+    expect:
+      stderr: |
+        <prog>: ignoring non-option arguments
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-last-wins  # `-L -P` and `-P -L`: the last option seen is the mode (pitfall 5)
+    args: ["-L", "-P"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-last-wins-reverse  # the other order prints the logical name
+    args: ["-P", "-L"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      stderr: ''
+      code: 0
+  - id: pwd-cluster-logical  # a cluster takes its last letter
+    args: ["-PL"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      stderr: ''
+      code: 0
+  - id: pwd-cluster-physical
+    args: ["-LP"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-long-abbrev  # `--log` names `--logical` unambiguously (04 §2, glibc alike)
+    args: ["--log"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      stderr: ''
+      code: 0
+  - id: pwd-posixly-correct-p  # an explicit `-P` overrides `POSIXLY_CORRECT`
+    args: ["-P"]
+    env: { PWD: /proc/self/cwd, POSIXLY_CORRECT: "1" }
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-posixly-correct-no-pwd  # `POSIXLY_CORRECT` alone, with no `$PWD` to print
+    args: []
+    env: { POSIXLY_CORRECT: "1" }
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-operand-dashdash  # `--` ends the options; what follows are operands
+    args: ["--", "-L"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stderr: |
+        <prog>: ignoring non-option arguments
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: pwd-option-after-operand  # glibc permutes: `--help` after an operand is the
+    # help, not an operand (measured 2026-12-07; `pwd-posixly-correct-operand-then-help`
+    # is the same line with `POSIXLY_CORRECT`, where it *is* an operand)
+    args: ["x", "--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout_regex: 'Usage: pwd \[OPTION\]\.\.\.\n[\s\S]*'
+      stderr: ''
+      code: 0
+  - id: pwd-help  # GNU 9.4's help text, reproduced byte for byte (NOTES.md)
+    args: ["--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Usage: pwd [OPTION]...
+        Print the full filename of the current working directory.
+      
+          -L, --logical   use PWD from environment, even if it contains symlinks
+          -P, --physical  avoid all symlinks
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        If no option is specified, -P is assumed.
+      
+        NOTE: your shell may have its own version of pwd, which usually supersedes
+        the version described here.  Please refer to your shell's documentation
+        for details about the options it supports.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/pwd>
+        or available locally via: info '(coreutils) pwd invocation'
+      stderr: ''
+      code: 0
+  # glibc's two option-reading modes, on the argument order they disagree about. The
+  # reference's `pwd` uses `getopt_long (argc, argv, "LP", …)` with no leading `+`, so
+  # an option word after an operand is read as an option (job 154 read `"+"` from
+  # pwd.c and had the other behaviour here; all three expectations below are recorded
+  # from GNU, 2026-12-07).
+  - id: pwd-operand-then-logical  # `-L` still selects the mode, and the operand warns
+    args: ["x", "-L"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      stderr: |
+        <prog>: ignoring non-option arguments
+      code: 0
+  - id: pwd-posixly-correct-operand-then-help  # with POSIXLY_CORRECT the option loop
+    # stops at `x`, so `--help` is an operand: one warning, and the mode `POSIXLY_CORRECT`
+    # selects for the bare form (pitfall 3) is the logical one
+    args: ["x", "--help"]
+    env: { PWD: /proc/self/cwd, POSIXLY_CORRECT: "1" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      stderr: |
+        <prog>: ignoring non-option arguments
+      code: 0
+  - id: pwd-bad-option-before-help  # `-x` comes first in the loop, so the run is the
+    # usage error and never reaches the `--help` (04 §2: the core ends option processing
+    # at `--help`, which is why this is not `pwd-help`)
+    args: ["-x", "--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'pwd --help' for more information.
+      code: 1
+  - id: pwd-operand-then-bad-option  # an unknown option *after* an operand: glibc
+    # permutes and reports it, so the operand warning is never printed (the core's own
+    # check stops at the first operand, 04 §2, so this message is the applet's)
+    args: ["x", "-q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'q'
+        Try 'pwd --help' for more information.
+      code: 1

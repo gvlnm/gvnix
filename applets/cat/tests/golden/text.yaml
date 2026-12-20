@@ -1,0 +1,110 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden cat --record-from-gnu <id>`. Never write them by hand.
+applet: cat
+suite: text
+cases:
+  - id: cat-basic-stdin  # reads stdin
+    args: []
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: |
+        one
+        two
+      stderr: ''
+      code: 0
+  - id: cat-multi-operand  # more than one operand
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B1\nB2\n" }
+    expect:
+      stdout: |
+        A
+        B1
+        B2
+      stderr: ''
+      code: 0
+  - id: cat-no-trailing-nl  # file without final newline
+    args: ["-E", "a.txt", "a.txt"]
+    files: { a.txt: "x\ny" }
+    expect:
+      stdout: |-
+        x$
+        yx$
+        y
+      stderr: ''
+      code: 0
+  - id: cat-dash-twice  # `- -` reading stdin twice
+    args: ["-", "a.txt", "-"]
+    files: { a.txt: "middle\n" }
+    stdin: "in1\nin2\n"
+    expect:
+      stdout: |
+        in1
+        in2
+        middle
+      stderr: ''
+      code: 0
+  - id: cat-b-overrides-n  # `-bn` together
+    args: ["-bn", "a.txt"]
+    files: { a.txt: "a\n\n\nb\n" }
+    expect:
+      stdout: "     1\ta\n\n\n     2\tb\n"
+      stderr: ''
+      code: 0
+  - id: cat-s-across-files  # squeeze blank lines spanning two files
+    args: ["-sn", "a.txt", "b.txt"]
+    files: { a.txt: "a\n\n\n", b.txt: "\n\nb\n" }
+    expect:
+      stdout: "     1\ta\n     2\t\n     3\tb\n"
+      stderr: ''
+      code: 0
+  - id: cat-v-high-bytes  # `-v` on bytes 0x80–0xff
+    args: ["-v", "a.bin"]
+    files:
+      a.bin: { hex: "7f80818f909f a0a1fe ff0a00011f 090a" }
+    expect:
+      stdout: "^?M-^@M-^AM-^OM-^PM-^_M- M-!M-~M-^?\n^@^A^_\t\n"
+      stderr: ''
+      code: 0
+  - id: cat-A-crlf  # `-A` on CRLF input
+    args: ["-A", "a.txt"]
+    files: { a.txt: "a\r\nb\tc\r\n\r\nd\r" }
+    expect:
+      stdout: |-
+        a^M$
+        b^Ic^M$
+        ^M$
+        d^M
+      stderr: ''
+      code: 0
+  - id: cat-E-crlf  # `-E` alone shows CR LF as ^M$ (GNU 9.x)
+    args: ["-E", "a.txt"]
+    files: { a.txt: "a\r\nb\rc\r" }
+    expect:
+      stdout: "a^M$\nb\rc\r"
+      stderr: ''
+      code: 0
+  - id: cat-n-continues-across-files
+    args: ["-n", "a.txt", "-", "b.txt"]
+    files: { a.txt: "1\n2", b.txt: "3\n" }
+    stdin: "s\n"
+    expect:
+      stdout: "     1\t1\n     2\t2s\n     3\t3\n"
+      stderr: ''
+      code: 0
+  - id: cat-T-tabs
+    args: ["-T", "a.txt"]
+    files: { a.txt: "\ta\t\tb\n\t" }
+    expect:
+      stdout: |-
+        ^Ia^I^Ib
+        ^I
+      stderr: ''
+      code: 0
+  - id: cat-u-ignored
+    args: ["-u", "a.txt"]
+    files: { a.txt: "u\n" }
+    expect:
+      stdout: |
+        u
+      stderr: ''
+      code: 0

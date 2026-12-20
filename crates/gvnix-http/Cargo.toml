@@ -1,0 +1,29 @@
+[package]
+name = "gvnix-http"
+description = "gvnix's minimal HTTP/1.1 client over a caller-connected stream (TLS by rustls): S3 ports, mqtt ports, curl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+httparse.workspace = true
+
+# TLS on Linux only in 0.1: ring's build script needs a C compiler for the target, and
+# G1/ci check Windows and macOS without one. Elsewhere an https endpoint is refused.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustls.workspace = true
+rustls-native-certs.workspace = true
+
+# macOS (owner 2026-12-12: the ports and curl on the Mac): behind `mac`, built with cargo zigbuild
+[target.'cfg(target_os = "macos")'.dependencies]
+rustls = { workspace = true, optional = true }
+
+[features]
+# the system's roots from /etc/ssl/cert.pem: rustls-native-certs needs the Security framework,
+# which zig cannot link
+mac = ["dep:rustls"]
+
+[lints]
+workspace = true

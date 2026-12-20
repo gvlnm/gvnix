@@ -1,0 +1,52 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. Cases needing --sql/--select/--emit/routing are skipped until
+# the core supports them (M3/M4).
+#
+# `base32` writes bytes, so what a structured consumer sees is the text schema over its
+# own output: one row per emitted line (`line`, `lineno`), exactly as `cat`'s rows look.
+applet: base32
+suite: structured
+cases:
+  - id: base32-jsonl
+    args: ["-w", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "MFRA", lineno: 1 }
+        - { line: "====", lineno: 2 }
+      code: 0
+  - id: base32-describe
+    describe: ["-d"]
+    expect:
+      present: [line, lineno]
+  - id: base32-sql-1
+    args: ["-w", "4", "a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect: { stdout: "====\n", code: 0 }
+  - id: base32-sql-2
+    args: ["-w", "4", "a.txt", "--sql", "WHERE line LIKE '%F%'"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect: { stdout: "MFRA\n", code: 0 }
+  - id: base32-select
+    args: ["-w", "4", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "MFRA" }, { line: "====" } ]
+      absent: [lineno]
+  - id: base32-route
+    args: ["-w", "4", "a.txt", "--out_First=lineno = 1", "--port", "First=file:first.txt"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect:
+      stdout: "====\n"
+      files: { first.txt: "MFRA\n" }
+      code: 0
+  - id: base32-unknown-field
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "ab" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

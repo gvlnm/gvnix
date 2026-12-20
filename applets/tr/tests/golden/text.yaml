@@ -1,0 +1,506 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned GNU
+# coreutils 9.4: `cargo xtask golden tr --record-from-gnu all`. Never written by hand.
+#
+# The first ten ids are the spec card's §8 list (G4 checks them by id). The rest cover the
+# behaviour the card does not name but the implementation had to get right: the escape and
+# `[c*n]` count rules, the two warnings GNU prints while expanding a set, the class-pairing
+# and length rules whose *order* differs between upstream and the reference, and the `+`
+# optstring (an option-looking word after a set is a set). NOTES.md records each of them.
+applet: tr
+suite: text
+cases:
+  # ---- the case ids spec card §8 requires
+  - id: tr-basic-stdin  # reads stdin
+    args: ["-d", ""]
+    stdin: "hello world\nsecond line\n"
+    expect:
+      stdout: |
+        hello world
+        second line
+      stderr: ''
+      code: 0
+  - id: tr-lower-upper  # `a-z A-Z`
+    args: ["a-z", "A-Z"]
+    stdin: "abc XYZ!\n"
+    expect:
+      stdout: |
+        ABC XYZ!
+      stderr: ''
+      code: 0
+  - id: tr-classes  # `[:lower:] [:upper:]`
+    args: ["[:lower:]", "[:upper:]"]
+    stdin: "abcXYZ\n"
+    expect:
+      stdout: |
+        ABCXYZ
+      stderr: ''
+      code: 0
+  - id: tr-d  # `-d '0-9'`
+    args: ["-d", "0-9"]
+    stdin: "a1b2c3\n"
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0
+  - id: tr-s  # `-s ' '`
+    args: ["-s", " "]
+    stdin: "a  b   c\n"
+    expect:
+      stdout: |
+        a b c
+      stderr: ''
+      code: 0
+  - id: tr-ds  # `-ds 'a' 'b'`
+    args: ["-ds", "a", "b"]
+    stdin: "aabbbcc\n"
+    expect:
+      stdout: |
+        bcc
+      stderr: ''
+      code: 0
+  - id: tr-c-d  # `-cd '[:alnum:]\n'`
+    args: ["-cd", '[:alnum:]\n']
+    stdin: "a!b\nc d?\n"
+    expect:
+      stdout: |
+        ab
+        cd
+      stderr: ''
+      code: 0
+  - id: tr-t  # `-t abc xy`
+    args: ["-t", "abc", "xy"]
+    stdin: "abcde\n"
+    expect:
+      stdout: |
+        xycde
+      stderr: ''
+      code: 0
+  - id: tr-repeat  # `'a-z' '[x*]'`
+    args: ["a-z", "[x*]"]
+    stdin: "aZz\n"
+    expect:
+      stdout: |
+        xZx
+      stderr: ''
+      code: 0
+  - id: tr-octal  # `'\101' x`
+    args: ['\101', "x"]
+    stdin: "AB\n"
+    expect:
+      stdout: |
+        xB
+      stderr: ''
+      code: 0
+
+  # ---- the same interface in its other spellings
+  - id: tr-long-options  # --delete --squeeze-repeats --complement --truncate-set1
+    args: ["--complement", "--truncate-set1", "abc", "xy"]
+    stdin: "abcxyz\n"
+    expect:
+      stdout: |
+        abcxyz
+      stderr: ''
+      code: 0
+  - id: tr-upper-alias-C  # `-C` is GNU's documented alias for `-c`
+    args: ["-C", "a", "X"]
+    stdin: "ab\n"
+    expect:
+      stdout: aXX
+      stderr: ''
+      code: 0
+  - id: tr-flag-cluster  # `-ds` in one cluster, and repeated flags
+    args: ["-d", "-d", "a-z"]
+    stdin: "aBcD\n"
+    expect:
+      stdout: |
+        BD
+      stderr: ''
+      code: 0
+  - id: tr-set-then-option  # GNU's optstring is `+cdst`: `-d` after a set is SET2
+    args: ["a-z", "-d"]
+    stdin: "aBcD\n"
+    expect:
+      stdout: |
+        -BdD
+      stderr: ''
+      code: 0
+
+  # ---- escapes and the `[c*n]` count
+  - id: tr-escape-names  # \a \b \f \n \r \t \v on both sides
+    args: ["abfnrtv", '\a\b\f\n\r\t\v']
+    stdin: "xaxbxfxn xrxtxv\n"
+    expect:
+      stdout: "x\ax\bx\fx\n x\rx\tx\v\n"
+      stderr: ''
+      code: 0
+  - id: tr-unknown-escapes  # `tr` has no \e, \x, \c or \u: the letter stands alone
+    args: ["qcz+=~-", '\q\c\z\+\=\~\-']
+    stdin: "qcz+=~-\n"
+    expect:
+      stdout: |
+        qcz+=~-
+      stderr: ''
+      code: 0
+  - id: tr-octal-two-and-three  # \0, \11, \77 and an escape longer than \377
+    args: ["XYZ", '\0\11\77']
+    stdin: "XYZ\n"
+    expect:
+      stdout: "\0\t?\n"
+      stderr: ''
+      code: 0
+  - id: tr-octal-ambiguous  # the `\400` warning, and what it decodes to
+    args: ['\400', "x"]
+    stdin: "a b0\n"
+    expect:
+      stdout: |
+        axbx
+      stderr: "<prog>: warning: the ambiguous octal escape \\400 is being\n\tinterpreted as the 2-byte sequence \\040, 0\n"
+      code: 0
+  - id: tr-trailing-backslash  # the "unescaped backslash" warning, on either set
+    args: ["a\\", "x"]
+    stdin: "ab\\\n"
+    expect:
+      stdout: |
+        xbx
+      stderr: |
+        <prog>: warning: an unescaped backslash at end of string is not portable
+      code: 0
+  - id: tr-repeat-escape-char  # `[\010*3]` is a repeat of an escaped byte
+    args: ["abcd", '[\010*3]']
+    stdin: "abcd\n"
+    expect:
+      stdout: "\b\b\b\b\n"
+      stderr: ''
+      code: 0
+  - id: tr-repeat-count-bases  # `010` is octal 8; the count ends at `]`
+    args: ["abcdefghij", "[b*010]"]
+    stdin: "abcdefghij\n"
+    expect:
+      stdout: |
+        bbbbbbbbbb
+      stderr: ''
+      code: 0
+  - id: tr-repeat-count-space-plus  # ` 3` and `+3` read as 3, as strtoumax does
+    args: ["abc", "[b* 3]"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        bbb
+      stderr: ''
+      code: 0
+  - id: tr-repeat-zero-is-star  # `[b*0]` pads like `[b*]`, it does not delete
+    args: ["abcd", "[b*0]"]
+    stdin: "abcd\n"
+    expect:
+      stdout: |
+        bbbb
+      stderr: ''
+      code: 0
+  - id: tr-repeat-in-set1  # a counted repeat in SET1 is allowed and pairs by position
+    args: ["[a*3]b", "qr"]
+    stdin: "[a*3]b\n"
+    expect:
+      stdout: |
+        [r*3]r
+      stderr: ''
+      code: 0
+  - id: tr-repeat-nul-star
+    args: ["abc", '[\0*]']
+    stdin: "abc-\n"
+    expect:
+      stdout: "\0\0\0-\n"
+      stderr: ''
+      code: 0
+  # brackets that are not a construct: `[]` and `[-]` inside a range are literal bytes, so
+  # there is no empty set and no error (uutils' own parser makes `[-]` one, and its test
+  # asserts the error that follows).
+  - id: tr-lone-brackets-in-a-set
+    args: ["a-z[-]0", "X"]
+    stdin: "aq-\n"
+    expect:
+      stdout: |
+        XX-
+      stderr: ''
+      code: 0
+  - id: tr-huge-repeat-count  # 08 §2: a count of 9e18 must not be materialized
+    args: ["ab", "[x*9223372036854775807]"]
+    stdin: "ab\n"
+    expect:
+      stdout: |
+        xx
+      stderr: ''
+      code: 0
+
+  # ---- classes, complements, and the rules about which pairs are legal
+  - id: tr-upper-lower-pair  # the one pair of classes SET2 may use
+    args: ["[:upper:]", "[:lower:]"]
+    stdin: "aZ9\n"
+    expect:
+      stdout: |
+        az9
+      stderr: ''
+      code: 0
+  - id: tr-class-all-mappings  # every class, deleted: the ASCII membership GNU uses
+    args: ["-d", "[:punct:]"]
+    stdin: "a b!\t\n"
+    expect:
+      stdout: "a b\t\n"
+      stderr: ''
+      code: 0
+  - id: tr-complement-graph-print  # `-d -c` with the two classes that differ by the space
+    args: ["-d", "-c", "[:print:]"]
+    stdin: " A!\t\n"
+    expect:
+      stdout: ' A!'
+      stderr: ''
+      code: 0
+  - id: tr-squeeze-complement  # `-sc` squeezes runs of everything the set excludes
+    args: ["-sc", "a-z"]
+    stdin: "aaBBcDcc\n"
+    expect:
+      stdout: |
+        aaBcDcc
+      stderr: ''
+      code: 0
+  - id: tr-squeeze-two-sets  # translate, then squeeze with SET2
+    args: ["-s", "x", "y"]
+    stdin: "xxaax\nxaaxx"
+    expect:
+      stdout: |-
+        yaay
+        yaay
+      stderr: ''
+      code: 0
+  - id: tr-delete-squeeze-class-ok  # no translation, so SET2's class needs no match in SET1
+    args: ["-ds", "a", "[:upper:]"]
+    stdin: "aZ9\n"
+    expect:
+      stdout: |
+        Z9
+      stderr: ''
+      code: 0
+  - id: tr-complement-class-star  # `[X*3]` is one unique character, so it is allowed
+    args: ["-c", "[:digit:]", "[X*3]"]
+    stdin: "aZ9\n"
+    expect:
+      stdout: XX9X
+      stderr: ''
+      code: 0
+  - id: tr-complement-class-pair  # … but a class in SET2 with a complement is the length rule
+    args: ["-c", "[:digit:]", "[:lower:]"]
+    stdin: "aZ9\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when translating with string1 longer than string2,
+        the latter string must not end with a character class
+      code: 1
+  - id: tr-misaligned-classes  # the pairing GNU refuses when the classes are not aligned
+    args: ["x[:lower:]", "[:upper:]"]
+    stdin: "aZ9\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: misaligned [:upper:] and/or [:lower:] construct
+      code: 1
+  - id: tr-equivalence-class  # `[=a=]` is the character itself in the C.UTF-8 locale
+    args: ["[=a=]", "x"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        xbc
+      stderr: ''
+      code: 0
+  - id: tr-empty-sets  # an empty SET1 maps nothing; the output is the input
+    args: ["", "x"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0
+
+  # ---- Claude's review of fbd3a11, points 1–5: the rules of `validate` (tr.c:1438-1498)
+  # and of the table build (tr.c:1836-1877) that the first version of this applet got
+  # wrong. Each case is the row of the review note it is named for.
+  #
+  # An equivalence class in SET2 is only refused when translating, and the `[c*]` construct
+  # in SET2 only when *not* translating (tr.c:1455-1458, tr.c:1489-1496) — so these two
+  # pairs, which the review lists as missing errors, must stay accepted.
+  - id: tr-equiv-in-set2-not-translating  # `-ds`: SET2 is only a squeeze set
+    args: ["-ds", "ab", "[=a=]"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        c
+      stderr: ''
+      code: 0
+  - id: tr-star-in-set2-when-translating  # `-s` with two SETs translates, so `[c*]` pads
+    args: ["-s", "b", "[x*]"]
+    stdin: "aabb\n"
+    expect:
+      stdout: |
+        aax
+      stderr: ''
+      code: 0
+  # The case-class walk stops when either set runs out (tr.c:1188), so a class in SET2 that
+  # is never reached is never misaligned: an empty SET1, a one-character SET1 against a long
+  # SET2, and `-t` with the same shape.
+  - id: tr-walk-empty-set1
+    args: ["", "[x*3][:lower:]"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0
+  - id: tr-walk-set1-ends-first
+    args: ["b", '\\200-\\377\\000-\\037[:lower:]']
+    stdin: "b\n"
+    expect:
+      stdout: |
+        \
+      stderr: ''
+      code: 0
+  - id: tr-walk-truncate-set2-class
+    args: ["-ts", "a", '\\377x[:lower:]']
+    stdin: "a\n"
+    expect:
+      stdout: |
+        \
+      stderr: ''
+      code: 0
+  # A pair whose SET2 side is a case class skips both constructs (tr.c:1870-1875): only the
+  # class's first character is mapped by it, and every other character of the class keeps
+  # what an earlier construct gave it. These are GNU's bytes (spec card §7), under `-t` and
+  # under `-s` too, where `-s` squeezes with the resulting SET2.
+  - id: tr-case-pair-alpha-lower
+    args: ["[:alpha:][:lower:]", "[x*][:lower:]"]
+    stdin: "abcdefghijklmnopqrstuvwxyzABC\n"
+    expect:
+      stdout: |
+        axxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      stderr: ''
+      code: 0
+  - id: tr-case-pair-lower-lower
+    args: ["[:lower:][:lower:]", "[:upper:][:lower:]"]
+    stdin: "aAbZz\n"
+    expect:
+      stdout: |
+        aABZZ
+      stderr: ''
+      code: 0
+  - id: tr-case-pair-range-then-class
+    args: ["b-d[:lower:]", "[x*][:lower:]"]
+    stdin: "aAbZz\n"
+    expect:
+      stdout: |
+        aAxZz
+      stderr: ''
+      code: 0
+  - id: tr-case-pair-counted-star
+    args: ["[x*3][:lower:]", "b-d[:lower:]"]
+    stdin: "xx\n"
+    expect:
+      stdout: |
+        dd
+      stderr: ''
+      code: 0
+  - id: tr-case-pair-then-squeeze
+    args: ["-s", "[:alpha:][:lower:]", "[x*][:lower:]"]
+    stdin: "abcdefghijkl\n"
+    expect:
+      stdout: |
+        ax
+      stderr: ''
+      code: 0
+  - id: tr-case-pair-upper-upper  # `[:upper:]` over `[:upper:]` is a no-op (tr.c:1159)
+    args: ["[:upper:]", "[:upper:]"]
+    stdin: "Hello World\n"
+    expect:
+      stdout: |
+        Hello World
+      stderr: ''
+      code: 0
+  # The reference walks a class in ascending byte order (tr.c:1057-1073), which is not the
+  # order uutils expands `[:graph:]` and `[:print:]` in. Where SET2 is shorter than the
+  # class the order decides which characters it reaches.
+  - id: tr-class-order-graph
+    args: ["[:graph:]", "ABCD"]
+    stdin: "0!\"#\n"
+    expect:
+      stdout: |
+        DABC
+      stderr: ''
+      code: 0
+  - id: tr-class-order-print
+    args: ["[:print:]", "ABCD"]
+    stdin: "0 !\"\n"
+    expect:
+      stdout: |
+        DABC
+      stderr: ''
+      code: 0
+  - id: tr-class-order-truncate-print
+    args: ["-t", "[:print:]", "AB"]
+    stdin: " A!~\n"
+    expect:
+      stdout: |
+        AAB~
+      stderr: ''
+      code: 0
+  # A `[c*n]` count and a set's length are `uintmax_t` up to 2⁶⁴−2 (tr.c:46, 64, 802,
+  # 1300-1305): the counts above the old `intmax_t` bound are ordinary counts, and a set at
+  # exactly the bound is accepted.
+  - id: tr-repeat-count-uintmax
+    args: ["a", "[x*9223372036854775808]"]
+    stdin: "a\n"
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0
+  - id: tr-repeat-count-set-length-bound
+    args: ["ab", "[x*18446744073709551612]yz"]
+    stdin: "ab\n"
+    expect:
+      stdout: |
+        xx
+      stderr: ''
+      code: 0
+  # `-A` is the reference's undocumented AIX compatibility flag: it sets its locale to "C"
+  # (tr.c:1699-1703) and nothing else. The data rows are those of `tr` without it; the
+  # messages it changes in GNU — which quote with ASCII apostrophes once LC_CTYPE is "C" —
+  # are the approved locale deviation (NOTES.md), so they are not recorded here.
+  - id: tr-A-translate
+    args: ["-A", "a-c", "x-z"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        xyz
+      stderr: ''
+      code: 0
+  - id: tr-A-complement
+    args: ["-cA", "a", "z"]
+    stdin: "abc\n"
+    expect:
+      stdout: azzz
+      stderr: ''
+      code: 0
+  - id: tr-A-cluster-delete-squeeze
+    args: ["-dsA", "a", "z"]
+    stdin: "aazz\n"
+    expect:
+      stdout: |
+        z
+      stderr: ''
+      code: 0
+  - id: tr-A-repeated-and-hidden
+    args: ["-A", "-A", "a-c", "x-z"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        xyz
+      stderr: ''
+      code: 0

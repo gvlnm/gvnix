@@ -1,0 +1,865 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` here was recorded from the pinned
+# GNU coreutils 9.4 in the reference container
+# (`cargo xtask golden ln --record-from-gnu <id>`); none is written by hand.
+# `record_files:` lists what the command created, so its bytes are compared too — for a
+# symbolic link that reads the file the link leads to, which is why the links' *text* is
+# pinned by `-v` output (`-v` prints the target as the link stores it) and by the
+# `target` field in the structured suite.
+applet: ln
+suite: text
+cases:
+  # ---- the four forms (spec card §8) ---------------------------------------------
+  - id: ln-hard  # hard link
+    args: ["a", "b"]
+    files: { a: "x\n" }
+    record_files: [a, b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: |
+          x
+        b: |
+          x
+  - id: ln-s  # symlink
+    args: ["-s", "a", "l"]
+    files: { a: "x\n" }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-sf  # `-sf` replace
+    args: ["-sf", "a", "l"]
+    files: { a: "x\n", l: { symlink: "z" } }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-sr  # `-sr` relative
+    args: ["-sr", "a", "d/l"]
+    files: { a: "x\n", d: { dir: true } }
+    record_files: ["d/l"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/l: |
+          x
+  - id: ln-into-dir  # into dir
+    args: ["a", "d"]
+    files: { a: "x\n", d: { dir: true } }
+    record_files: ["d/a"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          x
+  - id: ln-t  # `-t`
+    args: ["-t", "d", "a"]
+    files: { a: "x\n", d: { dir: true } }
+    record_files: ["d/a"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          x
+  - id: ln-v  # `-sv`
+    args: ["-sv", "a", "l"]
+    files: { a: "x\n" }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: |
+        'l' -> 'a'
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+
+  # ---- no output without `-v`; one line per link with it (spec card §7.1) --------
+  - id: ln-silent-hard
+    args: ["a", "b"]
+    files: { a: "x\n" }
+    record_files: [b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          x
+  - id: ln-silent-symlink
+    args: ["-s", "nope", "l"]  # a dangling target is fine for a symbolic link
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-hard-v
+    args: ["-v", "a", "b"]
+    files: { a: "x\n" }
+    record_files: [b]
+    stdin: null
+    expect:
+      stdout: |
+        'b' => 'a'
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          x
+  - id: ln-one-operand-v  # the 2nd form: GNU names the destination `./a` (ln.c:597-601)
+    args: ["-v", "a"]
+    files: { a: "x\n" }
+    record_files: ["./a"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link './a': File exists
+      code: 1
+      files:
+        ./a: |
+          x
+  - id: ln-into-dir-v
+    args: ["-v", "a", "d"]
+    files: { a: "x\n", d: { dir: true } }
+    record_files: ["d/a"]
+    stdin: null
+    expect:
+      stdout: |
+        'd/a' => 'a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          x
+  - id: ln-multi-into-dir-v  # several sources at once, one line each
+    args: ["-v", "-t", "d", "a", "b"]
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+    record_files: ["d/a", "d/b"]
+    stdin: null
+    expect:
+      stdout: |
+        'd/a' => 'a'
+        'd/b' => 'b'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          x
+        d/b: |
+          y
+  - id: ln-v-relative  # `-r` reports the text it stored
+    args: ["-svr", "a", "d/e/l"]
+    files: { a: "x\n", d/e: { dir: true } }
+    record_files: ["d/e/l"]
+    stdin: null
+    expect:
+      stdout: |
+        'd/e/l' -> '../../a'
+      stderr: ''
+      code: 0
+      files:
+        d/e/l: |
+          x
+  # `-r` canonicalizes both names with `CAN_MISSING` (`ln.c:130-131`), so a cycle is
+  # answered by the walk's own cycle step: it keeps the component as written
+  # (`lib/canonicalize.c:358-362`) and the relative text is the name in its directory.
+  - id: ln-sr-two-link-cycle
+    args: ["-svr", "loop1", "l"]
+    files: { loop1: { symlink: "loop2" }, loop2: { symlink: "loop1" } }
+    stdin: null
+    expect:
+      stdout: |
+        'l' -> 'loop1'
+      stderr: ''
+      code: 0
+  # `-r` through a symbolic link whose own target is not there, and back up with `..`:
+  # the C's walk keeps the unreachable text and then resolves the rest (the
+  # `can_exist == CAN_MISSING` short-circuit, `lib/canonicalize.c:417-426`), so the link
+  # is made to the file `..` leads back to. `run.rs::canon_missing` answers the same by
+  # taking the name's directory through the kernel and re-walking what that leaves.
+  - id: ln-sr-up-through-unresolvable-link
+    args: ["-svr", "chain/../a", "d/l"]
+    files: { a: "x\n", chain: { symlink: "chain2" }, d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: |
+        'd/l' -> '../a'
+      stderr: ''
+      code: 0
+  - id: ln-v-dir-slash  # `dest` keeps the operand's trailing slash, the link does not
+    args: ["-sv", "sub/x", "d/"]
+    files: { sub/x: "x\n", d: { dir: true } }
+    # no `record_files`: the link text is relative to the link, so reading
+    # it from its own directory would not find anything
+    stdin: null
+    expect:
+      stdout: |
+        'd/x' -> 'sub/x'
+      stderr: ''
+      code: 0
+  - id: ln-v-spaces
+    args: ["-sv", "sp ace", "l q"]
+    files: { "sp ace": "x\n" }
+    record_files: ["l q"]
+    stdin: null
+    expect:
+      stdout: |
+        'l q' -> 'sp ace'
+      stderr: ''
+      code: 0
+      files:
+        l q: |
+          x
+  - id: ln-v-quote  # a name with a `'` is quoted with `"` (gnulib shell-escape-always)
+    args: ["-sv", "a", "it's"]
+    files: { a: "x\n" }
+    record_files: ["it's"]
+    stdin: null
+    expect:
+      stdout: |
+        "it's" -> 'a'
+      stderr: ''
+      code: 0
+      files:
+        it's: |
+          x
+  - id: ln-v-tab
+    args: ["-sv", "a", "l\tx"]
+    files: { a: "x\n" }
+    record_files: ["l\tx"]
+    stdin: null
+    expect:
+      stdout: |
+        'l'$'\t''x' -> 'a'
+      stderr: ''
+      code: 0
+      files:
+        "l\tx": |
+          x
+  - id: ln-v-dash  # `-` is a name after `--`
+    args: ["-sv", "--", "a", "-"]
+    files: { a: "x\n" }
+    record_files: ["-"]
+    stdin: null
+    expect:
+      stdout: |
+        '-' -> 'a'
+      stderr: ''
+      code: 0
+      files:
+        '-': |
+          x
+
+  # ---- replacing, `-f`, `-n`, `-T` -----------------------------------------------
+  - id: ln-f-over-file
+    args: ["-f", "a", "b"]
+    files: { a: "x\n", b: "old\n" }
+    record_files: [a, b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: |
+          x
+        b: |
+          x
+  - id: ln-f-over-symlink
+    args: ["-sf", "a", "l"]
+    files: { a: "x\n", l: { symlink: "nope" } }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-f-over-dir-symlink  # no `-n`: the directory operand wins, so the link is
+    args: ["-f", "a", "dl"]  # made *inside* the directory it points at (ln.c:611-613)
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    record_files: ["dl/a", "t/a"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        dl/a: |
+          x
+        t/a: |
+          x
+  - id: ln-n-hard-dir-symlink
+    args: ["-n", "a", "dl"]
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link 'dl': File exists
+      code: 1
+  - id: ln-n-f-hard-dir-symlink
+    args: ["-n", "-f", "a", "dl"]
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    record_files: [dl]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        dl: |
+          x
+  - id: ln-s-n-dir-symlink  # `-n` + `-s`: the link to the directory is a plain name
+    args: ["-sn", "a", "dl"]
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'dl': File exists
+      code: 1
+  - id: ln-s-f-n-dir-symlink  # the `-sfn` idiom: replace the link, not its target
+    args: ["-sfn", "a", "dl"]
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    record_files: [dl]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        dl: |
+          x
+  - id: ln-two-ops-into-dir-symlink  # without `-n` the link is the target directory
+    args: ["-s", "a", "dl"]
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    # no `record_files`: the link text is relative to the link, so reading
+    # it from its own directory would not find anything
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-T-dir-operand  # `-T` treats the directory operand as a name
+    args: ["-T", "a", "d"]
+    files: { a: "x\n", d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link 'd': File exists
+      code: 1
+  - id: ln-T-onto-dir-f
+    args: ["-T", "-f", "a", "d"]
+    files: { a: "x\n", d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: cannot overwrite directory
+      code: 1
+  - id: ln-sf-onto-dir  # without `-T` the directory is a directory to link into
+    args: ["-sf", "a", "d"]
+    files: { a: "x\n", d: { dir: true } }
+    # no `record_files`: the link text is relative to the link, so reading
+    # it from its own directory would not find anything
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-just-created  # `will not overwrite just-created` (ln.c:233-241)
+    args: ["-f", "a/f", "b/f", "c"]
+    files: { a/f: "1\n", b/f: "2\n", c: { dir: true } }
+    record_files: ["c/f"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: will not overwrite just-created 'c/f' with 'b/f'
+      code: 1
+      files:
+        c/f: |
+          1
+  - id: ln-just-created-no-f  # without `-f` it is the plain EEXIST error
+    args: ["a/f", "b/f", "c"]
+    files: { a/f: "1\n", b/f: "2\n", c: { dir: true } }
+    record_files: ["c/f"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link 'c/f': File exists
+      code: 1
+      files:
+        c/f: |
+          1
+  - id: ln-into-dir-slash-operand  # the operand's trailing slashes are cut for the name
+    args: ["-sv", "a", "d/"]
+    files: { a: "x\n", d: { dir: true } }
+    # no `record_files`: the link text is relative to the link, so reading
+    # it from its own directory would not find anything
+    stdin: null
+    expect:
+      stdout: |
+        'd/a' -> 'a'
+      stderr: ''
+      code: 0
+
+  # ---- `-L` / `-P` (hard links through a symbolic link) --------------------------
+  - id: ln-L-symlink-source
+    args: ["-L", "al", "bl"]
+    files: { a: "x\n", al: { symlink: "a" } }
+    record_files: [a, bl]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: |
+          x
+        bl: |
+          x
+  - id: ln-L-default  # `-P` is the default (`LINK_FOLLOWS_SYMLINKS` is 0)
+    args: ["al", "bl"]
+    files: { a: "x\n", al: { symlink: "a" } }
+    record_files: [bl]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        bl: |
+          x
+  - id: ln-P-symlink-source
+    args: ["-P", "al", "bl"]
+    files: { a: "x\n", al: { symlink: "a" } }
+    record_files: [bl]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        bl: |
+          x
+  - id: ln-P-after-L  # the last of `-L`/`-P` wins
+    args: ["-L", "-P", "al", "bl"]
+    files: { a: "x\n", al: { symlink: "a" } }
+    record_files: [bl]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        bl: |
+          x
+  - id: ln-L-after-P
+    args: ["-P", "-L", "al", "bl"]
+    files: { a: "x\n", al: { symlink: "a" } }
+    record_files: [bl]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        bl: |
+          x
+  - id: ln-P-dangling  # `-P` links the link, even a dangling one
+    args: ["-P", "al", "bl"]
+    files: { al: { symlink: "nope" } }
+    # no `record_files`: `bl` is a hard link *to the link*, and reading it
+    # follows that link to a target that is not there
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-s-ignores-L  # "Using -s ignores -L and -P" (`ln.c:457-459`)
+    args: ["-sL", "a", "l"]
+    files: { a: "x\n" }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+
+  # ---- `-r` (spec card §7.2: relative from the link's directory) -----------------
+  - id: ln-sr-same-dir  # in the same directory there is nothing to go up to
+    args: ["-sr", "a", "l"]
+    files: { a: "x\n" }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-sr-up  # the target is reached by going up from the link's directory
+    args: ["-sr", "s/a", "d/e/l"]
+    files: { s/a: "x\n", d/e: { dir: true } }
+    record_files: ["d/e/l"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/e/l: |
+          x
+  - id: ln-sr-through-symlink-dir  # the link's directory is resolved through a link
+    args: ["-sr", "a", "dl/l"]
+    files: { a: "x\n", t: { dir: true }, dl: { symlink: "t" } }
+    record_files: ["t/l"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        t/l: |
+          x
+  - id: ln-sr-into-dir-t
+    args: ["-sr", "-t", "d", "a"]
+    files: { a: "x\n", d: { dir: true } }
+    record_files: ["d/a"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          x
+  - id: ln-sr-missing-source  # CAN_MISSING: the target of a link that is not there
+    args: ["-sr", "nope", "d/l"]
+    files: { d: { dir: true } }
+    # no `record_files`: the link leads nowhere, and `expect.files` reads through a link
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # ---- REVIEW.md round 1, item 2: `-r` canonicalizes the *source* first (`ln.c:130-131`,
+  # `canonicalize_filename_mode (from, CAN_MISSING)`, the core's canonicalizer), so a
+  # symbolic-link source contributes what it points at. `record_files` reads the created
+  # link, which follows it: where the link leads nowhere the `-v` line is what pins the
+  # stored text instead.
+  - id: ln-sr-dangling-link-source  # the card's example: `dang -> nowhere` gives `nope -> nowhere`
+    args: ["-svr", "dang", "nope"]
+    files: { dang: { symlink: nowhere } }
+    # no `record_files`: the link leads to a name that is not there, and `expect.files`
+    # reads through a link; `'nope' -> 'nowhere'` is the whole answer.
+    stdin: null
+    expect:
+      stdout: |
+        'nope' -> 'nowhere'
+      stderr: ''
+      code: 0
+  - id: ln-sr-chain-of-two-links  # `two -> mid -> a`: the file at the end of the chain
+    args: ["-svr", "two", "l"]
+    files: { a: "x\n", mid: { symlink: a }, two: { symlink: mid } }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: |
+        'l' -> 'a'
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-sr-L-link-source  # `-s` ignores `-L` (`ln.c:457`); the text is the same
+    args: ["-svr", "-L", "al", "l"]
+    files: { a: "x\n", al: { symlink: a } }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: |
+        'l' -> 'a'
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-sr-source-in-another-dir  # the source is in a directory, the link in another
+    args: ["-svr", "sub/a", "d/l"]
+    files: { sub/a: "x\n", d: { dir: true } }
+    record_files: ["d/l"]
+    stdin: null
+    expect:
+      stdout: |
+        'd/l' -> '../sub/a'
+      stderr: ''
+      code: 0
+      files:
+        d/l: |
+          x
+  - id: ln-sr-missing-source-through-link  # a link whose target is missing, one directory up
+    args: ["-svr", "sub/dang", "d/l"]
+    files: { sub/dang: { symlink: nope }, d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: |
+        'd/l' -> '../sub/nope'
+      stderr: ''
+      code: 0
+
+  - id: ln-sr-loop  # a cycle: GNU falls back to the operand as given (ln.c:150)
+    args: ["-sr", "loop1", "l"]
+    files: { loop1: { symlink: "loop2" }, loop2: { symlink: "loop1" } }
+    # no `record_files`: the target is the cycle, which `expect.files` cannot read
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-sr-no-dest-dir
+    args: ["-sr", "a", "nodir/l"]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'nodir/l': No such file or directory
+      code: 1
+  - id: ln-sr-dot  # the link's own directory: the text is "."
+    args: ["-sr", ".", "l"]
+    files: { a: "x\n" }
+    # no `record_files`: the link points at its own directory
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-sr-empty-dest  # an empty destination still gets a relative target
+    args: ["-sr", "a", ""]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link '': No such file or directory
+      code: 1
+  - id: ln-self-symlink  # `ln -s a a` makes a self-loop only if `a` is not there
+    args: ["-s", "l", "l"]
+    files: {}
+    # no `record_files`: the link is its own target, and `expect.files` reads through it
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-self-symlink-f  # with `-f` the same-name check answers (ln.c:242-271)
+    args: ["-sf", "l", "l"]
+    files: { l: { symlink: "x" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- operand forms and quoting -------------------------------------------------
+  - id: ln-one-operand  # `ln a` on an existing `a`: EEXIST for `./a`
+    args: ["a"]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link './a': File exists
+      code: 1
+  - id: ln-empty-dest-hard
+    args: ["a", ""]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create hard link '' => 'a': No such file or directory
+      code: 1
+  - id: ln-empty-dest
+    args: ["-s", "a", ""]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link '': No such file or directory
+      code: 1
+  - id: ln-empty-source
+    args: ["-s", "", "l"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'l' -> '': No such file or directory
+      code: 1
+  - id: ln-dest-trailing-slash
+    args: ["-s", "a", "b/"]
+    files: { a: "x\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'b/': No such file or directory
+      code: 1
+  - id: ln-dest-trailing-slash-exists
+    args: ["-s", "a", "b/"]
+    files: { a: "x\n", b: { symlink: "q" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'b/': File exists
+      code: 1
+  - id: ln-dir-hard  # spec card §7.3
+    args: ["d", "x"]
+    files: { d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: hard link not allowed for directory
+      code: 1
+  - id: ln-dir-hard-f
+    args: ["-f", "d", "x"]
+    files: { d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: hard link not allowed for directory
+      code: 1
+  - id: ln-dir-spaces  # that message quotes with `quotef`, not `quoteaf` (ln.c:205)
+    args: ["d x", "y"]
+    files: { "d x": { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'd x': hard link not allowed for directory
+      code: 1
+  - id: ln-options-after-operands  # the optstring has no `+`, so this is `-s`
+    args: ["a", "l", "-s"]
+    files: { a: "x\n" }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-abbrev-symbolic  # long options are inferred (clap `infer_long_args`)
+    args: ["--sy", "a", "l"]
+    files: { a: "x\n" }
+    record_files: [l]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        l: |
+          x
+  - id: ln-missing-source-into-dir  # a soft error, then the next operand is linked
+    args: ["-s", "nope", "d/n", "ok", "d"]
+    files: { ok: "x\n", d: { dir: true } }
+    # no `record_files`: the link text is relative to the link, so reading
+    # it from its own directory would not find anything
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: ln-exists-then-ok  # two sources into a directory
+    args: ["a", "b", "c"]
+    files: { a: "x\n", b: "y\n", c: { dir: true } }
+    record_files: ["c/a", "c/b"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        c/a: |
+          x
+        c/b: |
+          y
+  # --- a partial run: each `-v` line and each diagnostic are written where they belong
+  # (04 §4: "`err_record`/`soft_error` … flush the stage's output first and the error
+  # port after, as glibc's `error()` does", api-0.14). `ln.c` keeps its own `ok` flag
+  # (`ln.c:670-673`): the link that succeeds is reported, the one that fails is not,
+  # and the status is 1. The two cases are the same shape on both sides of a failure.
+  # (With `-s` the same shape has no failure at all: a symbolic link may dangle, which
+  # is `ln-missing-source-in-dir` and `ln-missing-source-into-dir` above.)
+  - id: ln-v-partial-error-first  # a failed source, then a linked one
+    args: ["-v", "nope", "ok", "d"]
+    files: { ok: "x\n", d: { dir: true } }
+    record_files: ["d/ok"]
+    stdin: null
+    expect:
+      stdout: |
+        'd/ok' => 'ok'
+      stderr: |
+        <prog>: failed to access 'nope': No such file or directory
+      code: 1
+      files:
+        d/ok: |
+          x
+  - id: ln-v-partial-error-after  # a linked source, then a failed one
+    args: ["-v", "ok", "nope", "d"]
+    files: { ok: "x\n", d: { dir: true } }
+    record_files: ["d/ok"]
+    stdin: null
+    expect:
+      stdout: |
+        'd/ok' => 'ok'
+      stderr: |
+        <prog>: failed to access 'nope': No such file or directory
+      code: 1
+      files:
+        d/ok: |
+          x

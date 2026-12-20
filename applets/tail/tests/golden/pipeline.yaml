@@ -1,0 +1,146 @@
+# Golden cases, suite `pipeline` (05 §G7). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# What is specific to `tail` is volume and stopping: it must reach the end of an input
+# before it prints anything, so the interesting cases are a stream that never ends early
+# for the reader, the memory a tail needs (which must not grow with the input, spec card
+# §7.2/§7.3), a downstream that closes after the first line, and a signal in the middle of
+# a long read.
+applet: tail
+suite: pipeline
+cases:
+  - id: tail-middle-stage  # spec card §8: tail as the middle stage of a text pipeline
+    pipeline: "cat a.txt | tail | cat"
+    files:
+      a.txt: |
+        l1
+        l2
+        l3
+        l4
+        l5
+        l6
+        l7
+        l8
+        l9
+        l10
+        l11
+        l12
+  - id: tail-middle-stage-flags  # two tail stages in a row
+    pipeline: "cat a.txt | tail -n 3 | tail -n 2 | cat"
+    files:
+      a.txt: |
+        one
+        two
+        three
+        four
+        five
+        six
+  - id: tail-middle-stage-bytes
+    pipeline: "cat a.txt | tail -c 8 | cat"
+    files: { a.txt: "0123456789abcdefghij" }
+  - id: tail-middle-stage-plus
+    pipeline: "cat a.txt | tail -n +3 | cat"
+    files:
+      a.txt: |
+        1
+        2
+        3
+        4
+        5
+        6
+        7
+  - id: tail-middle-stage-zero
+    pipeline: "cat a.txt | tail -n 0 | cat"
+    files: { a.txt: "a\nb\n" }
+  - id: tail-middle-stage-z
+    pipeline: "cat a.txt | tail -z -n 2 | cat"
+    files: { a.txt: "a\nb\nc\n" }
+  - id: tail-middle-stage-no-nl
+    pipeline: "cat a.txt | tail -n 2 | cat"
+    files: { a.txt: "l1\nl2\nl3" }
+  - id: tail-operand-headers-through-pipe  # several operands keep their headers in a stage
+    pipeline: "tail -n 1 a.txt b.txt | cat"
+    files: { a.txt: "A1\nA2\n", b.txt: "B1\nB2\n" }
+  # ---- what a run leaves on the stage input (04 §5, api-0.14/0.15). `< f.txt` makes it a
+  # regular file, which the core can give bytes back to: the first operand reads to the end
+  # and the second sees nothing left, as GNU's `tail - -` does with one descriptor.
+  - id: tail-dash-twice-file
+    pipeline: "tail -n 1 - - < f.txt"
+    files:
+      f.txt: |
+        l1
+        l2
+        l3
+  - id: tail-c-dash-twice-file
+    pipeline: "tail -c 2 - - < f.txt"
+    files: { f.txt: "abcdef" }
+  - id: tail-plus-then-dash-file
+    pipeline: "tail -n +2 - - < f.txt"
+    files:
+      f.txt: |
+        l1
+        l2
+        l3
+  - id: tail-early-close  # a downstream that stops after one line: tail finishes, no 141
+    pipeline: "cat {corpus:random-1mib-x100} | tail -n 5 | head -n 1"
+    skip_gnu: true
+    timeout_ms: 60000
+    expect: { code: 0, max_ms: 20000 }
+  - id: tail-bounded-mem  # 100 MB of lines through a pipe: a fixed amount of memory
+    pipeline: "cat {corpus:random-1mib-x100} | tail -n 3 > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: tail-bounded-mem-lines-operand  # a 100 MB file operand, last lines: read twice,
+    # never held (the difference CONTRACT_REQUEST.md §2 asks the core to remove)
+    pipeline: "tail -n 2 {corpus:random-1mib-x100} | cat"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: tail-bounded-mem-one-line  # one 64 MiB line, asked for with `-n 1`: GNU holds a
+    # block; the second read holds a block too (NOTES.md, G10)
+    pipeline: "tail -n 1 {corpus:long-line-64mib} > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: tail-pipefail  # a failing tail behind a stage that succeeded
+    pipeline: "tail -n 1 nope.txt | cat"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot open 'nope.txt' for reading: No such file or directory\n"
+      code: 1
+  - id: tail-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "tail -n 1 nope.txt | cat"
+  - id: tail-cancel  # SIGINT in the middle of a long read
+    pipeline: "seq 1 50000000 | tail -n 3 | cat"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: tail-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "seq 5 | tail -n 1 | cat"
+    env: { GVNIX_TEST_PANIC: tail }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  # ---- follow mode (§7.1 point 1, §8) ----
+  - id: tail-follow-early-close
+    # `tail -f log | head -1` ends when the reader does, even while the log stays quiet:
+    # `Output::reader_gone` between the waits (04 §8). `max_ms` is the point: it must not
+    # wait out a timeout.
+    pipeline: "tail -f f | head -n 1"
+    files: { f: "one\ntwo\n" }
+    skip_gnu: true
+    timeout_ms: 2000
+    expect: { stdout: "one\n", code: 0, max_ms: 2000 }
+  - id: tail-follow-quiet-then-close
+    # the same with nothing appended: the reader's going away is the only event there is
+    pipeline: "tail -f f | head -n 2"
+    files: { f: "one\ntwo\nthree\n" }
+    skip_gnu: true
+    timeout_ms: 2000
+    expect: { stdout: "one\ntwo\n", code: 0, max_ms: 2000 }

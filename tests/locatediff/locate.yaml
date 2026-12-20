@@ -1,0 +1,31 @@
+# The core's draft locatediff matrix (01 M5.7): used by `cargo xtask locatediff locate
+# --self-check` until applets/locate/tests/locatediff.yaml exists. The applet's own
+# matrix starts from this one.
+cases:
+  - { id: plain, args: ["main"] }
+  - { id: case, args: ["MAIN"] }
+  - { id: icase, args: ["-i", "MAIN"] }
+  - { id: two-patterns, args: ["src", "main"] }
+  - { id: basename, args: ["-b", "src"] }
+  - { id: wholename, args: ["-w", "src"] }
+  - { id: glob, args: ["*.rs"] }
+  - { id: glob-basename, args: ["-b", "*.rs"] }
+  - { id: glob-anchored, args: ["Docs/*"] }
+  - { id: glob-class, args: ["*/[A-Z]"] }
+  - { id: count, args: ["-c", "src"] }
+  - { id: limit, args: ["-l", "2", "t"] }
+  - { id: limit-count, args: ["-c", "-l", "2", "t"] }
+  - { id: null, args: ["-0", "lib"] }
+  - { id: bre, args: ["-r", "main\\.rs$"] }
+  - { id: ere, args: ["--regex", "(lib|main)\\.rs$"] }
+  - { id: literal-star, args: ["star*name"] }
+  - { id: newline, args: ["line"] }
+  - { id: nonascii, args: ["fïlé"] }
+  - { id: existing, args: ["-e", "dangling"] }
+  - { id: order, args: ["/work/t/"] }
+  - { id: nomatch, args: ["nomatch"] }
+  - { id: err-nopattern, args: [] }
+  - { id: err-option, args: ["-Z", "x"] }
+  - { id: err-limit, args: ["-l", "0", "x"] }
+  - { id: prune-names, updatedb: ["-n", ".git node_modules"], args: ["objects"] }
+  - { id: prune-paths, updatedb: ["-e", "/work/t/deep"], args: ["leaf"] }

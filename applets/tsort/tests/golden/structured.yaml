@@ -1,0 +1,137 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by GNU's absence — `tsort` has no structured counterpart. `tsort` is not a
+# VERBATIM_ARGS applet (04 §8), so the gvnix options are recognized anywhere in its arguments.
+#
+# `tsort` declares the text schema with only `line` present (spec card §4): a node is not an
+# input line, so `lineno` must never appear in a row and the present mask must say so. Every
+# node is one row and the row carries the same bytes as the text output, which is what
+# `run.rs`'s `the_row_path_prints_the_same_bytes` test pins at the unit level.
+applet: tsort
+suite: structured
+cases:
+  - id: tsort-jsonl  # one row per node, in GNU's order; no lineno (spec card §4.1)
+    args: ["--emit", "jsonl"]
+    stdin: "a b\nb c\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a" }
+        - { line: "b" }
+        - { line: "c" }
+      absent: [lineno]
+      code: 0
+
+  - id: tsort-jsonl-two-chains  # the queue order, not the input order (pitfall 2)
+    args: ["--emit", "jsonl"]
+    stdin: "x y\nz w\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "x" }
+        - { line: "z" }
+        - { line: "y" }
+        - { line: "w" }
+      absent: [lineno]
+      code: 0
+
+  - id: tsort-jsonl-bytes  # a name that is not valid UTF-8: the row carries the bytes, in
+    args: ["--emit", "jsonl"]   # the rows API's `$bytes` form, not a lossy string
+    stdin: { bytes_hex: "fffe20610a" }  # "\xff\xfe a\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: { "$bytes": "//4=" } }  # base64 of ff fe
+        - { line: "a" }
+      absent: [lineno]
+      code: 0
+
+  - id: tsort-jsonl-loop  # the nodes of the loop are rows; the report stays on stderr
+    args: ["--emit", "jsonl"]
+    stdin: "b a\na b\nc c\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "c" }
+        - { line: "a" }
+        - { line: "b" }
+      absent: [lineno]
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: a
+        <prog>: b
+      code: 1
+
+  - id: tsort-jsonl-empty  # the empty graph has no rows
+    args: ["--emit", "jsonl"]
+    stdin: ''
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [lineno]
+      code: 0
+
+  - id: tsort-jsonl-operand  # a FILE operand and the stage input give the same rows
+    args: ["graph.txt", "--emit", "jsonl"]
+    files: { graph.txt: "a b\nb c\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a" }
+        - { line: "b" }
+        - { line: "c" }
+      absent: [lineno]
+      code: 0
+
+  - id: tsort-describe  # the mask the spec card §4 asks for: line present, lineno not
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: tsort-describe-operand  # the operand does not change the schema
+    describe: ["graph.txt"]
+    files: { graph.txt: "a b\n" }
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: tsort-sql-1  # SQL over the nodes, in the order the sort produced them
+    args: ["--sql", "WHERE line = 'b'"]
+    stdin: "a b\nb c\n"
+    skip_gnu: true
+    expect: { stdout: "b\n", code: 0 }
+
+  - id: tsort-sql-2
+    args: ["--sql", "WHERE line LIKE 'a%'"]
+    stdin: "a b\na2 c\nb c\n"
+    skip_gnu: true
+    expect: { stdout: "a\na2\n", code: 0 }  # `a2` sorts after `a`, both match the pattern
+
+  - id: tsort-sql-order  # an explicit ORDER BY is the only thing that reorders the nodes
+    args: ["--sql", "SELECT line ORDER BY line DESC"]
+    stdin: "a b\nb c\n"
+    skip_gnu: true
+    expect: { stdout: "c\nb\na\n", code: 0 }
+
+  - id: tsort-select  # projection: only the asked-for field is computed
+    args: ["--select", "line", "--emit", "jsonl"]
+    stdin: "a b\n"
+    skip_gnu: true
+    expect:
+      rows: [{ line: "a" }, { line: "b" }]
+      absent: [lineno]
+
+  - id: tsort-route  # one node out of a second port, the rest to stdout
+    args: ["--out_Two=line = 'c'", "--port", "Two=file:two.txt"]
+    stdin: "a b\nb c\n"
+    skip_gnu: true
+    expect:
+      stdout: "a\nb\n"
+      files: { two.txt: "c\n" }
+      code: 0
+
+  - id: tsort-unknown-field  # the only fields are the text schema's
+    args: ["--sql", "WHERE nope = 1"]
+    stdin: "a b\n"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

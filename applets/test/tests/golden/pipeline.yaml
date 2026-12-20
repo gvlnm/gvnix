@@ -1,0 +1,27 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container.
+#
+# `test` is a source that reads no port (card: Input None): as a middle stage it drops
+# what is in front of it, exactly as `cat F | test … | cat` does in a shell. The exit
+# status of the `test` stage is part of the comparison, so the cases below end the
+# shell line with `; echo $?` folded into `cat`'s stream — the same bytes both sides
+# produce.
+#
+# The expressions are ones GNU `test` and the container's `sh` builtin test agree on:
+# dash words a bad integer "test: Illegal number: x", its own way, and a pipeline runs
+# the shell's builtin, not the coreutils binary.
+applet: test
+suite: pipeline
+cases:
+  - id: test-middle-stage  # the bytes in front are dropped; the status is the same both sides
+    pipeline: "cat a.txt | test 1 -eq 1 | cat"
+    files:
+      a.txt: "A\nB\n"
+  - id: test-first-stage  # `test` writes nothing, so the stage after sees nothing
+    pipeline: "test -n x | cat a.txt"
+    files:
+      a.txt: "A\nB\n"
+  - id: test-flags-after-a-pipe  # one operator on this stage, one on the next
+    pipeline: "cat a.txt | test -z '' -a x = x | cat -n | cat"
+    files:
+      a.txt: "ignored\n"

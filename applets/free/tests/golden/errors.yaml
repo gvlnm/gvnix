@@ -1,0 +1,348 @@
+# Golden cases, suite `errors` (06 §4). The syntax errors do not depend on the
+# process table or the memory numbers, so they are recorded from procps: `cargo xtask
+# golden free --record-from-gnu <id>`.
+applet: free
+suite: errors
+cases:
+  - id: free-bad-seconds  # pitfall 5: a backquote, then a quote
+    args: ["-s", "0"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: seconds argument `0' is not positive number
+      code: 1
+  - id: free-bad-count  # pitfall 5
+    args: ["-c", "0"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to parse count argument: '0': Numerical result out of range
+      code: 1
+  - id: free-seconds-junk  # the strtod_nol failure
+    args: ["-s", "abc"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: seconds argument failed: 'abc': Invalid argument
+      code: 1
+  - id: free-seconds-missing  # a long option with no value
+    args: ["--seconds"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--seconds' requires an argument
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      code: 1
+  - id: free-count-junk  # strtol rejects a float
+    args: ["-c", "1.5"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to parse count argument: '1.5'
+      code: 1
+  - id: free-unknown-option  # an unknown short option
+    args: ["-Z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      code: 1
+  - id: free-unknown-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      code: 1
+  - id: free-ambiguous  # --s could be --si or --seconds
+    args: ["--s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--si' '--seconds'
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      code: 1
+  - id: free-multiple-units  # two unit options at once
+    args: ["-b", "-m"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Multiple unit options don't make sense.
+      code: 1
+  - id: free-operand  # free takes no operands
+    args: ["extra-operand"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      code: 1
+  - id: free-dash  # a single dash is an operand too
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      code: 1
+  - id: free-help  # --help: the usage on stdout, exit 0
+    args: ["--help"]
+    expect:
+      stdout: |2
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      stderr: ''
+      code: 0
+  - id: free-version  # -V: the core's version text (08 §2, api-0.137), exit 0
+    args: ["-V"]
+    expect:
+      stdout: |
+        free from gvnix (procps-ng compatible) 4.0.4
+        Tested against procps-ng 4.0.4; gvnix's own version: free --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix, from uutils/procps.
+      stderr: ''
+      code: 0
+  - id: free-flag-with-value  # --wide takes no argument
+    args: ["--wide=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--wide' doesn't allow an argument
+      
+        Usage:
+         free [options]
+      
+        Options:
+         -b, --bytes         show output in bytes
+             --kilo          show output in kilobytes
+             --mega          show output in megabytes
+             --giga          show output in gigabytes
+             --tera          show output in terabytes
+             --peta          show output in petabytes
+         -k, --kibi          show output in kibibytes
+         -m, --mebi          show output in mebibytes
+         -g, --gibi          show output in gibibytes
+             --tebi          show output in tebibytes
+             --pebi          show output in pebibytes
+         -h, --human         show human-readable output
+             --si            use powers of 1000 not 1024
+         -l, --lohi          show detailed low and high memory statistics
+         -L, --line          show output on a single line
+         -t, --total         show total for RAM + swap
+         -v, --committed     show committed memory and commit limit
+         -s N, --seconds N   repeat printing every N seconds
+         -c N, --count N     repeat printing N times, then exit
+         -w, --wide          wide output
+      
+             --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see free(1).
+      code: 1

@@ -1,0 +1,245 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true` and every
+# expectation is written by hand from the spec card §4/§4.1 — and then checked against what
+# the binary really prints (each one was run; the `rows:`/`present:`/`files:` forms are the
+# harness's, as in applets/mkdir/tests/golden/structured.yaml). There is no `expect: null`
+# here.
+#
+# What is specific to `rm`: **one flag** activates **two** fields (`-v` makes `path` and
+# `kind` present, spec card §4.1), and without it the stage computes nothing, so a query
+# naming either field without `-v` is a plan-time error (04 §2.2). No pushdown is declared
+# (card §4.3), so a query never widens the mask. `kind` is one of `file`/`dir`: `dir` is
+# what a `rmdir` removed, `file` what an `unlink` did — a symbolic link is `file`, because
+# GNU unlinks it as itself (`excise`, src/remove.c:355-365, measured in golden `rm-symlink`).
+#
+# The row order is the walk's order, which is `readdir` order — the same order the
+# reference's `fts` uses, and the reason the cases below remove one directory at a time
+# and check the shape of the rows, not a made-up order (the `-v` text cases in the `text`
+# suite pin the order against the recorded reference output).
+applet: rm
+suite: structured
+cases:
+  - id: rm-jsonl  # card §8: -v rows as JSONL, one per removal, in the walk's order
+    args: ["-rv", "d", "--emit", "jsonl"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d/x"
+          kind: "file"
+        - path: "d"
+          kind: "dir"
+      code: 0
+
+  - id: rm-jsonl-no-verbose  # without -v the stage emits nothing at all (§4.1)
+    args: ["-r", "d", "--emit", "jsonl"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: rm-jsonl-symlink  # a link is a `file`, and the only row
+    args: ["-v", "l", "--emit", "jsonl"]
+    files:
+      t/x: "1"
+      t: { dir: true }
+      l: { symlink: t }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "l"
+          kind: "file"
+      code: 0
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: rm-describe  # card §8: no -v: no field present
+    describe: ["f"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: rm-describe-verbose  # -v: both fields, in the schema's order
+    describe: ["-v", "f"]
+    skip_gnu: true
+    expect:
+      present: [path, kind]
+
+  - id: rm-describe-other-flags  # -r, -d, -f and the root options activate nothing
+    describe: ["-r", "-d", "-f", "--one-file-system", "d"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: rm-describe-cluster  # -rv is the same as -r -v
+    describe: ["-rv", "d"]
+    skip_gnu: true
+    expect:
+      present: [path, kind]
+
+  # G6.3: `--sql` over each field of the schema
+  - id: rm-sql-1  # a predicate on `kind`: the file row is dropped, both directories stay
+    args: ["-rv", "d", "--emit", "jsonl", "--sql", "WHERE kind = 'dir'"]
+    files:
+      d/x: "1"
+      d/e: { dir: true }
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        # the walk's order: `d/e` is removed before the directory that held it
+        - path: "d/e"
+          kind: "dir"
+        - path: "d"
+          kind: "dir"
+      code: 0
+
+  - id: rm-sql-2  # a second fragment: SELECT with an expression, ORDER BY, LIMIT
+    args:
+      [
+        "-rv",
+        "d",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT kind, length(path) AS n ORDER BY n LIMIT 2",
+      ]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - kind: "dir"
+          n: 1
+        - kind: "file"
+          n: 3
+      code: 0
+
+  - id: rm-sql-no-verbose  # `path` is not computed without -v: a plan-time error (04 §2.2)
+    args: ["-r", "d", "--sql", "WHERE path = 'd'"]
+    files:
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --sql "WHERE path = 'd'": column 7: field 'path' is not computed by rm with these arguments
+      code: 1
+
+  - id: rm-select  # projection: the fields are passed through, unchanged
+    args: ["-rv", "d", "--emit", "jsonl", "--select", "path,kind"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d/x"
+          kind: "file"
+        - path: "d"
+          kind: "dir"
+      code: 0
+
+  - id: rm-select-one-field  # a projection that keeps one field: the text of that field
+    args: ["-rv", "d", "--select", "kind"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: |
+        file
+        dir
+      code: 0
+
+  - id: rm-select-rename  # `AS` renames the column; the projection writes its own text
+    args: ["-v", "f", "--select", "path AS removed"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect:
+      stdout: "f\n"
+      code: 0
+
+  - id: rm-select-no-verbose  # the same plan-time error through --select
+    args: ["-r", "d", "--select", "kind"]
+    files:
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --select 'kind': column 8: field 'kind' is not computed by rm with these arguments
+      code: 1
+
+  - id: rm-route  # G6.5: the matching rows go to the named port, the rest to stdout
+    args:
+      [
+        "-rv",
+        "d",
+        "--emit",
+        "jsonl",
+        "--out_Dirs=kind = 'dir'",
+        "--port",
+        "Dirs=file:dirs.jsonl",
+      ]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"path":"d/x","kind":"file"}
+      files:
+        dirs.jsonl: |
+          {"path":"d","kind":"dir"}
+      code: 0
+
+  - id: rm-err-route  # the error record carries errno and code (04 §8, api-0.32), and
+    # routing it to a port takes it away from stderr
+    args:
+      [
+        "nope",
+        "--emit",
+        "jsonl",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""  # routed to the port: the record is not printed to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"rm","path":"nope","errno":"ENOENT","code":2,"message":"cannot remove 'nope': No such file or directory","lineno":null}
+      code: 1
+
+  - id: rm-unknown-field  # G6.7: a field this schema does not have, at plan time. The
+    args: ["-v", "f", "--emit", "jsonl", "--sql", "WHERE size = 'x'"]  # fragment is quoted
+    files:  # so it can be pasted back into a shell (gvnix_plan::shell_quote)
+      f: "x"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --sql "WHERE size = 'x'": column 7: unknown field 'size' (fields: path, kind)
+      code: 1
+
+  - id: rm-route-by-unknown-field  # a route on a field that does not exist is a plan
+    args: ["-rv", "d", "--out_X=nope = 'y'", "--port", "X=file:x.jsonl"]  # error too
+    files:
+      d/x: "1"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --out_X="nope = 'y'": column 1: unknown field 'nope' (fields: path, kind)
+      code: 1

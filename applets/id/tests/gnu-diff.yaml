@@ -1,0 +1,173 @@
+# GNU differential matrix (G5, spec card §9: "the golden set"), and the real matrix the
+# review of the M2-M5 applets asks for: every in-scope option alone and in combinations,
+# the USER-operand forms, and the refusals.
+#
+# Both sides run inside the reference container (xtask/src/diff.rs), so this is the one
+# suite where no test hook is needed: `id` and gvnix `id` are asked about the same system,
+# with the same `/etc/passwd`, `/etc/group` and the same uid/gid (the container runs as the
+# caller's, api-0.42's `--user`). The golden text suite needs the fakes because *its* gvnix
+# side runs on the host; here they would only hide differences.
+#
+# `operand: false`, `inputs: [empty]`, as for the other source applets (`uname`): `id` reads
+# no port, and its operands are users, not files — the interesting dimension is the argument
+# vector, which is what the rows below multiply, not the corpus.
+#
+# Rows left out, with the reason (the review of the other applets asks for this list):
+#   * `["-Z"]`, `["--context"]`, `["--cont"]`, `["--c"]`, `["-uZ"]`, `["-GZ"]`,
+#     `["-Z", "root"]` — card §3 puts `-Z`/`--context` out of scope, and the reference
+#    answers `--context (-Z) works only on an SELinux-enabled kernel` from inside its option
+#     loop (`id.c:145-158`). We refuse the flag as gvnix does for every out-of-scope one;
+#     `id-err-z-refused` and `id-err-context-refused` (errors suite) pin what we say.
+#   * `["--help"]`, `["--version"]`, and rows combining them with a bad option: the text
+#     they print is gvnix's, not GNU's (as in the other applets' matrices). The *order* rule
+#     they would test — `--help` ends option processing (04 §2, api-0.4) — is the core's.
+#   * `[""]`: with an empty operand the reference appends the `errno` its own start-up
+#     SELinux probe left behind (`id: ‘’: no such user: No such file or directory`), which
+#     is not an error this applet makes. NOTES.md records it as the one measured difference
+#     for an in-scope operand. A `+`-prefixed non-number is *not* such a case: there the
+#     look-up does run, and clears it (`userspec.c:191`, `endpwent`).
+applet: id
+operand: false
+inputs: [empty]
+matrix:
+
+  - []
+  - ["-u"]
+  - ["-g"]
+  - ["-G"]
+  - ["-n"]
+  - ["-r"]
+  - ["-z"]
+  - ["-a"]
+  - ["-un"]
+  - ["-gn"]
+  - ["-Gn"]
+  - ["-ur"]
+  - ["-gr"]
+  - ["-Gr"]
+  - ["-uz"]
+  - ["-gz"]
+  - ["-Gz"]
+  - ["-nz", "-u"]
+  - ["-G", "-z", "-n"]
+  - ["-u", "-n"]
+  - ["-g", "-n"]
+  - ["-G", "-n"]
+  - ["-u", "-r"]
+  - ["-G", "-r"]
+  - ["-z", "-u"]
+  - ["-z", "-G"]
+  - ["-a", "-u"]
+  - ["-a", "-Gn"]
+  - ["-a", "-n"]
+  - ["-a", "-z"]
+  - ["--user"]
+  - ["--group"]
+  - ["--groups"]
+  - ["--name", "-u"]
+  - ["--real", "-u"]
+  - ["--zero", "-u"]
+  - ["--user", "--name"]
+  - ["--groups", "--name"]
+  - ["--use", "--nam"]
+  - ["-ug"]
+  - ["-u", "-g"]
+  - ["-uG"]
+  - ["-gG"]
+  - ["-ugG"]
+  - ["-n"]
+  - ["-r"]
+  - ["-z"]
+  - ["-nz"]
+  - ["-nr"]
+  - ["-z", "-n"]
+  - ["-z", "-r"]
+  - ["-ugz"]
+  - ["-x"]
+  - ["-1"]
+  - ["-h"]
+  - ["-V"]
+  - ["--foo"]
+  - ["--s"]
+  - ["--g"]
+  - ["--gr"]
+  - ["--gro"]
+  - ["--grou"]
+  - ["--n"]
+  - ["--r"]
+  - ["--u"]
+  - ["--z"]
+  - ["--name=x"]
+  - ["--zero=x"]
+  - ["--user", "--group"]
+  # a flag after an operand: glibc's `getopt_long` permutes argv unless POSIXLY_CORRECT
+  # asks it not to, so these are the same run as the flags-first spelling (`id.c:137-183`
+  # is one loop over what glibc hands back). Measured here, and the two forms are identical.
+  - ["root", "-u"]
+  - ["root", "ubuntu", "-Gn"]
+  - ["-u", "root", "-n"]
+  - ["root", "--real"]
+  - ["-z", "-G", "root", "-z"]
+  # the same flag twice: `case 'u': iflag = 1; break` sets a variable, not a counter
+  # (`id.c:160-177`), and clap's `args_override_self(true)` (upstream's, id.rs:404) agrees
+  - ["-u", "-u"]
+  - ["--user", "--user"]
+  - ["-G", "-G"]
+  - ["--user=x"]
+  - ["--groups=x"]
+  - ["--"]
+  - ["--", "-u"]
+  - ["--", "root"]
+  - ["--", "-"]
+  - ["-u", "--", "root"]
+  - ["root"]
+  - ["0"]
+  - ["ubuntu"]
+  - ["1000"]
+  - ["lp"]
+  - ["daemon"]
+  - ["root", "ubuntu"]
+  - ["-u", "root"]
+  - ["-un", "root"]
+  - ["-g", "root"]
+  - ["-gn", "root"]
+  - ["-G", "root"]
+  - ["-Gn", "root"]
+  - ["-G", "ubuntu"]
+  - ["-Gn", "ubuntu"]
+  - ["-G", "1000"]
+  - ["-u", "1000"]
+  - ["-un", "1000"]
+  - ["root", "0"]
+  - ["-Gz", "root", "ubuntu"]
+  - ["-z", "-u", "root", "ubuntu"]
+  - ["-a", "root"]
+  - ["-r", "root"]
+  - ["--user", "root"]
+  - ["nouser-xyz"]
+  - ["-u", "nouser-xyz"]
+  - ["-Gn", "nouser-xyz"]
+  - ["root", "nouser-xyz", "ubuntu"]
+  - ["nouser1", "nouser2"]
+  - ["-"]
+  - ["."]
+  - ["root."]
+  - ["root:"]
+  - ["root:wheel"]
+  - ["no.gnome"]
+  - ["+0"]
+  - ["+1000"]
+  - ["+root"]
+  - ["+abc"]
+  - [" 1000"]
+  - ["1000 "]
+  - ["0x10"]
+  - ["007"]
+  - ["1000abc"]
+  - ["4294967295"]
+  - ["4294967296"]
+  - ["18446744073709551616"]
+  - ["99999999999999999999999"]
+  - ["  "]
+  - ["+"]
+  - ["100000"]

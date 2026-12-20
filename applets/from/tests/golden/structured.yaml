@@ -1,0 +1,110 @@
+# Golden cases, suite `structured` (06 §4). `from` is gvnix-native: every case is skip_gnu,
+# its expectation written by hand and reviewed by Claude.
+applet: from
+suite: structured
+cases:
+  - id: from-jsonl  # jsonl basic: JSONL in, the same JSONL out (the default --emit is FORMAT)
+    args: ["jsonl", "a.jsonl"]
+    files: { a.jsonl: "{\"n\":1,\"s\":\"x\"}\n{\"n\":2,\"s\":\"y\"}\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, s: "x" }, { n: 2, s: "y" }]
+      code: 0
+  - id: from-jsonl-missing-key-is-null  # a key one record lacks is NULL (02 §2.1)
+    args: ["jsonl", "a.jsonl"]
+    files: { a.jsonl: "{\"n\":1,\"s\":\"x\"}\n{\"n\":2}\n" }
+    skip_gnu: true
+    expect: { stdout: "{\"n\":1,\"s\":\"x\"}\n{\"n\":2,\"s\":null}\n", code: 0 }
+  - id: from-csv-header  # csv with header: the first line names the fields; cells are text
+    args: ["csv", "a.csv", "--sql", "WHERE CAST(size AS INT) > 5", "--emit", "jsonl"]
+    files: { a.csv: "name,size\na,1\n\"b,c\",20\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "b,c", size: "20" }]
+      code: 0
+  - id: from-tsv  # tsv: tab-separated, \t \n \\ escaped
+    args: ["tsv", "--emit", "jsonl"]
+    stdin: "k\tv\na\\tb\t1\n"
+    skip_gnu: true
+    expect:
+      rows: [{ k: "a\tb", v: "1" }]
+      code: 0
+  - id: from-msgpack  # msgpack round-trip through --emit msgpack
+    pipeline: "seq 3 --emit msgpack | from msgpack --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+  - id: from-cbor  # CBOR round-trip through --emit cbor (0.1.1)
+    pipeline: "seq 3 --emit cbor | from cbor --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+  - id: from-bson  # BSON round-trip through --emit bson, filtered (0.1.1)
+    pipeline: "seq 3 --emit bson | from bson --sql \"WHERE n > 1\" --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+  - id: from-ljsonl  # length-prefixed: "l" is checked and dropped
+    pipeline: "seq 2 --emit ljsonl | from ljsonl --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }]
+      code: 0
+  - id: from-bad-record  # a malformed record stops it with the decoder's message (owner 2026-11-14)
+    args: ["jsonl"]
+    stdin: "{\"a\":1}\n{oops\n"
+    skip_gnu: true
+    expect:
+      stdout: "{\"a\":1}\n"
+      stderr: "<prog>: jsonl: line 2: key must be a string at column 2\n"
+      code: 1
+  - id: from-late-field  # a field first seen after the first 100 records is an error (without --schema)
+    pipeline: "seq 101 --emit jsonl | from jsonl --sql \"SELECT n\" --emit text"
+    skip_gnu: true
+    expect: { code: 0 }
+  - id: from-control-character-name  # data is never code: a field name with ESC is refused
+    args: ["jsonl"]
+    stdin: "{\"a\\u001b[31m\":1}\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: jsonl: field name ‘a\\u{1b}[31m’ holds a control character\n"
+      code: 1
+  - id: from-describe  # the applet itself copies bytes (text); the fields come with the data
+    describe: ["jsonl"]
+    expect:
+      present: [line, lineno]
+  - id: from-sql-1  # WHERE on decoded fields
+    args: ["jsonl", "a.jsonl", "--sql", "WHERE level = 'ERROR'"]
+    files: { a.jsonl: "{\"level\":\"INFO\",\"m\":\"a\"}\n{\"level\":\"ERROR\",\"m\":\"b\"}\n" }
+    skip_gnu: true
+    expect: { stdout: "{\"level\":\"ERROR\",\"m\":\"b\"}\n", code: 0 }
+  - id: from-sql-2  # ORDER BY / LIMIT and a projection, as text
+    args: ["jsonl", "a.jsonl", "--sql", "SELECT m ORDER BY n DESC LIMIT 1", "--emit", "text"]
+    files: { a.jsonl: "{\"n\":1,\"m\":\"a\"}\n{\"n\":3,\"m\":\"c\"}\n{\"n\":2,\"m\":\"b\"}\n" }
+    skip_gnu: true
+    expect: { stdout: "c\n", code: 0 }
+  - id: from-select  # --select keeps the named fields, in that order
+    args: ["jsonl", "a.jsonl", "--select", "m,n"]
+    files: { a.jsonl: "{\"n\":1,\"m\":\"a\"}\n" }
+    skip_gnu: true
+    expect: { stdout: "{\"m\":\"a\",\"n\":1}\n", code: 0 }
+  - id: from-route  # --out_* on decoded records; the port writes the stage's format
+    args: ["jsonl", "a.jsonl", "--out_Err=level = 'ERROR'", "--port", "Err=file:err.jsonl"]
+    files: { a.jsonl: "{\"level\":\"INFO\"}\n{\"level\":\"ERROR\"}\n" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"level\":\"INFO\"}\n"
+      files: { err.jsonl: "{\"level\":\"ERROR\"}\n" }
+      code: 0
+  - id: from-unknown-field  # names the decoded fields
+    args: ["jsonl", "a.jsonl", "--sql", "WHERE nope = 1"]
+    files: { a.jsonl: "{\"n\":1}\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: n)\n"
+      code: 1

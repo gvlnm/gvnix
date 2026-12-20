@@ -1,0 +1,239 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude; every one is `skip_gnu: true` because GNU `printenv` has no rows, no
+# `--emit`, no `--sql`.
+#
+# What is specific to `printenv` here is the shape of a **row**: two `StrOrBytes` fields,
+# `name` and `value`, both present in every row of every invocation (spec card §4, §4.1 — no
+# argument activates a field, so the mask is constant and `absent:` lists below are the empty
+# check that stays true). The values are the case's own, pinned with `env:`; nothing here
+# reads a variable the runner set, so a case answers the same way on any host.
+#
+# The listing cases (no operand) filter with `WHERE`, which is what makes them stable: a case
+# that printed the whole environment would print the runner's `GVNIX_TEST_NOW`, the case
+# directory's `HOME`, and however the run was started (`GVNIX_STORE` under
+# `golden --store sqlite`). Naming the rows a case wants is also what spec card §8 asks for
+# (`--sql "WHERE name = 'HOME'"`), and the rows come back in `name` order because the session
+# environment is a map keyed by name (spec card §7 pitfall 5 — the environment's own order,
+# which in gvnix is this one).
+applet: printenv
+suite: structured
+cases:
+  # ---- the rows of a named run (spec card §4: `name` and `value`, always both)
+  - id: printenv-jsonl  # one variable that is set: one row, both fields
+    args: ["--emit", "jsonl", "KEY"]
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "KEY", value: "VALUE" }]
+      absent: []
+      code: 0
+
+  - id: printenv-jsonl-missing  # §7 pitfall 1: an unset name adds no row and no field, and
+    args: ["--emit", "jsonl", "KEY", "NOPE"]  # the run still exits 1
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "KEY", value: "VALUE" }]
+      code: 1
+
+  - id: printenv-jsonl-order  # the rows are in operand order, not sorted (§7 pitfall 1)
+    args: ["--emit", "jsonl", "ZZ", "AA"]
+    env: { AA: "a", ZZ: "z" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "ZZ", value: "z" }, { name: "AA", value: "a" }]
+      code: 0
+
+  - id: printenv-jsonl-repeat  # §7 pitfall 3: a repeated operand is a repeated row
+    args: ["--emit", "jsonl", "KEY", "KEY"]
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "KEY", value: "VALUE" }, { name: "KEY", value: "VALUE" }]
+      code: 0
+
+  - id: printenv-jsonl-empty-value  # §7 pitfall 6: an empty value is an empty string, and the
+    args: ["--emit", "jsonl", "EMPTY"]  # row is there
+    env: { EMPTY: "" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "EMPTY", value: "" }]
+      code: 0
+
+  - id: printenv-jsonl-value-shapes  # a value is bytes, not a parsed thing: `=`, a newline and
+    args: ["--emit", "jsonl", "EQ", "NL"]  # a tab all stay inside the string
+    env: { EQ: "a=b", NL: "one\ttwo\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "EQ", value: "a=b" }, { name: "NL", value: "one\ttwo\n" }]
+      code: 0
+
+  - id: printenv-jsonl-null-separator  # `-0` changes the text separator, not the rows: the same
+    args: ["-0", "--emit", "jsonl", "KEY"]  # one row, and the newline of the record is the
+    env: { KEY: "VALUE" }  # emitter's, not the separator's
+    skip_gnu: true
+    expect:
+      rows: [{ name: "KEY", value: "VALUE" }]
+      code: 0
+
+  - id: printenv-jsonl-empty  # nothing is set: no row at all, exit 1 (§7 pitfall 2)
+    args: ["--emit", "jsonl", "NOPE"]
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 1
+
+  # ---- what `describe` announces (spec card §4.1: the mask never depends on the arguments)
+  - id: printenv-describe  # the default call
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [name, value]
+
+  - id: printenv-describe-named  # named operands: the same two fields
+    describe: ["HOME", "PATH"]
+    skip_gnu: true
+    expect:
+      present: [name, value]
+
+  - id: printenv-describe-null  # `-0`: the same two fields
+    describe: ["-0", "HOME"]
+    skip_gnu: true
+    expect:
+      present: [name, value]
+
+  # ---- the query stages a `printenv` row can go into (spec card §4.3, §8)
+  - id: printenv-sql  # the case spec card §8 asks for: a `WHERE` on `name`
+    args: ["--emit", "jsonl", "--sql", "WHERE name = 'HOME'"]
+    env: { HOME: "/home/gvnix" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "HOME", value: "/home/gvnix" }]
+      code: 0
+
+  - id: printenv-sql-three  # a listing filtered to the names the case pins: `name` order
+    args:
+      [
+        "--emit",
+        "jsonl",
+        "--sql",
+        "WHERE name = 'ALPHA' OR name = 'BRAVO' OR name = 'CHARLIE'",
+      ]
+    env: { ALPHA: "1", BRAVO: "2", CHARLIE: "3" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { name: "ALPHA", value: "1" }
+        - { name: "BRAVO", value: "2" }
+        - { name: "CHARLIE", value: "3" }
+      code: 0
+
+  - id: printenv-sql-value  # the other field of the schema answers a `WHERE` too
+    args: ["--emit", "jsonl", "--sql", "WHERE value = '2'"]
+    env: { ALPHA: "1", BRAVO: "2" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "BRAVO", value: "2" }]
+      code: 0
+
+  - id: printenv-sql-nomatch  # a predicate nothing satisfies: no row, and the run is fine
+    args: ["--emit", "jsonl", "--sql", "WHERE name = 'NOT_IN_THE_ENVIRONMENT'"]
+    env: { ALPHA: "1" }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+
+  - id: printenv-sql-on-named  # the names select what is looked up; the `WHERE` then filters
+    args: ["--emit", "jsonl", "HOME", "KEY", "--sql", "WHERE name = 'KEY'"]  # the rows, and a
+    env: { HOME: "/home/gvnix", KEY: "VALUE" }  # filtered-out find is not a failure
+    skip_gnu: true
+    expect:
+      rows: [{ name: "KEY", value: "VALUE" }]
+      code: 0
+
+  - id: printenv-sql-where-text  # a `WHERE` without `--emit` filters the rows the text is
+    args: ["HOME", "KEY", "--sql", "WHERE name = 'KEY'"]  # rendered from: GNU's line shape,
+    env: { HOME: "/home/gvnix", KEY: "VALUE" }  # for the rows that survived
+    skip_gnu: true
+    expect:
+      stdout: "VALUE\n"
+      code: 0
+
+  - id: printenv-unknown-field  # G6.7: a field that is not in the schema at all
+    args: ["--emit", "jsonl", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  # ---- `--select` (a projection of the two fields; the text follows the projection)
+  - id: printenv-select-name  # only `name` comes back
+    args: ["--emit", "jsonl", "--select", "name", "KEY"]
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "KEY" }]
+      absent: [value]
+      code: 0
+
+  - id: printenv-select-value-text  # `--select` of one field writes that field alone, in tab
+    args: ["--select", "value", "KEY"]  # order, not `printenv`'s line
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      stdout: "VALUE\n"
+      code: 0
+
+  - id: printenv-select-both  # the whole schema: the same rows as the plain call
+    args: ["--emit", "jsonl", "--select", "name,value", "KEY"]
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      rows: [{ name: "KEY", value: "VALUE" }]
+      code: 0
+
+  - id: printenv-fmt  # an `fmt:` template names the fields it prints
+    args: ["--emit", "fmt:{name}={value}", "KEY"]
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      stdout: "KEY=VALUE\n"
+      code: 0
+
+  # ---- routing (06 §4.1): the row goes to a port, stdout stays empty
+  - id: printenv-route  # the matching row is written to the named port
+    args:
+      [
+        "--emit",
+        "jsonl",
+        "--out_Mine=name = 'KEY'",
+        "--port",
+        "Mine=file:mine.jsonl",
+        "KEY",
+      ]
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        mine.jsonl: |
+          {"name":"KEY","value":"VALUE"}
+      code: 0
+
+  - id: printenv-route-no-match  # a row that does not match the route is not dropped: the
+    # port stays empty and the row goes to stdout, which is where an unrouted row always goes
+    args:
+      [
+        "--emit",
+        "jsonl",
+        "--out_Mine=name = 'NOPE'",
+        "--port",
+        "Mine=file:mine.jsonl",
+        "KEY",
+      ]
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"name\":\"KEY\",\"value\":\"VALUE\"}\n"
+      files:
+        mine.jsonl: ""
+      code: 0

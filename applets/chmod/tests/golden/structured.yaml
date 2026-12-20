@@ -1,0 +1,325 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true` and every
+# expectation is written by hand from the spec card §4/§4.1 — and then checked against
+# what the binary really prints (each one was run; the `rows:`/`present:`/`files:` forms
+# are the harness's, as in applets/tr/tests/golden/structured.yaml). There is no
+# `expect: null` here.
+#
+# What is specific to `chmod`: the four fields exist only to be reported, so `-v` or `-c`
+# activates all four and nothing else does — a query naming `path` without them is a
+# plan-time error (04 §2.2). There is no pushdown (card §4.3), so a query never widens
+# the mask. The mode fields carry the bits as a number (`0o644` is 420); they are null
+# exactly when no `chmod` was attempted on that row, which is how a row for a file that
+# could not be statted, or for a symbolic link the walk skipped, says so (see USAGE.md).
+applet: chmod
+suite: structured
+cases:
+  - id: chmod-jsonl  # card §8: -v rows as JSONL, one per file processed, in GNU's order
+    args: ["-v", "755", "a", "b", "nope", "--emit", "jsonl"]
+    files:
+      a: { content: "", mode: "0600" }
+      b: { content: "", mode: "0640" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a"
+          old_mode: 384
+          new_mode: 493
+          changed: true
+        - path: "b"
+          old_mode: 416
+          new_mode: 493
+          changed: true
+        - path: "nope"
+          old_mode: null
+          new_mode: null
+          changed: null
+      code: 1
+
+  - id: chmod-jsonl-unchanged  # `-c` reports only a real change: nothing to report here
+    args: ["-c", "u+x", "g", "--emit", "jsonl"]
+    files:
+      g: { content: "", mode: "0744" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: chmod-jsonl-no-verbose  # without -v/-c the stage emits nothing at all (§4.1)
+    args: ["755", "a", "--emit", "jsonl"]
+    files:
+      a: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: chmod-jsonl-walk  # `-R`: every file the walk reaches is a row, and the symbolic
+    # link it leaves alone says so with null modes and changed=false
+    args: ["-Rv", "o+r", "d", "--emit", "jsonl"]
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "", mode: "0600" }
+      d/l: { symlink: f }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d"
+          old_mode: 448
+          new_mode: 452
+          changed: true
+        - path: "d/f"
+          old_mode: 384
+          new_mode: 388
+          changed: true
+        - path: "d/l"
+          old_mode: null
+          new_mode: null
+          changed: false
+      code: 0
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: chmod-describe  # card §8: no -v/-c: no field present
+    describe: ["755", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: chmod-describe-verbose  # -v: all four fields
+    describe: ["-v", "755", "f"]
+    skip_gnu: true
+    expect:
+      present: [path, old_mode, new_mode, changed]
+
+  - id: chmod-describe-changes  # -c activates the same four (§4.1 lists them together)
+    describe: ["-c", "u+x", "f"]
+    skip_gnu: true
+    expect:
+      present: [path, old_mode, new_mode, changed]
+
+  - id: chmod-describe-flags  # -R, -f, --reference and the root options activate nothing
+    describe: ["-R", "-f", "--preserve-root", "--reference", "r", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  # G6.3: `--sql` over the schema's fields, matching and not matching
+  - id: chmod-sql-1  # a predicate on the Bool field: only the rows that changed
+    args: ["-Rv", "755", "d", "--emit", "jsonl", "--sql", "WHERE changed = true"]
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d"
+          old_mode: 448
+          new_mode: 493
+          changed: true
+        - path: "d/f"
+          old_mode: 420
+          new_mode: 493
+          changed: true
+      code: 0
+
+  - id: chmod-sql-not-changed  # the same predicate negated: what the walk left alone
+    args:
+      ["-Rv", "o+r", "d", "--emit", "jsonl", "--sql", "WHERE changed = false"]
+    files:
+      d: { dir: true, mode: "0704" }
+      d/f: { content: "", mode: "0604" }
+      d/l: { symlink: f }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d"
+          old_mode: 452
+          new_mode: 452
+          changed: false
+        - path: "d/f"
+          old_mode: 388
+          new_mode: 388
+          changed: false
+        - path: "d/l"
+          old_mode: null
+          new_mode: null
+          changed: false
+      code: 0
+
+  - id: chmod-sql-2  # a second fragment: SELECT over the Mode fields, ORDER BY, LIMIT
+    args:
+      [
+        "-v",
+        "u+x",
+        "a",
+        "b",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT path, new_mode - old_mode AS delta ORDER BY delta DESC",
+      ]
+    files:
+      a: { content: "", mode: "0600" }
+      b: { content: "", mode: "0640" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a"
+          delta: 64
+        - path: "b"
+          delta: 64
+      code: 0
+
+  - id: chmod-sql-count  # an aggregate over the rows: how many files really changed
+    args:
+      [
+        "-Rv",
+        "755",
+        "d",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT count(*) AS n WHERE changed = true",
+      ]
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      rows:
+        - n: 2
+      code: 0
+
+  - id: chmod-select  # G6.4: projection: the two reported fields, in the order asked
+    args: ["-Rv", "755", "d", "--emit", "jsonl", "--select", "path,changed"]
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d"
+          changed: true
+        - path: "d/f"
+          changed: true
+      absent: [old_mode, new_mode]
+      code: 0
+
+  - id: chmod-select-rename  # `AS` renames the column
+    args: ["-v", "755", "a", "--select", "path AS file,changed"]
+    files:
+      a: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      stdout: "a\ttrue\n"
+      code: 0
+
+  - id: chmod-select-no-verbose  # `path` is not computed without -v/-c: a plan error
+    args: ["755", "a", "--select", "path"]
+    files:
+      a: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'path': column 8: field 'path' is not computed by chmod with these arguments\n"
+      code: 1
+
+  - id: chmod-sql-no-verbose  # the same through --sql
+    args: ["755", "a", "--sql", "WHERE path = 'a'"]
+    files:
+      a: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE path = 'a'\": column 7: field 'path' is not computed by chmod with these arguments\n"
+      code: 1
+
+  - id: chmod-route  # G6.5: the matching rows go to the named port, the rest to stdout
+    args:
+      [
+        "-v",
+        "755",
+        "a",
+        "nope",
+        "--emit",
+        "jsonl",
+        "--out_Changed=changed = true",
+        "--port",
+        "Changed=file:changed.jsonl",
+      ]
+    files:
+      a: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"path":"nope","old_mode":null,"new_mode":null,"changed":null}
+      files:
+        changed.jsonl: |
+          {"path":"a","old_mode":384,"new_mode":493,"changed":true}
+      code: 1
+
+  - id: chmod-err-route  # the error record carries errno and code (04 §8, api-0.32), and
+    # routing it to a port takes it away from stderr
+    args:
+      [
+        "755",
+        "nope",
+        "--emit",
+        "jsonl",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""  # routed to the port: the record is not printed to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"chmod","path":"nope","errno":"ENOENT","code":2,"message":"cannot access 'nope': No such file or directory","lineno":null}
+      code: 1
+
+  - id: chmod-err-route-eacces  # a permission error carries EACCES
+    args:
+      [
+        "-R",
+        "o=r",
+        "d",
+        "--err_Denied=errno = 'EACCES'",
+        "--port",
+        "Denied=file:denied.jsonl?format=jsonl",
+      ]
+    files:
+      d: { dir: true, mode: "0755" }
+      d/no-x: { dir: true, mode: "0600" }
+      d/no-x/y: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        denied.jsonl: |
+          {"applet":"chmod","path":"d/no-x/y","errno":"EACCES","code":13,"message":"cannot access 'd/no-x/y': Permission denied","lineno":null}
+      code: 1
+
+  - id: chmod-unknown-field  # G6.7: a field this schema does not have, at plan time
+    args: ["-v", "755", "a", "--emit", "jsonl", "--sql", "WHERE nope = 'x'"]
+    files:
+      a: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE nope = 'x'\": column 7: unknown field 'nope' (fields: path, old_mode, new_mode, changed)\n"
+      code: 1
+
+  - id: chmod-route-by-unknown-field  # a route on a field that does not exist is too
+    args: ["-v", "755", "a", "--out_X=nope = 'y'", "--port", "X=file:x.jsonl"]
+    files:
+      a: { content: "", mode: "0600" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --out_X=\"nope = 'y'\": column 1: unknown field 'nope' (fields: path, old_mode, new_mode, changed)\n"
+      code: 1

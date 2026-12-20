@@ -1,0 +1,268 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden fold --record-from-gnu <id>`), except the `skip_gnu` cases:
+# `fold-auth-denied` (gvnix-only policy behaviour) and the actions cases (gvnix-only
+# interface). A `code:` that differs from the reference is the core's own exit status for a
+# usage error, and is called out in NOTES.md.
+applet: fold
+suite: errors
+cases:
+  - id: fold-err-missing-file
+    args: ["-w", "5", "a.txt", "nope", "b.txt"]
+    files: { a.txt: "abcdef\n", b.txt: "ghijkl\n" }
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: |
+        abcde
+        f
+        ghijk
+        l
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: fold-err-permission
+    args: ["-w", "5", "secret.txt"]
+    files: { secret.txt: { content: "hidden\n", mode: "0000" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: secret.txt: Permission denied
+      code: 1
+  - id: fold-err-usage
+    args: ["-x"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-err-usage-long
+    args: ["--definitely-invalid"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-err-short-h  # GNU's fold has no short help/version
+    args: ["-h"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-err-short-V
+    args: ["-V"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-err-width-needs-value
+    args: ["-w"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'w'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-err-width-not-a-number
+    args: ["-w", "x"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘x’
+      code: 1
+  - id: fold-err-width-zero
+    args: ["-w", "0"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘0’: Numerical result out of range
+      code: 1
+  - id: fold-err-width-negative
+    args: ["-w", "-5"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘-5’
+      code: 1
+  - id: fold-err-width-huge
+    args: ["-w", "18446744073709551616"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘18446744073709551616’: Value too large for defined data type
+      code: 1
+  - id: fold-err-width-empty
+    args: ["-w", ""]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘’
+      code: 1
+  - id: fold-err-obsoleted-width-not-a-number
+    args: ["-2b"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘2b’
+      code: 1
+  - id: fold-err-obsoleted-zero
+    args: ["-0"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘0’: Numerical result out of range
+      code: 1
+  # --- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) -----------
+  # `fold.c` refuses a width value inside its option loop (fold.c:255 the getopt_long
+  # loop, fold.c:269-282 the digit cases and `case 'w':`, lib/xdectoint.c:67-72 the
+  # exit), so a bad value reached by getopt's loop comes before a later getopt error.
+  # The operand decision (fold.c:294-300) is after the loop: a later getopt error wins
+  # over it. Recorded from GNU with `cargo xtask golden fold --record-from-gnu <id>`.
+  - id: fold-order-width-missing-value  # bad value, then a value-taking option with no value
+    args: ["-w", "x", "-w"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘x’
+      code: 1
+  - id: fold-order-width-unknown-short  # bad value, then an unknown short option
+    args: ["-w", "x", "-Q"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘x’
+      code: 1
+  - id: fold-order-width-unknown-long  # bad value, then an unknown long option
+    args: ["-w", "x", "--bogus"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘x’
+      code: 1
+  - id: fold-order-width-after-operand  # the same, behind an operand (getopt permutes)
+    args: ["a.txt", "-w", "x", "-Q"]
+    files: { a.txt: "abcdef\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘x’
+      code: 1
+  - id: fold-order-getopt-wins-width  # the bad value comes after the getopt error
+    args: ["-Q", "-w", "x"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-order-obs-missing-value  # the obsolete `-N` form: same loop, same check
+    args: ["-2b", "-w"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘2b’
+      code: 1
+  - id: fold-order-obs-unknown-short
+    args: ["-2b", "-Q"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘2b’
+      code: 1
+  - id: fold-order-obs-unknown-long
+    args: ["-2b", "--bogus"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘2b’
+      code: 1
+  - id: fold-order-obs-after-operand
+    args: ["a.txt", "-2b", "-Q"]
+    files: { a.txt: "abcdef\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘2b’
+      code: 1
+  - id: fold-order-getopt-wins-obs  # `-Q` first: the cut is empty, the core answers
+    args: ["-Q", "-2b"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-order-post-loop-operand  # the operand error of fold.c:299 is after the loop
+    args: ["-w", "5", "nope", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'fold --help' for more information.
+      code: 1
+  - id: fold-err-two-missing-files
+    args: ["nope1", "nope2"]
+    stdin: "from stdin, not read\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+  - id: fold-err-missing-then-ok
+    args: ["-w", "3", "nope", "a.txt"]
+    files: { a.txt: "abcdefg\n" }
+    expect:
+      stdout: |
+        abc
+        def
+        g
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: fold-err-operand-is-dev-null  # /dev/null is an empty operand
+    args: ["/dev/null", "a.txt"]
+    files: { a.txt: "abcdef\n" }
+    expect:
+      stdout: |
+        abcdef
+      stderr: ''
+      code: 0
+  - id: fold-auth-denied  # gvnix policy: the stage may not read its operand (04 §10)
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: fold-actions-1  # actions table row 1: fold.read, Path(each operand); `-` is stdin
+    actions: ["-w", "5", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: fold.read
+          class: Read
+          resources: [ { path: "a.txt" }, { path: "b c" } ]

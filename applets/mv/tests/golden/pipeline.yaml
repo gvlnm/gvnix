@@ -1,0 +1,133 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. `skip_gnu`
+# cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the runner writes
+# them).
+#
+# The three notes applets/mkdir/tests/golden/pipeline.yaml records for a stage that reads
+# no port apply here too:
+# - `mv` reads no input and writes only what `-v` reports, so as a middle stage it *drops*
+#   its input and the stage behind it sees just those lines. A shell does exactly the same
+#   with `cat F | mv -v f d | cat`, so those cases are compared live with GNU.
+# - The early-close case is where `Flow::Stop` matters: the downstream leaves after one
+#   line and the `mv` stage must stop writing (GNU dies of SIGPIPE at the same point).
+#   What each side leaves *on disk* is not compared — it is the applet's own effect.
+# - G7.3 asks for 1 GiB streamed *through* the applet; a stage that reads nothing cannot
+#   stream it, so the case keeps the shape and checks the observable contract: right bytes,
+#   no hang, flat RSS.
+applet: mv
+suite: pipeline
+cases:
+  - id: mv-middle-stage  # the input is dropped; the -v line reaches the next stage
+    pipeline: 'cat a.txt | mv -v f d | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: "one\n"
+      d: { dir: true }
+  - id: mv-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'mv -v f d | cat a.txt'
+    files:
+      a.txt: "A\nB\n"
+      f: "one\n"
+      d: { dir: true }
+  - id: mv-three-stages  # one line per source, through two `cat`s
+    pipeline: 'mv -v a b d | cat | cat'
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+  - id: mv-flags-after-a-pipe  # one flag on this stage, one on the next
+    pipeline: 'cat a.txt | mv -vt d f1 f2 | cat -n | cat'
+    files:
+      a.txt: "ignored\n"
+      f1: "one\n"
+      f2: "two\n"
+      d: { dir: true }
+  - id: mv-early-close  # the downstream stops after the first line
+    pipeline: 'mv -vt d f01 f02 f03 f04 f05 f06 f07 f08 f09 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f30 f31 f32 f33 f34 f35 f36 f37 f38 f39 f40 | head -n 1'
+    files:
+      d: { dir: true }
+      f01: ""
+      f02: ""
+      f03: ""
+      f04: ""
+      f05: ""
+      f06: ""
+      f07: ""
+      f08: ""
+      f09: ""
+      f10: ""
+      f11: ""
+      f12: ""
+      f13: ""
+      f14: ""
+      f15: ""
+      f16: ""
+      f17: ""
+      f18: ""
+      f19: ""
+      f20: ""
+      f21: ""
+      f22: ""
+      f23: ""
+      f24: ""
+      f25: ""
+      f26: ""
+      f27: ""
+      f28: ""
+      f29: ""
+      f30: ""
+      f31: ""
+      f32: ""
+      f33: ""
+      f34: ""
+      f35: ""
+      f36: ""
+      f37: ""
+      f38: ""
+      f39: ""
+      f40: ""
+  - id: mv-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | mv -v f d | cat > out.txt'
+    skip_gnu: true
+    timeout_ms: 120000
+    files:
+      f: "one\n"
+      d: { dir: true }
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "renamed 'f' -> 'd/f'\n"
+  - id: mv-pipefail  # a failing mv in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | mv nope d | cat'
+    files:
+      a.txt: "A\n"
+      d: { dir: true }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot stat 'nope': No such file or directory\n"
+      code: 1
+  - id: mv-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | mv nope2 d | cat'
+    files:
+      a.txt: "A\n"
+      d: { dir: true }
+  - id: mv-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'mv -v f d | sleep 30 | cat'
+    files:
+      f: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: mv-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'mv -v f d | cat | head -n 1'
+    files:
+      f: "one\n"
+      d: { dir: true }
+    env: { GVNIX_TEST_PANIC: mv }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

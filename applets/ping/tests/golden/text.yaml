@@ -1,0 +1,10 @@
+# Golden cases, suite `text` (06 §4). Empty on purpose: ping's text output is one line per
+# reply plus the summary, and every number in them (the `time=` values, the rtt
+# min/avg/max/mdev, `, time {ms}ms`) varies with scheduling, so no live case has a stable
+# expectation. What is stable without the network is the error text, and that is the
+# errors suite (ping-no-host and friends). The row shape is the structured suite's; the
+# live text differential against iputils is netdiff's job (tests/netdiff.yaml, gate G5),
+# which masks the varying fields (06 §9).
+applet: ping
+suite: text
+cases: []

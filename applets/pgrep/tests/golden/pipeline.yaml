@@ -1,0 +1,81 @@
+# Golden cases, suite `pipeline` (06 §4). pgrep reads the fixture tree
+# (tests/fixtures/proc): a live run would differ from procps's in pids, so these are written
+# by hand (skip_gnu) and reviewed by Claude. pgrep reads no input of its own — its rows come
+# from the process table — which is what the middle-stage and bounded-memory cases show.
+applet: pgrep
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  TZ: UTC
+cases:
+  - id: pgrep-middle-stage  # pgrep reads no input: the file is dropped, its own rows printed
+    pipeline: 'cat a.txt | pgrep -P 1 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "90\n120\n"
+      code: 0
+  - id: pgrep-early-close  # the downstream stops at the first line
+    pipeline: 'pgrep "" | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1\n"
+      code: 0
+  - id: pgrep-sql-stage  # a query stage inside the applet, its rows piped on
+    pipeline: 'pgrep "" --sql "WHERE threads > 1" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "90\n120\n"
+      code: 0
+  - id: pgrep-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | pgrep -P 1 | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "90\n120\n"
+  - id: pgrep-pipefail  # no match (exit 1) behind a successful last stage
+    pipeline: 'pgrep nosuchprocess | cat'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, TZ: UTC, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1
+  - id: pgrep-no-pipefail  # without pipefail the last stage's status wins
+    pipeline: 'pgrep nosuchprocess | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0
+  - id: pgrep-cancel  # SIGINT while the pipeline is still alive
+    pipeline: 'pgrep "" | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: pgrep-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'pgrep -P 1 | cat | head -n 1'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_PANIC: pgrep }
+    skip_gnu: true
+    expect: { stdout: '', code: 70, max_ms: 5000 }

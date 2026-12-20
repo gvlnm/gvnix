@@ -1,0 +1,29 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin in the GNU reference container; stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `arch` reads no input and takes no operand (spec card: `Input: None`), so `operand: false`
+# with one empty input is honest, as for the `uname` template: every operand is the same
+# `extra operand ‘x’` error, which is a row, not eight corpora times a row.
+#
+# `--help`/`--version` alone are not in the matrix: they print gvnix's own text (G11 checks
+# that it lists every in-scope option; the deviation is in NOTES.md, as on `uname`), so
+# comparing their bytes with GNU would compare the wrong thing. Their *argument* behaviour —
+# `--help=x`, and the operands after `--` — is here and in the golden suites.
+applet: arch
+operand: false
+inputs: [empty]
+matrix:
+  - []
+  - ["--"]
+  # the usage paths, so the error text and exit code are compared too
+  - ["x"]
+  - ["x", "y"]
+  - ["-"]
+  - ["a b"]
+  - ["-x"]
+  - ["-h"]
+  - ["-V"]
+  - ["--definitely-invalid"]
+  - ["--help=x"]
+  - ["--", "x"]

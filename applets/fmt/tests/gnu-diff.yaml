@@ -1,0 +1,55 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU coreutils 9.4 `fmt` and against us in the reference container, and stdout,
+# normalized stderr and the exit code must be identical. `operand: true` runs each row a
+# second time with the corpus item passed as a FILE operand instead of on stdin, which is
+# the half of this interface that reads files.
+#
+# The spec card crosses the corpus's prose files (and docs/*.md) with -w 20|40|60|75|100 and
+# no flag, -u, -s, -c, -t, -p '# '. The corpus registry (xtask, outside this applet's scope)
+# has no prose item, so the eight standard inputs stand in: `random-1mib` is short prose
+# lines, the rest are byte-level edge cases. `fmt` is byte-oriented in the reference, so
+# `invalid-utf8` and `nul-bytes` are usable. The matrix is the cross product of the five
+# widths with the five flags, plus the source-comment (`-p '// '`) and mail-quoting
+# (`-p '> '`) prefixes, the `-WIDTH` short form, and the width edges 0 and 2500. 36 vectors
+# x 8 inputs x {stdin, operand} = 576 cases. `--help`/`--version` are not rows: their text
+# is gvnix's by design (08 §2).
+applet: fmt
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - ["-w", "20"]
+  - ["-w", "20", "-u"]
+  - ["-w", "20", "-s"]
+  - ["-w", "20", "-c"]
+  - ["-w", "20", "-t"]
+  - ["-w", "20", "-p", "# "]
+  - ["-w", "40"]
+  - ["-w", "40", "-u"]
+  - ["-w", "40", "-s"]
+  - ["-w", "40", "-c"]
+  - ["-w", "40", "-t"]
+  - ["-w", "40", "-p", "# "]
+  - ["-w", "60"]
+  - ["-w", "60", "-u"]
+  - ["-w", "60", "-s"]
+  - ["-w", "60", "-c"]
+  - ["-w", "60", "-t"]
+  - ["-w", "60", "-p", "# "]
+  - ["-w", "75"]
+  - ["-w", "75", "-u"]
+  - ["-w", "75", "-s"]
+  - ["-w", "75", "-c"]
+  - ["-w", "75", "-t"]
+  - ["-w", "75", "-p", "# "]
+  - ["-w", "100"]
+  - ["-w", "100", "-u"]
+  - ["-w", "100", "-s"]
+  - ["-w", "100", "-c"]
+  - ["-w", "100", "-t"]
+  - ["-w", "100", "-p", "# "]
+  - ["-w", "40", "-p", "// "]
+  - ["-w", "40", "-p", "> "]
+  - ["-20"]
+  - ["-60"]
+  - ["-w", "0"]
+  - ["-w", "2500"]

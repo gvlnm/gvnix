@@ -1,0 +1,79 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a corpus file. The harness sends stdout to /dev/null
+# itself, so the spec card's `> /dev/null` is not repeated here.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The card's `{corpus:random-1mib}x100` and `x10` shapes repeat an operand; hyperfine
+# cannot, and the corpus has no `x10` item, so every row uses `random-1mib-x100` —
+# `random-1mib` concatenated a hundred times, one file (xtask/src/corpus.rs). That is
+# ten times the card's x10 volume, the same substitution the base64 card rows make
+# (100 MiB timed at 1 GiB), and the steadier measurement.
+benches:
+  # from the spec card: basenc --base64 {corpus:random-1mib}x100 > /dev/null
+  - id: basenc-base64
+    args: ["--base64", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: basenc --base32 {corpus:random-1mib}x100 > /dev/null
+  - id: basenc-base32
+    args: ["--base32", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: basenc --base2msbf {corpus:random-1mib}x10 > /dev/null —
+  # eight output characters per input byte, so this is the heaviest row's output
+  - id: basenc-base2msbf
+    args: ["--base2msbf", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: basenc --base16 -d of the base16 of random-1mib x10, generated
+  # in the row's setup. The harness generates no files, so the row is the pipeline that
+  # produces and consumes the base16 text in one go; both sides run the same two stages,
+  # and the decode half is what the card names (the encode half is basenc-base64's shape
+  # over a different alphabet).
+  - id: basenc-base16-decode
+    gvnix_stages: ["basenc --base16 {corpus:random-1mib-x100}", "basenc --base16 -d"]
+    gnu_stages: ["basenc --base16 {corpus:random-1mib-x100}", "basenc --base16 -d"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: the extras over random-1mib x10 — absolute, recorded (no GNU
+  # baseline: GNU has no --ascii85/--base85/--base91), RSS bounded. The streaming
+  # codecs hold one chunk, never the input, so the wall budget below is what gates; the
+  # RSS the run records is the bounded-memory claim of the card header.
+  - id: basenc-ascii85
+    args: ["--ascii85", "{corpus:random-1mib-x100}"]
+    max_wall_ms: 2000
+  - id: basenc-base85
+    args: ["--base85", "{corpus:random-1mib-x100}"]
+    max_wall_ms: 2000
+  - id: basenc-base91
+    args: ["--base91", "{corpus:random-1mib-x100}"]
+    max_wall_ms: 2000
+  # The whole-number extras (spec card §7.9, G12 review round 1): the limit is 256 KiB of
+  # number in both directions, and the conversion is quadratic, so the review asked for two
+  # rows exactly at the limit, on an absolute budget (2 s; measured locally with the inputs
+  # in place: 159.62 ms encode, 428.26 ms decode). Their inputs would be two new corpus
+  # items — `bin-256kib`, 256 KiB of bytes, and `base58-256kib`, the base58 text of such a
+  # number (357 999 symbols, under the §7.9 ceiling) — generated in xtask/src/corpus.rs.
+  # The hub keeps that file out of applet branches (10 §4: only applets/<name>/ may change),
+  # so deep G10 rejected the rows as unknown corpus items (job 214, deep round 1, commit
+  # 59899429: red). Until the items land on main (the patch is in the job 214 reply), the
+  # two rows stay here commented out, ready to restore verbatim once `xtask corpus`
+  # knows them — and `tests/bench_yaml.rs` (G3) fails fast if a row names an item xtask
+  # does not generate:
+  #
+  # - id: basenc-base58
+  #   args: ["--base58", "{corpus:bin-256kib}"]
+  #   max_wall_ms: 2000
+  # - id: basenc-base58-decode
+  #   args: ["--base58", "-d", "{corpus:base58-256kib}"]
+  #   max_wall_ms: 2000
+  #
+  # Meanwhile the over-limit row below guards the same regression class on the fast-able
+  # inputs: §7.9 refuses an over-limit input BEFORE converting (the count is known from
+  # the size), so a regression that converts first spends num-bigint's 7.4 s on 1 MiB —
+  # past this 2 s budget — where the original hand-written arithmetic spent 105 s on
+  # 256 KiB. This row fails on either.
+  - id: basenc-base58-over-limit
+    args: ["--base58", "{corpus:random-1mib}"]
+    exit_code: 1
+    max_wall_ms: 2000

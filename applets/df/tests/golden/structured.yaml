@@ -1,0 +1,191 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: these expectations are written by
+# hand and reviewed by Claude. `df` is the same source in both modes — the mount table and
+# the counters of the core's fakes (`tests/fixtures/df/`, spec card §7 pitfall 3) — so
+# these cases read the rows the text suite renders, as values: sizes in **bytes** as the
+# card's §4 defines them, and the percentages as GNU rounds them up (pitfall 2). The
+# `describe` cases are the card's §4.1 field-activation table.
+applet: df
+suite: structured
+cases:
+  - id: df-jsonl  # the default fields as rows: sizes in bytes (card §4), use_pct rounded up
+    args: ["--emit", "jsonl"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      rows:
+        - {"source": "/dev/sda1", "size": 4096000000, "used": 2867200000, "avail": 819200000, "use_pct": 78, "target": "/"}
+        - {"source": "tmpfs", "size": 67108864, "used": 0, "avail": 67108864, "use_pct": 0, "target": "/dev"}
+        - {"source": "server:/export", "size": 1048576000, "used": 786432000, "avail": 131072000, "use_pct": 86, "target": "/mnt/nfs"}
+        - {"source": "/dev/sdc9", "size": 8192000, "used": 4096000, "avail": 3686400, "use_pct": 53, "target": "/opt"}
+        - {"source": "/dev/sde1", "size": 4096000, "used": 1998848, "avail": 1998848, "use_pct": 50, "target": "/media/My Disk"}
+        - {"source": "/dev/sdd1", "size": 16384000, "used": 15974400, "avail": 409600, "use_pct": 98, "target": "/mnt/srv"}
+        - {"source": "server:/one", "size": 4096000, "used": 2457600, "avail": 1228800, "use_pct": 67, "target": "/mnt/a"}
+        - {"source": "server:/two", "size": 4096000, "used": 2457600, "avail": 1228800, "use_pct": 67, "target": "/mnt/b"}
+      code: 0
+  - id: df-jsonl-inodes  # `-i`: the inode fields instead of the block ones (card §4.1)
+    args: ["-i", "--emit", "jsonl"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      rows:
+        - {"source": "/dev/sda1", "itotal": 65536, "iused": 5536, "iavail": 60000, "iuse_pct": 9, "target": "/"}
+        - {"source": "tmpfs", "itotal": 100000, "iused": 1, "iavail": 99999, "iuse_pct": 1, "target": "/dev"}
+        - {"source": "server:/export", "itotal": 500, "iused": 100, "iavail": 400, "iuse_pct": 20, "target": "/mnt/nfs"}
+        - {"source": "/dev/sdc9", "itotal": 100, "iused": 50, "iavail": 50, "iuse_pct": 50, "target": "/opt"}
+        - {"source": "/dev/sde1", "itotal": 64, "iused": 32, "iavail": 32, "iuse_pct": 50, "target": "/media/My Disk"}
+        - {"source": "/dev/sdd1", "itotal": 80, "iused": 72, "iavail": 8, "iuse_pct": 90, "target": "/mnt/srv"}
+        - {"source": "server:/one", "itotal": 20, "iused": 10, "iavail": 10, "iuse_pct": 50, "target": "/mnt/a"}
+        - {"source": "server:/two", "itotal": 20, "iused": 10, "iavail": 10, "iuse_pct": 50, "target": "/mnt/b"}
+      code: 0
+      absent: [size, used, avail, use_pct]
+  - id: df-jsonl-total  # `--total`: the last row is the grand total, summed in bytes
+    args: ["--total", "--emit", "jsonl"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      rows:
+        - {"source": "/dev/sda1", "size": 4096000000, "used": 2867200000, "avail": 819200000, "use_pct": 78, "target": "/"}
+        - {"source": "tmpfs", "size": 67108864, "used": 0, "avail": 67108864, "use_pct": 0, "target": "/dev"}
+        - {"source": "server:/export", "size": 1048576000, "used": 786432000, "avail": 131072000, "use_pct": 86, "target": "/mnt/nfs"}
+        - {"source": "/dev/sdc9", "size": 8192000, "used": 4096000, "avail": 3686400, "use_pct": 53, "target": "/opt"}
+        - {"source": "/dev/sde1", "size": 4096000, "used": 1998848, "avail": 1998848, "use_pct": 50, "target": "/media/My Disk"}
+        - {"source": "/dev/sdd1", "size": 16384000, "used": 15974400, "avail": 409600, "use_pct": 98, "target": "/mnt/srv"}
+        - {"source": "server:/one", "size": 4096000, "used": 2457600, "avail": 1228800, "use_pct": 67, "target": "/mnt/a"}
+        - {"source": "total", "size": 5244452864, "used": 3678158848, "avail": 1024704512, "use_pct": 79, "target": "-"}
+      code: 0
+  - id: df-describe  # the fields the default arguments activate (card §4.1)
+    describe: []
+    expect:
+      present: [source, size, used, avail, use_pct, target]
+  - id: df-describe-t  # `-T` adds fstype
+    describe: ["-T"]
+    expect:
+      present: [source, fstype, size, used, avail, use_pct, target]
+  - id: df-describe-i  # `-i` replaces the size fields with the inode ones
+    describe: ["-i"]
+    expect:
+      present: [source, itotal, iused, iavail, iuse_pct, target]
+  - id: df-describe-output  # `--output=F` makes exactly F present
+    describe: ["--output=source,pcent", "-t", "ext4"]
+    expect:
+      present: [source, use_pct]
+  - id: df-describe-output-all  # `--output` with no list: all twelve fields (the mask is the schema's)
+    describe: ["--output"]
+    expect:
+      present: [source, fstype, size, used, avail, use_pct, itotal, iused, iavail, iuse_pct, target, file]
+  - id: df-sql-1  # `--sql WHERE` on a field of the row; what is left is rendered with its own widths
+    args: ["--sql", "WHERE use_pct > 80"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: "Filesystem     1K-blocks   Used Available Use% Mounted on\nserver:/export   1024000 768000    128000  86% /mnt/nfs\n/dev/sdd1          16000  15600       400  98% /mnt/srv\n"
+      stderr: ""
+      code: 0
+  - id: df-sql-2  # a second field: `target LIKE`
+    args: ["--sql", "WHERE target LIKE '/mnt/%'"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: "Filesystem     1K-blocks   Used Available Use% Mounted on\nserver:/export   1024000 768000    128000  86% /mnt/nfs\n/dev/sdd1          16000  15600       400  98% /mnt/srv\nserver:/one         4000   2400      1200  67% /mnt/a\nserver:/two         4000   2400      1200  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+  - id: df-sql-order  # `ORDER BY … LIMIT` keeps this schema, so its formatter renders the rows
+    args: ["--sql", "ORDER BY size DESC LIMIT 2"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\nserver:/export   1024000  768000    128000  86% /mnt/nfs\n"
+      stderr: ""
+      code: 0
+  - id: df-select  # projection pushdown: only the two fields asked for are computed
+    args: ["--select", "source,target", "--emit", "jsonl"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      rows:
+        - {"source": "/dev/sda1", "target": "/"}
+        - {"source": "tmpfs", "target": "/dev"}
+        - {"source": "server:/export", "target": "/mnt/nfs"}
+        - {"source": "/dev/sdc9", "target": "/opt"}
+        - {"source": "/dev/sde1", "target": "/media/My Disk"}
+        - {"source": "/dev/sdd1", "target": "/mnt/srv"}
+        - {"source": "server:/one", "target": "/mnt/a"}
+        - {"source": "server:/two", "target": "/mnt/b"}
+      code: 0
+      absent: [size, used, avail, use_pct, fstype]
+  - id: df-select-alias  # `AS` renames in the projection
+    args: ["--select", "source AS dev", "--emit", "jsonl"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      rows:
+        - {"dev": "/dev/sda1"}
+        - {"dev": "tmpfs"}
+        - {"dev": "server:/export"}
+        - {"dev": "/dev/sdc9"}
+        - {"dev": "/dev/sde1"}
+        - {"dev": "/dev/sdd1"}
+        - {"dev": "server:/one"}
+        - {"dev": "server:/two"}
+      code: 0
+  - id: df-route  # a routed port gets its own table, rendered by the same formatter
+    args: ["--out_Big=use_pct > 80", "--port", "Big=file:big.txt"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\ntmpfs              65536       0     65536   0% /dev\n/dev/sdc9           8000    4000      3600  53% /opt\n/dev/sde1           4000    1952      1952  50% /media/My Disk\nserver:/one         4000    2400      1200  67% /mnt/a\nserver:/two         4000    2400      1200  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+      files:
+        big.txt: "Filesystem     1K-blocks   Used Available Use% Mounted on\nserver:/export   1024000 768000    128000  86% /mnt/nfs\n/dev/sdd1          16000  15600       400  98% /mnt/srv\n"
+  - id: df-err-route  # the error record carries the errno, so it can be routed (`--err_…`)
+    args: ["nope", "/dev", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=file:m.jsonl?format=jsonl"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: "Filesystem     1K-blocks  Used Available Use% Mounted on\ntmpfs              65536     0     65536   0% /dev\n"
+      stderr: ""
+      code: 1
+      files:
+        m.jsonl: "{\"applet\":\"df\",\"path\":\"nope\",\"errno\":\"ENOENT\",\"code\":2,\"message\":\"nope: No such file or directory\",\"lineno\":null}\n"
+  - id: df-unknown-field  # a field this schema does not have is a plan-time error
+    args: ["--sql", "WHERE nope = 1"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: source, fstype, size, used, avail, use_pct, itotal, iused, iavail, iuse_pct, target, file)\n"
+      code: 1

@@ -1,0 +1,110 @@
+# Golden cases, suite `errors` (06 §4). Expectations for GNU's options are recorded from
+# GNU: `cargo xtask golden basenc --record-from-gnu <id>`. Never write them by hand
+# (except the `skip_gnu` auth and actions cases, reviewed by Claude).
+applet: basenc
+suite: errors
+cases:
+  - id: basenc-err-missing-file  # the operand does not exist
+    args: ["--base64", "nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: basenc-err-permission  # the operand is not readable
+    args: ["--base64", "locked"]
+    files:
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: basenc-err-usage  # an option GNU's basenc does not have
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'basenc --help' for more information.
+      code: 1
+  - id: basenc-err-missing-type  # §7.1: no encoding option
+    args: []
+    stdin: "hello\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing encoding type
+        Try 'basenc --help' for more information.
+      code: 1
+  - id: basenc-err-extra-operand  # one operand only (§2: FILE row)
+    args: ["--base64", "a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b.txt’
+        Try 'basenc --help' for more information.
+      code: 1
+  - id: basenc-err-quoted-name  # GNU quotes the operand name the way quotearg does
+    args: ["--base64", "a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a b': No such file or directory
+      code: 1
+  - id: basenc-err-is-a-directory  # a read error, reported without the path
+    args: ["--base64", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read error: Is a directory
+      code: 1
+  - id: basenc-err-invalid-input  # the decodable prefix, then the report (§7.3's shape)
+    args: ["--base64", "-d"]
+    stdin: "aGVsbG8!"
+    expect:
+      stdout: hello
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: basenc-err-wrap-size  # not a usage error: GNU adds no `Try` line here (§7 of the card's pitfalls is about the types; this is `-w`)
+    args: ["-w", "x"]
+    stdin: "abc"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid wrap size: ‘x’
+      code: 1
+  - id: basenc-err-wrap-before-help  # the option loop answers `-w` before `--help` (§7.1's order)
+    args: ["-w", "x", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid wrap size: ‘x’
+      code: 1
+  - id: basenc-auth-denied
+    args: ["--base64", "a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: basenc-actions-1  # §5 actions table row 1: always basenc.read, Path(operand)
+    actions: ["--base64", "a b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "basenc.read", class: "Read", resources: [ { path: "a b" } ] }
+  - id: basenc-actions-dash  # `-` is the stage input, not a path
+    actions: ["--base64", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "basenc.read", class: "Read", resources: [] }
+  - id: basenc-actions-stdin-only
+    actions: ["--base32"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "basenc.read", class: "Read", resources: [] }

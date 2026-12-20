@@ -1,0 +1,171 @@
+# The database is the fixture's: `gvnix updatedb -U /tmp/lfx/t`, whose tree is
+# the tree `tests/fixtures/locate/TREES.md` describes (case variants, names holding `*`, `?`, `[`, `]`, a backslash,
+# a space and a newline, non-ASCII, a hidden entry, a directory `updatedb` prunes by
+# default, a deep chain, a symlink to a directory and a dangling symlink). Its stored paths
+# start with `/tmp/lfx/t`, so they are the same bytes whoever runs the case, and the file is
+# committed: plocate cannot write this format and `updatedb`'s output is not reproducible
+# from the tree alone (its `meta.created` and the walk order are part of what we pin).
+#
+# The clock is pinned to 2026-01-01T00:00:00Z, the file's `created` is 2026-01-01, and every
+# entry's mtime is 7 or 2 days before that, so no case here depends on when it is run.
+#
+# Byte-for-byte agreement with plocate itself is `tests/locatediff.yaml`'s job (G5): the two
+# cannot read each other's databases, so these cases pin *our* rows over *our* file, and
+# `skip_gnu: true` on each.
+#
+# The odd inputs: stdin that is not read, NUL and newline names, non-UTF-8 patterns, a
+# pattern longer than any path, `-d` with something that is not a database file.
+applet: locate
+suite: edge
+cases:
+  - id: locate-stdin-is-not-read
+    # §2: plocate has no `-` for stdin, and a lone `-` is a pattern (card §7's pitfall list).
+    # The stdin file below is never opened: the row is the name that holds a hyphen.
+    args: ["-d", "db.sqlite", "-"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+      "in.txt": "src\nmain\n"
+    stdin: in.txt
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n"
+      code: 0
+
+  - id: locate-pattern-from-stdin-words
+    # The same, with the patterns someone would have piped in: `src` and `main` are ANDed
+    # because they are two argv operands, and the `-` is the third pattern, which matches
+    # only `link-to-src` — so nothing is printed.
+    args: ["-d", "db.sqlite", "-", "src", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+      "in.txt": "src\nmain\n"
+    stdin: in.txt
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-nul-named
+    # A NUL-delimited listing of a name holding a newline, which is what `-0` is for: the
+    # row is one field, not two lines.
+    args: ["-d", "db.sqlite", "-0", "new\nline"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/new\nline\u0000"
+      code: 0
+
+  - id: locate-utf8-boundary
+    # Matching is bytewise on both sides of the comparison. U+00C3 is `C3 83`, and the name
+    # `Ünï` begins `C3 9C`, so this pattern — which shares only the first byte — finds
+    # nothing. A pattern that is a lone undecodable byte is the other half of this, and
+    # cannot be written in a YAML argument at all; `tests/locatediff.yaml`'s non-ASCII cases
+    # are where the reference side is pinned.
+    args: ["-d", "db.sqlite", "\u00c3"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-long-pattern
+    # A pattern longer than any path in the file is a substring test against every row and
+    # finds nothing; it is also the case where a needle built per row would show up.
+    args: ["-d", "db.sqlite", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-many-patterns
+    # §7.5: patterns are ANDed by walking the rows, not by concatenating needles; 30 patterns
+    # that all match the same row print it once.
+    args: ["-d", "db.sqlite", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx", "lfx"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/a\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/big\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/deep\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/star*name\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+
+  - id: locate-dashdash
+    # §2's operand rule: after `--`, a word that looks like an option is a pattern. There is
+    # no path named `-c` in the fixture, so this is the no-match 1 — the point is that it is
+    # not an option-error 1.
+    args: ["-d", "db.sqlite", "--", "-c"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-d-empty
+    # An empty `-d` element is the empty path. It is not a database, and the reader's refusal
+    # is the §7.2 corrupt line with nothing in front of the colon. There is no plocate
+    # measurement for this one (`locatediff` cannot express an empty path element in its
+    # `-d` list), so it is ours, and NOTES.md's Known differences 1 says why.
+    args: ["-d", "", "main"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ": database is corrupt or not a plocate database; please rebuild it.\n"
+      code: 1
+
+  - id: locate-d-dir
+    # A directory as the database: the open answers SQLite's `disk I/O error` and plocate,
+    # which is `pread`ing a file of its own, prints that call's `perror` with no path in it.
+    # The shape is worked out from the path here (`database_error`), and locatediff's
+    # `err-dir` compares it with the reference.
+    args: ["-d", "db", "main"]
+    files:
+      "db/placeholder.sqlite": ""
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "pread: Is a directory\n"
+      code: 1
+
+  - id: locate-glob-only
+    # A pattern of `*` alone is the glob that matches every path: the whole database, like
+    # the empty pattern but by the other route.
+    args: ["-d", "db.sqlite", "*"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/a\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/big\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/deep\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/star*name\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+
+  - id: locate-regex-star
+    # §7.5, measured: with `-r` POSIX makes a `*` that begins the pattern a literal asterisk,
+    # so this finds the file whose name holds one — where the case above prints all 41 rows.
+    # The two readings of the same word are the reason the pair is here.
+    args: ["-d", "db.sqlite", "-r", "*"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/star*name\n"
+      code: 0
+
+  - id: locate-regex-dot-run
+    # The shape of G9's `fuzz_args` timeout, bounded (NOTES.md difference 6, and
+    # CONTRACT_REQUEST.md 3, which is the fix). The finding was `-rrr` and a pattern of two
+    # U+FFFD, 53 `.`, `*` and a U+FFFD; the work happens before any database is touched, in
+    # compiling the pattern, and it is tens of seconds of it here — the shared `PosixRegex`
+    # builds a dense DFA per `-r` pattern up to a 64 MB budget and a run of `.` spends its
+    # time filling the budget. Eight `.` is the same shape for under a second. It matches no
+    # row, because no path holds a replacement character, so what is pinned is that the run
+    # compiles, the scan runs over the real rows and the answer is the no-match 1.
+    args: ["-d", "db.sqlite", "-rrr", "\uFFFD\uFFFD........*\uFFFD"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1

@@ -1,0 +1,357 @@
+# Golden cases, suite `text` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden shuf --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+#
+# Every case here uses `--random-source=rs.bin`: without it the output is a different
+# permutation every run, and a golden case has to name one. `rs.bin` is 256 fixed bytes
+# (`tests/fixtures/shuf/rs.bin`, an LCG from a published constant — see NOTES.md), the same
+# file for every case and for every row of `tests/gnu-diff.yaml` (spec card §9). It is long
+# enough that no case here reaches `‘rs.bin’: end of file`; the short-source case is
+# `shuf-random-source-short` in `errors.yaml`.
+#
+# Recorded expectations are GNU's bytes (`--record-from-gnu`), so these cases are the
+# differential test of the copied `--random-source` byte consumer and of the ported
+# permutation (`src/randperm.rs`), including `shuf-i-sparse-source` below, which is the
+# sparse path.
+applet: shuf
+suite: text
+cases:
+  - id: shuf-basic-stdin  # reads stdin, `--random-source`
+    args: [--random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: "a\nb\nc\nd\ne\nf\n"
+    expect:
+      stdout: |
+        e
+        f
+        d
+        c
+        b
+        a
+      stderr: ''
+      code: 0
+  - id: shuf-file  # FILE operand, `--random-source`
+    args: [--random-source=rs.bin, in.txt]
+    files:
+      { rs.bin: { file: "../fixtures/shuf/rs.bin" }, in.txt: "one\ntwo\nthree\nfour\nfive\n" }
+    stdin: "ignored: the operand wins (shuf.c:521 re-open stdin)\n"
+    expect:
+      stdout: |
+        four
+        five
+        two
+        one
+        three
+      stderr: ''
+      code: 0
+  - id: shuf-e  # `-e a b c`, `--random-source`
+    args: [-e, a, b, c, --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: |
+        b
+        c
+        a
+      stderr: ''
+      code: 0
+  - id: shuf-i  # `-i 1-20`, `--random-source`
+    args: [-i, "1-20", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: |
+        19
+        7
+        11
+        14
+        5
+        4
+        15
+        10
+        20
+        12
+        17
+        2
+        3
+        9
+        1
+        8
+        16
+        18
+        6
+        13
+      stderr: ''
+      code: 0
+  - id: shuf-n  # `-n 3`, `--random-source`
+    args: [-n, "3", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: "a\nb\nc\nd\ne\nf\ng\nh\n"
+    expect:
+      stdout: |
+        c
+        a
+        h
+      stderr: ''
+      code: 0
+  - id: shuf-r  # `-r -n 10 -e a b`, `--random-source`
+    args: [-r, -n, "10", -e, a, b, --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: |
+        a
+        b
+        a
+        a
+        b
+        b
+        a
+        b
+        b
+        a
+      stderr: ''
+      code: 0
+  - id: shuf-z  # `-z`, `--random-source`
+    args: [-z, --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: { hex: "6100620063006400" }  # a\0b\0c\0d\0
+    expect:
+      stdout: "c\0d\0a\0b\0"
+      stderr: ''
+      code: 0
+  - id: shuf-o-inplace  # `-o same-file`: the input is read before the output is opened
+    # (`shuf.c:569`, `freopen (outfile, "w", stdout)` after `read_input` and after
+    # `randperm_new`), so naming the input is not a truncation of it. `record_files`
+    # compares what the file holds afterwards.
+    args: [-o, in.txt, in.txt, --random-source=rs.bin]
+    files:
+      { rs.bin: { file: "../fixtures/shuf/rs.bin" }, in.txt: "one\ntwo\nthree\nfour\nfive\nsix\n" }
+    record_files: [in.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        in.txt: |
+          five
+          six
+          four
+          three
+          two
+          one
+
+  # ---- beyond the card's list: the paths the required cases do not reach ----
+  - id: shuf-i-sparse-source  # `-i` with a range the reference samples sparsely
+    # `n >= 128 * 1024 && n / h >= 32` (lib/randperm.c:204) takes the `sparse_map` path,
+    # which the required `-i 1-20` case does not. Same draws, a different map, and the one
+    # place a value can repeat (see `randperm::tests::a_sparse_self_swap_repeats_an_index`).
+    args: [-i, "0-200000", -n, "20", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: |
+        106672
+        63165
+        96864
+        78069
+        90899
+        50487
+        1353
+        187243
+        5731
+        125138
+        127117
+        28074
+        194955
+        99228
+        37685
+        90981
+        166040
+        51187
+        88041
+        6396
+      stderr: ''
+      code: 0
+  - id: shuf-i-below-sparse-threshold  # `n = 131071`, one below the reference's sparse
+    # threshold, so the array path runs at scale: `n >= (128 * 1024)` fails and the whole
+    # range is allocated and swapped in (lib/randperm.c:204, 216-231).
+    args: [-i, "0-131070", -n, "20", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: |
+        41411
+        127701
+        51740
+        53225
+        81019
+        103973
+        39468
+        113122
+        3605
+        16633
+        66174
+        33728
+        40956
+        87055
+        104673
+        61339
+        114358
+        35562
+        109457
+        83396
+      stderr: ''
+      code: 0
+  - id: shuf-i-at-sparse-threshold  # the same range with one more value: `n = 131072` and
+    # `n / h = 6553 >= 32`, so this is the `sparse_map` path (`randperm.c:209-215`). The
+    # two cases differ by one input number and by which half of the reference runs.
+    args: [-i, "0-131071", -n, "20", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: |
+        41322
+        127657
+        51718
+        53214
+        81014
+        103971
+        39467
+        113122
+        3555
+        16608
+        66162
+        33722
+        40953
+        87054
+        104673
+        61339
+        114296
+        35531
+        109442
+        83389
+      stderr: ''
+      code: 0
+  - id: shuf-n-more-than-input  # `-n` past the line count: `ahead_lines = n_lines`
+    # (`shuf.c:541`), so every line is printed once, in permuted order.
+    args: [-n, "50", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: "a\nb\nc\nd\n"
+    expect:
+      stdout: |
+        c
+        d
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: shuf-o-file  # `-o FILE`: the bytes go to the file, stdout stays empty
+    args: [-o, out.txt, --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" }, in.txt: "x\ny\nz\nw\n" }
+    record_files: [out.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        out.txt: ''
+  - id: shuf-file-unterminated  # a last line with no delimiter is a line, and it gets one
+    # (`shuf.c:264-266`, spec card §7.5)
+    args: [--random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: { hex: "610a620a63" }
+    expect:
+      stdout: |
+        b
+        c
+        a
+      stderr: ''
+      code: 0
+  - id: shuf-e-empty-args  # `-e` with no arguments reads nothing and writes nothing
+    # (`shuf.c:505`: `input_from_argv` with `n_operands = 0`; no lines, not an error)
+    args: [-e, --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: shuf-i-reversed-range  # `-i 5-4`: an empty range, exit 0 and no output (measured)
+    args: [-i, "5-4", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: shuf-n-zero  # `-n 0`: no input is read and no random bytes are asked for
+    # (`shuf.c:500-503` and `randread.c:174-176`); `-o` still creates the file.
+    args: [-n, "0", -o, out.txt, in.txt, --random-source=no-such.bin]
+    files: { in.txt: "a\nb\n" }
+    record_files: [out.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        out.txt: ''
+  - id: shuf-empty-input  # empty input: no lines, no output, exit 0
+    args: [--random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: shuf-blank-lines  # blank lines are lines, and the delimiter is the only content
+    args: [--random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: "\n\n\n\n"
+    expect:
+      stdout: |2+
+      
+      
+      
+      
+      stderr: ''
+      code: 0
+  - id: shuf-duplicate-lines  # the multiset of lines is preserved exactly
+    args: [--random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: "same\nsame\nsame\ndup\ndup\nsame\n"
+    expect:
+      stdout: |
+        dup
+        same
+        dup
+        same
+        same
+        same
+      stderr: ''
+      code: 0
+  - id: shuf-not-a-multiple-of-8  # a range whose bit width does not divide into bytes:
+    # `randperm_bound` rounds up (`randperm.c:48-59`), and the byte consumer spends
+    # whatever the draws need of it (`-i 1-7` is 3 bits per draw).
+    args: [-i, "1-7", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    expect:
+      stdout: |
+        4
+        3
+        7
+        5
+        6
+        2
+        1
+      stderr: ''
+      code: 0
+  - id: shuf-one-line  # one line: `randperm_new`'s `h == n == 1`, and `case 1` for `-n 1`
+    args: [-n, "1", --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: "only\n"
+    expect:
+      stdout: |
+        only
+      stderr: ''
+      code: 0
+  - id: shuf-z-unterminated  # `-z` with a last record that has no NUL
+    args: [-z, --random-source=rs.bin]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    stdin: { hex: "6100620063" }
+    expect:
+      stdout: "b\0c\0a\0"
+      stderr: ''
+      code: 0

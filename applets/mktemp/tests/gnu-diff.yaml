@@ -1,0 +1,121 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Every row is run with the same
+# arguments and the same input against the pinned GNU 9.4 and against us in the reference
+# container; stdout, normalized stderr and the exit code must be identical.
+#
+# `mktemp` prints the name it made, and that name is random on both sides, so a row whose
+# command *succeeds* cannot be compared byte for byte here. Every row below is therefore a
+# row that writes nothing to stdout, or one whose only output names the TEMPLATE (a failed
+# `open`/`mkdir` reports the template, with its X's, from `mktemp.c:293`/`:303`) — which
+# covers the whole option grammar and every diagnostic. The paths that create something are
+# pinned in `tests/golden/text.yaml` (recorded from this same reference, with
+# `expect.stdout_regex` for the random part), in the ported upstream tests
+# (`tests/uutils.rs`, which checks the created file), and in `src/run.rs`.
+#
+# `operand: true` is worth keeping: the corpus file, named `input`, is appended as the last
+# argument, so every row is also run with `input` as the TEMPLATE — "too few X's in
+# template ‘input’", or `too many templates` when the row already names one.
+applet: mktemp
+operand: true
+inputs: [empty]
+matrix:
+  # ---- the TEMPLATE rules (no X's, too few X's, the position of the run) -----------
+  - [""]
+  - ["X"]
+  - ["XX"]
+  - ["aXX"]
+  - ["aXbXcX"]
+  - ["XXXaXX"]
+  - ["XXX_XX"]
+  - ["aXXbXX"]
+  - ["/"]
+  - ["."]
+  - [".."]
+  - ["-"]
+  - ["---"]
+  - ["tmp.XX"]
+  # quoting of the TEMPLATE in the message (GNU's quote(), ‘…’)
+  - ["a bXX"]
+  - ["a'bXX"]
+  - ["aÿbXX"]
+  - ["nl\nnameXX"]
+  - ["tab\tnameXX"]
+  # ---- --suffix -------------------------------------------------------------------
+  - ["--suffix=x", "aXXXb"]  # the TEMPLATE must end in X
+  - ["--suffix=x", ""]  # …including an empty one
+  - ["--suffix=", "aXXXb"]
+  - ["--suffix=/x", "aXXX"]  # the suffix may not contain a separator
+  - ["--suffix=/", "aXXX"]
+  - ["--suffix=/..", "aXXX"]
+  - ["--suffix=x", "aXX"]  # the concatenated TEMPLATE is what is quoted
+  - ["--suffix", "x", "aXX"]
+  - ["-d", "--suffix=x", "aXXXb"]
+  - ["--suffix=XX", "--dry-run", "aXXXb"]
+  # ---- the suffix check comes before the X count (src/mktemp.c:235 before :240) -----
+  - ["aXX/b"]
+  - ["aXXX/b"]
+  - ["XXX/.."]
+  - ["aXXX/"]
+  - ["XXX/"]
+  - ["-p", ".", "aXX/b"]
+  # a trailing separator in the suffix is not a separator (last_component("b/") == "b/"):
+  # the file system answers, and the TEMPLATE is named as typed
+  - ["aXXXb/"]
+  - ["-p", ".", "aXXXb/"]
+  # ---- -p / --tmpdir / -t ---------------------------------------------------------
+  - ["-p", ".", "/XXX"]  # with --tmpdir the TEMPLATE may not be absolute
+  - ["--tmpdir=a", "/XXX"]
+  - ["-p", "/", "/XXX"]
+  - ["-t", "a/bXXX"]  # with -t the TEMPLATE is one component
+  - ["-t", "./XXX"]
+  - ["-t", "/XXX"]
+  - ["-t", "a//bXXX"]
+  - ["-p", ".", "-t", "a/bXXX"]
+  - ["-p", "nope"]  # the default TEMPLATE under a directory that is not there
+  - ["-d", "-p", "nope"]
+  - ["-p", "nope", "fXXX"]
+  - ["-d", "-p", "nope", "fXXX"]
+  - ["-p", "nope/deeper", "fXXX"]
+  - ["-p", "./nope//", "fXXX"]  # file_name_concat's shape, named in the message
+  - ["-p", "nope", "--suffix=.txt", "fXXX"]
+  - ["-p", "/dev/null", "fXXX"]
+  - ["-p", "input", "fXXX"]  # the corpus file as a directory: ENOTDIR
+  - ["input/XXX"]
+  - ["-t", "-p", "nope", "f.XXXX"]  # -t's message form, through -p
+  - ["--tmpdir=nope", "fXXX"]
+  - ["--tmpdir", "sub", "fXXX"]  # --tmpdir's value is optional: `sub` is a TEMPLATE, so
+    # this row has two operands → too many templates
+  - ["-p"]  # option requires an argument
+  - ["-p", "nope", "--suffix"]  # …and so does --suffix (as an operand run: the value
+    # would be `input`, and `nope/…` fails the same way on both sides)
+  - ["-p", "-d", "fXXX"]  # -p takes "-d": the TEMPLATE is `fXXX`, and the directory
+    # "-d" is not there
+  # ---- more than one TEMPLATE ------------------------------------------------------
+  - ["aXXX", "bXXX"]
+  - ["a", "b"]
+  - ["-q", "a", "b"]
+  - ["--", "aXXX", "bXXX"]
+  - ["-t", "aXXX", "bXXX"]
+  # ---- options that do not exist (the core's glibc messages) ----------------------
+  - ["-x"]
+  - ["-h"]
+  - ["-e"]
+  - ["--bogus"]
+  - ["--u", "aXXX"]
+  - ["--d"]
+  - ["--dry", "aXX"]  # abbreviations resolve to --dry-run / --quiet
+  - ["--q", "aXX"]
+  - ["--tmpdirx=a"]
+  - ["--suffix", "x", "aXX"]
+  - ["--suffix", "-x", "aXXXb"]  # an option's value is the next word, however it starts
+  - ["-d", "-x"]
+  - ["aXX", "-x"]
+  # ---- -q: creation failures are silent, usage failures are not -------------------
+  - ["-q", "-p", "nope"]
+  - ["-q", "-d", "-p", "nope"]
+  - ["-q", "aXX"]
+  - ["-q", "--suffix=x", "aXXXb"]
+  - ["-u", "-p", "nope/deeper", "fXXX", "-q", "x"]  # two operands: -q does not hide that
+  # ---- a name that cannot be created because of what is in the way ----------------
+  - ["/dev/null/XXX"]
+  - ["/proc/XXX"]
+  - ["-p", "/proc", "fXXX"]

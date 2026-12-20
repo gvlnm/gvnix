@@ -1,0 +1,34 @@
+# `vmstat`'s GNU comparison (spec card §1: "the comparison with procps itself is the
+# procdiff harness ... which runs gvnix and procps on the live system"). Every value vmstat
+# reports moves between two reads, so the cases below are exactly the invocations whose
+# whole output is fixed by the code, not by the machine: the help text, and the usage and
+# error paths. The report shapes themselves are the fixture goldens in tests/golden/text.yaml
+# (skip_gnu, hand-derived from procps-ng 4.0.4's formulas), and the argument matrix against
+# the reference container is tests/gnu-diff.yaml.
+#
+# Not here: `-V` (the reference says `vmstat from procps-ng 4.0.4`, gvnix its own banner —
+# the golden structured/errors cases pin each side's text), and every report or counter
+# mode (`-s`, `-d`, `-D`, `-p <dev>`, `-f`, `-m` on a fixture, plain reports): their output
+# moves between the two sides' reads. `-m` IS here once: inside the container it fails the
+# same way on both sides (non-root, /proc/slabinfo is root-only) with the same message.
+cases:
+  - { id: help, args: ["--help"] }
+  - { id: help-short, args: ["-h"] }
+  - { id: invalid-option, args: ["-Q"] }
+  - { id: invalid-option-digit, args: ["-0"] } # `-0` is an option, not a negative delay
+  - { id: delay-zero, args: ["0"] }
+  - { id: delay-zero-count, args: ["0", "0"] }
+  - { id: delay-negative, args: ["--", "-1"] }
+  - { id: parse-abc, args: ["abc"] }
+  - { id: parse-count, args: ["1", "x"] }
+  - { id: parse-overflow, args: ["99999999999999999999"] }
+  - { id: delay-too-large, args: ["4294967296"] }
+  - { id: unit, args: ["-S", "x"] }
+  - { id: unit-cluster, args: ["-Sx"] }
+  - { id: unit-before-forks, args: ["-S", "x", "-f"] } # -S is validated where it is read
+  - { id: unit-missing, args: ["-p"] }
+  - { id: mode-conflict-slabs-stats, args: ["-m", "-s"] }
+  - { id: mode-conflict-disk-stats, args: ["-d", "-s"] }
+  - { id: three-operands, args: ["1", "2", "3"] }
+  - { id: slabinfo-denied, args: ["-m"] } # the container's non-root Permission denied
+  - { id: partition-not-found, args: ["-p", "nosuchdev0"] }

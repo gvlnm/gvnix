@@ -1,0 +1,87 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container, each in its
+# own copy of the `files:` (so a mode changed by one side is not seen by the other).
+# `skip_gnu` cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the
+# runner writes them).
+#
+# `chmod` reads no port and writes only what `-v`/`-c` report, so as a middle stage it
+# *drops* its input and the stage behind it sees just those lines — exactly what a shell
+# does with `cat F | chmod -v f | cat`, which is why those cases are compared live.
+# G7.3 asks for 1 GiB streamed *through* the applet; a stage that reads nothing cannot
+# stream it, so the case keeps the shape (a 1 GiB upstream edge that is never read must
+# not turn into a buffer in the runner) and checks the observable contract: right bytes,
+# no hang, flat RSS.
+applet: chmod
+suite: pipeline
+cases:
+  - id: chmod-middle-stage  # the input is dropped; the -v line reaches the next stage
+    pipeline: 'cat a.txt | chmod -v 755 f | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "keep", mode: "0600" }
+  - id: chmod-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'chmod -v 755 f | cat a.txt'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "keep", mode: "0600" }
+  - id: chmod-three-stages  # the walk's lines, through two `cat`s
+    pipeline: 'chmod -Rv 755 d | cat | cat'
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "", mode: "0600" }
+  - id: chmod-flags-after-a-pipe  # one flag on this stage, one on the next
+    pipeline: 'cat a.txt | chmod -Rv a+r d | cat -n | cat'
+    files:
+      a.txt: "ignored\n"
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "", mode: "0600" }
+  - id: chmod-early-close  # the downstream stops after the first line: Flow::Stop
+    pipeline: 'chmod -Rv 755 d | head -n 1'
+    files:
+      d: { dir: true, mode: "0700" }
+      d/a1: { dir: true, mode: "0700" }
+      d/a2: { dir: true, mode: "0700" }
+      d/a3: { dir: true, mode: "0700" }
+      d/a4: { dir: true, mode: "0700" }
+      d/a5: { dir: true, mode: "0700" }
+      d/f1: { content: "", mode: "0600" }
+      d/f2: { content: "", mode: "0600" }
+      d/f3: { content: "", mode: "0600" }
+      d/f4: { content: "", mode: "0600" }
+      d/f5: { content: "", mode: "0600" }
+  - id: chmod-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | chmod -Rv 755 d | cat > out.txt'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+  - id: chmod-pipefail  # a failing chmod in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | chmod 755 nope | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot access 'nope': No such file or directory\n"
+      code: 1
+  - id: chmod-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | chmod 755 nope2 | cat'
+    files: { a.txt: "A\n" }
+  - id: chmod-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'chmod -Rv 755 d | sleep 30 | cat'
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "keep", mode: "0600" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: chmod-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'chmod -Rv 755 d | cat | head -n 1'
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "keep", mode: "0600" }
+    env: { GVNIX_TEST_PANIC: chmod }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

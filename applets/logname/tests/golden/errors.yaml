@@ -1,0 +1,162 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from the pinned GNU
+# (`cargo xtask golden logname --record-from-gnu <id>`); the identity cases are pinned by
+# `GVNIX_TEST_LOGINUID`/`GVNIX_TEST_PASSWD` (docs/04 §0 row 0.122), like the text suite.
+#
+# GNU 9.4 `logname.c` reports both of its complaints through `usage (EXIT_FAILURE)`, so
+# they exit **1**, not 2 — `AppletImpl::USAGE_EXIT` keeps its default of 1 and the cases
+# below pin that code:
+#   * an operand: `error (0, 0, _("extra operand %s"), quote (argv[optind]));
+#     usage (EXIT_FAILURE)` — the FIRST operand is named (spec card §7 pitfall 3, measured);
+#   * no login name: `error (0, 0, _("no login name")); exit (1)` (spec card §7 pitfall 2,
+#     measured in the reference image, where the container's own loginuid is unset) — no
+#     Try line, and `GVNIX_TEST_LOGINUID`/`GVNIX_TEST_PASSWD` are how the case reaches a
+#     login uid or an unknown one the container's own user is not.
+# The option errors (`invalid option`, `unrecognized option`, `doesn't allow an argument`)
+# are the core's glibc model (04 §2) and the matrix of G5 compares them byte for byte; the
+# rows here are the ones the spec card names.
+applet: logname
+suite: errors
+cases:
+  - id: logname-extra-operand  # card §8, §7 pitfall 3: any operand, the first one named
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-unset  # card §8, §7 pitfall 2: the login uid unset (4294967295)
+    args: []
+    env:
+      GVNIX_TEST_LOGINUID: unset
+      GVNIX_TEST_PASSWD: passwd
+      GVNIX_TEST_POLICY: allow  # the marker for an gvnix-only error case (06 §4, as applets/
+    files:  # mkdir and applets/id use it). The container's own loginuid happens to be
+      passwd: { content: { file: "../fixtures/logname/passwd" } }  # unset too (measured),
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no login name
+      code: 1
+
+  - id: logname-unknown-uid  # card §8, §7 pitfall 2: no passwd entry for the login uid
+    args: []
+    env:
+      GVNIX_TEST_LOGINUID: "4321"
+      GVNIX_TEST_PASSWD: passwd
+      GVNIX_TEST_POLICY: allow
+    files:
+      passwd: { content: { file: "../fixtures/logname/passwd" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no login name
+      code: 1
+
+  # the option refusals, as GNU's option table and the core's glibc model answer them
+  - id: logname-err-no-short-help  # GNU has no `-h`: glibc reports an invalid option
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-no-short-version  # GNU has no `-V`
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-usage  # an option GNU has neither short nor long form of
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-unknown-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-flag-with-value  # a boolean flag never takes a value
+    args: ["--help=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-option-beats-operand  # `-x` before an operand: the option error wins,
+    args: ["-x", "y"]  # as GNU's option loop answers it before the operand check
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-operand-dash-dash  # `--` ends option parsing, so `x` is an operand
+    args: ["--", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-first-operand-only  # GNU names the first extra operand and stops
+    args: ["one", "two"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘one’
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-operand-dash  # a lone `-` is an operand for GNU
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'logname --help' for more information.
+      code: 1
+
+  - id: logname-err-operand-quoted  # GNU quotes the operand in the locale style
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘a b’
+        Try 'logname --help' for more information.
+      code: 1
+
+  # G8.5: with the policy DenyAll the applet does nothing (the core refuses the action)
+  - id: logname-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, the one row of the spec card's Actions table (§5): `always` → `logname.read`,
+  # Read, no resources — there is no flag or operand that changes it.
+  - id: logname-actions-1
+    actions: []  # actions table row 1 (spec card §5): always `logname.read`, class Read,
+    skip_gnu: true  # no resources — `logname` opens no file and touches no device
+    expect:
+      actions:
+        - { name: "logname.read", class: "Read", resources: ["none"] }

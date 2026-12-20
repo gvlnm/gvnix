@@ -1,0 +1,298 @@
+# Golden cases, suite `text` (06 §4).
+#
+# `df` answers from the mount table and the file system counters of the machine it runs on,
+# so every case here sets the core's fakes for those — `GVNIX_TEST_MOUNTINFO` and
+# `GVNIX_TEST_STATFS` (spec card §7 pitfall 3, docs/04 §0 row 0.46) — from
+# `tests/fixtures/df/`. The fixture is a hand-made table whose rows each exist to exercise
+# one rule of `df.c`: two mounts of one device, a bind mount whose source subtree is deeper,
+# an over-mounted pair, a zero-length file system, the `ME_DUMMY_0` types, a remote
+# `server:/export`, a name with a space. Its counters are round, so every printed number
+# below can be recomputed from `tests/fixtures/df/statfs` by hand: that is how these
+# expectations were written.
+#
+# GNU cannot be asked for them: the reference container reads its own mount table, not the
+# fixture, and 06 §4 forbids `skip_gnu` in this suite (xtask/src/golden.rs:177), so the
+# cases are written out with `# written from the fixture` on each instead. What GNU *does*
+# supply for the same arguments, on a real table, is tests/gnu-diff.yaml (G5): 156 argument
+# vectors, every one identical between GNU 9.4 in the container and gvnix — which is where
+# the row selection, the hiding of pseudo and duplicate file systems (pitfall 1), the
+# headers, the column widths and the rounding of percentages (pitfall 2) are checked.
+applet: df
+suite: text
+cases:
+  - id: df-default  # written from the fixture
+    args: []
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\ntmpfs              65536       0     65536   0% /dev\nserver:/export   1024000  768000    128000  86% /mnt/nfs\n/dev/sdc9           8000    4000      3600  53% /opt\n/dev/sde1           4000    1952      1952  50% /media/My Disk\n/dev/sdd1          16000   15600       400  98% /mnt/srv\nserver:/one         4000    2400      1200  67% /mnt/a\nserver:/two         4000    2400      1200  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-a  # written from the fixture: `-a` sets `show_all_fs` (`df.c:1623-1625`), which
+    args: ["-a"]  # is what lets the two `me_dummy` rows of the Ubuntu patch print despite the
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\n/dev/sda1        3600000 3599600       200 100% /home\ntmpfs              65536       0     65536   0% /dev\ndevpts                 0       0         0    - /dev/pts\nproc                   0       0         0    - /proc\nsysfs                  0       0         0    - /sys\nserver:/export   1024000  768000    128000  86% /mnt/nfs\n/dev/sdb1              0       0         0    - /mnt/empty\n/dev/sdc1           8000    4000      3600  53% /opt\n/dev/sdc9           8000    4000      3600  53% /opt\nnone                2000    1000      1000  50% /mnt/bind\n/dev/sde1           4000    1952      1952  50% /media/My Disk\n/dev/sdd1          16000   15600       400  98% /mnt/data\n/dev/sdd1          16000   15600       400  98% /mnt/srv\nsysfs                  0       0         0    - /sys/masked\nserver:/one         4000    2400      1200  67% /mnt/a\nserver:/two         4000    2400      1200  67% /mnt/b\nudev               65536       0     65536   0% /run/udev\n/dev/loop77         8000    8000         0 100% /dev/shm\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-l  # written from the fixture
+    args: ["-l"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\ntmpfs              65536       0     65536   0% /dev\n/dev/sdc9           8000    4000      3600  53% /opt\n/dev/sde1           4000    1952      1952  50% /media/My Disk\n/dev/sdd1          16000   15600       400  98% /mnt/srv\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-h  # written from the fixture
+    args: ["-h"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1       3.9G  2.7G  782M  78% /\ntmpfs            64M     0   64M   0% /dev\nserver:/export 1000M  750M  125M  86% /mnt/nfs\n/dev/sdc9       7.9M  4.0M  3.6M  53% /opt\n/dev/sde1       4.0M  2.0M  2.0M  50% /media/My Disk\n/dev/sdd1        16M   16M  400K  98% /mnt/srv\nserver:/one     4.0M  2.4M  1.2M  67% /mnt/a\nserver:/two     4.0M  2.4M  1.2M  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-H  # written from the fixture
+    args: ["-H"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1       4.1G  2.9G  820M  78% /\ntmpfs            68M     0   68M   0% /dev\nserver:/export  1.1G  787M  132M  86% /mnt/nfs\n/dev/sdc9       8.2M  4.1M  3.7M  53% /opt\n/dev/sde1       4.1M  2.0M  2.0M  50% /media/My Disk\n/dev/sdd1        17M   16M  410k  98% /mnt/srv\nserver:/one     4.1M  2.5M  1.3M  67% /mnt/a\nserver:/two     4.1M  2.5M  1.3M  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-i  # written from the fixture
+    args: ["-i"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     Inodes IUsed IFree IUse% Mounted on\n/dev/sda1       65536  5536 60000    9% /\ntmpfs          100000     1 99999    1% /dev\nserver:/export    500   100   400   20% /mnt/nfs\n/dev/sdc9         100    50    50   50% /opt\n/dev/sde1          64    32    32   50% /media/My Disk\n/dev/sdd1          80    72     8   90% /mnt/srv\nserver:/one        20    10    10   50% /mnt/a\nserver:/two        20    10    10   50% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-T  # written from the fixture
+    args: ["-T"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     Type  1K-blocks    Used Available Use% Mounted on\n/dev/sda1      ext4    4000000 2800000    800000  78% /\ntmpfs          tmpfs     65536       0     65536   0% /dev\nserver:/export nfs4    1024000  768000    128000  86% /mnt/nfs\n/dev/sdc9      ext4       8000    4000      3600  53% /opt\n/dev/sde1      ext4       4000    1952      1952  50% /media/My Disk\n/dev/sdd1      ext4      16000   15600       400  98% /mnt/srv\nserver:/one    nfs        4000    2400      1200  67% /mnt/a\nserver:/two    nfs        4000    2400      1200  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-P  # written from the fixture
+    args: ["-P"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1024-blocks    Used Available Capacity Mounted on\n/dev/sda1          4000000 2800000    800000      78% /\ntmpfs                65536       0     65536       0% /dev\nserver:/export     1024000  768000    128000      86% /mnt/nfs\n/dev/sdc9             8000    4000      3600      53% /opt\n/dev/sde1             4000    1952      1952      50% /media/My Disk\n/dev/sdd1            16000   15600       400      98% /mnt/srv\nserver:/one           4000    2400      1200      67% /mnt/a\nserver:/two           4000    2400      1200      67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-k  # written from the fixture
+    args: ["-k"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\ntmpfs              65536       0     65536   0% /dev\nserver:/export   1024000  768000    128000  86% /mnt/nfs\n/dev/sdc9           8000    4000      3600  53% /opt\n/dev/sde1           4000    1952      1952  50% /media/My Disk\n/dev/sdd1          16000   15600       400  98% /mnt/srv\nserver:/one         4000    2400      1200  67% /mnt/a\nserver:/two         4000    2400      1200  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-B  # written from the fixture
+    args: ["-B", "1536"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1.6kB-blocks    Used Available Use% Mounted on\n/dev/sda1           2666667 1866667    533334  78% /\ntmpfs                 43691       0     43691   0% /dev\nserver:/export       682667  512000     85334  86% /mnt/nfs\n/dev/sdc9              5334    2667      2400  53% /opt\n/dev/sde1              2667    1302      1302  50% /media/My Disk\n/dev/sdd1             10667   10400       267  98% /mnt/srv\nserver:/one            2667    1600       800  67% /mnt/a\nserver:/two            2667    1600       800  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-i-T  # written from the fixture
+    args: ["-i", "-T"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     Type  Inodes IUsed IFree IUse% Mounted on\n/dev/sda1      ext4   65536  5536 60000    9% /\ntmpfs          tmpfs 100000     1 99999    1% /dev\nserver:/export nfs4     500   100   400   20% /mnt/nfs\n/dev/sdc9      ext4     100    50    50   50% /opt\n/dev/sde1      ext4      64    32    32   50% /media/My Disk\n/dev/sdd1      ext4      80    72     8   90% /mnt/srv\nserver:/one    nfs       20    10    10   50% /mnt/a\nserver:/two    nfs       20    10    10   50% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-output  # written from the fixture
+    args: ["--output=source,pcent"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     Use%\n/dev/sda1       78%\ntmpfs            0%\nserver:/export  86%\n/dev/sdc9       53%\n/dev/sde1       50%\n/dev/sdd1       98%\nserver:/one     67%\nserver:/two     67%\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-output-all  # written from the fixture
+    args: ["--output"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     Type  Inodes IUsed IFree IUse% 1K-blocks    Used  Avail Use% File Mounted on\n/dev/sda1      ext4   65536  5536 60000    9%   4000000 2800000 800000  78% -    /\ntmpfs          tmpfs 100000     1 99999    1%     65536       0  65536   0% -    /dev\nserver:/export nfs4     500   100   400   20%   1024000  768000 128000  86% -    /mnt/nfs\n/dev/sdc9      ext4     100    50    50   50%      8000    4000   3600  53% -    /opt\n/dev/sde1      ext4      64    32    32   50%      4000    1952   1952  50% -    /media/My Disk\n/dev/sdd1      ext4      80    72     8   90%     16000   15600    400  98% -    /mnt/srv\nserver:/one    nfs       20    10    10   50%      4000    2400   1200  67% -    /mnt/a\nserver:/two    nfs       20    10    10   50%      4000    2400   1200  67% -    /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-output-file  # written from the fixture
+    args: ["--output=source,target,file"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     Mounted on     File\n/dev/sda1      /              -\ntmpfs          /dev           -\nserver:/export /mnt/nfs       -\n/dev/sdc9      /opt           -\n/dev/sde1      /media/My Disk -\n/dev/sdd1      /mnt/srv       -\nserver:/one    /mnt/a         -\nserver:/two    /mnt/b         -\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-t  # written from the fixture
+    args: ["-t", "ext4"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\n/dev/sdc9           8000    4000      3600  53% /opt\n/dev/sde1           4000    1952      1952  50% /media/My Disk\n/dev/sdd1          16000   15600       400  98% /mnt/srv\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-x  # written from the fixture
+    args: ["-x", "tmpfs"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\nserver:/export   1024000  768000    128000  86% /mnt/nfs\n/dev/sdc9           8000    4000      3600  53% /opt\n/dev/sde1           4000    1952      1952  50% /media/My Disk\n/dev/sdd1          16000   15600       400  98% /mnt/srv\nserver:/one         4000    2400      1200  67% /mnt/a\nserver:/two         4000    2400      1200  67% /mnt/b\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-t-x  # written from the fixture
+    args: ["-t", "ext4", "-t", "nfs", "-x", "nfs"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: "<prog>: file system type \u2018nfs\u2019 both selected and excluded\n"
+      code: 1
+    tags: [fixture]
+  - id: df-t-none  # written from the fixture
+    args: ["-t", "nosuchtype"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: "<prog>: no file systems processed\n"
+      code: 1
+    tags: [fixture]
+  - id: df-total  # written from the fixture
+    args: ["--total"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/sda1        4000000 2800000    800000  78% /\ntmpfs              65536       0     65536   0% /dev\nserver:/export   1024000  768000    128000  86% /mnt/nfs\n/dev/sdc9           8000    4000      3600  53% /opt\n/dev/sde1           4000    1952      1952  50% /media/My Disk\n/dev/sdd1          16000   15600       400  98% /mnt/srv\nserver:/one         4000    2400      1200  67% /mnt/a\ntotal            5121536 3591952   1000688  79% -\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-total-h  # written from the fixture
+    args: ["--total", "-h"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1       3.9G  2.7G  782M  78% /\ntmpfs            64M     0   64M   0% /dev\nserver:/export 1000M  750M  125M  86% /mnt/nfs\n/dev/sdc9       7.9M  4.0M  3.6M  53% /opt\n/dev/sde1       4.0M  2.0M  2.0M  50% /media/My Disk\n/dev/sdd1        16M   16M  400K  98% /mnt/srv\nserver:/one     4.0M  2.4M  1.2M  67% /mnt/a\ntotal           4.9G  3.5G  978M  79% -\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-file  # written from the fixture
+    args: ["/dev"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks  Used Available Use% Mounted on\ntmpfs              65536     0     65536   0% /dev\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-multi-operand  # written from the fixture
+    args: ["/dev", "/dev/pts"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     1K-blocks  Used Available Use% Mounted on\ntmpfs              65536     0     65536   0% /dev\ndevpts                 0     0         0    - /dev/pts\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]
+  - id: df-file-fields  # written from the fixture
+    args: ["--output=source,target,file", "/dev"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    stdin: null
+    expect:
+      stdout: "Filesystem     Mounted on File\ntmpfs          /dev       /dev\n"
+      stderr: ""
+      code: 0
+    tags: [fixture]

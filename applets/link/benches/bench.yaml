@@ -1,0 +1,18 @@
+# Bench rows (card §10): `link of one file`, startup-limited — the whole work is one
+# `link(2)`, so no row can amortise it.
+#
+# The card asks for "setup: create in bench row": the command creates FILE2 itself, and
+# the bench harness (shared by every applet) re-materialises every `writable: true` corpus
+# copy before *each* measured run, so a fresh destination is what the row gets. The link
+# goes into the copied `tree-10k` (`{corpus:tree}` cannot: its mode-000 file stops `cp -a`
+# short), which the restore removes with the previous run's link — every measured run is
+# the first one, on both sides, exit 0. A link *of* an existing name cannot be re-run at
+# all (`link` has no `-f`: the second run is EEXIST), so no honest repeatable row exists
+# for that shape.
+benches:
+  - id: link-1
+    args: ["{corpus:one-line}", "{corpus:tree-10k}/bench-link"]
+    writable: true
+    exit_code: 0
+    max_ratio_wall: 3.0
+    max_ratio_rss: 2.0

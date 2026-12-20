@@ -1,0 +1,10 @@
+target/
+**/*.rs.bk
+.gvnix/cache/
+applets/*/fuzz/target/
+applets/*/fuzz/corpus/
+applets/*/fuzz/artifacts/
+applets/*/fuzz/Cargo.lock
+applets/*/fuzz/*.log
+__pycache__/
+/dist/

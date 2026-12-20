@@ -1,0 +1,15 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: b2sum {corpus:random-1mib}x100. hyperfine takes no "repeat this
+  # operand a hundred times": the card's `x100` glued to the corpus item is not an item of
+  # its own (`cargo xtask corpus` lists the ones there are), and `random-1mib}x100` expands
+  # to a file that does not exist — both commands would exit 1 and hyperfine would refuse to
+  # run (deep stage of job 183, round 1). The same 100 MiB volume is asked for as the corpus
+  # item that holds it: one file of a hundred concatenated `random-1mib`s — the same reading
+  # as applets/sha512sum's and applets/sha256sum's bench files.
+  - id: b2sum-1
+    args: ["{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

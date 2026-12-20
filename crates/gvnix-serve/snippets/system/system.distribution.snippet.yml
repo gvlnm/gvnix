@@ -1,0 +1,7 @@
+version: 1
+id: system.distribution
+title: Linux distribution and version
+category: system
+platforms: [linux]
+help: The distribution and version this computer runs.
+command: cat /etc/os-release --select line

@@ -1,0 +1,356 @@
+//! The snippets the page shows: System (built in), User (`$GVNIX_HOME/snippets`), Public (a
+//! signed bundle: the one built in, and newer ones saved in `$GVNIX_HOME/snippets/public`),
+//! and Frequently used (from the run counts in `$GVNIX_HOME/serve/history.jsonl`).
+
+use crate::crypto::{self, PublicKey};
+use crate::snippets::{Applets, CATEGORIES, Group, Snippet};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+include!(concat!(env!("OUT_DIR"), "/builtin.rs"));
+
+/// The trusted keys: the ones compiled in (`keys/*.pub` of this crate) and the user's own
+/// (`$GVNIX_HOME/keys/*.pub`).
+pub fn trusted_keys(home: Option<&Path>, problems: &mut Vec<String>) -> Vec<PublicKey> {
+    let mut keys = Vec::new();
+    for (name, text) in BUILTIN_KEYS {
+        match PublicKey::parse(text) {
+            Ok(k) => keys.push(k),
+            Err(e) => problems.push(format!("built-in key {name}: {e}")),
+        }
+    }
+    if let Some(h) = home {
+        for (p, text) in read_dir_files(&h.join("keys"), ".pub", problems) {
+            match PublicKey::parse(&text) {
+                Ok(k) => keys.push(k),
+                Err(e) => problems.push(format!("{}: {e}", p.display())),
+            }
+        }
+    }
+    keys
+}
+
+fn read_dir_files(dir: &Path, suffix: &str, problems: &mut Vec<String>) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    let rd = match std::fs::read_dir(dir) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
+        Err(e) => {
+            problems.push(format!("{}: {e}", dir.display()));
+            return out;
+        }
+    };
+    let mut paths: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_str().is_some_and(|s| s.ends_with(suffix)))
+        .collect();
+    paths.sort();
+    for p in paths {
+        match std::fs::read_to_string(&p) {
+            Ok(t) if t.len() <= 4 << 20 => out.push((p, t)),
+            Ok(_) => problems.push(format!("{}: larger than 4 MiB", p.display())),
+            Err(e) => problems.push(format!("{}: {e}", p.display())),
+        }
+    }
+    out
+}
+
+/// One snippet in the catalog, with its group.
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub group: Group,
+    pub snippet: Snippet,
+    /// For a User snippet, its file (to delete it).
+    pub file: Option<PathBuf>,
+}
+
+impl Entry {
+    /// The page's key: `group:id`.
+    pub fn key(&self) -> String {
+        format!(
+            "{}:{}",
+            serde_json::to_value(self.group)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default(),
+            self.snippet.id
+        )
+    }
+}
+
+#[derive(Default)]
+pub struct Catalog {
+    pub entries: Vec<Entry>,
+    /// What could not be loaded, and why (shown in the page).
+    pub problems: Vec<String>,
+    /// Whether a Public bundle verified.
+    pub public_verified: Option<String>,
+    /// Snippets left out because their `platforms` do not name this system.
+    pub other_platform: usize,
+}
+
+impl Catalog {
+    pub fn load(home: Option<&Path>, applets: &dyn Applets) -> Self {
+        let mut c = Catalog::default();
+        // System
+        for (name, text) in BUILTIN_SYSTEM {
+            c.add_text(Group::System, name, text, None, applets);
+        }
+        // Public: the built-in bundle, then newer bundles saved by the user; each verified
+        let keys = trusted_keys(home, &mut c.problems);
+        let mut bundles: Vec<(String, String, Option<String>)> = BUILTIN_PUBLIC
+            .iter()
+            .map(|(n, t, s)| (n.to_string(), t.to_string(), s.map(str::to_string)))
+            .collect();
+        if let Some(h) = home {
+            let dir = h.join("snippets").join("public");
+            for (p, text) in read_dir_files(&dir, ".snippets.yml", &mut c.problems) {
+                let sig = std::fs::read_to_string(format!("{}.sig", p.display())).ok();
+                bundles.push((p.display().to_string(), text, sig));
+            }
+        }
+        for (name, text, sig) in bundles {
+            let Some(sig) = sig else {
+                c.problems
+                    .push(format!("{name}: no signature file: not shown"));
+                continue;
+            };
+            match crypto::verify(text.as_bytes(), &sig, &keys) {
+                Ok(id) => {
+                    c.public_verified = Some(id);
+                    match Snippet::parse_bundle(&text) {
+                        Ok(v) => {
+                            for s in v {
+                                c.add(Group::Public, &name, s, None, applets);
+                            }
+                        }
+                        Err(e) => c.problems.push(format!("{name}: {e}")),
+                    }
+                }
+                Err(e) => c.problems.push(format!("{name}: {e}: not shown")),
+            }
+        }
+        // User
+        if let Some(h) = home {
+            for (p, text) in read_dir_files(&h.join("snippets"), ".snippet.yml", &mut c.problems) {
+                let name = p.display().to_string();
+                c.add_text(Group::User, &name, &text, Some(p), applets);
+            }
+        }
+        c
+    }
+
+    fn add_text(
+        &mut self,
+        group: Group,
+        name: &str,
+        text: &str,
+        file: Option<PathBuf>,
+        applets: &dyn Applets,
+    ) {
+        match Snippet::parse(text) {
+            Ok(s) => self.add(group, name, s, file, applets),
+            Err(e) => self.problems.push(format!("{name}: {e}")),
+        }
+    }
+
+    fn add(
+        &mut self,
+        group: Group,
+        name: &str,
+        s: Snippet,
+        file: Option<PathBuf>,
+        applets: &dyn Applets,
+    ) {
+        if let Err(e) = s.check(applets) {
+            self.problems.push(format!("{name}: {}: {e}", s.id));
+            return;
+        }
+        if !s.runs_here() {
+            self.other_platform += 1;
+            return;
+        }
+        if self
+            .entries
+            .iter()
+            .any(|e| e.group == group && e.snippet.id == s.id)
+        {
+            self.problems
+                .push(format!("{name}: {}: the id is used twice", s.id));
+            return;
+        }
+        self.entries.push(Entry {
+            group,
+            snippet: s,
+            file,
+        });
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.key() == key)
+    }
+
+    /// The page's tree: Frequently used, then the three snippet groups, each by category.
+    pub fn tree(&self, counts: &BTreeMap<String, u64>) -> serde_json::Value {
+        let item = |e: &Entry| {
+            serde_json::json!({"key": e.key(), "title": e.snippet.title,
+                "applet": e.snippet.argv.first(), "group": e.group,
+                "category": e.snippet.category, "help": e.snippet.help})
+        };
+        let by_cat = |group: Group| -> Vec<serde_json::Value> {
+            CATEGORIES
+                .iter()
+                .filter_map(|(cid, ctitle)| {
+                    let items: Vec<_> = self
+                        .entries
+                        .iter()
+                        .filter(|e| e.group == group && e.snippet.category == *cid)
+                        .map(item)
+                        .collect();
+                    (!items.is_empty())
+                        .then(|| serde_json::json!({"id": cid, "title": ctitle, "items": items}))
+                })
+                .collect()
+        };
+        // Frequently used: the most-run items per category (at most 6), then the first System
+        // items of the category up to three, so the starters stay in view after a first run
+        let mut frequent = Vec::new();
+        for (cid, ctitle) in CATEGORIES {
+            let mut run: Vec<(&Entry, u64)> = self
+                .entries
+                .iter()
+                .filter(|e| e.snippet.category == *cid)
+                .filter_map(|e| counts.get(&e.key()).map(|n| (e, *n)))
+                .collect();
+            run.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| a.0.snippet.title.cmp(&b.0.snippet.title))
+            });
+            let mut chosen: Vec<&Entry> = run.iter().take(6).map(|(e, _)| *e).collect();
+            for e in self
+                .entries
+                .iter()
+                .filter(|e| e.group == Group::System && e.snippet.category == *cid)
+            {
+                if chosen.len() >= 3 {
+                    break;
+                }
+                if !chosen.iter().any(|c| c.key() == e.key()) {
+                    chosen.push(e);
+                }
+            }
+            let items: Vec<_> = chosen.into_iter().map(item).collect();
+            if !items.is_empty() {
+                frequent.push(serde_json::json!({"id": cid, "title": ctitle, "items": items}));
+            }
+        }
+        serde_json::json!({
+            "groups": [
+                {"id": "frequent", "title": "Frequently used", "categories": frequent},
+                {"id": "system", "title": "System", "categories": by_cat(Group::System)},
+                {"id": "user", "title": "User", "categories": by_cat(Group::User)},
+                {"id": "public", "title": "Public", "categories": by_cat(Group::Public),
+                 "verified_by": self.public_verified},
+            ],
+            "problems": self.problems,
+        })
+    }
+}
+
+/// Run counts per snippet key, from the history file.
+pub fn counts(history: &Path) -> BTreeMap<String, u64> {
+    let mut m = BTreeMap::new();
+    if let Ok(t) = std::fs::read_to_string(history) {
+        for l in t.lines() {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(l)
+                && let Some(k) = v.get("key").and_then(|k| k.as_str())
+            {
+                *m.entry(k.to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct A;
+    impl Applets for A {
+        fn effect(&self, name: &str) -> Option<bool> {
+            match name {
+                "rm" | "kill" | "chmod" | "cp" | "mv" => Some(true),
+                _ => Some(false),
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_system_snippets_are_valid() {
+        let c = Catalog::load(None, &A);
+        let bad: Vec<_> = c
+            .problems
+            .iter()
+            .filter(|p| !p.contains("no signature file"))
+            .collect();
+        assert!(bad.is_empty(), "{bad:#?}");
+        assert!(c.entries.iter().any(|e| e.group == Group::System));
+    }
+
+    #[test]
+    fn user_and_public_snippets() {
+        let d = tempfile::tempdir().unwrap();
+        let h = d.path();
+        std::fs::create_dir_all(h.join("snippets/public")).unwrap();
+        std::fs::create_dir_all(h.join("keys")).unwrap();
+        std::fs::write(
+            h.join("snippets/mine.snippet.yml"),
+            r#"{"version":1,"id":"mine","title":"Mine","category":"disk","command":"df"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            h.join("snippets/bad.snippet.yml"),
+            r#"{"version":1,"id":"bad","title":"Bad","category":"disk","command":"rm -rf x"}"#,
+        )
+        .unwrap();
+        let bundle =
+            r#"[{"version":1,"id":"pub.df","title":"Disks","category":"disk","command":"df -h"}]"#;
+        let (sk, pk) = crypto::keygen("test-key").unwrap();
+        std::fs::write(h.join("keys/test.pub"), pk.line()).unwrap();
+        std::fs::write(h.join("snippets/public/a.snippets.yml"), bundle).unwrap();
+        std::fs::write(
+            h.join("snippets/public/a.snippets.yml.sig"),
+            crypto::sign(&sk, "test-key", bundle.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        // a tampered bundle with the same signature is not shown
+        std::fs::write(
+            h.join("snippets/public/b.snippets.yml"),
+            bundle.replace("df -h", "du -s"),
+        )
+        .unwrap();
+        std::fs::copy(
+            h.join("snippets/public/a.snippets.yml.sig"),
+            h.join("snippets/public/b.snippets.yml.sig"),
+        )
+        .unwrap();
+        let c = Catalog::load(Some(h), &A);
+        assert!(c.get("user:mine").is_some());
+        assert!(c.get("user:bad").is_none());
+        assert!(c.problems.iter().any(|p| p.contains("changes things")));
+        assert!(c.get("public:pub.df").is_some());
+        assert!(
+            c.problems
+                .iter()
+                .any(|p| p.contains("b.snippets.yml") && p.contains("does not match"))
+        );
+        assert_eq!(c.public_verified.as_deref(), Some("test-key"));
+        let t = c.tree(&BTreeMap::from([("user:mine".to_string(), 3)]));
+        assert_eq!(
+            t["groups"][0]["categories"][0]["items"][0]["key"],
+            "user:mine"
+        );
+    }
+}

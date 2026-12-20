@@ -1,0 +1,651 @@
+# Golden cases, suite `errors` (06 §4). The cases the reference can run are recorded from
+# GNU 9.4 (`cargo xtask golden b2sum --record-from-gnu <id>`); the auth and actions
+# cases are gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude
+# to review.
+#
+# Two shapes of failure, because the reference produces both:
+#
+# - an option problem: glibc's own wording for an unknown or valueless option (which the
+#   core prints, 04 §2), and GNU's nine checks after its option loop (`src/digest.c:1520`
+#   -1591), which `args::parse` replays in the same order. All of them are
+#   `usage (EXIT_FAILURE)`: the `Try 'b2sum --help'` line and **status 1** — this
+#   command does not use 2, so `USAGE_EXIT` keeps its default value of 1.
+# - a per-file problem, which does not stop the run: a name that will not open, a file that
+#   fails while being read (a directory), a list that cannot be read. Those print
+#   `b2sum: <name>: <strerror>` on stderr, set the status to 1, and carry on.
+#
+# The order of the two streams is pinned by the `2>&1`-style cases: GNU's stdout is
+# line-buffered (`setvbuf (stdout, nullptr, _IOLBF, 0)`, digest.c:1365), so a diagnostic
+# comes after the output written before it, and `-c` reports a file twice — the `error()`
+# line on stderr, then its `FAILED open or read` on stdout (digest.c:1225-1232).
+applet: b2sum
+suite: errors
+cases:
+  # ---- per-file failures ----
+  - id: b2sum-err-missing-file  # spec card §8: an operand that is not there
+    args: ["a.txt", "nope.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt
+        78b10b21aa684c46a37f4aa1dd25cdaf0bb630f3d2712e668e4efdbba58dc9fdd4aa290b2ae0b5d14157afc080908b8ffec607451a82154037a4dce12b77de03  b.txt
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: b2sum-err-permission  # spec card §8: an operand that cannot be read
+    args: ["locked", "a.txt"]
+    files:
+      a.txt: "abc"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |
+        ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: b2sum-err-directory  # a directory opens and then fails to be read
+    args: ["dir", "a.txt"]
+    files:
+      a.txt: "abc"
+      dir: { dir: true }
+    expect:
+      stdout: |
+        ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt
+      stderr: |
+        <prog>: dir: Is a directory
+      code: 1
+  - id: b2sum-err-tag-directory  # the same through --tag, which formats no line
+    args: ["--tag", "dir"]
+    files: { dir: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dir: Is a directory
+      code: 1
+  - id: b2sum-err-name-quoted  # a name that needs quoting in the diagnostic
+    args: ["a b", "no such file"]
+    files: { "a b": "abc" }
+    expect:
+      stdout: |
+        ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a b
+      stderr: |
+        <prog>: 'no such file': No such file or directory
+      code: 1
+  - id: b2sum-err-name-newline  # §7 pitfall 1 in a diagnostic, where GNU quotes the
+    args: ["a\nb"]  # name instead of escaping it: 'a'$'\n''b'
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a'$'\n''b': No such file or directory
+      code: 1
+  - id: b2sum-c-err-missing-list  # the list itself is not there
+    args: ["-c", "nope.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: b2sum-c-err-list-permission  # the list itself cannot be read
+    args: ["-c", "locked"]
+    files:
+      locked: { content: "x\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: b2sum-c-err-list-permission-status  # --status does not hide that one
+    args: ["-c", "--status", "locked"]
+    files:
+      locked: { content: "x\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: b2sum-c-err-list-directory  # a directory as a list: `read error`
+    args: ["-c", "dir"]
+    files: { dir: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dir: read error
+      code: 1
+  - id: b2sum-c-err-missing-entry  # a listed file that is not there (stderr then stdout)
+    args: ["-c", "sums.txt"]
+    files:
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    expect:
+      stdout: |
+        gone.txt: FAILED open or read
+      stderr: |
+        <prog>: gone.txt: No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: b2sum-c-err-missing-entry-quiet  # --quiet keeps both
+    args: ["-c", "--quiet", "sums.txt"]
+    files:
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    expect:
+      stdout: |
+        gone.txt: FAILED open or read
+      stderr: |
+        <prog>: gone.txt: No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: b2sum-c-err-missing-entry-ignore  # --ignore-missing silences both
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no file was verified
+      code: 1
+  - id: b2sum-c-err-missing-entry-status  # --status keeps the errno line, drops the rest
+    args: ["-c", "--status", "sums.txt"]
+    files:
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: gone.txt: No such file or directory
+      code: 1
+  - id: b2sum-c-err-entry-permission  # a listed file that cannot be read
+    args: ["-c", "sums.txt"]
+    files:
+      locked: { content: "abc", mode: "0000" }
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  locked\n"
+    expect:
+      stdout: |
+        locked: FAILED open or read
+      stderr: |
+        <prog>: locked: Permission denied
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: b2sum-c-err-entry-permission-ignore  # --ignore-missing does not cover EACCES
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      locked: { content: "abc", mode: "0000" }
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  locked\n"
+    expect:
+      stdout: |
+        locked: FAILED open or read
+      stderr: |
+        <prog>: locked: Permission denied
+        <prog>: WARNING: 1 listed file could not be read
+        <prog>: sums.txt: no file was verified
+      code: 1
+  - id: b2sum-c-err-entry-directory  # a listed directory
+    args: ["-c", "sums.txt"]
+    files:
+      dir: { dir: true }
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  dir\n"
+    expect:
+      stdout: |
+        dir: FAILED open or read
+      stderr: |
+        <prog>: dir: Is a directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: b2sum-c-err-two-lists  # one bad list and one good one: both are reported
+    args: ["-c", "nope.txt", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: b2sum-err-empty-operand  # fopen ("") is ENOENT, not the directory
+    args: [""]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: b2sum-err-empty-operand-mixed  # … and the run carries on
+    args: ["", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: b2sum-c-err-empty-list-name  # the list operand itself
+    args: ["-c", ""]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: b2sum-c-err-empty-name  # a line whose name is the empty string
+    args: ["-c", "sums.txt"]
+    files:
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923 () = x\nBLAKE2b () = ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923\n"
+    expect:
+      stdout: |
+        () = x: FAILED open or read
+        : FAILED open or read
+      stderr: |
+        <prog>: '() = x': No such file or directory
+        <prog>: '': No such file or directory
+        <prog>: WARNING: 2 listed files could not be read
+      code: 1
+  # ---- a write to stdout that fails (`> /dev/full`) ----
+  #
+  # GNU never looks at the result of a stdout write; `close_stdout` (src/digest.c:1361) reports
+  # `error (EXIT_FAILURE, 0, "write error")` at the exit, after every per-file message, with
+  # the program's name and no errno text (measured against the host's GNU 9.4 and in the
+  # reference image: `docker run --rm gvnix-gnu-ref:02f2fcaa4b95 sh -c 'b2sum /etc/hostname >\
+  # /dev/full; echo $?'`). With `--status` nothing is written, so there is no such report and
+  # the status is the tally's (0). `src/run.rs` keeps the first failed write and answers it at
+  # the end of the run, which is what makes the order below right.
+  - id: b2sum-err-stdout-full  # one digest, written to a full stdout
+    pipeline: "b2sum a.txt > /dev/full"
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error
+      code: 1
+  - id: b2sum-err-stdout-full-then-missing  # the run continues; its messages come first
+    pipeline: "b2sum a.txt nope.txt > /dev/full"
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+        <prog>: write error
+      code: 1
+  - id: b2sum-err-stdout-full-check  # the same through -c
+    pipeline: "b2sum -c sums.txt > /dev/full"
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error
+      code: 1
+  - id: b2sum-err-stdout-full-check-status  # -c --status writes nothing: no report, no 1
+    pipeline: "b2sum -c --status sums.txt > /dev/full"
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: b2sum-err-stdout-full-check-warn  # only stderr is written here, so no report
+    pipeline: "b2sum -c -w bad.txt > /dev/full"
+    files: { bad.txt: "not a checksum line\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: bad.txt: 1: improperly formatted BLAKE2b checksum line
+        <prog>: bad.txt: no properly formatted checksum lines found
+      code: 1
+  # ---- more rows than one: the write fails in the MIDDLE of a run ----
+  # Every row is handed over at itself (`run.rs`'s `hand_over`, since round 3: GNU
+  # line-buffers its stdout, `src/digest.c:1363-1365`), so a 20 000-row list attempts
+  # 20 000 writes: the first fails and stops the output, and a second `Flow::Stop`
+  # follows at the next row. At the round-1 tip that second Stop asked `take_error`
+  # again, got nothing, read as "a reader went away", and the run ended there —
+  # dropping the rest of the messages, the tally and the status (measured against the
+  # host's GNU 9.4: GNU says `write error` and exits 1, gvnix said nothing at all and
+  # exited 0). A run of a single row (the five cases above) cannot see this: it has
+  # one failed write, at its own row.
+  - id: b2sum-err-stdout-full-check-many  # 20 000 `a.txt: OK` lines onto a full disk
+    pipeline: "seq 20000 | sed 's/.*/ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt/' | b2sum -c - > /dev/full"
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error
+      code: 1
+  - id: b2sum-err-stdout-full-check-many-then-missing  # the missing list comes after
+    pipeline: "seq 20000 | sed 's/.*/ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt/' | b2sum -c - nope.txt > /dev/full"
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+        <prog>: write error
+      code: 1
+  # ---- option problems, in the order GNU's checks run ----
+  - id: b2sum-err-usage  # spec card §8: an option that is not b2sum's
+    args: ["-x", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-usage-long  # an unknown long option
+    args: ["--bogus", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'b2sum --help' for more information.
+      code: 1
+  # spec card §8: `-l 7` is not a multiple of 8 (measured: GNU prints the `invalid length`
+  # line and then `length is not a multiple of 8`, and exits 1). The other refusals of
+  # `-l`/`--length` (a value that is not a number, one over 512) follow the same shape.
+  - id: b2sum-bad-length  # `-l 7`
+    args: ["-l", "7", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid length: ‘7’
+        <prog>: length is not a multiple of 8
+      code: 1
+  - id: b2sum-bad-length-max  # over 512: GNU names the maximum and BLAKE2b
+    args: ["--length=1024", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid length: ‘1024’
+        <prog>: maximum digest length for ‘BLAKE2b’ is 512 bits
+      code: 1
+  - id: b2sum-bad-length-not-num  # a value that is not a number at all
+    args: ["-l", "abc", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid length: ‘abc’
+      code: 1
+  - id: b2sum-err-algorithm  # `-a`/`--algorithm` is `cksum`'s; `b2sum` has no such option
+    args: ["--algorithm=sha256", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--algorithm=sha256'
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-ambiguous  # two candidates, listed in GNU's long_options order
+    args: ["--s", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--status' '--strict'
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-ambiguous-text  # --t is --tag or --text
+    args: ["--t", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--t' is ambiguous; possibilities: '--tag' '--text'
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-flag-value  # a flag does not take a value
+    args: ["--tag=1", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--tag' doesn't allow an argument
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-check-value  # ditto for --check
+    args: ["--check=1", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--check' doesn't allow an argument
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-cluster-bad  # an unknown letter inside a cluster
+    args: ["-cx", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-h  # GNU has no -h
+    args: ["-h"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-tag-text  # digest.c:1520-1533, the first of the nine checks
+    args: ["--tag", "--text", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --tag does not support --text mode
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-tag-text-later  # -t after --tag is the same conflict
+    args: ["-t", "--tag", "-t", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --tag does not support --text mode
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-zero-check  # the second check: -z with -c, in either order
+    args: ["-z", "-c", "sums.txt"]
+    files: { sums.txt: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --zero option is not supported when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-check-zero  # … the other way round
+    args: ["-c", "-z", "sums.txt"]
+    files: { sums.txt: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --zero option is not supported when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-tag-check  # the third: --tag with -c
+    args: ["-c", "--tag", "sums.txt"]
+    files: { sums.txt: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --tag option is meaningless when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-status-before-strict  # two of the nine apply: GNU names --status
+    # (digest.c:1566) before --strict (1587), which is the opposite of upstream's order —
+    # UPSTREAM.md "Upstream bugs found" 2
+    args: ["--status", "--strict", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --status option is meaningful only when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-tag-check-before-binary  # --tag (1543) before -b with -c (1551)
+    args: ["-c", "--tag", "-b", "sums.txt"]
+    files: { sums.txt: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --tag option is meaningless when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-binary-check  # the fourth: -b with -c
+    args: ["-c", "-b", "sums.txt"]
+    files: { sums.txt: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --binary and --text options are meaningless when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-text-check  # the fourth, from -t
+    args: ["-c", "-t", "sums.txt"]
+    files: { sums.txt: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --binary and --text options are meaningless when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-ignore-nocheck  # the fifth: --ignore-missing without -c
+    args: ["--ignore-missing", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --ignore-missing option is meaningful only when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-status-nocheck  # the sixth
+    args: ["--status", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --status option is meaningful only when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-warn-nocheck  # the seventh
+    args: ["-w", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --warn option is meaningful only when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-quiet-nocheck  # the eighth
+    args: ["--quiet", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --quiet option is meaningful only when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-strict-nocheck  # the ninth
+    args: ["--strict", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --strict option is meaningful only when verifying checksums
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-check-order  # the first check that fires wins, in GNU's order
+    args: ["--tag", "--text", "-z", "-c", "sums.txt"]
+    files: { sums.txt: "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --tag does not support --text mode
+        Try 'b2sum --help' for more information.
+      code: 1
+  - id: b2sum-err-help-first  # --help ends option processing, so no conflict (api-0.4)
+    args: ["--help", "--tag", "--text"]
+    files: {}
+    expect:
+      stdout: |
+        Usage: b2sum [OPTION]... [FILE]...
+        Print or check BLAKE2b (512-bit) checksums.
+      
+        With no FILE, or when FILE is -, read standard input.
+      
+        Mandatory arguments to long options are mandatory for short options too.
+          -b, --binary          read in binary mode
+          -c, --check           read checksums from the FILEs and check them
+          -l, --length=BITS     digest length in bits; must not exceed the max for
+                                  the blake2 algorithm and must be a multiple of 8
+              --tag             create a BSD-style checksum
+          -t, --text            read in text mode (default)
+          -z, --zero            end each output line with NUL, not newline,
+                                  and disable file name escaping
+      
+        The following five options are useful only when verifying checksums:
+              --ignore-missing  don't fail or report status for missing files
+              --quiet           don't print OK for each successfully verified file
+              --status          don't output anything, status code shows success
+              --strict          exit non-zero for improperly formatted checksum lines
+          -w, --warn            warn about improperly formatted checksum lines
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        The sums are computed as described in RFC 7693.
+        When checking, the input should be a former output of this program.
+        The default mode is to print a line with: checksum, a space,
+        a character indicating input mode ('*' for binary, ' ' for text
+        or where binary is insignificant), and name for each FILE.
+      
+        Note: There is no difference between binary mode and text mode on GNU systems.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/b2sum>
+        or available locally via: info '(coreutils) b2sum invocation'
+      stderr: ''
+      code: 0
+  # ---- gvnix-only: the policy and the actions table ----
+  - id: b2sum-auth-denied  # §8: the test policy denies the one Read action
+    args: ["a.txt"]
+    files: { a.txt: "abc" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: b2sum-auth-denied-check  # the same for a checksum list
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: b2sum-actions-1  # actions table row 1 (spec card §5): b2sum.read, a Path per
+    actions: ["a.txt", "-", "b c"]  # operand, and never one for the stage input
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "b2sum.read"
+          class: "Read"
+          resources: [ { path: "a.txt" }, { path: "b c" } ]
+  - id: b2sum-actions-2  # the same row with -c: the operand is the list, and the files
+    actions: ["-c", "sums.txt"]  # it names are discovered during the run
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "b2sum.read"
+          class: "Read"
+          resources: [ { path: "sums.txt" } ]
+  - id: b2sum-actions-3  # no operand at all: one Read, no path
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "b2sum.read", class: "Read", resources: [] }

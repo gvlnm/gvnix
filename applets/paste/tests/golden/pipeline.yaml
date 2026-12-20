@@ -1,0 +1,77 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live
+# against the same pipeline run by `sh` and the GNU tools in the reference container.
+# The `skip_gnu` cases test gvnix-only behaviour (volume, signals, memory, the diamond);
+# their expectations are hand-written and reviewed by Claude.
+#
+# What is specific to `paste` here: two inputs must be read in turn, never one to
+# its end before the other (02 §2.4) — the bounded-edge diamond in `tests/diamond.rs`
+# proves the port case, the 1 GiB cases below prove it across an OS pipe; and the
+# card's §8 requires `paste-diamond` in this suite as well.
+applet: paste
+suite: pipeline
+cases:
+  - id: paste-middle-stage  # the stage input is one operand, a file the other
+    pipeline: "cat a.txt | paste - b.txt | cat"
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+
+  - id: paste-middle-stage-flags  # options after the operands, as GNU's parser allows
+    pipeline: "cat a.txt | paste - b.txt -d, | cat"
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+
+  - id: paste-middle-stage-serial  # -s in the middle of a text pipeline
+    pipeline: "cat a.txt | paste -s - b.txt | cat"
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+
+  - id: paste-early-close  # the reader takes one line: paste stops reading at once
+    pipeline: "seq 1 30000000 | paste - - | head -n 1"
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "1\t2\n", code: 0, max_ms: 2000 }
+
+  - id: paste-bounded-mem  # 1 GiB through the merge, one column from a pipe
+    pipeline: "cat {corpus:1g-lines} | paste - z.txt > /dev/null"
+    files: { z.txt: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n" }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: paste-pipefail  # a failing paste in the middle, with the status visible
+    pipeline: "cat a.txt | paste - nope.txt | cat"
+    files: { a.txt: "1\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope.txt: No such file or directory\n"
+      code: 1
+
+  - id: paste-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | paste - nope.txt | cat"
+    files: { a.txt: "1\n" }
+
+  - id: paste-cancel  # SIGINT in the middle of a long merge
+    pipeline: "cat {corpus:1g-lines} | paste - z.txt | cat"
+    files: { z.txt: "z\n" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 2000 }
+
+  - id: paste-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "cat a.txt | paste - b.txt | cat"
+    env: { GVNIX_TEST_PANIC: paste }
+    skip_gnu: true
+    files: { a.txt: "1\n", b.txt: "x\n" }
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  - id: paste-diamond  # one source fanned out to one column, a file the other column:
+    # the same 1e6 lines meet themselves column for column. The two-port diamond
+    # (02 §2.4) is `tests/diamond.rs` with spill and bounded edges: the graph syntax
+    # to name both input ports is F9 (04 §4).
+    pipeline: "cat {corpus:numbers-1e6} | paste - {corpus:numbers-1e6} | tail -n 1"
+    skip_gnu: true
+    timeout_ms: 60000
+    expect:
+      stdout: "1000000\t1000000\n"
+      code: 0
+      max_rss_growth_mib: 64

@@ -1,0 +1,160 @@
+# Golden cases, suite `edge` (06 §4), on top of the cases `xtask` generates itself
+# (empty input, no trailing newline, invalid UTF-8, NUL bytes, odd file names, a FIFO,
+# a read-only target). Every case here is recorded from GNU — there is no `skip_gnu`
+# case in this suite: `fmt` is byte-oriented, so an input that is not valid UTF-8 needs
+# no special treatment from us, and a directory operand produces the same message in
+# both (fmt reports it as a plain `read error`, the name is not in the format string).
+#
+# Where fmt differs from fold on the same edge, the difference is the program's own:
+# fmt joins paragraphs (so width cases reflow rather than cut), and fmt refuses widths
+# above 2500 (fmt.c's MAX_WIDTH = MAXCHARS/2) where fold takes any.
+applet: fmt
+suite: edge
+cases:
+  # `fopen` succeeds on a directory and the first read fails with EISDIR; GNU reports it
+  # without the name (`error (0, 0, _("read error"), ...)` has no `%s`), on to the next
+  # operand.
+  - id: fmt-operand-is-a-directory
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: read error
+      code: 1
+  # An open failure does name the operand, quoted shell-escape-always (`quoteaf`).
+  - id: fmt-missing-operand-name-quoted
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'a b' for reading: No such file or directory
+      code: 1
+  # `-s2`: fold takes the obsolete width here; fmt's option loop refuses a digit that is
+  # not the first option (fmt.c's `default:` case).
+  - id: fmt-digit-not-first
+    args: ["-s2"]
+    stdin: "ab cd\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 2; -WIDTH is recognized only when it is the first
+        option; use -w N instead
+        Try 'fmt --help' for more information.
+      code: 1
+  # A width of a billion is refused with ERANGE text — fold would not wrap anything.
+  - id: fmt-huge-width
+    args: ["-w", "999999999"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid width: ‘999999999’: Numerical result out of range
+      code: 1
+  # ... but the largest width fmt takes, 2500, is accepted.
+  - id: fmt-width-at-the-maximum
+    args: ["-w", "2500"]
+    stdin: "aaa bbb\n"
+    expect:
+      stdout: |
+        aaa bbb
+      stderr: ''
+      code: 0
+  # \b \r \t \v \f NUL at width 7: \r \t \v \f separate words, \b and NUL are ordinary
+  # bytes (c_isspace, lib/c-ctype.h:300).
+  - id: fmt-control-bytes-mixed
+    args: ["-w", "7"]
+    stdin: { bytes_hex: "6162 0808 090b 0c00 0d65 6667 6869 0a" }
+    expect:
+      stdout: "ab\b\b\n\v\f\0\n\refghi\n"
+      stderr: ''
+      code: 0
+  # NUL is not a blank, a space is (as in fold)
+  - id: fmt-nul-and-spaces-uniform
+    args: ["-s", "-u", "-w", "4"]
+    stdin: { bytes_hex: "6100 2062 2020 630a" }
+    expect:
+      stdout: "a\0\nb c\n"
+      stderr: ''
+      code: 0
+  # Widths count bytes, not columns: at -w 1 every multi-byte character is a long word
+  - id: fmt-multibyte-at-width-one
+    args: ["-w", "1"]
+    stdin: { bytes_hex: "c3a9 f09f 92a9 0a" }
+    expect:
+      stdout: |
+        é💩
+      stderr: ''
+      code: 0
+  # Every operand is attempted; each one that cannot be opened is named and the loop
+  # continues
+  - id: fmt-four-operands-two-missing
+    args: ["a.txt", "nope1", "b.txt", "nope2"]
+    files: { a.txt: "aaa bbb\n", b.txt: "ccc ddd\n" }
+    expect:
+      stdout: |
+        aaa bbb
+        ccc ddd
+      stderr: |
+        <prog>: cannot open 'nope1' for reading: No such file or directory
+        <prog>: cannot open 'nope2' for reading: No such file or directory
+      code: 1
+  # "--" makes the rest a file name
+  - id: fmt-operand-named-like-an-option
+    args: ["--", "-x"]
+    files: { "-x": "aaa bbb ccc\n" }
+    expect:
+      stdout: |
+        aaa bbb ccc
+      stderr: ''
+      code: 0
+  # GNU fmt reads standard input for a `-` operand (fmt.c's `STREQ (file, "-")`), not a
+  # file of that name
+  - id: fmt-operand-named-dash-is-stdin
+    args: ["-"]
+    files: { "-": "from the file named dash\n" }
+    stdin: "from stdin\n"
+    expect:
+      stdout: |
+        from stdin
+      stderr: ''
+      code: 0
+  # `- -` reads the stage input twice; the second time it is at EOF
+  - id: fmt-dash-twice
+    args: ["-", "-"]
+    stdin: "aaa bbb\n"
+    expect:
+      stdout: |
+        aaa bbb
+      stderr: ''
+      code: 0
+  # An empty file: no output, no error
+  - id: fmt-empty-operand-file
+    args: ["e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # Through a link
+  - id: fmt-operand-is-a-symlink
+    args: ["link"]
+    files: { link: { symlink: "target.txt" }, target.txt: "aaa bbb ccc\n" }
+    expect:
+      stdout: |
+        aaa bbb ccc
+      stderr: ''
+      code: 0
+  # Width 1 with blank lines: blanks are paragraphs of their own
+  - id: fmt-width-one-with-blank-lines
+    args: ["-w", "1"]
+    stdin: "a b\n\nc\n"
+    expect:
+      stdout: |
+        a
+        b
+      
+        c
+      stderr: ''
+      code: 0

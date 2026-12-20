@@ -1,0 +1,264 @@
+# Golden cases, suite `text` (06 §4). These read from tests/fixtures/proc (GVNIX_TEST_PROC),
+# which the GNU reference cannot, so they are skip_gnu. The comparison with procps itself is
+# the procdiff harness (tests/procdiff.yaml), which runs gvnix and procps on the live system.
+applet: sysctl
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+cases:
+  - id: sysctl-one  # pitfall 1 on a fixture (skip_gnu)
+    args: ["kernel.ostype"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        kernel.ostype = Linux
+      stderr: ''
+      code: 0
+  - id: sysctl-values  # pitfall 2 (skip_gnu)
+    args: ["-n", "kernel.ostype", "fs.overflowuid"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        Linux
+        65534
+      stderr: ''
+      code: 0
+  - id: sysctl-all  # pitfall 4 (skip_gnu) - sorted by name; one line per line of the
+    # file, blank lines included, a 0-byte file nothing (G12 round 2 item 1: `kernel.hotplug`
+    # prints `kernel.hotplug = `, `kernel.sched_energy_aware` prints nothing, `dev.cdrom.info`
+    # ends with its two blank lines; item 2: binfmt_misc names keep their inner dot;
+    # item 3: the deprecated neigh keys stay out)
+    args: ["-a"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        dev.cdrom.info = CD-ROM information, Id: cdrom.c 3.20 2003/12/17
+        dev.cdrom.info = 
+        dev.cdrom.info = drive name:	
+        dev.cdrom.info = drive speed:	
+        dev.cdrom.info = drive # of slots:
+        dev.cdrom.info = Can close tray:	
+        dev.cdrom.info = Can open tray:	
+        dev.cdrom.info = Can lock tray:	
+        dev.cdrom.info = Can change speed:
+        dev.cdrom.info = Can select disk:
+        dev.cdrom.info = 
+        dev.cdrom.info = 
+        fs.binfmt_misc.llvm-18-runtime/binfmt = enabled
+        fs.binfmt_misc.python3/12 = enabled
+        fs.binfmt_misc.status = enabled
+        fs.overflowuid = 65534
+        kernel.hotplug = 
+        kernel.osrelease = 6.8.0
+        kernel.ostype = Linux
+        kernel.panic = 2
+        net.ipv4.neigh.default.base_reachable_time_ms = 30000
+        vm.dirty_ratio = 30
+        vm.swappiness = 0
+      stderr: ''
+      code: 0
+  - id: sysctl-pattern  # pitfall 4 with -r (skip_gnu)
+    args: ["-r", "^kernel\\.os", "-a"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        kernel.osrelease = 6.8.0
+        kernel.ostype = Linux
+      stderr: ''
+      code: 0
+  - id: sysctl-multiline  # pitfall 6 (skip_gnu): one line per line of the file, its
+    # trailing blank lines included (G12 round 2 item 1)
+    args: ["dev.cdrom.info"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        dev.cdrom.info = CD-ROM information, Id: cdrom.c 3.20 2003/12/17
+        dev.cdrom.info = 
+        dev.cdrom.info = drive name:	
+        dev.cdrom.info = drive speed:	
+        dev.cdrom.info = drive # of slots:
+        dev.cdrom.info = Can close tray:	
+        dev.cdrom.info = Can open tray:	
+        dev.cdrom.info = Can lock tray:	
+        dev.cdrom.info = Can change speed:
+        dev.cdrom.info = Can select disk:
+        dev.cdrom.info = 
+        dev.cdrom.info = 
+      stderr: ''
+      code: 0
+  - id: sysctl-ignore  # pitfall 3 with -e
+    args: ["-e", "nonexistent.var"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sysctl-hotplug  # a file holding only \n prints `key = ` (G12 round 2 item 1)
+    args: ["kernel.hotplug"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "kernel.hotplug = \n"
+      stderr: ''
+      code: 0
+  - id: sysctl-hotplug-values  # `-n` prints its one empty line
+    args: ["-n", "kernel.hotplug"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "\n"
+      stderr: ''
+      code: 0
+  - id: sysctl-empty-value  # a 0-byte file prints nothing at all, key included
+    args: ["kernel.sched_energy_aware"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sysctl-binfmt-dir  # a name with a `.` inside the file name is not re-parsed
+    # (G12 round 2 item 2): the walk's display flips at the first separator, so the
+    # inner dot of `python3.12` stays an inner dot, the `/` between binfmt_misc and
+    # python3 becomes the separator
+    args: ["fs/binfmt_misc"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        fs.binfmt_misc.llvm-18-runtime/binfmt = enabled
+        fs.binfmt_misc.python3/12 = enabled
+        fs.binfmt_misc.status = enabled
+      stderr: ''
+      code: 0
+  - id: sysctl-binfmt-names  # -N keeps the same names (sorted, as gvnix-sys lists)
+    args: ["-N", "fs/binfmt_misc"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        fs.binfmt_misc.llvm-18-runtime/binfmt
+        fs.binfmt_misc.python3/12
+        fs.binfmt_misc.status
+      stderr: ''
+      code: 0
+  - id: sysctl-binfmt-write-only  # a file with no read bits at all (procps' 0200
+    # `register`) is skipped from the listing before any output, -a and -N alike
+    # (G12 round 2 item 2); the trial read stands in for the stat under the fixture
+    args: ["-a"]
+    files:
+      proc: { tree: ../fixtures/proc }
+      "proc/sys/fs/binfmt_misc/register": { content: "", mode: "0200" }
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        dev.cdrom.info = CD-ROM information, Id: cdrom.c 3.20 2003/12/17
+        dev.cdrom.info = 
+        dev.cdrom.info = drive name:	
+        dev.cdrom.info = drive speed:	
+        dev.cdrom.info = drive # of slots:
+        dev.cdrom.info = Can close tray:	
+        dev.cdrom.info = Can open tray:	
+        dev.cdrom.info = Can lock tray:	
+        dev.cdrom.info = Can change speed:
+        dev.cdrom.info = Can select disk:
+        dev.cdrom.info = 
+        dev.cdrom.info = 
+        fs.binfmt_misc.llvm-18-runtime/binfmt = enabled
+        fs.binfmt_misc.python3/12 = enabled
+        fs.binfmt_misc.status = enabled
+        fs.overflowuid = 65534
+        kernel.hotplug = 
+        kernel.osrelease = 6.8.0
+        kernel.ostype = Linux
+        kernel.panic = 2
+        net.ipv4.neigh.default.base_reachable_time_ms = 30000
+        vm.dirty_ratio = 30
+        vm.swappiness = 0
+      stderr: ''
+      code: 0
+  - id: sysctl-binfmt-names-write-only  # same for -N: register never appears
+    args: ["-a", "-N"]
+    files:
+      proc: { tree: ../fixtures/proc }
+      "proc/sys/fs/binfmt_misc/register": { content: "", mode: "0200" }
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        dev.cdrom.info
+        fs.binfmt_misc.llvm-18-runtime/binfmt
+        fs.binfmt_misc.python3/12
+        fs.binfmt_misc.status
+        fs.overflowuid
+        kernel.hotplug
+        kernel.osrelease
+        kernel.ostype
+        kernel.panic
+        kernel.sched_energy_aware
+        net.ipv4.neigh.default.base_reachable_time_ms
+        vm.dirty_ratio
+        vm.swappiness
+      stderr: ''
+      code: 0
+  - id: sysctl-deprecated-hidden  # the deprecated neigh keys never reach the listing,
+    # -r included (G12 round 2 item 3); the `_ms` variants print
+    args: ["-a", "-N", "-r", "neigh"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        net.ipv4.neigh.default.base_reachable_time_ms
+      stderr: ''
+      code: 0
+  - id: sysctl-deprecated-by-name  # by name they still print
+    args: ["net.ipv4.neigh.default.base_reachable_time"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "net.ipv4.neigh.default.base_reachable_time = 30\n"
+      stderr: ''
+      code: 0
+  - id: sysctl-deprecated-dir  # a directory operand hides them too: `sysctl net` lists
+    # only the non-deprecated `_ms` variant (deprecated names are hidden from every
+    # listing, directory operands included — G12 round 2 item 3)
+    args: ["net"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "net.ipv4.neigh.default.base_reachable_time_ms = 30000\n"
+      stderr: ''
+      code: 0
+  - id: sysctl-dotdot-inside  # `..` inside /proc/sys resolves lexically and the note
+    # prints first (G12 round 2 item 5; measured in 4.0.4)
+    args: ["kernel/../kernel/ostype"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "kernel.//.kernel.ostype = Linux\n"
+      stderr: "<prog>: separators should not be repeated: /../kernel/ostype\n"
+      code: 0

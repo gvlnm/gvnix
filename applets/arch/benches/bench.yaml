@@ -1,0 +1,11 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 has exactly one row: `arch`: start-up bound. One `uname(2)` call and one
+# line out is the whole applet, so this row measures process start-up and nothing else —
+# that is what the numbers record, not any algorithmic work (as in the `uname` template).
+benches:
+  - id: arch-startup  # the whole invocation: print the machine hardware name
+    args: []
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

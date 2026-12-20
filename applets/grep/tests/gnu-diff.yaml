@@ -1,0 +1,255 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# Every in-scope option of card §2 appears on its own, and the §9 combinations
+# (`-c -v`, `-l -i`, `-on`, `-bo`) are there as well. The walk options
+# (`-r`/`-R`/`--include`/`--exclude`) are at the end of the matrix, over `tree`.
+applet: grep
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes,
+         random-1mib, tree]
+matrix:
+  # the golden set's patterns, over the corpus
+  - ["a"]
+  - ["ab"]
+  - ["^a"]
+  - ["a$"]
+  # review round 1, finding 1: a match of no characters at the end of a line (`end` in
+  # `Scan::verdict` is the position of the terminator, so a candidate there is this line's)
+  - ["$"]
+  - ["-c", "$"]
+  - ["-v", "$"]
+  - ["x*$"]
+  - ["-E", "\\>"]
+  - ["-n", "\\>"]
+  - ["a.*b"]
+  - [""]
+  # matcher selection
+  - ["-G", "a|b"]
+  - ["-E", "a|b"]
+  - ["-E", "(a|b)c"]
+  - ["-F", "a.b"]
+  - ["-F", "-e", "a.b", "-e", "x"]
+  - ["-G", "\\(a\\)\\{2\\}"]
+  - ["-E", "a{2}"]
+  # pattern sources
+  - ["-e", "a"]
+  - ["-e", "a", "-e", "b"]
+  - ["-e", ""]
+  - ["-v", "-e", ""]
+  # review round 1, finding 3: `-o` keeps the longest match at the leftmost start over
+  # all the patterns, and resumes after the text it printed; every pattern that fails to
+  # compile is reported, in order
+  - ["-o", "-e", "a", "-e", "ab"]
+  - ["-o", "-e", "", "-e", "^c"]
+  - ["-o", "-w", "-e", "a", "-e", "ab"]
+  - ["-e", "a\\", "-e", "\\("]
+  # review round 2, finding 4: the patterns compile with the dfa (`new_dfa`), so an
+  # operator with nothing to repeat at the start of an expression is dropped with
+  # `grep: warning: <text>` (once per distinct pattern, in pattern order), an incomplete
+  # interval stands literal, a lone `[` says `Invalid regular expression`, and the
+  # quantified line anchor matches what the dfa matches. (`b\<*a` has no row: the core's
+  # repeated-anchor rule differs from `dfa.c` there — NOTES.md, Known differences, and
+  # the `grep-word-anchor-repeat` golden.)
+  - ["-E", "*a"]
+  - ["-E", "a|{1}b"]
+  - ["-E", "^*a"]
+  - ["-E", "-e", "+x", "-e", "*a"]
+  - ["-E", "-e", "*a", "-e", "*a"]
+  - ["-E", "-e", "*a", "-e", "("]
+  - ["-E", "a{1"]
+  - ["["]
+  # review round 2, finding 1: a file reported as `binary file matches` marks a group
+  # used (grep.c:1560, prtext at 1431), so the next file's group starts with `--` —
+  # here the named `nul-bytes` first, then the case's own input.
+  - ["-A", "1", "c", "nul-bytes"]
+  # review round 2, finding 2: `-o -v` with context prints the matched parts of the
+  # context lines — `prline`'s `matching` (grep.c:1312) is true for a rejected line,
+  # and `print_line_middle` prints its parts with the line's `-` separator (1208-1247).
+  - ["-o", "-v", "-C", "1", "a"]
+  - ["-o", "-v", "-b", "-A", "1", "a"]
+  - ["-o", "-v", "-n", "-B", "1", "a"]
+  # review round 2, finding 3: `-q` with a negative `-m` and `-v` — the rejected run
+  # reaches prtext (grep.c:1482-1485) and done_on_match exits success (1487-1490,
+  # set at 2897-2900). exit 0 on any input with one rejected line, 1 otherwise.
+  - ["-q", "-v", "-m", "-1", "Q"]
+  - ["-q", "-v", "-m", "-1", "-C", "2", "Q"]
+  # case, selection
+  - ["-i", "A"]
+  - ["-i", "--no-ignore-case", "A"]
+  # review round 1, finding 11: `-y` is `-i`, alone and inside a cluster
+  - ["-y", "A"]
+  - ["-y", "--no-ignore-case", "A"]
+  - ["-yw", "-n", "a"]
+  - ["-v", "a"]
+  - ["-w", "ab"]
+  - ["-x", "ab"]
+  - ["-w", "-x", "ab"]
+  # review round 1, finding 2: the pattern is compiled bare before the `-w`/`-x` wrap, so
+  # the wrapper's groups do not absorb its syntax error
+  - ["-w", "[bc"]
+  - ["-x", "a\\)\\|\\(b"]
+  - ["-E", "-w", "\\"]
+  # review round 1, finding 9: `-w` in a UTF-8 locale over `invalid-utf8`. No corpus line
+  # has a match right beside an invalid byte — the goldens `grep-w-invalid-utf8*` cover that
+  # — but the byte-oriented word test and the search in front of it run over every line of
+  # an invalid encoding, and a run that takes it must not report a match it cannot print.
+  - ["-a", "-w", "ab"]
+  - ["-a", "-o", "-w", "ab"]
+  - ["-a", "-w", "b"]
+  # output shape
+  - ["-c"]
+  - ["-c", "-v"]
+  - ["-l"]
+  - ["-L"]
+  - ["-l", "-i", "A"]
+  - ["-n"]
+  - ["-b"]
+  - ["-n", "-b"]
+  - ["-H"]
+  - ["-h"]
+  - ["-o"]
+  - ["-on"]
+  - ["-bo"]
+  - ["-o", "-w", "ab"]
+  - ["-o", "-v", "a"]
+  - ["-q"]
+  - ["-s"]
+  - ["-m", "2"]
+  - ["-m", "0"]
+  - ["-m", "1", "-A", "2"]
+  # context
+  - ["-A", "1"]
+  - ["-B", "1"]
+  - ["-C", "1"]
+  - ["-C", "1", "-n"]
+  - ["-A", "0"]
+  - ["-C", "1", "--group-separator=XX"]
+  - ["-C", "1", "--no-group-separator"]
+  # review round 1, finding 11: `-NUM` is one number (`get_nondigit_option`, grep.c:2121-2171)
+  # applied where `--context` would be (2904-2907) — one number per argument, the last of them
+  # standing — and a value past INT64_MAX is the largest context, not a bad one
+  # (`context_length_arg`, 825-841, takes LONGINT_OVERFLOW).
+  - ["-1", "b"]
+  - ["-2", "b"]
+  - ["-1", "-2", "b"]
+  - ["-12"]
+  - ["-v1", "a"]
+  - ["-B", "9223372036854775807", "b"]
+  # review round 1, finding 10: `prtext` marks a group used even when `print_line_head`
+  # refused every line of it (a UTF-8 locale over `invalid-utf8`), so the next group is
+  # still separated
+  - ["-B", "0"]
+  - ["-C", "0"]
+  - ["-C", "2"]
+  # with a pattern, over `invalid-utf8`: the first group is the line the encoding check
+  # refuses (`e` is in "broken"), and the next one starts behind the separator
+  - ["-B", "0", "e"]
+  - ["-A", "1", "e"]
+  - ["-C", "1", "e"]
+  # and the other half of `prpending`: the trailing context is taken from `lastout`, and a
+  # line the encoding check refuses is retried, so a longer context can be spent on it
+  - ["-A", "2", "e"]
+  - ["-A", "3", "valid"]
+  # review round 1, finding 4: each context and max-count value is checked at its own
+  # place in the option loop, so the first bad one is named
+  - ["-C", "x", "-C", "y"]
+  - ["-C", "", "-C", "0"]
+  - ["-A", "x", "-A", "1"]
+  - ["-m", "x", "-m", "1"]
+  - ["-m", "1", "-m", "x"]
+  # review round 1, finding 6: `-m NUM` reaches `outleft` as it stands; a negative one
+  # bounds the lines `-v` prints and not the matches
+  - ["-m", "-1"]
+  - ["-v", "-m", "-1"]
+  - ["-c", "-v", "-m", "-1"]
+  - ["-m", "-1", "-c"]
+  # review round 2, follow-up 5: a negative `-m` hides the lines `-v` selects, not the run
+  # they are in. `prtext` still pays the context the previous run owes (grep.c:1369-1372),
+  # prints the separator (1386-1396) and the leading context (1376-1384), and sets
+  # `pending` and `used` (1430-1431); only the run's own lines stand under the
+  # `n < outleft` test of 1411. A scan pass pays what it owes over its own lines
+  # (1600-1601) and its next buffer keeps nothing older (1607-1617): `no-trailing-nl`
+  # (whose last line is scanned in a pass of its own) and `random-1mib` (twelve buffers)
+  # are what make these rows differ from the same commands over a small file.
+  - ["-v", "-m", "-1", "-A", "1", "o"]
+  - ["-v", "-m", "-1", "-A", "2", "o"]
+  - ["-v", "-m", "-1", "-B", "1", "o"]
+  - ["-v", "-m", "-1", "-B", "2", "the"]
+  - ["-v", "-m", "-1", "-C", "1", "o"]
+  - ["-v", "-m", "-1", "-C", "2", "the"]
+  - ["-v", "-m", "-2", "-C", "1", "o"]
+  - ["-v", "-m", "-1", "-n", "-A", "1", "o"]
+  - ["-v", "-m", "-1", "-b", "-A", "1", "o"]
+  - ["-v", "-m", "-1", "-o", "-B", "1", "o"]
+  - ["-v", "-m", "-1", "-c", "-A", "1", "o"]
+  - ["-v", "-m", "-1", "-l", "-A", "1", "o"]
+  - ["-v", "-m", "-1", "-i", "-C", "1", "O"]
+  - ["-v", "-m", "-1", "-C", "1", "--group-separator=XX", "o"]
+  - ["-v", "-m", "-1", "-C", "1", "--no-group-separator", "o"]
+  - ["-m", "-1", "-A", "1", "o"]
+  - ["-m", "-1", "-C", "1", "-n", "o"]
+  # review round 1, finding 5: `-m 0` ends the run before the patterns are compiled
+  - ["-m", "0", "a"]
+  - ["-m", "0", "-c", "a"]
+  - ["-m", "0", "-L", "a"]
+  # binary and data handling
+  - ["-a", "a"]
+  - ["-I", "a"]
+  - ["--binary-files=text", "a"]
+  - ["--binary-files=without-match", "a"]
+  - ["--binary-files=binary", "a"]
+  - ["-z", "a"]
+  - ["-z", "-c"]
+  - ["-z", "-n"]
+  - ["-Z", "-l"]
+  - ["-Z", "-c"]
+  - ["-Z", "-n"]
+  - ["--label=QQ"]
+  - ["--line-buffered", "-n"]
+  - ["--color=never"]
+  - ["--color"]
+  # combinations the reviews ask for
+  - ["-c", "-v", "-i", "A"]
+  - ["-n", "-b", "-o", "-v"]
+  - ["-C", "2", "-m", "3"]
+  - ["-l", "-L"]
+  - ["-q", "-l"]
+  - ["-i", "-w", "-n", "a"]
+  # The walk, over the generated `tree` (`xtask corpus`): `a.txt`, `with space.txt`,
+  # `sub/b.log` and `sub/deeper/c` hold a, s, b and c, so entries at three levels match and
+  # siblings match in the same directory; `link-to-a` is the entry `-r` leaves alone and
+  # `-R` follows, `dangling-link` and the mode-000 `unreadable` give errors. The two sides
+  # get identical copies of the tree, so these rows do compare the walk order — that is what
+  # a differential is for, and why the goldens do not fix it (NOTES.md, "Two rules for
+  # every case"). A row with no operand (the stdin variant of these, in an empty directory)
+  # is `-r` with no operand: it shows the search takes the current directory, not the input.
+  - ["-r", "[abc]"]
+  - ["-r", "[abc]", "."]
+  # `-R` carries `--exclude=fifo`: grep.c:3007-3008 turns the `--devices` default into
+  # `read` whenever `-R` has set FTS_LOGICAL, so GNU opens the FIFO in the tree and blocks
+  # there (NOTES.md, Known differences). The exclude group is matched before the open.
+  - ["-R", "--exclude=fifo", "[abc]"]
+  - ["-R", "--exclude=fifo", "--include=*.txt", "[abc]"]
+  # `--include`/`--exclude`: one list in option order, so the first of the two options
+  # decides what a name matching neither does (`exclude.c:494-500`). The last two rows are
+  # the same names with the options swapped; GNU's output differs between them.
+  - ["-r", "--include=*.txt", "[as]"]
+  - ["-r", "--exclude=*.txt", "[abc]"]
+  - ["-r", "--exclude-dir=sub", "[abc]"]
+  - ["-r", "--exclude=zzz", "--include=zzz", "[abc]"]
+  - ["-r", "--include=zzz", "--exclude=zzz", "[abc]"]
+  # review round 1, finding 8 (a directory that loops back on the walk) has no row here:
+  # the shared `tree` corpus has no loop, and adding one would change the recorded output
+  # of the other applets that use that corpus. Goldens grep-R-dir-loop,
+  # grep-R-dir-loop-self and grep-R-dir-loop-suppressed cover it.
+  # review round 1, finding 7: the name filters run before the entry is stat-ed or
+  # opened, so a name they skip never produces an error — over `tree`'s `dangling-link`.
+  # `--exclude=fifo` keeps the reference off the FIFO (see the note above): a row it blocks
+  # on is stopped by the timeout and compares nothing.
+  - ["-R", "--exclude=*.txt", "--exclude=fifo", "[abc]"]
+  - ["-R", "--include=a*", "[abc]"]
+  - ["-r", "--include=*.log", "[abc]"]
+  - ["-R", "--exclude=dangling*", "--exclude=fifo", "[abc]"]

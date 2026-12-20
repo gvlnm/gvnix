@@ -1,0 +1,47 @@
+# `pwdx`'s namespace differential (docs/03 C55.5), the matrix spec card §9 asks for:
+# procps-ng 4.0.4's `/usr/bin/pwdx` and `gvnix pwdx` run on the *same* processes in one
+# container (`xtask/src/procdiff.rs`'s SETUP), each side `exec -a pwdx`, so the only
+# difference that can show up is in the code. `cargo xtask procdiff pwdx` must report
+# `0 different`; `--self-check` runs the reference on both sides and proves the harness itself
+# is neutral.
+#
+# Line numbers are procps-ng 4.0.4's vanilla `src/pwdx.c` (the source of the
+# `procps=2:4.0.4-*` the reference container pins): `check_pid_argument` is the digit check,
+# `main`'s second loop is the operand loop this whole applet is.
+#
+# This is `pwdx`'s GNU comparison. Its golden suites read `tests/fixtures/proc`, which the
+# reference cannot (06 §4), so they are `skip_gnu`; what a fixture cannot show — a live
+# `/proc/<pid>/cwd`, the operand loop against real processes, `-h`/`-V` against procps's
+# `usage()` — is here.
+#
+# The streams are merged by the harness (`2>&1`), so the cases here are single-stream: one
+# operand that is found, or one that is not, or an option. The mixed shapes (a found line and
+# a stderr line in one run) are in tests/golden/text.yaml, where the two streams are compared
+# apart.
+#
+# The pids: `1` is the container's init process and always answers; `999999` never does
+# (the cases never name a small numeric pid, which the sequential cases of the script could
+# create); `/proc/1` pins that the operand is echoed as typed with the prefix on.
+cases:
+  # --- the option loop: `-h`, `-V`, and the options that are not there
+  - { id: help, args: ["-h"] }
+  - { id: version, args: ["-V"], version: true } # the core's text (08 §2, api-0.137)
+  - { id: version-long, args: ["--version"], version: true }
+  - { id: version-cluster, args: ["-Vh"], version: true } # the first letter wins
+  - { id: version-operand, args: ["-V", "1"], version: true } # no operand is read
+  - { id: no-args, args: [] } # the usage on stderr and status 1 (pwdx.c's `argc == 0`)
+  - { id: bad-option, args: ["--definitely-invalid"] }
+  - { id: bad-option-letter, args: ["-Q"] }
+  - { id: bad-negative, args: ["-1"] } # an option letter `1`, not a negative pid
+  # --- one operand that is there: the line is `<operand>: <cwd>`
+  - { id: pid-1, args: ["1"] }
+  - { id: proc-path-1, args: ["/proc/1"] } # the prefix is echoed, the digit part is used
+  - { id: dup-pid, args: ["1", "1"] } # one line per occurrence, in argument order
+  # --- one operand that is not there
+  - { id: missing, args: ["999999"] }
+  - { id: proc-missing, args: ["/proc/999999"] }
+  - { id: zero, args: ["0"] } # `pid < 1` in `check_pid_argument`
+  - { id: self, args: ["self"] } # not a pid: the operand loop never guesses
+  - { id: proc-self, args: ["/proc/self"] }
+  - { id: proc-empty, args: ["/proc/"] }
+  - { id: overflow, args: ["18446744073709551616"] } # `strtol`'s `ERANGE`

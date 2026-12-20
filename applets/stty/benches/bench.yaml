@@ -1,0 +1,16 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: stty -g — the start-up bound.
+  #
+  # A one-stage pipeline row, not `args: ["-g"]` (spec card §10): the reference run has
+  # no terminal, so both sides answer pitfall 1 with exit 1, and hyperfine stops on a
+  # non-zero timed status. `|| true` — the stages-row convention, a pipeline's status is
+  # its last stage's — normalises the two sides alike, after the same work: the look-up
+  # of the terminal, to the same `not a terminal` line (as in `applets/tty`'s row).
+  - id: stty-1
+    gvnix_stages: ["stty -g || true"]
+    gnu_stages: ["stty -g || true"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

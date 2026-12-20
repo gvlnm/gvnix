@@ -1,0 +1,114 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container; the `skip_gnu` cases
+# test gvnix-only behaviour (hand-written, reviewed by Claude).
+#
+# `comm` is the multi-input applet of this milestone: one input may be the stage edge (`-`)
+# while the other is a file operand, so the merge must read the two in turn — never one to its
+# end before the other (02 §2.4 rule 2). G7 item 7, the diamond itself, is a Rust test because
+# the graph syntax to name two input ports is F9: `tests/diamond.rs`, with the spill and the
+# bounded edges (04 §4, api-0.34).
+applet: comm
+suite: pipeline
+cases:
+  # ---- the required cases of the spec card §8 ----
+  - id: comm-middle-stage  # the stage input is FILE1; FILE2 is a file
+    pipeline: "cat x.txt | comm - y.txt | cat"
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+
+  - id: comm-middle-stage-flags  # options after the operands, as GNU's parser allows
+    pipeline: "cat x.txt | comm - y.txt -12 | cat"
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+
+  - id: comm-middle-stage-z  # `-z` through a pipe
+    pipeline: "cat x.bin | comm -z - y.bin | cat"
+    files:
+      x.bin: { hex: "610062006400" }
+      y.bin: { hex: "620063006400" }
+
+  - id: comm-early-close  # the reader takes one line; comm stops reading at once
+    pipeline: "seq 1 30000000 | comm - first.txt | head -n 1"
+    files: { first.txt: "0\n" }
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "\t0\n", code: 0, max_ms: 2000 }
+
+  - id: comm-bounded-mem  # 1 GiB through the merge: both sides are read in turn and the
+    pipeline: "cat {corpus:1g-lines} | comm --nocheck-order - zzz.txt > /dev/null" # output is bounded by the input
+    files: { zzz.txt: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n" }
+    skip_gnu: true
+    timeout_ms: 600000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: comm-pipefail  # a failing comm behind stages that succeed
+    pipeline: "cat x.txt | comm - nope.txt | cat"
+    files: { x.txt: "a\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope.txt: No such file or directory\n"
+      code: 1
+  - id: comm-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat x.txt | comm - nope.txt | cat"
+    files: { x.txt: "a\n" }
+
+  - id: comm-cancel  # SIGINT while comm reads a long input
+    pipeline: "seq 1 1000000000 | comm --nocheck-order - zzz.txt > /dev/null"
+    files: { zzz.txt: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: comm-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "seq 1 1000 | comm - y.txt | head -n 1"
+    files: { y.txt: "a\n" }
+    env: { GVNIX_TEST_PANIC: comm }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  # One source reaching the merge by two paths — the edge for FILE1 and the file itself for
+  # FILE2 — over 1e6 lines, so both sides are read at once and neither is drained first. The
+  # graph diamond (two edges into one stage) needs the port syntax of F9; the core's own
+  # harness for it, `testing::run_diamond` with spill and bounded edges, is in
+  # tests/diamond.rs, which is what G7 item 7 checks for.
+  - id: comm-diamond
+    pipeline: "cat {corpus:numbers-1e6} | comm - {corpus:numbers-1e6} --total | tail -n 1"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      stdout: "0\t0\t1000000\ttotal\n"
+      code: 0
+      max_rss_growth_mib: 64
+
+  # ---- more of the shape the merge turns on ----
+  - id: comm-both-sides-pipe-and-file  # the file is FILE1 and the edge FILE2: the columns
+    pipeline: "cat y.txt | comm x.txt - | cat" # are still decided by the comparison
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+
+  # The warnings go to the pipeline's stderr in the reference's order; the exit status is the
+  # last stage's (`cat`), exactly as `sh` answers for the same pipeline with GNU comm.
+  - id: comm-middle-stage-unsorted
+    pipeline: "cat u.txt | comm - y.txt | cat"
+    files: { u.txt: "b\na\n", y.txt: "b\nc\nd\n" }
+
+  - id: comm-middle-stage-total  # the summary through two more stages
+    pipeline: "cat x.txt | comm - y.txt --total | cat -n"
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+
+  - id: comm-upstream-rows  # a row producer feeds FILE1: its text is what is compared
+    pipeline: "seq 1 5 | comm - f.txt | cat"
+    files: { f.txt: "2\n4\n6\n" }
+
+  - id: comm-downstream-sql  # comm's rows through a query stage and another applet: the
+    pipeline:           # kept rows are still rendered with comm's own indentation
+      "cat x.txt | comm - y.txt --sql \"WHERE column = 3\" | cat"
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true  # `--sql` is not GNU comm's option
+    expect: { stdout: "\t\tb\n\t\td\n", code: 0 }
+
+  - id: comm-reader-gone  # the reader closes after one line of a long shared run
+    pipeline: "cat x.txt | comm - y.txt | head -c 1"
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "a", code: 0 }

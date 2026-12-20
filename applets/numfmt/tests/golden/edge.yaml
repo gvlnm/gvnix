@@ -1,0 +1,126 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden numfmt --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: numfmt
+suite: edge
+cases:
+  - id: numfmt-empty-stdin
+    # standard input with no line: no output, exit 0
+    stdin: ""
+    args: ["--to=si"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: numfmt-no-trailing-newline
+    # a last line without a newline is written without one
+    stdin: "1000"
+    args: ["--to=si"]
+    files: {}
+    expect:
+      stdout: 1.0K
+      stderr: ''
+      code: 0
+
+  - id: numfmt-no-trailing-newline-bad
+    # the abort happens mid-line, so nothing at all is written
+    stdin: "abc"
+    args: ["--to=si"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘abc’
+      code: 2
+
+  - id: numfmt-leading-blank-line
+    # a line of only blanks: field 1 is blank, nothing to convert
+    stdin: "   \n1000\n"
+    args: ["--to=si"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘’
+      code: 2
+
+  - id: numfmt-crlf
+    # the CR is part of the line and keeps the field's trailing text
+    stdin: "1000\r\n2000\r\n"
+    args: ["--to=si"]
+    files: {}
+    expect:
+      literal: true
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in input: ‘1000\r’
+      code: 2
+
+  - id: numfmt-z-nul-only
+    stdin: { hex: "3130303000" } # "1000\0"
+    args: ["-z", "--to=si"]
+    files: {}
+    expect:
+      stdout: "1.0K\0"
+      stderr: ''
+      code: 0
+
+  - id: numfmt-z-invalid
+    # NUL records: the delimiter runs over the NUL
+    stdin: { hex: "313030300061626300" } # "1000\0abc\0"
+    args: ["-z", "--to=si", "--invalid=fail"]
+    files: {}
+    expect:
+      stdout: "1.0K\0abc\0"
+      stderr: |
+        <prog>: invalid number: ‘abc’
+      code: 2
+
+  - id: numfmt-many-fields
+    stdin: "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16\n"
+    args: ["--to=si", "--field=14,16"]
+    files: {}
+    expect:
+      stdout: |
+        1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+      stderr: ''
+      code: 0
+
+  - id: numfmt-field-list-range
+    # a list mixing a single field and a range, in argv order
+    stdin: "1000 2000 3000 4000\n"
+    args: ["--to=si", "--field=1", "--field=3-"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple field specifications
+      code: 1
+
+  - id: numfmt-auto-pad-leading-tabs
+    # GNU: a first field that starts with blanks converts, padded to the field's
+    # own length including the blanks (numfmt.c:1288): "\t\t5" -> "  5" (width 3).
+    args: ["\t\t5"]
+    files: {}
+    expect:
+      stdout: |2
+          5
+      stderr: ''
+      code: 0
+      literal: true
+
+  - id: numfmt-auto-pad-fuzz-hang-arg
+    # The deep G9 fuzz_args timeout-2977ce85 input (job 242): tabs and U+FFFD
+    # (from_utf8_lossy of the artifact's invalid bytes). Field 1 "\t\t5" converts
+    # to "  5" (auto padding = the field's strlen); field 2 starts past field 1,
+    # and without --field only field 1 converts, so the rest of the line goes
+    # through verbatim after the single-space separator (numfmt.c:1336, 1409).
+    args: ["\t\t5\t\t\t5�--ze�����r-ec-��������������"]
+    files: {}
+    expect:
+      stdout: "  5 \t\t5�--ze�����r-ec-��������������\n"
+      stderr: ''
+      code: 0
+      literal: true

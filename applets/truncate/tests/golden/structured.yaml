@@ -1,0 +1,92 @@
+# Golden cases, suite `structured` (G6, 06 §4.1). All are `skip_gnu`: they test gvnix
+# features around the applet, which GNU has no equivalent of, and every expectation is
+# written by hand from what the core does with the card's §4 description (an empty present
+# mask) — reviewed by Claude.
+#
+# `truncate` is not a `VERBATIM_ARGS` applet (04 §8), so the reserved options are
+# recognized anywhere in its arguments: no `--gvnix` marker is needed. It computes no field,
+# so every one of these is about the *empty* stream: the file work still happens, and the
+# structured half of the run contributes nothing. Where a case both sizes a file and asks
+# for a row, `record_files:` pins the size it ended at, so a future change to the option
+# parsing that made `--sql` swallow an operand would be seen here and not only in G4.
+applet: truncate
+suite: structured
+cases:
+  - id: truncate-jsonl  # the operand is sized; no row is emitted, so the output is empty
+    args: ["-s", "3", "f", "--emit", "jsonl"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+      files: { f: "123" }
+  - id: truncate-jsonl-several  # several operands, an error among them: still no rows
+    args: ["-s", "3", "f", "sub/missing", "--emit", "jsonl"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 1
+      files: { f: "123" }
+  - id: truncate-describe  # card §4: no field is present, for any arguments
+    describe: ["-s", "3", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+  - id: truncate-describe-reference  # `-r` changes the actions, not the mask
+    describe: ["-r", "ref", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+  - id: truncate-sql-1  # filtering a stream with no rows is empty; the file is still sized
+    args: ["-s", "3", "f", "--sql", "WHERE line = 'x'"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    skip_gnu: true
+    expect: { stdout: "", code: 0, files: { f: "123" } }
+  - id: truncate-sql-2  # a query over a stage that computes no field: no rows
+    args: ["-s", "3", "f", "--sql", "SELECT line"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    skip_gnu: true
+    expect: { stdout: "", code: 0, files: { f: "123" } }
+  - id: truncate-select  # projection of a field the applet never computes: the stream stays empty
+    args: ["-s", "3", "f", "--select", "line", "--emit", "jsonl"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+      files: { f: "123" }
+  - id: truncate-route  # routing has nothing to route: the port file stays empty and unused
+    args: ["-s", "3", "f", "--out_One=line = 'x'", "--port", "One=file:one.txt"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    skip_gnu: true
+    expect: { stdout: "", code: 0, files: { f: "123" } }
+  - id: truncate-unknown-field  # a field that is not in the schema at all: a plan-time error,
+      # before any file is opened — the operand keeps its bytes
+    args: ["-s", "3", "f", "--sql", "WHERE nope = 1"]
+    files:
+      f: "1234567890"
+    record_files: [f]
+    skip_gnu: true
+    expect: { code: 1, files: { f: "1234567890" } }
+  - id: truncate-explain  # `explain` shows the settled mask: nothing is present
+    args: ["-s", "3", "f", "--explain"]
+    files:
+      f: "1234567890"
+    skip_gnu: true
+    expect: { code: 0 }

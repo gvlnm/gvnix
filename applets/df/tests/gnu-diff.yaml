@@ -1,0 +1,232 @@
+# GNU differential matrix (G5, spec card §9): every argument vector here runs against the
+# pinned GNU tool and against gvnix inside the reference container, and stdout, normalized
+# stderr and the exit code must match.
+#
+# What the two sides can see identically: the container's own mount table — its rows, their
+# order, and which of them are hidden — and the counters of the tmpfs mounts inside it,
+# whose size is fixed when the container starts. The counters of the disk-backed rows (`/`,
+# and the `/work` bind mount of the case directory) move between the GNU run and the gvnix
+# run, so a row that prints numbers either names a tmpfs (`/dev`, `/dev/pts`, `/sys`: the
+# usage of `/dev/shm` varies with what the container happens to put there) or asks for
+# fields without numbers (`--output=source,fstype,target[,file]`). Those rows are what
+# check spec card §7 pitfall 1, the pseudo and duplicate hiding, against GNU exactly.
+# The `-a` rows add `-x ext4`: the gvnix side's container has the `gvnix` binary
+# bind-mounted at /usr/local/bin/gvnix, which the GNU side's has not.
+#
+# A bare `--sync`/`--no-sync` cannot appear here: the spec card (§3) has them refused,
+# while GNU syncs and prints its table. The refusal is checked by the `df-edge-sync`/
+# `df-edge-no-sync` cases in tests/golden/edge.yaml instead; `--sync` followed by an
+# option glibc rejects (`["--sync", "-Q"]`) does appear, because under `OPTIONS_IN_ORDER`
+# (api-0.80, `src/lib.rs`) this applet reports no error for the arguments before the one
+# the core's option check failed on, which is exactly what GNU prints there.
+applet: df
+operand: false
+inputs: [empty]
+matrix:
+  # ---- which rows: the whole table, no numeric columns ----
+  - ["--output=source,fstype,target"]
+  - ["--output=source,target"]
+  - ["-a", "-x", "ext4", "--output=source,fstype,target"]
+  - ["--all", "-x", "ext4", "--output=source,fstype,target"]
+  - ["-l", "--output=source,fstype,target"]
+  - ["--local", "--output=source,fstype,target"]
+  - ["-a", "-l", "-x", "ext4", "--output=source,target"]
+  - ["-aT", "--output=source,fstype,target"]
+  - ["-T", "--output=source,fstype,target"]
+  - ["--print-type", "--output=source,fstype,target"]
+  - ["-t", "tmpfs", "--output=source,fstype,target"]
+  - ["-t", "tmpfs", "-t", "ext4", "--output=source,fstype,target"]
+  - ["--type=tmpfs", "--output=source,fstype,target"]
+  - ["--type=tmpfs", "--type=ext4", "--output=source,fstype,target"]
+  - ["-x", "tmpfs", "--output=source,fstype,target"]
+  - ["-x", "tmpfs", "-x", "ext4", "--output=source,fstype,target"]
+  - ["--exclude-type=tmpfs", "--output=source,fstype,target"]
+  - ["-t", "tmpfs", "-x", "ext4", "--output=source,fstype,target"]
+  - ["-x", "ext4", "-t", "tmpfs", "--output=source,fstype,target"]
+  - ["-t", "nosuchtype", "--output=source,fstype,target"]
+  - ["-x", "nosuchtype", "--output=source,fstype,target"]
+  - ["-t", "", "--output=source,fstype,target"]
+  - ["-x", "", "--output=source,fstype,target"]
+  - ["-F", "tmpfs", "--output=source,fstype,target"]
+  - ["-l", "-t", "tmpfs", "--output=source,fstype,target"]
+  - ["-a", "-x", "proc", "-x", "ext4", "--output=source,fstype,target"]
+  - ["-i", "--output=source,target"]
+  - ["--total", "--output=source,target"]
+  - ["--total", "--output=target"]
+  - ["-P", "--output=source,target"]
+  # the same table through `--output`, with the file column and no operands
+  - ["--output=file"]
+  - ["--output=source,file,target"]
+  - ["--output=source", "--output=target"]
+  - ["--output", "--output=source"]
+  - ["--out=source,target"]
+  # ---- the numbers: a tmpfs row, whose counters do not move ----
+  - ["/dev"]
+  - ["/dev/pts"]
+  - ["/sys"]
+  - ["--output", "/dev"]
+  - ["--output", "/dev/pts"]
+  - ["--output=source,target,used", "/dev"]
+  - ["-h", "/dev"]
+  - ["-H", "/dev"]
+  - ["--human-readable", "/dev"]
+  - ["--si", "/dev"]
+  - ["-k", "/dev"]
+  - ["-m", "/dev"]
+  - ["-P", "/dev"]
+  - ["--portability", "/dev"]
+  - ["-i", "/dev"]
+  - ["--inodes", "/dev"]
+  - ["-T", "/dev"]
+  - ["-a", "/dev"]
+  - ["-l", "/dev"]
+  - ["-h", "-i", "-T", "/dev"]
+  - ["-aT", "/dev"]
+  - ["-lT", "/dev"]
+  - ["-P", "-T", "/dev"]
+  - ["-P", "-i", "/dev"]
+  - ["-B", "1", "/dev"]
+  - ["-B", "1024", "/dev"]
+  - ["-B", "1000", "/dev"]
+  - ["-B", "512", "/dev"]
+  - ["-B", "1K", "/dev"]
+  - ["-B", "1KB", "/dev"]
+  - ["-B", "1KiB", "/dev"]
+  - ["-B", "KiB", "/dev"]
+  - ["-B", "K", "/dev"]
+  - ["-B", "1M", "/dev"]
+  - ["-B", "1536", "/dev"]
+  - ["-B", "010", "/dev"]
+  - ["-B", "0x10", "/dev"]
+  - ["-B", "0b10100", "/dev"]
+  - ["-B", "999", "/dev"]
+  - ["-B", "1E", "/dev"]
+  - ["-B", "1000KiB", "/dev"]
+  - ["-B", "'1024", "/dev"]
+  - ["--block-size=1536", "/dev"]
+  - ["--block-size", "1536", "/dev"]
+  - ["-h", "-B", "1024", "/dev"]
+  - ["-B", "1024", "-h", "/dev"]
+  - ["-k", "-B", "2048", "/dev"]
+  - ["-B", "2048", "-k", "/dev"]
+  - ["-h", "-H", "/dev"]
+  - ["-H", "-h", "/dev"]
+  - ["-h", "-P", "/dev"]
+  - ["-P", "-h", "/dev"]
+  - ["-H", "-P", "-T", "/dev"]
+  - ["-m", "-B", "512", "/dev"]
+  - ["-v", "/dev"]
+  - ["--output=source,size,used,avail,pcent,target", "/dev"]
+  - ["--output=itotal,iused,iavail,ipcent", "/dev"]
+  - ["--output=size", "--block-size=1536", "/dev"]
+  - ["--output=size", "-h", "/dev"]
+  - ["--output=used,avail,pcent", "-B", "3", "/dev"]
+  - ["--output=source,size,used,avail,pcent", "-B", "1", "/dev/pts"]
+  - ["--total", "--output=source,target,size,used,avail,pcent", "/dev", "/dev/pts"]
+  - ["--total", "--output=source,size,used,avail,pcent", "-h", "/dev"]
+  - ["--total", "--output=source,itotal,iused,iavail,ipcent", "-i", "/dev", "/dev/pts"]
+  - ["--total", "--output=target,size", "--total", "/dev"]
+  - ["--output=source,target,file", "/dev", "/dev/pts", "/sys"]
+  - ["--output=file,target", "/dev"]
+  - ["-t", "tmpfs", "--output=source,size,target", "/dev"]
+  - ["-x", "tmpfs", "/dev"]
+  - ["-a", "-i", "-T", "--output=source,fstype,itotal,iused,iavail,ipcent,target", "/dev"]
+  # ---- errors: usage, exit codes, and the message order ----
+  - ["--bogus"]
+  - ["-Q"]
+  - ["--output=bad"]
+  - ["--output="]
+  - ["--output=,"]
+  - ["--output=source,bad"]
+  - ["--output=source,source"]
+  - ["--output=target,source,target"]
+  - ["--output=source", "-i"]
+  - ["-i", "--output=source"]
+  - ["--output=source", "-T"]
+  - ["-T", "--output=source"]
+  - ["--output=source", "-P"]
+  - ["-P", "--output=source"]
+  - ["-i", "-T", "--output=source"]
+  - ["-T", "-i", "--output=source"]
+  - ["--output=source", "-i", "-T"]
+  - ["--output=source", "-T", "-i"]
+  - ["-x", "tmpfs", "-t", "tmpfs"]
+  - ["-t", "ext4", "-x", "ext4", "-t", "ext3", "-x", "ext3"]
+  - ["-t", "tmpfs", "-x", "tmpfs", "/dev"]
+  - ["--block-size=0"]
+  - ["--block-size=0K"]
+  - ["--block-size=x"]
+  - ["--block-size=1.2"]
+  - ["--block-size=1H"]
+  - ["--block-size=1Y"]
+  - ["--block-size=1Z"]
+  - ["-B", "0"]
+  - ["-B", "0B"]
+  - ["-B", "0b"]
+  - ["-B", "08"]
+  - ["-B", "0b8"]
+  - ["-B", "1fb"]
+  - ["-B"]
+  # ---- api-0.80: `OPTIONS_IN_ORDER` (04 §2, "Value errors before a later getopt error")
+  #
+  # The block size (`df.c:1626-1633`, ended inside the loop by `xstrtol_fatal`), `--output`'s
+  # field list (`df.c:1713-1715` → `decode_output_arg`, through `usage (EXIT_FAILURE)`)
+  # and the mutually exclusive pairs (`df.c:1634-1641`, `df.c:1661-1676`, `df.c:1697-1712`)
+  # are all inside the option loop (`df.c:1613-1728`), so glibc never reaches an option
+  # written after them; a type both selected and excluded (`df.c:1749-1770`) is after the
+  # loop, so glibc's error wins there. The same pairs are recorded from GNU as the
+  # `df-err-order-*` cases in tests/golden/errors.yaml; NOTES.md, "In-loop and post-loop
+  # checks", is the list.
+  - ["-B", "x", "-Q"]
+  - ["-B", "1fb", "--bogus"]
+  - ["--block-size=1fb", "--t", "x"]
+  - ["-h", "-B", "x", "-Q"]
+  - ["--output=bad", "-Q"]
+  - ["--output=source,bad", "-B", "x"]
+  - ["--output=target,target", "-Q"]
+  - ["-i", "--output=source", "-Q"]
+  - ["-T", "--output=source", "--bogus"]
+  - ["--output=source", "-P", "-Q"]
+  - ["-t", "ext4", "-x", "ext4", "-Q"]
+  - ["-t", "tmpfs", "-x", "tmpfs", "--bogus"]
+  - ["--sync", "-Q"]
+  - ["-Q", "-B", "x"]
+  - ["-t"]
+  - ["-x"]
+  - ["-total"]
+  - ["nope"]
+  - ["/nonexistent"]
+  - [""]
+  - ["-"]
+  - ["nope", "/dev"]
+  - ["/dev", "nope"]
+  - ["--output=file", "nope", "/dev"]
+  - ["-h", "nope"]
+  - ["/dev", "/dev"]
+  - ["-a", "nope"]
+  - ["-l", "nope"]
+  - ["/dev/pts", "-T"]
+  - ["--output=source,target,file", "/dev/null", "/dev/zero", "/work"]
+  # ---- a value that starts with a dash is still the value (review round 1, item 1)
+  #
+  # glibc takes the next argv word as the value of a `B:`, `t:`, `x:` option before it looks
+  # at that word at all (`df.c:1616`'s optstring; the values are used at `df.c:1626-1633`,
+  # `df.c:1684-1688`, `df.c:1693-1695`). So `df -B -1 /` answers with `xstrtol_fatal`'s
+  # message for the value `-1`, `df -t -x` with `no file systems processed`, and `df -x -t`
+  # with its table; `--block-size=-1` was already right because an inline `=` value never
+  # makes that decision. `--output` keeps its inline-only value (`df.c:1713-1715`), so
+  # `--output -h` is the bare option plus `-h`, and a later `--output=FIELDS` replaces its
+  # list (`df.c:1713-1715`) — this pair checks that neither `-h` nor the field lists turn
+  # into an error; the human units of that run are the fixture case
+  # `df-edge-value-output-hyphen`, where no counter moves between two runs. The same
+  # arguments are the `df-err-value-*`/`df-err-order-value-b-hyphen` cases in errors.yaml
+  # (the errors only) and `df-edge-value-*` in edge.yaml (the tables, on the fixture).
+  - ["-B", "-1", "/dev"]
+  - ["-B", "-1", "-Q"]
+  - ["--block-size=-1"]
+  - ["-t", "-x"]
+  - ["-F", "-x"]
+  - ["-x", "-t", "--output=source,fstype,target"]
+  - ["--output", "-h", "-t", "tmpfs", "--output=source,fstype,target"]
+  - ["-t", "-x", "--output=source,target"]
+  - ["-x", "-t", "-t", "-t"]

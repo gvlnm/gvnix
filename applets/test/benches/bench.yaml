@@ -1,0 +1,16 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: test
+  # Card §10: `test` is start-up bound — the work (a grammar parse of a handful of
+  # operands, at most a few `stat`s) is far below the process start-up, so this row
+  # measures the start-up against GNU's; the thresholds are the defaults.
+  - id: test-1
+    args: []
+    # card §10's start-up bound: the empty EXPRESSION, which GNU defaults to false —
+    # so the row's answer is exit 1 on both sides (the harness checks that before
+    # timing; G10 caught the default-0 assumption).
+    exit_code: 1
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

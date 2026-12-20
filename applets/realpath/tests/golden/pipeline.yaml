@@ -1,0 +1,57 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container, so its output
+# must not contain a directory: the container runs in `/work/cN` and the gvnix side on the
+# host. Every case here therefore resolves absolute paths (or makes the result relative),
+# which is what the file-system applets can compare at all.
+#
+# Two notes, as accepted for `dirname`/`basename` (the other sources):
+# - `realpath` is a source: it reads no port, so as a *middle* stage of a `gvnix run` graph
+#   it must be the first one. The live cases put it in front of real text stages, which is
+#   also what makes the comparison with `sh` meaningful.
+# - G7.3 asks for 1 GiB streamed through the applet. A source applet's volume is its
+#   argument vector, bounded by ARG_MAX (128 KiB per argument on Linux), so the 1 GiB
+#   cannot exist here. The volume cases use a large argument vector (120 names) and check
+#   the observable contract instead: right bytes, no hang, flat RSS — one operand's
+#   resolution is buffered at a time, never the whole vector (`src/canonicalize.rs`).
+applet: realpath
+suite: pipeline
+cases:
+  - id: realpath-middle-stage  # feeds two more stages; compared with sh + GNU realpath
+    pipeline: 'realpath -m /usr/bin/sed | cat | cat'
+  - id: realpath-middle-stage-dots  # the `..`/`.` algebra through a chain
+    pipeline: 'realpath /usr/bin/../share/doc | cat -n | cat'
+  - id: realpath-middle-stage-z  # `-z`: the NUL bytes reach the next stage unchanged
+    pipeline: 'realpath -m -z /a/b /c/d | cat'
+  - id: realpath-middle-stage-relative-to  # a relative row through two text stages
+    pipeline: 'realpath -m --relative-to=/usr /usr/share/doc | cat'
+  - id: realpath-middle-stage-loop  # a failing operand inside a chain: the chain goes on
+    pipeline: 'realpath -m /nope/../x | tr a-z A-Z | cat'
+  - id: realpath-early-close  # downstream stops after the first of 120 names
+    pipeline: 'realpath -m /d1/f1.txt /d2/f2.txt /d3/f3.txt /d4/f4.txt /d5/f5.txt /d6/f6.txt /d7/f7.txt /d8/f8.txt /d9/f9.txt /d10/f10.txt /d11/f11.txt /d12/f12.txt /d13/f13.txt /d14/f14.txt /d15/f15.txt /d16/f16.txt /d17/f17.txt /d18/f18.txt /d19/f19.txt /d20/f20.txt /d21/f21.txt /d22/f22.txt /d23/f23.txt /d24/f24.txt /d25/f25.txt /d26/f26.txt /d27/f27.txt /d28/f28.txt /d29/f29.txt /d30/f30.txt /d31/f31.txt /d32/f32.txt /d33/f33.txt /d34/f34.txt /d35/f35.txt /d36/f36.txt /d37/f37.txt /d38/f38.txt /d39/f39.txt /d40/f40.txt /d41/f41.txt /d42/f42.txt /d43/f43.txt /d44/f44.txt /d45/f45.txt /d46/f46.txt /d47/f47.txt /d48/f48.txt /d49/f49.txt /d50/f50.txt /d51/f51.txt /d52/f52.txt /d53/f53.txt /d54/f54.txt /d55/f55.txt /d56/f56.txt /d57/f57.txt /d58/f58.txt /d59/f59.txt /d60/f60.txt /d61/f61.txt /d62/f62.txt /d63/f63.txt /d64/f64.txt /d65/f65.txt /d66/f66.txt /d67/f67.txt /d68/f68.txt /d69/f69.txt /d70/f70.txt /d71/f71.txt /d72/f72.txt /d73/f73.txt /d74/f74.txt /d75/f75.txt /d76/f76.txt /d77/f77.txt /d78/f78.txt /d79/f79.txt /d80/f80.txt /d81/f81.txt /d82/f82.txt /d83/f83.txt /d84/f84.txt /d85/f85.txt /d86/f86.txt /d87/f87.txt /d88/f88.txt /d89/f89.txt /d90/f90.txt /d91/f91.txt /d92/f92.txt /d93/f93.txt /d94/f94.txt /d95/f95.txt /d96/f96.txt /d97/f97.txt /d98/f98.txt /d99/f99.txt /d100/f100.txt /d101/f101.txt /d102/f102.txt /d103/f103.txt /d104/f104.txt /d105/f105.txt /d106/f106.txt /d107/f107.txt /d108/f108.txt /d109/f109.txt /d110/f110.txt /d111/f111.txt /d112/f112.txt /d113/f113.txt /d114/f114.txt /d115/f115.txt /d116/f116.txt /d117/f117.txt /d118/f118.txt /d119/f119.txt /d120/f120.txt | head -1'
+    skip_gnu: true
+    expect: { stdout: "/d1/f1.txt\n", code: 0, max_ms: 2000 }
+  - id: realpath-bounded-mem  # the whole 120-name vector, streamed to /dev/null
+    pipeline: 'realpath -m /d1/f1.txt /d2/f2.txt /d3/f3.txt /d4/f4.txt /d5/f5.txt /d6/f6.txt /d7/f7.txt /d8/f8.txt /d9/f9.txt /d10/f10.txt /d11/f11.txt /d12/f12.txt /d13/f13.txt /d14/f14.txt /d15/f15.txt /d16/f16.txt /d17/f17.txt /d18/f18.txt /d19/f19.txt /d20/f20.txt /d21/f21.txt /d22/f22.txt /d23/f23.txt /d24/f24.txt /d25/f25.txt /d26/f26.txt /d27/f27.txt /d28/f28.txt /d29/f29.txt /d30/f30.txt /d31/f31.txt /d32/f32.txt /d33/f33.txt /d34/f34.txt /d35/f35.txt /d36/f36.txt /d37/f37.txt /d38/f38.txt /d39/f39.txt /d40/f40.txt /d41/f41.txt /d42/f42.txt /d43/f43.txt /d44/f44.txt /d45/f45.txt /d46/f46.txt /d47/f47.txt /d48/f48.txt /d49/f49.txt /d50/f50.txt /d51/f51.txt /d52/f52.txt /d53/f53.txt /d54/f54.txt /d55/f55.txt /d56/f56.txt /d57/f57.txt /d58/f58.txt /d59/f59.txt /d60/f60.txt /d61/f61.txt /d62/f62.txt /d63/f63.txt /d64/f64.txt /d65/f65.txt /d66/f66.txt /d67/f67.txt /d68/f68.txt /d69/f69.txt /d70/f70.txt /d71/f71.txt /d72/f72.txt /d73/f73.txt /d74/f74.txt /d75/f75.txt /d76/f76.txt /d77/f77.txt /d78/f78.txt /d79/f79.txt /d80/f80.txt /d81/f81.txt /d82/f82.txt /d83/f83.txt /d84/f84.txt /d85/f85.txt /d86/f86.txt /d87/f87.txt /d88/f88.txt /d89/f89.txt /d90/f90.txt /d91/f91.txt /d92/f92.txt /d93/f93.txt /d94/f94.txt /d95/f95.txt /d96/f96.txt /d97/f97.txt /d98/f98.txt /d99/f99.txt /d100/f100.txt /d101/f101.txt /d102/f102.txt /d103/f103.txt /d104/f104.txt /d105/f105.txt /d106/f106.txt /d107/f107.txt /d108/f108.txt /d109/f109.txt /d110/f110.txt /d111/f111.txt /d112/f112.txt /d113/f113.txt /d114/f114.txt /d115/f115.txt /d116/f116.txt /d117/f117.txt /d118/f118.txt /d119/f119.txt /d120/f120.txt | cat > /dev/null'
+    skip_gnu: true
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: realpath-pipefail  # a failing stage behind a successful source
+    pipeline: 'realpath -m /a/b | cat - nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "/a/b\n"
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: realpath-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'realpath -m /a/b | cat - nope | cat'
+  - id: realpath-cancel  # SIGINT while the pipeline is still alive
+    pipeline: 'realpath -m /d1/f1.txt /d2/f2.txt /d3/f3.txt /d4/f4.txt /d5/f5.txt /d6/f6.txt /d7/f7.txt /d8/f8.txt /d9/f9.txt /d10/f10.txt /d11/f11.txt /d12/f12.txt /d13/f13.txt /d14/f14.txt /d15/f15.txt /d16/f16.txt /d17/f17.txt /d18/f18.txt /d19/f19.txt /d20/f20.txt /d21/f21.txt /d22/f22.txt /d23/f23.txt /d24/f24.txt /d25/f25.txt /d26/f26.txt /d27/f27.txt /d28/f28.txt /d29/f29.txt /d30/f30.txt /d31/f31.txt /d32/f32.txt /d33/f33.txt /d34/f34.txt /d35/f35.txt /d36/f36.txt /d37/f37.txt /d38/f38.txt /d39/f39.txt /d40/f40.txt /d41/f41.txt /d42/f42.txt /d43/f43.txt /d44/f44.txt /d45/f45.txt /d46/f46.txt /d47/f47.txt /d48/f48.txt /d49/f49.txt /d50/f50.txt /d51/f51.txt /d52/f52.txt /d53/f53.txt /d54/f54.txt /d55/f55.txt /d56/f56.txt /d57/f57.txt /d58/f58.txt /d59/f59.txt /d60/f60.txt /d61/f61.txt /d62/f62.txt /d63/f63.txt /d64/f64.txt /d65/f65.txt /d66/f66.txt /d67/f67.txt /d68/f68.txt /d69/f69.txt /d70/f70.txt /d71/f71.txt /d72/f72.txt /d73/f73.txt /d74/f74.txt /d75/f75.txt /d76/f76.txt /d77/f77.txt /d78/f78.txt /d79/f79.txt /d80/f80.txt /d81/f81.txt /d82/f82.txt /d83/f83.txt /d84/f84.txt /d85/f85.txt /d86/f86.txt /d87/f87.txt /d88/f88.txt /d89/f89.txt /d90/f90.txt /d91/f91.txt /d92/f92.txt /d93/f93.txt /d94/f94.txt /d95/f95.txt /d96/f96.txt /d97/f97.txt /d98/f98.txt /d99/f99.txt /d100/f100.txt /d101/f101.txt /d102/f102.txt /d103/f103.txt /d104/f104.txt /d105/f105.txt /d106/f106.txt /d107/f107.txt /d108/f108.txt /d109/f109.txt /d110/f110.txt /d111/f111.txt /d112/f112.txt /d113/f113.txt /d114/f114.txt /d115/f115.txt /d116/f116.txt /d117/f117.txt /d118/f118.txt /d119/f119.txt /d120/f120.txt | sleep 30'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: realpath-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'realpath -m /a/b | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: realpath }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

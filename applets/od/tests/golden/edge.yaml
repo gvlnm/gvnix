@@ -1,0 +1,177 @@
+# Golden cases, suite `edge` (06 §4): the input shapes the `text` suite does not reach,
+# recorded from GNU (`cargo xtask golden od --record-from-gnu <id>`).
+applet: od
+suite: edge
+cases:
+  - id: od-edge-stdin-dash  # `-` names stdin explicitly
+    args: ["-"]
+    stdin: {bytes_hex: "6162636465666768696a"}
+    expect:
+      stdout: |
+        0000000 061141 062143 063145 064147 065151
+        0000012
+      stderr: ''
+      code: 0
+  - id: od-edge-radix-dec  # `-Ad`: 7 decimal digits
+    args: ["-Ad"]
+    stdin: {bytes_hex: "6162636465666768696a6b6c6d6e6f70"}
+    expect:
+      stdout: |
+        0000000 061141 062143 063145 064147 065151 066153 067155 070157
+        0000016
+      stderr: ''
+      code: 0
+  - id: od-edge-radix-none  # `-An`: no address at all
+    args: ["-An", "-tc"]
+    stdin: {bytes_hex: "6162636465666768696a"}
+    expect:
+      stdout: |2
+           a   b   c   d   e   f   g   h   i   j
+      stderr: ''
+      code: 0
+  - id: od-edge-width-invalid  # `--width` not a multiple of the lcm: warning + lcm
+    args: ["-w1", "-t", "x1"]
+    stdin: {bytes_hex: "6162636465666768696a"}
+    expect:
+      stdout: |
+        0000000 61
+        0000001 62
+        0000002 63
+        0000003 64
+        0000004 65
+        0000005 66
+        0000006 67
+        0000007 68
+        0000010 69
+        0000011 6a
+        0000012
+      stderr: ''
+      code: 0
+  - id: od-edge-two-files  # two operands concatenate; offsets run on
+    args: []
+    files:
+      a: {bytes_hex: "6162636465666768"}
+      b: {bytes_hex: "696a6b6c6d6e6f70"}
+    expect:
+      stdout: |
+        0000000
+      stderr: ''
+      code: 0
+  - id: od-edge-trad-label  # traditional offset + label: the paren/label form
+    args: ["--traditional", "f", "+3", "+11"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: |
+        0000003 (0000011) 062544 063546 064550 000152
+        0000012 (0000020)
+      stderr: ''
+      code: 0
+  - id: od-edge-multi-format  # `-t x2z -td2z`: the widest type drives the padding
+    args: ["-t", "x2z", "-td2z"]
+    stdin: {bytes_hex: "30313233343536373839616263646566"}
+    expect:
+      stdout: |
+        0000000   3130   3332   3534   3736   3938   6261   6463   6665  >0123456789abcdef<
+                 12592  13106  13620  14134  14648  25185  25699  26213  >0123456789abcdef<
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-edge-c-z  # `-tcz` over a full block: the `>` column past 16 fields
+    args: ["-tc", "z"]
+    stdin: {bytes_hex: "202122232425262728292a2b2c2d2e2f30313233"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: z: No such file or directory
+      code: 1
+  - id: od-edge-huge-width-small-input  # a 1.3 GB width on a 10-byte input (the deep-stage
+    # fuzz_args input): GNU callocs its block buffers and leaves the pages untouched, so
+    # the run stays small; gvnix must too — the buffers grow only as bytes are read
+    # (job 276: two width-sized zeroed blocks made the fuzzer's RSS limit fire).
+    args: ["-w1340298144"]
+    stdin: {bytes_hex: "70707070707070707070"}
+    expect:
+      stdout: |
+        0000000 070160 070160 070160 070160 070160
+        0000012
+      stderr: ''
+      code: 0
+      max_rss_growth_mib: 64
+  - id: od-width-zero-rejected  # `-w0`: GNU aborts (exit 134, no output at all); gvnix
+    # rejects it like any other width ≤ 0 (review round 1, item 6 — the same crash
+    # NOTES.md declines to reproduce for a negative width: 05 §G9 reads every exit in
+    # 129..=192 as a signal death). Hand-written: the expectation is gvnix's rejection.
+    args: ["-w0"]
+    stdin: {bytes_hex: "6162"}
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -w argument '0'
+      code: 1
+  # Review round 1, item 5: x87 pseudo-denormals and the hand-made encodings around the
+  # exponent-0 / all-ones classes. Recorded from GNU 9.4 (`--record-from-gnu`); the
+  # pseudo-denormal bytes are the one mismatch Claude found in 65536 random values.
+  - id: od-edge-fL-pseudo-denormal  # exp 0, integer bit set: GNU reads (1.f)*2^-16383
+    args: ["-tfL"]
+    stdin: {bytes_hex: "2d95ba720affa6fc00809702fc3ab887"}
+    expect:
+      stdout: |
+        0000000 -3.27417177742438203987e-4932
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-edge-fL-denormal-min  # exp 0, integer bit clear: the smallest denormal, 2^-16445
+    args: ["-tfL"]
+    stdin: {bytes_hex: "01000000000000000000000000000000"}
+    expect:
+      stdout: |
+        0000000                       4e-4951
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-edge-fL-pseudo-denormal-min  # exp 0, integer bit set, fraction clear: 2^-16383
+    args: ["-tfL"]
+    stdin: {bytes_hex: "00000000000000800000000000000000"}
+    expect:
+      stdout: |
+        0000000   3.3621031431120935063e-4932
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-edge-fL-denormal-max  # exp 0, largest denormal (2^63-1)*2^-16445
+    args: ["-tfL"]
+    stdin: {bytes_hex: "ffffffffffffff7f0000000000000000"}
+    expect:
+      stdout: |
+        0000000    3.362103143112093506e-4932
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-edge-fL-normal-min  # exp 1, smallest normal 2^-16382
+    args: ["-tfL"]
+    stdin: {bytes_hex: "00000000000000800100000000000000"}
+    expect:
+      stdout: |
+        0000000   3.3621031431120935063e-4932
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-edge-fL-pseudo-inf  # exp all ones, integer bit clear, fraction set
+    args: ["-tfL"]
+    stdin: {bytes_hex: "0000000000000040ff7f000000000000"}
+    expect:
+      stdout: |
+        0000000                           nan
+        0000020
+      stderr: ''
+      code: 0
+  - id: od-edge-fL-pseudo-nan  # exp all ones with sign, integer bit set, fraction set
+    args: ["-tfL"]
+    stdin: {bytes_hex: "00000000000000c0ffff000000000000"}
+    expect:
+      stdout: |
+        0000000                          -nan
+        0000020
+      stderr: ''
+      code: 0

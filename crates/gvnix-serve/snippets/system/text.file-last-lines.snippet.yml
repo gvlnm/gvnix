@@ -1,0 +1,17 @@
+version: 1
+id: text.file-last-lines
+title: Last lines of a file
+category: text
+help: The end of a text file, for example the last lines of a log.
+command: tail -n {lines} {path} --select line
+params:
+  - name: path
+    label: File
+    type: path
+    default: "~/.bashrc"
+  - name: lines
+    label: How many lines
+    type: int
+    default: 20
+    min: 1
+    max: 1000

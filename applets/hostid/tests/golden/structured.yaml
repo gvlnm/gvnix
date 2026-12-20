@@ -1,0 +1,110 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: every expectation here is
+# hand-written (`skip_gnu: true`) and reviewed by Claude — GNU has no rows, no `describe`, no
+# SQL. `hostid` is not a VERBATIM_ARGS applet (04 §8), so the gvnix options are recognised
+# anywhere in its arguments.
+#
+# What is specific to `hostid` is that it is a `Source` applet with **one row and no
+# operand**: the single `line` of `gvnix.text@1` holds the identifier, `lineno` stays absent
+# (spec card §4.1), and every case pins the identifier with `GVNIX_TEST_HOSTID` (api-0.122)
+# so the row says `007f0101` on any machine (spec card §1). A predicate is therefore always
+# over the pinned identifier: `line = '007f0101'` matches, `line = 'deadbeef'` cannot.
+#
+# `describe` cases read no identifier, so they set no hook: what they pin is the
+# field-activation mask, which no argument of `hostid` changes (there are no flags).
+applet: hostid
+suite: structured
+cases:
+  # ---- G6.1: the rows of the default call, and of the pinned identifier ----
+  - id: hostid-jsonl  # one row, only `line` present (spec card §4.1)
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "007f0101" }
+      absent: [lineno]
+      code: 0
+
+  - id: hostid-jsonl-zero  # the identifier 0 is eight zeros as a row, not an empty row
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_HOSTID: "0" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "00000000" }
+      absent: [lineno]
+      code: 0
+
+  # ---- G6.2: the mask `describe` announces (spec card §4.1): `line`, whatever the arguments
+  - id: hostid-describe  # the default call
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: hostid-describe-help  # `--help` prints text and exits: still the same schema, because
+    describe: ["--help"]  # the mask is what a query sees, not what this run prints
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  # ---- G6.3: `--sql` over the one field ----
+  - id: hostid-sql-1  # a predicate that the pinned identifier satisfies
+    args: ["--emit", "jsonl", "--sql", "WHERE line = '007f0101'"]
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "007f0101" }]
+      code: 0
+
+  - id: hostid-sql-2  # a predicate on the same field that it does not satisfy: no row at all
+    args: ["--emit", "jsonl", "--sql", "WHERE line = 'deadbeef'"]
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+
+  - id: hostid-select  # projection over the only field there is
+    args: ["--select", "line", "--emit", "jsonl"]
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "007f0101" }]
+      absent: [lineno]
+      code: 0
+
+  - id: hostid-route  # G6.5: the row goes to the named port, stdout stays empty
+    args:
+      ["--emit", "jsonl", "--out_Counted=line = '007f0101'", "--port", "Counted=file:counted.jsonl"]
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        counted.jsonl: |
+          {"line":"007f0101"}
+      code: 0
+
+  - id: hostid-route-unmatched  # a route that does not match leaves the row on stdout
+    args:
+      ["--emit", "jsonl", "--out_Big=line = 'deadbeef'", "--port", "Big=file:big.jsonl"]
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"line":"007f0101"}
+      code: 0
+
+  # ---- G6.7: a field that is not in the schema at all ----
+  - id: hostid-unknown-field  # the only field is `line`; `host` is the word the command's name
+    args: ["--sql", "WHERE host = 'x'"]  # suggests, not a field of the row
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  - id: hostid-unknown-field-select  # the same through a projection instead of a predicate
+    args: ["--select", "count"]
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

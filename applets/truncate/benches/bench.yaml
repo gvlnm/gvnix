@@ -1,0 +1,45 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. hyperfine discards stdout.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Card §10: "`truncate -s 1G` of a new file, then `-s 0` (sparse: no data written)". Two
+# rows time exactly that, each with one open, the size arithmetic and one `ftruncate`, plus
+# the program's start-up. `writable: true` because both rows change the file they name; the
+# harness restores a fresh copy before every timed run (06 §9), so each run really does the
+# extend (or the shrink) rather than agreeing that a file is already the size it is. 1 GiB of
+# holes costs no blocks on either side (`run::tests::a_grow_to_one_gibibyte_allocates_no_data`
+# pins it for gvnix).
+#
+# The 1 GiB row starts from `empty`, a *new* file in the card's sense, and not from a copy of
+# `random-1mib`. Job 170's first deep run (commit db2fe7ef, CI) timed the latter and read
+# x1.97 on a machine that timed the same applet's shrink at x0.79: the only difference
+# between those two measurements is the `ftruncate`, and extending a file that `cp -a` had
+# filled with 1 MiB of still-dirty, still-delayed-allocation bytes makes the kernel do that
+# file's writeback inside the timed window. The cost belongs to the file system and to when
+# the harness last touched it, not to either program, and it lands on whichever side the
+# kernel happens to be behind on. From an empty file the row times the arithmetic and one
+# metadata update, which is what a `truncate` benchmark can honestly compare.
+benches:
+  - id: truncate-1g
+    args: ["-s", "1G", "{corpus:empty}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  - id: truncate-0
+    args: ["-s", "0", "{corpus:random-1mib}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+# PENDING (06 §9), kept here with its numbers rather than dropped or loosened. The same
+# extend of a file that already holds 1 MiB of data, which is the shape job 170's deep stage
+# measured first:
+#
+#   db2fe7ef (CI, 2026-12-03): wall 3.79 ms vs GNU 1.76 ms (x1.97 less gvnix's start-up
+#     0.340 ms, raw x2.16; max x1.5); RSS 5888 KiB vs GNU 1792 KiB — FAIL
+#   same tree, same day (host, loaded): x0.77 from `empty` against x2.56 from `random-1mib`
+#     in one hyperfine run — the file's own writeback, not the applet
+#
+# It goes back in as a live row when the row can be run against a file whose data the kernel
+# has already written out (a `prepare` that syncs, which 06 §9's harness does not have).

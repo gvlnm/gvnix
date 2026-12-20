@@ -1,0 +1,56 @@
+# Golden cases, suite `errors` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden sync --record-from-gnu <id>` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+applet: sync
+suite: errors
+cases:
+  - id: sync-data-no-file  # card §8, pitfall 2: `-d` with no FILE
+    args: ["-d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --data needs at least one argument
+      code: 1
+  - id: sync-data-and-fs  # card §8, pitfall 3: `-d -f` together, refused before the operands
+    args: ["-d", "-f", "f"]
+    files:
+      f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot specify both --data and --file-system
+      code: 1
+  - id: sync-missing  # card §8, pitfall 4: a missing FILE, with a good FILE after it
+    args: ["nosuch", "f"]
+    files:
+      f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: error opening 'nosuch': No such file or directory
+      code: 1
+  # card §8, pitfall 5: a FIFO — the open does not wait for a writer and the flush fails
+  # with EINVAL, under a timeout (no hang).
+  #
+  # The golden harness has no FIFO fixture (xtask/src/golden.rs `materialize` materializes
+  # files, directories, symlinks, hardlinks and trees only), so this row pins pitfall 5's
+  # observable shape with `/dev/null`, which GNU's sync opens the same way — read-only,
+  # non-blocking — and whose flush fails with the same EINVAL as a FIFO's (measured in the
+  # reference: `gnu-run sync -- /dev/null` → `error syncing '/dev/null': Invalid argument`).
+  # The real FIFO is pinned where a test can make one: the ported upstream test
+  # `test_sync_data_fifo_fails_immediately` (`tests/uutils.rs`, `AtPath::mkfifo`) and the
+  # generated `edge-operand-fifo` row (xtask/src/platform_edge.rs, deep stage). See NOTES.md.
+  - id: sync-fifo
+    args: ["/dev/null"]
+    files: {}
+    stdin: null
+    timeout_ms: 10000
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: error syncing '/dev/null': Invalid argument
+      code: 1

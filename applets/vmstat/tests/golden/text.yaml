@@ -1,0 +1,182 @@
+# Golden cases, suite `text` (06 §4). vmstat reads the fixture tree (tests/fixtures/proc),
+# so every case below is skip_gnu: the expected output is written by hand from procps-ng
+# 4.0.4's formulas in the vendored source (src/vmstat.c's format strings at 343-352 and
+# 556-607, sum_format at 855-903), computed here from the fixture values:
+#
+#   /proc/stat     cpu 1000 200 300 8000 400 50 60 70 150 10, intr 1000, ctxt 54321,
+#                  processes 98765, procs_running 2, procs_blocked 1
+#   /proc/vmstat   pgpgin 10000, pgpgout 20000, pswpin 300, pswpout 400
+#   /proc/meminfo  MemTotal 1000000, MemFree 100000, MemAvailable 500000, Buffers 20000,
+#                  Cached 300000, SReclaimable 50000, Active 400000, Inactive 200000,
+#                  SwapTotal 600000, SwapFree 550000 (all kB)
+#   /proc/uptime   100.00
+#
+# First-report derivations (uptime = 100.0, kb_per_page = 4, default unit KiB):
+#   cpu_use = 1000+200-160 = 1040, cpu_sys = 300+50+60 = 410, cpu_idl = 8000, cpu_iow = 400,
+#   cpu_sto = 70, cpu_gue = 150+10 = 160; Div = 10080, divo2 = 5040 (vmstat.c:413-419).
+#   si = 300*4/100 = 12, so = 400*4/100 = 16, bi = 10000/100 = 100, bo = 20000/100 = 200,
+#   in = 1000/100 = 10, cs = 54321/10080 = 5 (cs divides by Div, not uptime — the reference
+#   quirk of vmstat.c:436), us = (104000+5040)/10080 = 10, sy = 4, id = 79, wa = 4, st = 1,
+#   gu = 2.
+#   r = procs_running − 1 = 1: procps excludes itself from the running count
+#   (vmstat.c:401, 476, review round 1 #1), so every report line below prints `1  1`.
+#
+# Every line marked recorded-on-fx-base was re-recorded from procps-ng 4.0.4 itself on
+# tests/fixtures/proc's stand-in fixture (the review harness binds the tree over /proc in
+# a userns, procps 4.0.4, image gvnix-gnu-ref:eac702304ad0), not hand-derived: gvnix's
+# output on the same tree was byte-identical to procps's (review round 1).
+#
+# The live comparison of the same shapes is tests/procdiff.yaml.
+applet: vmstat
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  # The `-D` case's `/sys/block` stand-in (GVNIX_TEST_SYSBLOCK): none of these names is in
+  # the fixture diskstats, so all three fixture devices count as partitions whatever host
+  # the golden runs on.
+  sysblock: { file: ../fixtures/sysblock }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_SYSBLOCK: sysblock
+  TZ: UTC
+  GVNIX_TEST_NOW: "2026-01-01T00:00:00Z"
+cases:
+  - id: vmstat-default
+    # pitfalls 1 and 7 on a fixture: one report, the since-boot averages
+    args: []
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000  20000 350000   12   16   100   200   10    5 10  4 79  4  1  2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-wide
+    # pitfall 3 on a fixture: 4/12/4/5/4/3-wide columns (vmstat.c:350-352)
+    args: ["-w"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "--procs-- -----------------------memory---------------------- ---swap-- -----io---- -system-- ----------cpu----------\n   r    b         swpd         free         buff        cache   si   so    bi    bo   in   cs  us  sy  id  wa  st  gu\n   1    1        50000       100000        20000       350000   12   16   100   200   10    5  10   4  79   4   1   2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-active
+    # `-a`: inact/active replace buff/cache (vmstat.c:426-427)
+    args: ["-a"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free  inact active   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000 200000 400000   12   16   100   200   10    5 10  4 79  4  1  2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-timestamp
+    # pitfall 4 on a fixture: GVNIX_TEST_NOW pins 2026-01-01T00:00:00Z and TZ=UTC
+    args: ["-t"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu------- -----timestamp-----\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu                 UTC\n 1  1  50000 100000  20000 350000   12   16   100   200   10    5 10  4 79  4  1  2 2026-01-01 00:00:00\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-units
+    # pitfall 5 on a fixture: `-S M` divides by 1048576 and multiplies by 1024 in unitConvert (vmstat.c:333-338)
+    args: ["-S", "M"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1     48     97     19    341    0    0   100   200   10    5 10  4 79  4  1  2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-forks
+    # pitfall 6 on a fixture: the forks count, `%13lu forks` (vmstat.c:917)
+    args: ["-f"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "        98765 forks\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-stats
+    # `-s`: the 28 labelled lines from sum_format (vmstat.c:855-903); used = MemTotal-MemAvailable, swap cache = Cached+SReclaimable, used swap = SwapTotal-SwapFree (meminfo.c:695-718)
+    args: ["-s"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "      1000000 K total memory\n       500000 K used memory\n       400000 K active memory\n       200000 K inactive memory\n       100000 K free memory\n        20000 K buffer memory\n       350000 K swap cache\n       600000 K total swap\n        50000 K used swap\n       550000 K free swap\n         1000 non-nice user cpu ticks\n          200 nice user cpu ticks\n          300 system cpu ticks\n         8000 idle cpu ticks\n          400 IO-wait cpu ticks\n           50 IRQ cpu ticks\n           60 softirq cpu ticks\n           70 stolen cpu ticks\n          150 non-nice guest cpu ticks\n           10 nice guest cpu ticks\n        10000 K paged in\n        20000 K paged out\n          300 pages swapped in\n          400 pages swapped out\n         1000 interrupts\n        54321 CPU context switches\n   1700000000 boot time\n        98765 forks\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-delta
+    # `vmstat 1 2` on a static fixture: second report's rates are 0; Div=0 => Div=1,
+    # idl=1 => id=100; guest stays a delta (review round 1 #2: `d(guest)+d(guest_nice)`,
+    # vmstat.c:466) so gu = 0, and r is again procs_running - 1. Recorded from procps
+    # (run.sh 1 2) — gvnix's output is byte-identical. GVNIX_TEST_MAX_SLEEP=0 drops the sleep
+    args: ["1", "2"]
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc
+      TZ: UTC
+      GVNIX_TEST_NOW: "2026-01-01T00:00:00Z"
+      GVNIX_TEST_MAX_SLEEP: "0"
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000  20000 350000   12   16   100   200   10    5 10  4 79  4  1  2\n 1  1  50000 100000  20000 350000    0    0     0     0    0    0  0  0 100  0  0  0\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-partition
+    # `-p zdk0`: the device's two lines, `%21lu %16lu %10lu %16lu` (vmstat.c:556-607)
+    args: ["-p", "zdk0"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "zdk0            reads      read sectors      writes  requested writes\n                  500             40000         600             90000\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-disk-sum
+    # `-D`: the summary over whole disks only (vmstat.c:798-847); GVNIX_TEST_SYSBLOCK lists
+    # no fixture device, so all three count as partitions on every host
+    args: ["-D"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "            0 disks\n            3 partitions\n            0 total reads\n            0 merged reads\n            0 read sectors\n            0 milli reading\n            0 writes\n            0 merged writes\n            0 written sectors\n            0 milli writing\n            0 inprogress IO\n            0 milli spent IO\n            0 milli weighted IO\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-slabinfo
+    # `-m`: the slab table over active_objs/num_objs/objsize/objs_per_slab, names sorted (vmstat.c:780-795); live non-root gives the Permission-denied message (errors.yaml)
+    args: ["-m"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Cache                       Num  Total   Size  Pages\nzdslab_a                    100    120     64     64\nzdslab_b                     10     20    512      8\nzdslab_c                      5     16   4096      8\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-help  # GNU's own text, recorded from the reference image: procps's help
+    # carries no FSF line, so it is identical on both sides (08 §Licence forbids GNU
+    # banners in --version only; this is the reference's plain help, byte for byte)
+    args: ["--help"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "\nUsage:\n vmstat [options] [delay [count]]\n\nOptions:\n -a, --active           active/inactive memory\n -f, --forks            number of forks since boot\n -m, --slabs            slabinfo\n -n, --one-header       do not redisplay header\n -s, --stats            event counter statistics\n -d, --disk             disk statistics\n -D, --disk-sum         summarize disk statistics\n -p, --partition <dev>  partition specific statistics\n -S, --unit <char>      define display unit\n -w, --wide             wide output\n -t, --timestamp        show timestamp\n -y, --no-first         skips first line of output\n\n -h, --help     display this help and exit\n -V, --version  output version information and exit\n\nFor more details see vmstat(8).\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-version  # the core's version text (api-0.137, review round 1 #7): the
+    # procps-ng version this port was tested against, in procps's shape; recorded the
+    # same way free's -V case is
+    args: ["-V"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "vmstat from gvnix (procps-ng compatible) 4.0.4\nTested against procps-ng 4.0.4; gvnix's own version: vmstat --gvnix-version\nCopyright (C) 2026 gvnix authors.\nLicense GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.\nThis is free software: you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten for gvnix, from uutils/procps.\n"
+      stderr: ''
+      code: 0

@@ -1,0 +1,1308 @@
+# Golden cases, suite `text` (06 §4). Every expectation here was recorded from the pinned
+# GNU 9.4 in the reference container: `cargo xtask golden date --record-from-gnu <id>`.
+#
+# The clock is pinned on both sides (06 §2): `GVNIX_TEST_NOW=2026-01-01T00:00:00Z` for
+# gvnix and `FAKETIME=@2026-01-01 00:00:00` for GNU, so `date` with no options and every
+# relative form (`-d '2 days ago'`) are stable. What is *not* stable is the nanosecond
+# part of the current time: libfaketime leaves a small non-zero `tv_nsec`, so no case
+# here asks for `%N`, `-Ins` or `--rfc-3339=ns` of "now" — those are always paired with a
+# `-d @…` instant, which both sides reproduce exactly. `date-I` covers plain `-I`.
+applet: date
+suite: text
+cases:
+  # ---- the required cases of the spec card §8 --------------------------------------
+  # --help and --version: `--help` is GNU's own text (`args::HELP`), so it is recorded from
+  # the reference; `--version` names gvnix (skip_gnu) and is pinned by shape, because the
+  # version in it changes. NOTES.md, "Deliberate deviations", 3.
+  - id: date-help
+    args: ["--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Usage: date [OPTION]... [+FORMAT]
+          or:  date [-u|--utc|--universal] [MMDDhhmm[[CC]YY][.ss]]
+        Display date and time in the given FORMAT.
+        With -s, or with [MMDDhhmm[[CC]YY][.ss]], set the date and time.
+      
+        Mandatory arguments to long options are mandatory for short options too.
+          -d, --date=STRING          display time described by STRING, not 'now'
+              --debug                annotate the parsed date,
+                                      and warn about questionable usage to stderr
+          -f, --file=DATEFILE        like --date; once for each line of DATEFILE
+          -I[FMT], --iso-8601[=FMT]  output date/time in ISO 8601 format.
+                                       FMT='date' for date only (the default),
+                                       'hours', 'minutes', 'seconds', or 'ns'
+                                       for date and time to the indicated precision.
+                                       Example: 2006-08-14T02:34:56-06:00
+          --resolution               output the available resolution of timestamps
+                                       Example: 0.000000001
+          -R, --rfc-email            output date and time in RFC 5322 format.
+                                       Example: Mon, 14 Aug 2006 02:34:56 -0600
+              --rfc-3339=FMT         output date/time in RFC 3339 format.
+                                       FMT='date', 'seconds', or 'ns'
+                                       for date and time to the indicated precision.
+                                       Example: 2006-08-14 02:34:56-06:00
+          -r, --reference=FILE       display the last modification time of FILE
+          -s, --set=STRING           set time described by STRING
+          -u, --utc, --universal     print or set Coordinated Universal Time (UTC)
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        All options that specify the date to display are mutually exclusive.
+        I.e.: --date, --file, --reference, --resolution.
+      
+        FORMAT controls the output.  Interpreted sequences are:
+      
+          %%   a literal %
+          %a   locale's abbreviated weekday name (e.g., Sun)
+          %A   locale's full weekday name (e.g., Sunday)
+          %b   locale's abbreviated month name (e.g., Jan)
+          %B   locale's full month name (e.g., January)
+          %c   locale's date and time (e.g., Thu Mar  3 23:05:25 2005)
+          %C   century; like %Y, except omit last two digits (e.g., 20)
+          %d   day of month (e.g., 01)
+          %D   date; same as %m/%d/%y
+          %e   day of month, space padded; same as %_d
+          %F   full date; like %+4Y-%m-%d
+          %g   last two digits of year of ISO week number (see %G)
+          %G   year of ISO week number (see %V); normally useful only with %V
+          %h   same as %b
+          %H   hour (00..23)
+          %I   hour (01..12)
+          %j   day of year (001..366)
+          %k   hour, space padded ( 0..23); same as %_H
+          %l   hour, space padded ( 1..12); same as %_I
+          %m   month (01..12)
+          %M   minute (00..59)
+          %n   a newline
+          %N   nanoseconds (000000000..999999999)
+          %p   locale's equivalent of either AM or PM; blank if not known
+          %P   like %p, but lower case
+          %q   quarter of year (1..4)
+          %r   locale's 12-hour clock time (e.g., 11:11:04 PM)
+          %R   24-hour hour and minute; same as %H:%M
+          %s   seconds since the Epoch (1970-01-01 00:00 UTC)
+          %S   second (00..60)
+          %t   a tab
+          %T   time; same as %H:%M:%S
+          %u   day of week (1..7); 1 is Monday
+          %U   week number of year, with Sunday as first day of week (00..53)
+          %V   ISO week number, with Monday as first day of week (01..53)
+          %w   day of week (0..6); 0 is Sunday
+          %W   week number of year, with Monday as first day of week (00..53)
+          %x   locale's date representation (e.g., 12/31/99)
+          %X   locale's time representation (e.g., 23:13:48)
+          %y   last two digits of year (00..99)
+          %Y   year
+          %z   +hhmm numeric time zone (e.g., -0400)
+          %:z  +hh:mm numeric time zone (e.g., -04:00)
+          %::z  +hh:mm:ss numeric time zone (e.g., -04:00:00)
+          %:::z  numeric time zone with : to necessary precision (e.g., -04, +05:30)
+          %Z   alphabetic time zone abbreviation (e.g., EDT)
+      
+        By default, date pads numeric fields with zeroes.
+        The following optional flags may follow '%':
+      
+          -  (hyphen) do not pad the field
+          _  (underscore) pad with spaces
+          0  (zero) pad with zeros
+          +  pad with zeros, and put '+' before future years with >4 digits
+          ^  use upper case if possible
+          #  use opposite case if possible
+      
+        After any flags comes an optional field width, as a decimal number;
+        then an optional modifier, which is either
+        E to use the locale's alternate representations if available, or
+        O to use the locale's alternate numeric symbols if available.
+      
+        Examples:
+        Convert seconds since the Epoch (1970-01-01 UTC) to a date
+          $ date --date='@2147483647'
+      
+        Show the time on the west coast of the US (use tzselect(1) to find TZ)
+          $ TZ='America/Los_Angeles' date
+      
+        Show the local time for 9AM next Friday on the west coast of the US
+          $ date --date='TZ="America/Los_Angeles" 09:00 next Fri'
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/date>
+        or available locally via: info '(coreutils) date invocation'
+      stderr: ''
+      code: 0
+  - id: date-default  # the default format, `%a %b %e %H:%M:%S %Z %Y` (date.c:657)
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu Jan  1 00:00:00 UTC 2026
+      stderr: ''
+      code: 0
+  - id: date-u  # `-u` is GNU's `putenv ("TZ=UTC0")` (date.c:481-485)
+    args: ["-u"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu Jan  1 00:00:00 UTC 2026
+      stderr: ''
+      code: 0
+  - id: date-multi-operand  # more than one operand → `extra operand` (date.c:519-522)
+    args: ["+a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b’
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-fmt-basic  # +%Y-%m-%d
+    args: ["+%Y-%m-%d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-01
+      stderr: ''
+      code: 0
+  - id: date-fmt-ext  # GNU's strftime extensions: %-d %_H %^a %:z %N (card §7.3)
+    args: ["-u", "-d", "@1767323045.123456789", "+%-d %_H %^a %:z %N"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2  3 FRI +00:00 123456789
+      stderr: ''
+      code: 0
+  - id: date-I  # -I (ISO 8601, date only: the default FMT)
+    args: ["-I"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-01
+      stderr: ''
+      code: 0
+  - id: date-Iseconds  # -Iseconds: the inline optional value (api-0.45, card §2 note)
+    args: ["-Iseconds"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-01T00:00:00+00:00
+      stderr: ''
+      code: 0
+  - id: date-R  # -R / --rfc-email
+    args: ["-R"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu, 01 Jan 2026 00:00:00 +0000
+      stderr: ''
+      code: 0
+  - id: date-rfc3339  # --rfc-3339=seconds
+    args: ["--rfc-3339=seconds"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-01 00:00:00+00:00
+      stderr: ''
+      code: 0
+  - id: date-d-iso  # -d with an ISO 8601 instant
+    args: ["-d", "2020-02-29T12:00:00Z"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Sat Feb 29 12:00:00 UTC 2020
+      stderr: ''
+      code: 0
+  - id: date-d-epoch  # -d @86400
+    args: ["-d", "@86400"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Fri Jan  2 00:00:00 UTC 1970
+      stderr: ''
+      code: 0
+  - id: date-d-relative  # -d '2 days ago', against the pinned clock
+    args: ["-d", "2 days ago"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Tue Dec 30 00:00:00 UTC 2025
+      stderr: ''
+      code: 0
+  # `-r FILE` is the one case whose *value* cannot be recorded from GNU: libfaketime
+  # skews file timestamps by (real now − faked now) as well as the clock, so GNU reads a
+  # different mtime from the one the case sets, and it changes from run to run. Measured:
+  #   host:  utimensat f 1580515200; in the container `date -r f +%s` → 1552683724 while
+  #   `stat -c %Y f` → 1580515200 (the offset is the same for every file, and equals
+  #   `date -u +%s` minus `GVNIX_TEST_NOW`). The exact instant of `-r` is therefore pinned
+  #   by the structured case `date-r-row` (the row's `time`, no GNU involved) and by
+  #   `run::tests::reference_files`; what is compared here is that `-r` reads the file and
+  #   prints a date in the requested zone. NOTES.md, "Open questions for review", 4.
+  - id: date-r  # -r FILE: the file's mtime
+    args: ["-u", "-r", "ref", "+%s %Z"]
+    files: { ref: { content: "x", mtime: 1580515200 } }
+    stdin: null
+    expect:
+      stdout_regex: '[0-9]{9,11} UTC\n'
+      stderr: ""
+      code: 0
+  - id: date-f  # -f DATEFILE: one date per line
+    args: ["-f", "dates.txt"]
+    files: { dates.txt: "2020-01-01\n2020-02-29T12:00:00Z\n" }
+    stdin: null
+    expect:
+      stdout: |
+        Wed Jan  1 00:00:00 UTC 2020
+        Sat Feb 29 12:00:00 UTC 2020
+      stderr: ''
+      code: 0
+
+  # ---- the other -I / --rfc-3339 precisions (card §9: -I with each FMT) ----------
+  - id: date-Ihours  # -Ihours, paired with an instant so it is byte-stable
+    args: ["-u", "-Ihours", "-d", "@1767323045"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-02T03+00:00
+      stderr: ''
+      code: 0
+  - id: date-Iminutes
+    args: ["-u", "-Iminutes", "-d", "@1767323045"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-02T03:04+00:00
+      stderr: ''
+      code: 0
+  - id: date-Ins  # the ISO 8601 form uses a comma before the nanoseconds
+    args: ["-u", "-Ins", "-d", "@1767323045.123456789"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-02T03:04:05,123456789+00:00
+      stderr: ''
+      code: 0
+  - id: date-I-long  # --iso-8601=… is the same option
+    args: ["-u", "--iso-8601=minutes", "-d", "@1767323045"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-02T03:04+00:00
+      stderr: ''
+      code: 0
+  - id: date-I-prefix  # argmatch: a unique prefix is the value (date -Id, -Isec)
+    args: ["-u", "-Isec", "-d", "@1767323045"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-02T03:04:05+00:00
+      stderr: ''
+      code: 0
+  - id: date-rfc3339-date
+    args: ["-u", "--rfc-3339=date", "-d", "@1767323045"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-02
+      stderr: ''
+      code: 0
+  - id: date-rfc3339-ns  # RFC 3339 uses a dot before the nanoseconds
+    args: ["-u", "--rfc-3339=ns", "-d", "@1767323045.123456789"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-02 03:04:05.123456789+00:00
+      stderr: ''
+      code: 0
+  - id: date-rfc3339-hyphen-utc  # `-u` with a long FMT value
+    args: ["--rfc-3339=seconds", "-u", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1970-01-01 00:00:00+00:00
+      stderr: ''
+      code: 0
+
+  # ---- the other long spellings of the in-scope options --------------------------
+  - id: date-utc-long  # --utc
+    args: ["--utc", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu Jan  1 00:00:00 UTC 1970
+      stderr: ''
+      code: 0
+  - id: date-universal-long  # --universal
+    args: ["--universal", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu Jan  1 00:00:00 UTC 1970
+      stderr: ''
+      code: 0
+  - id: date-uct-alias  # --uct, in GNU's table and not in its help
+    args: ["--uct", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu Jan  1 00:00:00 UTC 1970
+      stderr: ''
+      code: 0
+  - id: date-rfc822  # --rfc-822 and --rfc-2822 are -R (date.c:93-95)
+    args: ["--rfc-822", "-u", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu, 01 Jan 1970 00:00:00 +0000
+      stderr: ''
+      code: 0
+  - id: date-rfc2822
+    args: ["--rfc-2822", "-u", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu, 01 Jan 1970 00:00:00 +0000
+      stderr: ''
+      code: 0
+  - id: date-date-long  # --date=… with a value
+    args: ["--date=2020-01-01", "-u", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+      stderr: ''
+      code: 0
+  - id: date-file-long  # --file=…
+    args: ["--file=dates.txt", "-u", "+%s"]
+    files: { dates.txt: "2020-01-01\n" }
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+      stderr: ''
+      code: 0
+  - id: date-reference-long  # --reference=…
+    args: ["--reference=ref", "-u", "+%Z"]
+    files: { ref: { content: "x", mtime: 1580515200 } }
+    stdin: null
+    expect:
+      stdout: |
+        UTC
+      stderr: ''
+      code: 0
+
+  # ---- option combinations (card §9: every option alone and in combinations) ------
+
+  - id: date-combo-u-d-fmt  # -u, -d and +FORMAT
+    args: ["-u", "-d", "@0", "+%F%T%z"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1970-01-0100:00:00+0000
+      stderr: ''
+      code: 0
+  # `-r` with `-Iseconds`: the ISO form of the file's own instant. Its value cannot be
+  # recorded from GNU — see `date-r` for why libfaketime makes it run-dependent — so the
+  # shape is checked here and the exact instant by `date-r-row`.
+  - id: date-combo-ur
+    args: ["-u", "-r", "ref", "-Iseconds"]
+    files: { ref: { content: "x", mtime: 1580515200 } }
+    stdin: null
+    expect:
+      stdout_regex: '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00\n'
+      stderr: ""
+      code: 0
+  - id: date-combo-uf  # -u with -f
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: "2020-01-01\n@0\n" }
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+        0
+      stderr: ''
+      code: 0
+  - id: date-combo-cluster-IR  # -IR: glibc's `I::` takes the rest of the cluster
+    args: ["-IR"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘R’ for ‘--iso-8601’
+        Valid arguments are:
+          - ‘hours’
+          - ‘minutes’
+          - ‘date’
+          - ‘seconds’
+          - ‘ns’
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-combo-cluster-uI  # -uI: a flag then an option with no value
+    args: ["-uI", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1970-01-01
+      stderr: ''
+      code: 0
+  - id: date-combo-abbrev  # an abbreviated long option (clap infer_long_args)
+    args: ["--univ", "--da", "@0", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 0
+  - id: date-combo-repeat-d  # a repeated -d keeps the last (date.c:426-429)
+    args: ["-d", "garbage", "-d", "2020-01-01", "-u", "+%F"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2020-01-01
+      stderr: ''
+      code: 0
+  - id: date-tz-env  # TZ names the zone; a fixed offset is modelled (card §6)
+    args: ["-d", "@0", "+%Z %z %:z"]
+    env: { TZ: "EST5" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        EST -0500 -05:00
+      stderr: ''
+      code: 0
+  - id: date-tz-env-utc0  # the exact zone `-u` installs
+    args: ["-d", "@0", "+%Z %z"]
+    env: { TZ: "UTC0" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        UTC +0000
+      stderr: ''
+      code: 0
+  - id: date-tz-env-half  # a half-hour zone
+    args: ["-d", "@0", "+%F %T %z"]
+    env: { TZ: "IST-5:30" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1970-01-01 05:30:00 +0530
+      stderr: ''
+      code: 0
+
+  # ---- real zones (api-0.92: `ctx.tz()` reads TZ/TZDIR as glibc 2.39 does) ---------
+  # TZDIR is the pinned `vendor/tzdata/2026f` on both sides (xtask/src/exec.rs:129), and the
+  # reference container gets the same files at /usr/share/zoneinfo, so `TZ=America/New_York`
+  # means the same zone here as in the reference: the offset and the abbreviation *of that
+  # instant*, which is what `format_gnu_time*` answers (04 §Helpers, the `Tz` row). Two
+  # instants per zone, one on each side of its own transition.
+  #
+  # `-u` with a real `TZ` is *not* a case here: the reference runs under libfaketime
+  # (`xtask/src/exec.rs:521-527`), whose `localtime_r` keeps the zone the process started
+  # with, so date.c's later `putenv ("TZ=UTC0")` (date.c:484-490) never reaches it. With
+  # `TZ=America/New_York` the container answers `-0500 EST` for `date -u`, while the same
+  # image run without `LD_PRELOAD` answers `+0000 UTC` (measured with a direct
+  # `docker run … env TZ=America/New_York … date -u -d @1768478400 '+%z %Z'`). That is the
+  # runner, not GNU, so the pair is pinned by the unit test `the_run_zone_is_ctx_tz`
+  # instead, and NOTES.md, "Deliberate deviations", 5 says why.
+  - id: date-tz-ny-july  # daylight half of the run's zone
+    args: ["-d", "@1782907200", "+%F %T %z %Z"]   # 2026-07-01T12:00Z
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-07-01 08:00:00 -0400 EDT
+      stderr: ''
+      code: 0
+  - id: date-tz-ny-january  # the same zone in its standard half
+    args: ["-d", "@1768478400", "+%F %T %z %Z"]   # 2026-01-15T12:00Z
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-15 07:00:00 -0500 EST
+      stderr: ''
+      code: 0
+  - id: date-tz-kolkata  # a half-hour zone with no DST, by name
+    args: ["-d", "@1768478400", "+%F %T %z %Z"]
+    env: { TZ: "Asia/Kolkata" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-15 17:30:00 +0530 IST
+      stderr: ''
+      code: 0
+  - id: date-tz-lord-howe-dst  # +10:30/+11:00: a half-hour DST step, its own dates
+    args: ["-d", "@1759665600", "+%F %T %z %Z"]   # 2025-10-05T12:00Z, the spring-forward day
+    env: { TZ: "Australia/Lord_Howe" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2025-10-05 23:00:00 +1100 +11
+      stderr: ''
+      code: 0
+  - id: date-tz-lord-howe-standard  # the same zone outside its DST
+    args: ["-d", "@1781524800", "+%F %T %z %Z"]   # 2026-06-15T12:00Z
+    env: { TZ: "Australia/Lord_Howe" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-06-15 22:30:00 +1030 +1030
+      stderr: ''
+      code: 0
+  - id: date-tz-dublin-winter  # the negative-DST spelling tzdata uses for Ireland now
+    args: ["-d", "@1768478400", "+%F %T %z %Z"]
+    env: { TZ: "Europe/Dublin" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-15 12:00:00 +0000 GMT
+      stderr: ''
+      code: 0
+  - id: date-tz-dublin-summer
+    args: ["-d", "@1781524800", "+%F %T %z %Z"]
+    env: { TZ: "Europe/Dublin" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-06-15 13:00:00 +0100 IST
+      stderr: ''
+      code: 0
+  - id: date-tz-posix-string-summer  # a POSIX string with DST rules needs no zone files
+    args: ["-d", "@1782907200", "+%F %T %z %Z"]
+    env: { TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-07-01 08:00:00 -0400 EDT
+      stderr: ''
+      code: 0
+  - id: date-tz-posix-string-winter  # the same string, standard half
+    args: ["-d", "@1768478400", "+%F %T %z %Z"]
+    env: { TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-15 07:00:00 -0500 EST
+      stderr: ''
+      code: 0
+  - id: date-tz-name-nowhere  # glibc's fallback: UTC, named after the value's first word
+    args: ["-d", "@1768478400", "+%F %T %z %Z"]
+    env: { TZ: "Asia/Nowhere" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-15 12:00:00 +0000 Asia
+      stderr: ''
+      code: 0
+  # Reading a date *string* in the run's zone: the local times a zone has no answer for, and
+  # the ones it has two. GNU's `mktime_ok` round-trip makes the gap an invalid date
+  # (lib/posixtm.c:180-205 for the operand form, `mktime` for the parser); the repeated hour
+  # is glibc's choice, and its name picks a side when the string names one (04 §Helpers).
+  - id: date-d-tz-gap-ny  # 02:30 on 2026-03-08 does not exist in New York
+    args: ["-d", "2026-03-08 02:30", "+%s"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date ‘2026-03-08 02:30’
+      code: 1
+  # 01:30 on 2026-11-01 happens twice, and GNU answers the *second* of them - the daylight
+  # one, 1793511000, which is what `parse_gnu_date_zoned` gives (04: the repeated hour is
+  # the zone's `mktime` answer). Not as a bare `-d` string with `TZ` in the environment:
+  # under libfaketime the reference's *first* `mktime` in a process answers `-0500 EST`
+  # there (measured in the same image with and without `LD_PRELOAD`: EST / EDT), so that
+  # case would pin the runner. It is pinned with the zone named in the string instead,
+  # where the reference gives GNU's answer under the runner (the row below), as a `-f` line
+  # (`date-f-tz-gap-lines`, whose second date is the same wall time), and in gnu-diff.
+  - id: date-d-tz-repeat-ny-prefix  # the repeated hour, zone named in the string
+    args: ["-d", "TZ=\"America/New_York\" 2026-11-01 01:30", "+%s %F %T %z %Z"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1793511000 2026-11-01 05:30:00 +0000 UTC
+      stderr: ''
+      code: 0
+  - id: date-d-tz-repeated-hour-ny-est  # the string's own abbreviation picks the standard one
+    args: ["-d", "2026-11-01 01:30 EST", "+%s %F %T %z %Z"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1793514600 2026-11-01 01:30:00 -0500 EST
+      stderr: ''
+      code: 0
+  - id: date-d-tz-repeated-hour-ny-edt  # and the daylight one
+    args: ["-d", "2026-11-01 01:30 EDT", "+%s %F %T %z %Z"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1793511000 2026-11-01 01:30:00 -0400 EDT
+      stderr: ''
+      code: 0
+  - id: date-d-tz-abbr-wrong-season  # an abbreviation the zone does not use in January
+    args: ["-d", "2026-01-15 12:00 EDT", "+%s"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date ‘2026-01-15 12:00 EDT’
+      code: 1
+  # The `TZ="…"` prefix of the string itself (in scope since api-0.92): it names the zone for
+  # the rest of the string, whatever the run's is, and resolves against that `TZDIR`.
+  - id: date-d-tz-prefix-kolkata
+    args: ["-d", "TZ=\"Asia/Kolkata\" 2026-01-02 09:00", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1767324600
+      stderr: ''
+      code: 0
+  - id: date-d-tz-prefix-overrides-run-zone  # the prefix wins over `TZ` in the environment
+    args: ["-d", "TZ=\"Asia/Kolkata\" 2026-01-02 09:00", "+%s"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1767324600
+      stderr: ''
+      code: 0
+  # A relative day keeps the wall-clock time across the zone's own transition (04 §Helpers).
+  - id: date-d-tz-relative-tomorrow
+    args: ["-d", "2026-03-07 12:00 tomorrow", "+%s %F %T %z %Z"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1772985600 2026-03-08 12:00:00 -0400 EDT
+      stderr: ''
+      code: 0
+  # The `[MMDDhhmm[[CC]YY][.ss]]` operand goes through the same `mktime` (posixtm.c:180-205),
+  # so the same wall time in the gap is an invalid date there too.
+  - id: date-posix-operand-gap-ny  # 03-08 02:30 of 2026, in New York
+    args: ["0308023026"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date ‘0308023026’
+      code: 1
+  - id: date-f-tz-gap-lines  # `-f` lines are read in the run's zone, one bad line each
+    args: ["-f", "-", "+%s"]
+    env: { TZ: "America/New_York" }
+    files: {}
+    stdin: "2026-03-08 02:30\n2026-03-08 03:30\n2026-11-01 01:30\n"
+    expect:
+      stdout: |
+        1772955000
+        1793511000
+      stderr: |
+        <prog>: invalid date ‘2026-03-08 02:30’
+      code: 1
+
+  # ---- +FORMAT: the extensions and the odd cases the card §7.3 names -------------
+  - id: date-fmt-all-directives  # every conversion GNU documents
+    args: ["-u", "-d", "@1767323045.123456789", "+%a|%A|%b|%B|%c|%C|%d|%D|%e|%F|%g|%G|%h|%H|%I|%j|%k|%l|%m|%M|%N|%p|%P|%q|%r|%R|%s|%S|%T|%u|%U|%V|%w|%W|%x|%X|%y|%Y|%z|%:z|%::z|%:::z|%Z|%%"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Fri|Friday|Jan|January|Fri Jan  2 03:04:05 2026|20|02|01/02/26| 2|2026-01-02|26|2026|Jan|03|03|002| 3| 3|01|04|123456789|AM|am|1|03:04:05 AM|03:04|1767323045|05|03:04:05|5|00|01|5|00|01/02/26|03:04:05|26|2026|+0000|+00:00|+00:00:00|+00|UTC|%
+      stderr: ''
+      code: 0
+  - id: date-fmt-flags  # the -_0+^# flags and field widths
+    args: ["-u", "-d", "@1767323045.05", "+[%-d][%_d][%0e][%^a][%#a][%#Z][%10Y][%-10Y][%_10Y][%3N][%-N][%_N][%6N]"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        [2][ 2][02][FRI][FRI][utc][0000002026][2026][      2026][050][050000000][05       ][050000]
+      stderr: ''
+      code: 0
+  - id: date-fmt-resolution-N  # `%-N` is rewritten to the clock's resolution (%9N)
+    args: ["-u", "-d", "@1.5", "+%s %-N %_N %-5N"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1 500000000 5         5
+      stderr: ''
+      code: 0
+  - id: date-fmt-escapes  # %n and %t are the escape themselves
+    args: ["-u", "-d", "@0", "+a%nb%tc%%"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: "a\nb\tc%\n"
+      stderr: ''
+      code: 0
+  - id: date-fmt-unknown  # an unknown conversion is copied literally, padded
+    args: ["-u", "+%Q %5Q %[ %"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        %Q   %5Q %[ %
+      stderr: ''
+      code: 0
+  - id: date-fmt-empty  # `+` alone is an empty format: one empty line
+    args: ["+", "-d", "@0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: date-fmt-plus-only  # an operand that is exactly `+`
+    args: ["-d", "@0", "+"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: date-fmt-utf8  # a multi-byte literal in the format
+    args: ["-u", "-d", "@0", "+é%Y日"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        é1970日
+      stderr: ''
+      code: 0
+  # A `+FORMAT` that is not valid UTF-8 cannot be written in YAML, so those bytes are
+  # pinned by unit tests (`src/bytes.rs`, `run::tests::formats_that_are_not_plain_text`)
+  # and by the fuzz corpus; these two hold the parts a text case can express: a
+  # private-use character, which `bytes` reserves for an invalid byte and which must pass
+  # through untouched, and a multi-byte literal, which GNU counts as its bytes for a field
+  # width.
+  - id: date-fmt-private-use  # U+E080: the mapping's own code point, as a literal
+    args: ["-u", "-d", "@0", "+a\ue080b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+  - id: date-fmt-multibyte-width  # a field width counts the bytes of a multi-byte literal
+    args: ["-u", "-d", "@0", "+%5é%é"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |2
+          %5é%é
+      stderr: ''
+      code: 0
+  - id: date-fmt-newlines  # a format with embedded newlines
+    args: ["-u", "-d", "@0", "+%F\n%T"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1970-01-01
+        00:00:00
+      stderr: ''
+      code: 0
+
+  # ---- -d: the forms of the pilot (04 §Helpers) ----------------------------------
+  - id: date-d-empty  # `date -d ''` is midnight today
+    args: ["-u", "-d", "", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1767225600
+      stderr: ''
+      code: 0
+  - id: date-d-space  # whitespace only: the same
+    args: ["-u", "-d", " ", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1767225600
+      stderr: ''
+      code: 0
+  - id: date-d-dash  # `-` is a date string, not an operand
+    args: ["-u", "-d", "-", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1767225600
+      stderr: ''
+      code: 0
+  - id: date-d-negative-epoch  # floor, not truncation, below zero
+    args: ["-u", "-d", "@-1.5", "+%s %N"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        -2 500000000
+      stderr: ''
+      code: 0
+  - id: date-d-offset  # an explicit zone offset in the string
+    args: ["-u", "-d", "2020-01-02T03:04:05+02:00", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1577927045
+      stderr: ''
+      code: 0
+  - id: date-d-zone-word  # a named zone in the string (gnulib's table)
+    args: ["-u", "-d", "2020-01-02 03:04:05 EST", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1577952245
+      stderr: ''
+      code: 0
+  - id: date-d-plus-relative  # a date plus a relative item
+    args: ["-u", "-d", "2020-01-01 + 1 day", "+%F"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2020-01-02
+      stderr: ''
+      code: 0
+  - id: date-d-hours  # a bare time of day means today
+    args: ["-u", "-d", "03:04:05", "+%F %T"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026-01-01 03:04:05
+      stderr: ''
+      code: 0
+  - id: date-d-compact  # YYYYMMDD
+    args: ["-u", "-d", "20200102", "+%F"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2020-01-02
+      stderr: ''
+      code: 0
+  - id: date-d-military  # the single-letter military zones
+    args: ["-u", "-d", "2020-01-02 03:04:05 T", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1577959445
+      stderr: ''
+      code: 0
+  - id: date-d-hyphen-value  # glibc takes the next word as `-d`'s argument
+    args: ["-d", "--utc", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1767225600
+      stderr: ''
+      code: 0
+  - id: date-d-far-year  # a year outside i64 nanoseconds still prints its text
+    args: ["-u", "-d", "@99999999999999", "+%Y %F"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        3170843 +3170843-11-07
+      stderr: ''
+      code: 0
+  - id: date-d-year-1  # GNU prints year 1 padded to four digits
+    args: ["-u", "-d", "@-62135596800", "+%F %Y %C %y"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        0001-01-01 0001 00 01
+      stderr: ''
+      code: 0
+
+  # ---- -f: the line handling (date.c:338-380) -----------------------------------
+  - id: date-f-stdin  # `-f -` is the stage input
+    args: ["-u", "-f", "-", "+%s"]
+    stdin: "2020-01-01\n"
+    files: {}
+    expect:
+      stdout: |
+        1577836800
+      stderr: ''
+      code: 0
+  - id: date-f-bad-line  # a bad line is a diagnostic; the rest are printed (status 1)
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: "garbage\n2020-01-01\n" }
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+      stderr: |
+        <prog>: invalid date ‘garbage’
+      code: 1
+  - id: date-f-no-final-newline  # the last line has no terminator
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: "2020-01-01" }
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+      stderr: ''
+      code: 0
+  - id: date-f-empty-lines  # empty and blank lines are dates: midnight today
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: "\n \n2020-01-01\n" }
+    stdin: null
+    expect:
+      stdout: |
+        1767225600
+        1767225600
+        1577836800
+      stderr: ''
+      code: 0
+  - id: date-f-crlf  # CRLF: the `\r` is part of the line and the lexer ignores it
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: "garbage\r\n2020-01-01\r\n" }
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+      stderr: |
+        <prog>: invalid date ‘garbage\r’
+      code: 1
+  - id: date-f-empty-file  # nothing to print, nothing to report
+    args: ["-u", "-f", "dates.txt"]
+    files: { dates.txt: "" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: date-f-invalid-utf8-line  # a line that is not valid UTF-8 (card: test these)
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: { hex: "ff0a323032302d30312d30310a" } }
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+      stderr: |
+        <prog>: invalid date ‘\377’
+      code: 1
+  - id: date-f-repeated  # a repeated -f keeps the last (glibc)
+    args: ["-u", "-f", "a.txt", "-f", "b.txt", "+%s"]
+    files: { a.txt: "2020-01-01\n", b.txt: "2020-01-02\n" }
+    stdin: null
+    expect:
+      stdout: |
+        1577923200
+      stderr: ''
+      code: 0
+
+  # ---- -r: reference files --------------------------------------------------------
+  - id: date-r-directory  # a directory's own mtime
+    args: ["-u", "-r", "d", "+%Z"]
+    files: { d: { dir: true, mtime: 1580515200 } }
+    stdin: null
+    expect:
+      stdout: |
+        UTC
+      stderr: ''
+      code: 0
+
+  - id: date-r-symlink  # stat follows the link, as GNU's does
+    args: ["-u", "-r", "link", "+%s"]
+    files: { link: { symlink: "nowhere" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: link: No such file or directory
+      code: 1
+
+  - id: date-r-names-with-space  # a name with a space needs no quoting here (quotef)
+    args: ["-u", "-r", "a file", "+%Z"]
+    files: { "a file": { content: "x", mtime: 1580515200 } }
+    stdin: null
+    expect:
+      stdout: |
+        UTC
+      stderr: ''
+      code: 0
+
+  - id: date-r-hyphen  # `-r -` is the file named `-`, not the stage input
+    args: ["-u", "-r", "-", "+%Z"]
+    files: { "-": { content: "x", mtime: 1580515200 } }
+    stdin: null
+    expect:
+      stdout: |
+        UTC
+      stderr: ''
+      code: 0
+
+  # ---- usage: the checks of date.c:496-540 and the argmatch failures -------------
+
+  - id: date-two-date-options  # -d with -f (date.c:501-506)
+    args: ["-d", "x", "-f", "y"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the options to specify dates for printing are mutually exclusive
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-two-date-options-r  # -r with -d
+    args: ["-r", "y", "-d", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the options to specify dates for printing are mutually exclusive
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-two-formats  # two output formats (date.c:489-491): no Try line
+    args: ["-I", "-R"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output formats specified
+      code: 1
+  - id: date-two-formats-repeat  # -R twice is still two formats
+    args: ["-R", "-R"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output formats specified
+      code: 1
+  - id: date-two-formats-operand  # an option format plus +FORMAT
+    args: ["-R", "+%Y"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output formats specified
+      code: 1
+  - id: date-lacks-leading-plus  # an operand without `+` when a date option is used
+    args: ["-d", "2020-01-01", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the argument ‘x’ lacks a leading '+';
+        when using an option to specify date(s), any non-option
+        argument must be a format string beginning with '+'
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-I-bad-fmt  # argmatch: invalid argument, with the whole table
+    args: ["-Ix"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--iso-8601’
+        Valid arguments are:
+          - ‘hours’
+          - ‘minutes’
+          - ‘date’
+          - ‘seconds’
+          - ‘ns’
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-I-empty-fmt  # argmatch: the empty value is ambiguous
+    args: ["--iso-8601="]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--iso-8601’
+        Valid arguments are:
+          - ‘hours’
+          - ‘minutes’
+          - ‘date’
+          - ‘seconds’
+          - ‘ns’
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-rfc3339-bad-fmt  # the shorter table of --rfc-3339
+    args: ["--rfc-3339=nov"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘nov’ for ‘--rfc-3339’
+        Valid arguments are:
+          - ‘date’
+          - ‘seconds’
+          - ‘ns’
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-I-inline-equals  # glibc's `-I=x` passes the value `=x`
+    args: ["-I=hours"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘=hours’ for ‘--iso-8601’
+        Valid arguments are:
+          - ‘hours’
+          - ‘minutes’
+          - ‘date’
+          - ‘seconds’
+          - ‘ns’
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-unknown-short  # an unknown short option
+    args: ["-q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'q'
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-unknown-long  # an unknown long option
+    args: ["--nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--nope'
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-missing-value  # `option requires an argument -- 'd'`
+    args: ["-d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'd'
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-missing-value-long  # the long form's wording
+    args: ["--date"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--date' requires an argument
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-flag-with-value  # `--debug` takes none: glibc's wording
+    args: ["--debug=x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--debug' doesn't allow an argument
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-end-of-options  # `--` ends option parsing
+    args: ["--", "+%Y"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        2026
+      stderr: ''
+      code: 0
+  - id: date-end-of-options-operand  # after `--` even `-u` is an operand
+    args: ["--", "-u"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date ‘-u’
+      code: 1
+
+  # ---- the out-of-scope options (card §3, CONTRACT_REQUEST.md §2) ----------------
+  - id: date-set-and-d  # the print/set exclusion is GNU's own message (date.c:509-515)
+    args: ["-s", "x", "-d", "y"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the options to print and set the time may not be used together
+        Try 'date --help' for more information.
+      code: 1
+
+  # ---- -d forms outside the pilot (card §3) --------------------------------------

@@ -1,0 +1,127 @@
+# Golden cases, suite `errors` (06 §4). The cases the reference can run are recorded from
+# it (`cargo xtask golden paste --suite errors --record-from-gnu all`); the auth and actions
+# cases are gvnix-only (`skip_gnu: true`), their expectations hand-written for Claude.
+#
+# `paste`'s usage errors exit 1, not 2: the reference ends them with `usage (EXIT_FAILURE)`
+# (`src/paste.c:667-681`), so `USAGE_EXIT` keeps its default. In parallel mode a failed
+# `fopen` is fatal and preempts all output (`src/paste.c:197-205`); in serial mode it is
+# soft and the merge continues (`src/paste.c:352-357`). The one option-value error
+# (unescaped trailing backslash in `-d LIST`) is `error (EXIT_FAILURE, 0, …)`: one message,
+# no "Try" line, exit 1, nothing opened (`src/paste.c:500-506`).
+applet: paste
+suite: errors
+cases:
+  - id: paste-err-missing-file  # parallel: fatal, and nothing is read first
+    args: ["nope.txt", "a.txt"]
+    files: { a.txt: "1\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+
+  - id: paste-err-missing-file-serial  # serial: soft, the other operands still run
+    args: ["-s", "a.txt", "nope.txt", "a.txt"]
+    files: { a.txt: "x\n" }
+    expect:
+      stdout: |
+        x
+        x
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+
+  - id: paste-err-permission  # a mode-000 operand, parallel (fatal)
+    args: ["locked.txt", "a.txt"]
+    files: { a.txt: "1\n", locked.txt: { content: "a\n", mode: "0000" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked.txt: Permission denied
+      code: 1
+
+  - id: paste-err-permission-serial  # and the serial answer: continue, exit 1
+    args: ["-s", "locked.txt", "a.txt"]
+    files: { a.txt: "1\n", locked.txt: { content: "a\n", mode: "0000" } }
+    expect:
+      stdout: |
+        1
+      stderr: |
+        <prog>: locked.txt: Permission denied
+      code: 1
+
+  - id: paste-err-usage  # an unknown short option
+    args: ["-x", "a.txt"]
+    files: { a.txt: "1\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'paste --help' for more information.
+      code: 1
+
+  - id: paste-err-usage-long  # an unknown long option
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'paste --help' for more information.
+      code: 1
+
+  - id: paste-err-usage-d-noarg  # -d without its LIST
+    args: ["-d"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'd'
+        Try 'paste --help' for more information.
+      code: 1
+
+  - id: paste-err-delim-backslash  # the one value error: no "Try" line (see above)
+    args: ["-d", "\\"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: delimiter list ends with an unescaped backslash: \
+      code: 1
+
+  - id: paste-err-delim-backslash-quote  # the reference prints the argument not quote()d
+    args: ["-d", "_\\"]
+    files: { a.txt: "1\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: delimiter list ends with an unescaped backslash: _\
+      code: 1
+
+  - id: paste-err-dir-operand  # a directory operand: `fopen` succeeds, the read fails
+    args: ["a.txt", "d"]
+    files: { a.txt: "x\n", d: { dir: true } }
+    expect:
+      stdout: "x\t\n"
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+
+  - id: paste-auth-denied
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "1\n", b.txt: "x\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: paste-actions-1  # actions table row 1: `always` -> paste.read, Path per operand
+    actions: ["a.txt", "-d", ",", "-", "b.txt"]
+    skip_gnu: true
+    expect:
+      actions: [
+        {
+          name: "paste.read",
+          class: "Read",
+          resources: [
+            { path: "a.txt" },
+            { path: "b.txt" },
+          ],
+        },
+      ]

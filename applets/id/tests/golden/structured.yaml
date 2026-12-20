@@ -1,0 +1,454 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true` and every
+# expectation is written by hand from the spec card's §4/§4.1 tables — and then checked
+# against what the binary really prints (each one was run; the `rows:`/`present:`/
+# `absent:`/`files:` forms are the harness's, as applets/tr/tests/golden/structured.yaml).
+# There is no `expect: null` here.
+#
+# Unlike the text suite, these cases do not mirror the reference container: they use a small
+# written-out pair of databases and an `GVNIX_TEST_IDS` the container cannot give —
+# `1000 0 100 0 27,4`, a process whose effective ids (0, 0) differ from its real ones
+# (1000, 100) and which has two supplementary groups. That is the shape GNU's
+# `print_full_info` prints as `euid=`/`egid=` and that `-G` and the default format order
+# differently (`id.c:368-391`, `src/group-list.c:49-83`); the text of these same ids is
+# pinned by hand in the `edge` suite, and the rules behind it by `src/run.rs`'s tests.
+#
+# What is specific to `id`: the rows describe the current process, or one USER operand each.
+# A `groups` element is a map keyed by this schema's own `gid` and `group` field ids
+# (`src/schema.rs`); the text formats write such a key as the field's name, which is why
+# every expectation here says `"gid"`/`"group"` — api-0.57 does it for the row's own schema,
+# and api-0.60 keeps it under a projection: a `List`/`Map` field records its producer's
+# field list (`FieldDef::keys`, crates/gvnix-core/src/schema.rs:94-100) and a projection
+# copies the field with it (CONTRACT_REQUEST.md §3 was answered that way). Only a column
+# computed by an expression has no keys, and its nested keys are numbers. Every field can
+# be computed for any subject, so a query may name any of them and the stage widens its own
+# mask (04 §2.2).
+applet: id
+suite: structured
+cases:
+  # G6.1: the rows of the current process, with the field activation of the default format
+  - id: id-jsonl  # card §8: `--emit jsonl` of the default format
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: &db
+      passwd: |
+        root:x:0:0:root:/root:/bin/bash
+        ubuntu:x:1000:100:Ubuntu:/home/ubuntu:/bin/bash
+        alice:x:1001:100:Alice:/home/alice:/bin/sh
+        nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
+      group: |
+        root:x:0:
+        users:x:100:ubuntu,alice
+        sudo:x:27:ubuntu
+        adm:x:4:ubuntu,alice
+        nogroup:x:65534:
+    expect:
+      rows:
+        - uid: 1000
+          user: "ubuntu"
+          gid: 100
+          group: "users"
+          # the default list: the *effective* gid first, then getgroups (`id.c:388-393`)
+          groups:
+            - { "gid": 0, "group": "root" }
+            - { "gid": 27, "group": "sudo" }
+            - { "gid": 4, "group": "adm" }
+          euid: 0
+          egid: 0
+          euid_user: "root"
+          egid_group: "root"
+      code: 0
+
+  - id: id-jsonl-u  # §4.1: `-u` makes only `uid` present — and it is the *effective* uid
+    args: ["-u", "--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 0
+      code: 0
+
+  - id: id-jsonl-un  # `-n` adds the name field, for the id `-u` reports (`id.c:431`)
+    args: ["-un", "--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 0
+          user: "root"
+      code: 0
+
+  - id: id-jsonl-gn  # `-gn`: `gid` and `group`, the effective group (`id.c:439`)
+    args: ["-gn", "--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - gid: 0
+          group: "root"
+      code: 0
+
+  - id: id-jsonl-u-real  # `-r` changes which id the same field carries, not the mask
+    args: ["-u", "-r", "--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 1000
+      code: 0
+
+  - id: id-jsonl-G  # `-G` alone: the list in *its* order — the real gid, then the
+    # effective one, then the two lists without those (`group-list.c:49-83`)
+    args: ["-G", "--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - groups:
+            - { "gid": 100, "group": "users" }
+            - { "gid": 0, "group": "root" }
+            - { "gid": 27, "group": "sudo" }
+            - { "gid": 4, "group": "adm" }
+      code: 0
+
+  - id: id-jsonl-users  # one row per USER operand, in the order given; each list is that
+    # user's `getgrouplist` (`id.c:388-393`, `group-list.c:62`)
+    args: ["root", "alice", "nobody", "--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 0
+          user: "root"
+          gid: 0
+          group: "root"
+          groups: [{ "gid": 0, "group": "root" }]
+          euid: 0
+          egid: 0
+          euid_user: "root"
+          egid_group: "root"
+        - uid: 1001
+          user: "alice"
+          gid: 100
+          group: "users"
+          groups:
+            - { "gid": 100, "group": "users" }
+            - { "gid": 4, "group": "adm" }
+          euid: 1001
+          egid: 100
+          euid_user: "alice"
+          egid_group: "users"
+        - uid: 65534
+          user: "nobody"
+          gid: 65534
+          group: "nogroup"
+          groups: [{ "gid": 65534, "group": "nogroup" }]
+          euid: 65534
+          egid: 65534
+          euid_user: "nobody"
+          egid_group: "nogroup"
+      code: 0
+
+  - id: id-jsonl-no-names  # ids the databases have no entry for carry `null`; the default
+    # format prints them without a word (`id.c:360-361`), and this run still succeeds
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "999 998 997 997 996", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 999
+          user: null
+          gid: 997
+          group: null
+          groups:
+            - { "gid": 997, "group": null }
+            - { "gid": 996, "group": null }
+          euid: 998
+          egid: 997
+          euid_user: null
+          egid_group: null
+      code: 0
+
+  - id: id-jsonl-un-no-name  # `-un` is where the reference complains, and the row still
+    # carries the number it prints instead (`id.c:336-348`)
+    args: ["-un", "--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "999 998 997 997 996", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 998
+          user: null
+      stderr: "<prog>: cannot find name for user ID 998\n"
+      code: 1
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: id-describe  # card §8: no flags — every field
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [uid, user, gid, group, groups, euid, egid, euid_user, egid_group]
+
+  - id: id-describe-u  # `-u`: the one field it prints
+    describe: ["-u"]
+    skip_gnu: true
+    expect: { present: [uid] }
+
+  - id: id-describe-un  # `-n` adds the name of that id, and nothing else
+    describe: ["-un"]
+    skip_gnu: true
+    expect: { present: [uid, user] }
+
+  - id: id-describe-gn
+    describe: ["-g", "-n"]
+    skip_gnu: true
+    expect: { present: [gid, group] }
+
+  - id: id-describe-G  # `-G`: one field; its names are inside the list, so `-n` adds
+    describe: ["-Gn"]  # nothing to the mask
+    skip_gnu: true
+    expect: { present: [groups] }
+
+  - id: id-describe-ignored  # `-a` changes nothing; `-z` changes only the delimiters
+    describe: ["-a", "-G", "-z"]
+    skip_gnu: true
+    expect: { present: [groups] }
+
+  - id: id-describe-user  # a USER operand changes nothing either (§4.1)
+    describe: ["root"]
+    skip_gnu: true
+    expect:
+      present: [uid, user, gid, group, groups, euid, egid, euid_user, egid_group]
+
+  # G6.3: `--sql` over the schema's fields, matching and not matching
+  - id: id-sql-1  # card §8: a predicate on a numeric field
+    args: ["--emit", "jsonl", "--sql", "WHERE uid = 1000"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 1000
+          user: "ubuntu"
+          gid: 100
+          group: "users"
+          groups:
+            - { "gid": 0, "group": "root" }
+            - { "gid": 27, "group": "sudo" }
+            - { "gid": 4, "group": "adm" }
+          euid: 0
+          egid: 0
+          euid_user: "root"
+          egid_group: "root"
+      code: 0
+
+  - id: id-sql-none  # the same predicate the other way: no row, no error, status 0
+    args: ["-u", "--emit", "jsonl", "--sql", "WHERE uid > 100"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: id-sql-2  # card §8: a second fragment — SELECT over the name fields, sorted, with
+    # a limit. A bare `user` is the field (api-0.59); `group` is still SQL's word and needs
+    # quotes, which is what `id-sql-group-quoted`/`-bare` pin.
+    args:
+      [
+        "root",
+        "alice",
+        "nobody",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT user, uid ORDER BY uid DESC LIMIT 2",
+      ]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - { "user": "nobody", uid: 65534 }
+        - { "user": "alice", uid: 1001 }
+      code: 0
+
+  - id: id-sql-count  # an aggregate over the operands: how many users were named
+    args: ["root", "alice", "--emit", "jsonl", "--sql", "SELECT count(*) AS n"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - n: 2
+      code: 0
+
+  # G6.4: projection. `id` declares projection pushdown (card §4.3), and every field of
+  # this schema can be computed for any subject, so a query may name any of them.
+  #
+  # A projection names its own fields, in the order asked, renumbered from 0 — and since
+  # api-0.60 it copies the field's definition with it, `FieldDef::keys` included
+  # (crates/gvnix-core/src/schema.rs:94-100, crates/gvnix-plan/src/query.rs:465-478), so a
+  # `groups` element keeps naming `gid`/`group` under any renumbering or `AS` rename: the
+  # three cases below pin the same three elements while the columns around them change.
+  - id: id-select  # two fields, in the order asked; the rest stay absent
+    args: ["--emit", "jsonl", "--select", "uid,groups"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - uid: 1000
+          groups:
+            - { "gid": 0, "group": "root" }
+            - { "gid": 27, "group": "sudo" }
+            - { "gid": 4, "group": "adm" }
+      absent: [user, gid, group, euid, egid, euid_user, egid_group]
+      code: 0
+
+  - id: id-select-widens  # `-u` alone computes one field; asked for `groups` it computes
+    # that too, in the order the same arguments imply (not `-G`'s) — and the element keys
+    # are still the names, whatever the arguments said.
+    args: ["-u", "--emit", "jsonl", "--select", "groups"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - groups:
+            - { "gid": 0, "group": "root" }
+            - { "gid": 27, "group": "sudo" }
+            - { "gid": 4, "group": "adm" }
+      absent: [uid]
+      code: 0
+
+  - id: id-sql-rename-keeps-keys  # `AS` changes the column's name and its position, and
+    # nothing inside the value: the binding of a bare field is the field's definition copied
+    # as is, `keys` with it (crates/gvnix-plan/src/query.rs:465-478), which is the other half
+    # of the same test the core added for §3 (crates/gvnix-formats/src/tests.rs:393).
+    args: ["--emit", "jsonl", "--sql", "SELECT groups AS g, uid"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      rows:
+        - g:
+            - { "gid": 0, "group": "root" }
+            - { "gid": 27, "group": "sudo" }
+            - { "gid": 4, "group": "adm" }
+          uid: 1000
+      code: 0
+
+  - id: id-select-rename  # `AS` renames the column, and the text is the value alone
+    args: ["-u", "--select", "uid AS me"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      stdout: "0\n"
+      code: 0
+
+  - id: id-select-keyword  # api-0.59: a bare `user` in --select is the field, not SQL's
+    # niladic function. A projection prints the value alone.
+    args: ["--select", "user"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"
+      code: 0
+
+  # `group` is different: it is SQL's own keyword (GROUP BY), so it is still not a bare
+  # name. Measured with the dev binary at api-0.59: quoted it is the field, bare it is the
+  # core's parse error, with the column. USAGE.md §3 says the same.
+  - id: id-sql-group-quoted
+    args: ["--sql", 'SELECT "group"']
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    skip_gnu: true
+    expect:
+      stdout: "users\n"
+      code: 0
+  - id: id-sql-group-bare
+    args: ["--sql", "SELECT group"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'SELECT group': column 8: unexpected 'group'\n"
+      code: 1
+
+  # `-G`'s own text prints no standalone group name, but a query may ask for the field: the
+  # mask is widened by the request (04 §2.2) and the core requires every present field of the
+  # schema to be set (`crates/gvnix-applet-api/src/output.rs:580`) — before this case, that
+  # row failed with an internal error. The value follows the same rule as `-g`: the effective
+  # gid here, the real one with `-Gr` (measured: 100 / users).
+  - id: id-select-group-with-G
+    args: ["-G", "--emit", "jsonl", "--select", 'gid,"group"']
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    skip_gnu: true
+    expect:
+      rows:
+        - gid: 0
+          group: "root"
+      absent: [uid, user, groups, euid, egid, euid_user, egid_group]
+      code: 0
+
+  # G6.5: routing. The rows that match go to the named port, the rest stay on stdout.
+  - id: id-route  # card §8
+    args:
+      [
+        "root",
+        "nobody",
+        "--emit",
+        "jsonl",
+        "--out_Root",
+        "uid = 0",
+        "--port",
+        "Root=file:root.jsonl?format=jsonl",
+      ]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      stdout: |
+        {"uid":65534,"user":"nobody","gid":65534,"group":"nogroup","groups":[{"gid":65534,"group":"nogroup"}],"euid":65534,"egid":65534,"euid_user":"nobody","egid_group":"nogroup"}
+      files:
+        root.jsonl: |
+          {"uid":0,"user":"root","gid":0,"group":"root","groups":[{"gid":0,"group":"root"}],"euid":0,"egid":0,"euid_user":"root","egid_group":"root"}
+      code: 0
+
+  - id: id-err-route  # the error record of a numeric operand whose digits overflow carries
+    # the errno `strtoul` left (`xstrtol.c:113-117`, `userspec.c:169-173`) both as its number
+    # (`code: 34`) and, since api-0.58, by name — which is what this route condition uses.
+    # Routing it takes it away from stderr; the status still says the run failed.
+    args:
+      [
+        "18446744073709551616",
+        "--err_Bad",
+        "errno = 'ERANGE'",
+        "--port",
+        "Bad=file:bad.jsonl?format=jsonl",
+      ]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        bad.jsonl: |
+          {"applet":"id","path":null,"errno":"ERANGE","code":34,"message":"‘18446744073709551616’: no such user: Numerical result out of range","lineno":null}
+      code: 1
+
+  # G6.7: a field this schema does not have, at plan time
+  - id: id-unknown-field  # card §8
+    args: ["--emit", "jsonl", "--sql", "WHERE nope = 'x'"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --sql "WHERE nope = 'x'": column 7: unknown field 'nope' (fields: uid, user, gid, group, groups, euid, egid, euid_user, egid_group)
+      code: 1
+
+  - id: id-route-by-unknown-field  # a route on a field that does not exist is too
+    args: ["--out_X=nope = 'y'", "--port", "X=file:x.jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 0 27,4", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files: *db
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --out_X="nope = 'y'": column 1: unknown field 'nope' (fields: uid, user, gid, group, groups, euid, egid, euid_user, egid_group)
+      code: 1

@@ -1,0 +1,26 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 for this applet ("trivial or side-effect only") and asks for one
+# timing in NOTES.md — the timings are there, under "Timing". A benchmark list is provided
+# anyway because the gate tool has no "waived" state: an empty file reports FAIL. For `id`
+# the first three rows measure process start plus a handful of syscalls, which is the whole
+# of what those invocations do; the fourth is the one with real work in it — four USER
+# operands, so four `getpwnam`/`getgrouplist` rounds and a name look-up per group.
+benches:
+  - id: id-default
+    args: []
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: id-user-only
+    args: ["-u"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: id-groups
+    args: ["-G"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: id-many-users
+    args: ["root", "ubuntu", "daemon", "lp", "-Gn"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,62 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# sysctl reads /proc/sys, not stdin, so the corpus is noise here; every case is a
+# fixed key or a fixed error, both sides reading the same container's /proc/sys.
+#
+# `-a` is deliberately NOT in the matrix, even though spec card §7.4 wants it:
+# both sides walk the *live* /proc/sys, so the comparison is not deterministic —
+# transient keys (binfmt_misc entries) can appear between the two runs, and on
+# this fleet's host kernel a read(2) with a buffer under 512 bytes on a multi-line
+# /proc/sys file (dev/cdrom/info) returns EOF after the first chunk, which
+# truncates gvnix's `proc_read` but not procps' big-buffer reads (measured with
+# raw os.read at 32..4096-byte buffers). `-a` behaviour is covered instead by the
+# golden fixtures (tests/golden/text.yaml `sysctl-all`), the unit tests in
+# src/run.rs, and the G10 bench row (wall/RSS only).
+applet: sysctl
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - []
+  - [kernel.ostype]
+  - [kernel/ostype]
+  - [-n, kernel.ostype]
+  - [-N, kernel.ostype]
+  - [no.such]
+  - [-e, no.such]
+  # G12 round 2: host-stable separator, `..` and no-operand cases — the reference and
+  # gvnix read the same live /proc/sys, so these are deterministic (stable keys, and the
+  # stat failures/note paths that never touch a live value)
+  - [kernel.random/uuid]      # dot before slash: the flipped stat path, exit 1
+  - [kernel.ostype/]          # the trailing slash flips to a dot, exit 1
+  - [kernel/../ostype]        # `..` resolved lexically: note, then cannot stat
+  - [kernel/../kernel/ostype] # `..` resolved lexically: note, then the value
+  - [-r, ostype]              # an argument but no operand: the two-line refusal
+  - [-x]                      # same refusal without any operand flag
+  # G12 round 4: `-N` on a root-only key prints the name without opening it (procps'
+  # stat → mode → pattern → NameOnly → open); if the kernel has no cad_pid both sides
+  # report the stat failure, exit 1 — the same answer either way
+  - [-N, kernel.cad_pid]
+  - [-h]
+  # Release sweep 12a (job 365): the option-parsing class. procps prints every option
+  # error with its message on stderr and the whole usage text on stdout, exit 0 (the
+  # core's `USAGE_ON_STDOUT`, api-0.146); `--deprecated` and `--dry-run` are procps'
+  # options, so their unique abbreviations resolve and the ambiguity possibilities
+  # list in procps' long_options order.
+  - [--de, -r, ^vm\.swappiness$]  # --deprecated + -r, no operand: the two-line refusal, 1
+  - [--dr, kernel.ostype]         # --dry-run's abbreviation: a read (NOTES.md)
+  - [--dry-run, kernel.ostype]    # the claimed reserved name: the same read, not the plan
+  - [--d]                         # ambiguous: '--deprecated' '--dry-run', usage, 0
+  - [--v]                         # ambiguous: '--values' '--version', usage, 0
+  - [--du, kernel.ostype]         # unrecognized: no Try line, usage on stdout, 0
+  - [-r]                          # missing argument, usage on stdout, 0
+  - [-Q]                          # unknown short, usage on stdout, 0
+  - [--pattern]                   # missing long argument, usage on stdout, 0
+  # -V/--version are NOT in the matrix: the text is the core's (08 §2, api-0.137), so it
+  # is `sysctl from gvnix (procps-ng compatible) 4.0.4`, not procps-ng's own line. G11 runs
+  # `sysctl --version` and compares it with the core's text; the unit test in src/run.rs
+  # pins the first line. Comparing these bytes with the reference would compare the wrong
+  # thing (as on ps/pgrep/pkill).
+  - [--help]

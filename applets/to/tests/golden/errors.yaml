@@ -1,0 +1,166 @@
+# Golden cases, suite `errors` (06 §4). `to` is gvnix-native (spec card §9), so every case
+# here is `skip_gnu` (or an gvnix-only error: auth, actions) and its expectation is written
+# by hand, reviewed by Claude. Card §8 `to-exists`, and the scaffold's standard list.
+applet: to
+suite: errors
+cases:
+  # Card §8: FILE exists and `--force` was not given: the run stops before reading a row,
+  # and the file is left as it was (card §7.2).
+  - id: to-exists
+    args: ["jsonl", "e.jsonl"]
+    files:
+      e.jsonl: "old\n"
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: e.jsonl: File exists\n"
+      files:
+        e.jsonl: "old\n"
+      code: 1
+
+  - id: to-exists-force
+    args: ["jsonl", "e.jsonl", "--force"]
+    files:
+      e.jsonl: "old\n"
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        e.jsonl: "{\"line\":\"one\",\"lineno\":1}\n"
+      code: 0
+
+  # A FILE whose directory is not there: the open fails, and the report is the errno's with
+  # the path, as every file applet's is (04 §5).
+  - id: to-err-missing-file
+    args: ["jsonl", "nodir/f.jsonl"]
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nodir/f.jsonl: No such file or directory\n"
+      code: 1
+
+  # A directory the run cannot write into: the same report, and nothing else in it.
+  - id: to-err-permission
+    args: ["jsonl", "ro/new.jsonl"]
+    files:
+      ro: { dir: true, mode: "0500" }
+      ro/keep.txt: "old\n"
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: ro/new.jsonl: Permission denied\n"
+      files:
+        ro/keep.txt: "old\n"
+      code: 1
+
+  # A target that is a directory: the open fails with the errno's words, no file is made.
+  - id: to-err-is-a-directory
+    args: ["jsonl", "d"]
+    files:
+      d: { dir: true }
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: d: Is a directory\n"
+      code: 1
+
+  # Card §2 and §3: a bad FORMAT is a usage error, and so is a URI where a path belongs.
+  - id: to-err-usage
+    args: ["xml"]
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid format ‘xml’ (formats: jsonl, ljsonl, csv, tsv, msgpack, cbor, bson)
+        Try 'to --help' for more information.
+      code: 1
+
+  - id: to-err-uri-sink
+    args: ["jsonl", "s3://bucket/key"]
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: URI sink ‘s3://bucket/key’ is not supported by gvnix yet (FILE is a path)
+        Try 'to --help' for more information.
+      code: 1
+
+  # Card §3: the later options are refused by name, never silently ignored.
+  - id: to-err-later-option
+    args: ["jsonl", "-", "--union"]
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--union' is not supported by gvnix yet
+        Try 'to --help' for more information.
+      code: 1
+
+  # Card §2: `--compress` takes none, zstd or gzip, and is never read from the FILE's name.
+  - id: to-err-compress
+    args: ["jsonl", "--compress=xz"]
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: unknown compression 'xz' (none, zstd, gzip)
+        Try 'to --help' for more information.
+      code: 1
+
+  # `--header` is a csv/tsv option (card §2), so it is refused for the others.
+  - id: to-err-header-on-jsonl
+    args: ["jsonl", "--header"]
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --header is a csv/tsv option, not a jsonl one
+        Try 'to --help' for more information.
+      code: 1
+
+  # Card §6 and 04 §5: a write the policy denies stops the run before a byte is written,
+  # with the status of a denied action (126) and no FILE.
+  - id: to-auth-denied
+    args: ["jsonl", "o9.jsonl"]
+    stdin: "one\n"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: permission denied by policy: to.write on o9.jsonl\n"
+      absent: [o9.jsonl]
+      code: 126
+
+  # Card §5, actions table row 1: one `to.write`, class Write, the FILE as its only
+  # resource, and `--force` as its attribute. Standard input and `-` add nothing (04 §5).
+  - id: to-actions-1
+    actions: ["jsonl", "out.jsonl", "--force"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: to.write
+          class: Write
+          resources:
+            - { path: out.jsonl }
+          attrs: { force: true }
+
+  # The same row without FILE: the action is there, with no resource (card §5).
+  - id: to-actions-stdout
+    actions: ["jsonl"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: to.write
+          class: Write
+          resources: []

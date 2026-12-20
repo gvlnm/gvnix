@@ -1,0 +1,32 @@
+[package]
+name = "applet-cp"
+version = "0.1.3"
+description = "gvnix applet `cp` (spec card: docs/applets/cp.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+
+[features]
+# Upstream's own test-suite gates, kept exactly as its test file writes them so the ports
+# that need something this build cannot offer stay out of a normal run: an SELinux-enabled
+# kernel (`uucore::selinux`, not in the linkage contract, 04 §1), a filesystem where `truncate`
+# works on a loopback image, and the `ln` utility as a second scenario. None is ever enabled;
+# the tests they gate are listed in UPSTREAM.md.
+selinux = []
+truncate = []
+ln = []
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

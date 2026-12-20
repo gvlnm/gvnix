@@ -1,0 +1,121 @@
+# kill's namespace differential (docs/03 C55.5), the GNU comparison of a process applet
+# (spec card §9): procps-ng 4.0.4 and gvnix run the same case on the same processes in the
+# reference container, and procps cannot read a fixture tree, so the golden suites are written
+# by hand (06 §4).
+#
+# §9: "only `-0`, `-l`, `-L`, `-V`, missing pids and bad arguments" reach the shared process
+# table. `kill` is given numbers, so a case that names a live process names the one pid the
+# container always has — its own init, pid 1 — and only ever with signal 0, which the kernel
+# answers without touching the process. Every other target is a pid that cannot exist, so a
+# name, a signal and a spelling are still on trial while nothing is harmed. A real signal is
+# the goldens' (the fixture's `<dir>/signals` log) and one live test that spawns and kills a
+# child of its own.
+#
+# What is not here, and why:
+#
+#  * `-h` and `-V` are, but `--help` is not: procps maps it to `-h` and prints the usage block,
+#    while gvnix prints the help the core renders for the applet (04 §8: `--help` is the core's
+#    option, and G11 reads it). NOTES.md, deliberate deviations: `--help`. `--version` is here as a `version:`
+#    case: its text is the core's (08 §2), its status and stderr procps's.
+#  * A negative or zero target — `kill -0 -- -9`, `kill -0 -- 0`, `kill -0 -- -1` — is the
+#    pilot's refusal (§3), not a differential; procps calls `kill(2)` with the negative pid and
+#    answers whatever the kernel says about that process group.
+#  * `-q`/`--queue` is refused as out of scope (§3): `sigqueue(3)` carries a value, and nothing
+#    in gvnix's signal path does.
+#  * Pid reuse is the fixture's, and cannot be produced in a live process table.
+cases:
+  # the signal names, in the two layouts and the conversions
+  - { id: list, args: ["-l"] }
+  - { id: list-long, args: ["--list"] }
+  - { id: table, args: ["-L"] }
+  - { id: table-long, args: ["--table"] }
+  - { id: list-num, args: ["-l", "9"] }
+  - { id: list-name, args: ["-l", "KILL"] }
+  - { id: list-name-lower, args: ["-l", "sigint"] }
+  - { id: list-sig-prefix, args: ["-l", "SIGKILL"] }
+  - { id: list-eq, args: ["--list=9"] }
+  - { id: list-high, args: ["-l", "31"] }
+  - { id: list-none-such, args: ["-l", "32"] }
+  - { id: list-zero, args: ["-l", "0"] }
+  - { id: list-rtmin, args: ["-l", "RTMIN"] }
+  - { id: list-bogus, args: ["-l", "BOGUS"] }
+  - { id: list-eq-bogus, args: ["--list==x"] }
+  # `-l`'s optional argument does not take the next word when it starts with `-`
+  # (kill.c:97-100), which is what makes `-l -9` the whole list.
+  - { id: list-then-option, args: ["-l", "-9"] }
+  - { id: list-then-terminator, args: ["-l", "--", "9"] }
+  - { id: list-in-cluster, args: ["-l9"] }
+  # the display options that print and leave
+  - { id: usage-h, args: ["-h"] }
+  # the text is the core's (08 §2, api-0.137): status and stderr compare, not the words
+  - { id: version, args: ["-V"], version: true }
+  - { id: version-long, args: ["--version"], version: true }
+  - { id: version-after-list, args: ["-l", "-V"], version: true }
+  # the whole grammar of a signal word, on a pid that cannot exist: the 31 names, the three
+  # aliases procps' `signal_name_to_number` hard-codes, `RTMIN` and `RTMIN+n`, `EXIT` and
+  # `NULL`, and the numbers up to `127 - SIGRTMIN` that its bound lets through. The answer is
+  # the same `No such process` whatever number they resolve to, so the case tests the parser;
+  # the numbers past 64, which the kernel answers EINVAL for, are the `past-the-kernel` pair.
+  - { id: word-rtmin, args: ["-RTMIN", "3999999"] }
+  - { id: word-rtmin-plus, args: ["-RTMIN+3", "3999999"] }
+  - { id: word-exit, args: ["-EXIT", "3999999"] }
+  - { id: word-null, args: ["-NULL", "3999999"] }
+  - { id: word-cld, args: ["-CLD", "3999999"] }
+  - { id: word-io, args: ["-IO", "3999999"] }
+  - { id: word-iot, args: ["-IOT", "3999999"] }
+  - { id: word-sighup, args: ["-SIGHUP", "3999999"] }
+  - { id: word-lower-sigterm, args: ["-sigterm", "3999999"] }
+  - { id: word-number-33, args: ["-33", "3999999"] }
+  - { id: word-number-64, args: ["-64", "3999999"] }
+  - { id: word-number-93, args: ["-93", "3999999"] }
+  - { id: word-bogus, args: ["-BOGUS", "3999999"] }
+  - { id: signal-rtmin, args: ["--signal", "RTMIN+1", "3999999"] }
+  - { id: signal-exit, args: ["--signal", "EXIT", "3999999"] }
+  - { id: signal-number-93, args: ["--signal", "93", "3999999"] }
+  # the same words on a process that does exist, so the number itself reaches the kernel:
+  # `EXIT` is 0 (a check) and 93 is past every signal the kernel knows (EINVAL). A real-time
+  # number on a live pid is not here: procps' `kill(2)` delivers 34..=64, while gvnix pins
+  # with a pidfd and rustix's `Signal::from_named_raw` has no real-time variant, so the core
+  # answers `Invalid argument` where procps sends (NOTES.md, known difference 3; the number
+  # itself is still on trial in `word-number-64`, on a pid that cannot exist). `-94 <pid>` is
+  # gone too: its digits never resolve as a signal word, so `case '?'` (kill.c:134-145) takes
+  # the single letter `9` and calls `kill(-9, SIGTERM)` — a process-group send, the pilot's
+  # refusal (the header), not a differential. The `--signal` spelling keeps the same numbers
+  # in the loop's own parse (`signal_name_to_number`, whose bound passes 94 and 65 while
+  # `kill(2)` then refuses them) without ever reaching a group:
+  - { id: word-exit-init, args: ["-EXIT", "1"] }
+  - { id: word-number-93-init, args: ["-93", "1"] }
+  - { id: signal-word-94-gone, args: ["--signal", "94", "3999999"] }
+  - { id: signal-word-94-init, args: ["--signal", "94", "1"] }
+  - { id: signal-word-65-init, args: ["--signal", "65", "1"] }
+  # the check, on the container's init and on pids that cannot exist
+  - { id: check-init, args: ["-0", "1"] }
+  - { id: check-signal-long, args: ["--signal", "0", "1"] }
+  - { id: check-signal-eq, args: ["--signal=0", "1"] }
+  - { id: check-gone, args: ["-0", "3999999"] }
+  - { id: check-gone-two, args: ["-0", "3999998", "3999999"] }
+  - { id: check-gone-and-init, args: ["-0", "3999999", "1"] }
+  - { id: check-init-then-gone, args: ["-0", "1", "3999999"] }
+  - { id: check-after-terminator, args: ["-0", "--", "3999999"] }
+  - { id: check-name-word, args: ["-KILL", "3999999"] }
+  - { id: check-name-word-lower, args: ["-sigterm", "3999999"] }
+  - { id: check-signal-option-gone, args: ["--signal", "bogus", "3999999"] }
+  # an unknown signal reaches the kernel as -1, and the kernel tests the number first:
+  # `(1): Invalid argument` where the process exists, `No such process` where it does not
+  - { id: check-signal-bogus-init, args: ["--signal", "bogus", "1"] }
+  # bad arguments, which all leave before a pid is looked at
+  - { id: err-no-args, args: [] }
+  - { id: err-option, args: ["-B", "1"] }
+  - { id: err-signal-word, args: ["-BOGUS", "1"] }
+  - { id: err-option-after-check, args: ["-0", "-B", "1"] }
+  - { id: err-long, args: ["--bogus", "1"] }
+  - { id: err-long-abbrev, args: ["--table=x"] }
+  - { id: err-signal-no-value, args: ["-s"] }
+  - { id: err-signal-no-value-long, args: ["--signal"] }
+  - { id: err-pid-words, args: ["x"] }
+  - { id: err-pid-dash, args: ["-0", "-"] }
+  - { id: err-pid-huge, args: ["-0", "99999999999999999999"] }
+  - { id: err-pid-after-terminator, args: ["-0", "--", "x"] }
+  - { id: err-word-after-terminator, args: ["--", "--list"] }
+  - { id: err-nothing-but-terminator, args: ["--", "-9"] }
+  - { id: err-signal-word-alone, args: ["-9"] }

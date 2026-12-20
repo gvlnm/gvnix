@@ -1,0 +1,580 @@
+# Golden cases, suite `text` (06 §4). Recorded from GNU du 9.4 in the reference container:
+# `cargo xtask golden du --record-from-gnu all`. Every case names its operand(s) so the tree
+# it walks is exactly the tree it materializes.
+#
+# Sizes are the file system's: the case tree is materialized on the host and mounted in the
+# container, so both sides see the same `st_blocks`. `--time` cases pin every `mtime`
+# (06 §2, TZ=UTC).
+#
+# No case walks the case directory itself (`du` with no operand, `du .`): the host run has
+# the runner's `.home` and `.gvnix-home` in it (exec.rs:135-136) and the container recording
+# does not, so the two sides cannot agree. That path is covered by `no_operand_is_the_current
+# _directory` in src/actions.rs and by the ported upstream tests.
+applet: du
+suite: text
+cases:
+  - id: du-default  # tree
+    args: ["d"]
+    files:
+      d/a.txt: "hello\n"
+      d/b.log: "0123456789"
+      d/empty: ""
+      d/sub: { dir: true }
+      d/sub/c.txt: "abc"
+    expect:
+      stdout: "8\td/sub\n20\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-multi-operand  # more than one operand, in the order given
+    args: ["d", "e"]
+    files:
+      d/a: "aaa"
+      e/b: "bbbb"
+      e/sub/c: "cc"
+    expect:
+      stdout: "8\td\n8\te/sub\n16\te\n"
+      stderr: ''
+      code: 0
+
+  - id: du-a  # `-a`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["-a", "d"]
+    files:
+      d/a.txt: "hello\n"
+      d/b.log: "0123456789"
+      d/empty: ""
+      d/sub: { dir: true }
+      d/sub/c.txt: "abc"
+    expect:
+      stdout: "4\td/sub/c.txt\n8\td/sub\n4\td/b.log\n4\td/a.txt\n0\td/empty\n20\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-s  # `-s`
+    args: ["-s", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-sh  # `-sh`
+    args: ["-sh", "d"]
+    files:
+      d/small: "x"
+      d/kib: { content: { corpus: random-1mib } }
+    expect:
+      stdout: "1.1M\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-c  # `-c` two operands
+    args: ["-c", "d", "e"]
+    files:
+      d/a: "aaa"
+      e/sub/b: "bbbb"
+    expect:
+      stdout: "8\td\n8\te/sub\n12\te\n20\ttotal\n"
+      stderr: ''
+      code: 0
+
+  - id: du-d1  # `-d 1`
+    args: ["-d", "1", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+      d/sub/deeper/c: "c"
+    expect:
+      stdout: "16\td/sub\n24\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-d0  # `-d 0`: only the operands
+    args: ["-d", "0", "d", "f"]
+    files:
+      d/a: "aaa"
+      f: "ffff"
+    expect:
+      stdout: "8\td\n4\tf\n"
+      stderr: ''
+      code: 0
+
+  - id: du-b  # `-b`
+    args: ["-b", "d"]
+    files:
+      d/a.txt: "hello\n"
+      d/empty: ""
+      d/sub/c.txt: "abc"
+    expect:
+      stdout: "3\td/sub\n9\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-apparent  # `--apparent-size`
+    args: ["--apparent-size", "d"]
+    files:
+      d/a.txt: "hello\n"
+      d/empty: ""
+      d/sub/c.txt: "abc"
+      d/link: { symlink: a.txt }
+    expect:
+      stdout: "1\td/sub\n1\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-k  # `-k` (the default unit, named)
+    args: ["-k", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8\td/sub\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-m  # `-m`
+    args: ["-m", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "1\td/sub\n1\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-k-m  # the last of `-k`, `-m` wins
+    args: ["-k", "-m", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "1\td/sub\n1\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-B  # `-B SIZE` scales and prints the unit
+    args: ["-B", "1024", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8\td/sub\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-B-suffix  # `-B K` scales by the suffix and prints it (human.c:362-380)
+    args: ["-B", "K", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8K\td/sub\n16K\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-B-KiB  # `-B KiB` prints the two-part suffix
+    args: ["-B", "KiB", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8KiB\td/sub\n16KiB\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-h  # `-h` rounds up (pitfall 3)
+    args: ["-h", "d"]
+    files:
+      d/a: { content: { corpus: random-1mib } }
+      d/small: "x"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8.0K\td/sub\n1.1M\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-si  # `--si` scales by 1000
+    args: ["--si", "d"]
+    files:
+      d/a: { content: { corpus: random-1mib } }
+      d/small: "x"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8.2k\td/sub\n1.1M\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-t  # `-t 10K`
+    args: ["-t", "10K", "d"]
+    files:
+      d/big: { content: { corpus: random-1mib } }
+      d/small: "x"
+      d/sub: { dir: true }
+    expect:
+      stdout: "1040\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-t-neg  # a negative `-t` keeps what is at or below it
+    args: ["-t", "-10K", "-a", "d"]
+    files:
+      d/big: { content: { corpus: random-1mib } }
+      d/small: "x"
+      d/sub: { dir: true }
+    expect:
+      stdout: "4\td/sub\n4\td/small\n"
+      stderr: ''
+      code: 0
+
+  - id: du-exclude  # `--exclude='*.log'`
+    args: ["--exclude=*.log", "d"]
+    files:
+      d/a.log: "aaa"
+      d/b.txt: "bbb"
+      d/sub/c.log: "ccc"
+      d/sub/keep: "ddd"
+    expect:
+      stdout: "8\td/sub\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-exclude-dir  # an excluded directory is not entered and not printed
+    args: ["--exclude=sub", "-a", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+      d/sub/deeper/c: "c"
+    expect:
+      stdout: "4\td/a\n8\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-X  # `-X FILE`: one pattern per line
+    args: ["-X", "pats", "-a", "d"]
+    files:
+      pats: "*.log\n# a comment\n\nsub\n"
+      d/a.log: "aaa"
+      d/b.txt: "bbb"
+      d/sub/c: "ccc"
+      d/comment: "#"
+    expect:
+      stdout: "4\td/comment\n4\td/b.txt\n12\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time  # `--time`: the entry's mtime, the latest below for a directory
+    args: ["--time", "d"]
+    files:
+      d: { dir: true, mtime: 1592222400 }
+      d/a.txt: { content: "aaa", mtime: 1592222400 }
+      d/new: { content: "bbbb", mtime: 1766658600 }
+      d/sub: { dir: true, mtime: 1704164645 }
+      d/sub/c.txt: { content: "abc", mtime: 1704164645 }
+    expect:
+      stdout: "8\t2024-01-02 03:04\td/sub\n20\t2025-12-25 10:30\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time-style-iso  # `--time-style=iso`
+    args: ["--time", "--time-style=iso", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/a.txt: { content: "aaa", mtime: 1766658600 }
+    expect:
+      stdout: "8\t2025-12-25\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time-style-full-iso  # `--time-style=full-iso` (nanoseconds)
+    args: ["--time", "--time-style=full-iso", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/a.txt: { content: "aaa", mtime: 1766658600 }
+    expect:
+      stdout: "8\t2025-12-25 10:30:00.000000000 +0000\td\n"
+      stderr: ''
+      code: 0
+
+  # `TZ` NAMES A ZONE: the offset and abbreviation IN EFFECT at each mtime, read as glibc
+  # 2.39 reads them (zone files under `TZDIR=vendor/tzdata/2026f`, the same files the
+  # reference container has, so `TZ=America/New_York` means the same zone on both sides).
+  # Every expectation below is GNU's (`golden du --record-from-gnu`), never written by hand.
+  # The tree is the same in all six cases; its mtimes are two instants chosen so the local
+  # DATE differs from the UTC one in New York:
+  #
+  #   * 1752624600 = 2025-07-16 00:10 UTC (summer in the northern hemisphere)
+  #   * 1767226200 = 2026-01-01 00:10 UTC (winter there)
+  #
+  # `du --time` prints one line per directory: `sub/deep` and `sub` carry the July time, `d`
+  # the January one, so a single run pins both sides of a DST rule. Before 0.1.3 all six
+  # printed UTC times: `du` read `TZ` through `Tz::parse`, the pilot's fixed-offset subset,
+  # which falls back to UTC for a zone name.
+  - id: du-time-tz-america-new-york  # DST zone: -0400 EDT in July, -0500 EST in January
+    args: ["--time", "d"]
+    env: { TZ: "America/New_York" }
+    files: &tz-times
+      d: { dir: true, mtime: 1767226200 }
+      d/a.txt: { content: "aaa", mtime: 1767226200 }
+      d/b.txt: { content: "bbbb", mtime: 1752624600 }
+      d/sub: { dir: true, mtime: 1752624600 }
+      d/sub/deep: { dir: true, mtime: 1752624600 }
+      d/sub/deep/c.txt: { content: "ccc", mtime: 1752624600 }
+    expect:
+      stdout: "8\t2025-07-15 20:10\td/sub/deep\n12\t2025-07-15 20:10\td/sub\n24\t2025-12-31 19:10\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time-tz-asia-kolkata  # a half-hour offset, no DST, ever
+    args: ["--time", "d"]
+    env: { TZ: "Asia/Kolkata" }
+    files: *tz-times
+    expect:
+      stdout: "8\t2025-07-16 05:40\td/sub/deep\n12\t2025-07-16 05:40\td/sub\n24\t2026-01-01 05:40\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time-tz-europe-dublin  # Dublin's summer name is `IST`, its winter one `GMT`
+    args: ["--time", "d"]
+    env: { TZ: "Europe/Dublin" }
+    files: *tz-times
+    expect:
+      stdout: "8\t2025-07-16 01:10\td/sub/deep\n12\t2025-07-16 01:10\td/sub\n24\t2026-01-01 00:10\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time-style-tz-america-new-york  # `+%F_%T_%z`: the offset in the format
+    args: ["--time", "--time-style=+%F_%T_%z", "d"]
+    env: { TZ: "America/New_York" }
+    files: *tz-times
+    expect:
+      stdout: "8\t2025-07-15_20:10:00_-0400\td/sub/deep\n12\t2025-07-15_20:10:00_-0400\td/sub\n24\t2025-12-31_19:10:00_-0500\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time-style-tz-asia-kolkata
+    args: ["--time", "--time-style=+%F_%T_%z", "d"]
+    env: { TZ: "Asia/Kolkata" }
+    files: *tz-times
+    expect:
+      stdout: "8\t2025-07-16_05:40:00_+0530\td/sub/deep\n12\t2025-07-16_05:40:00_+0530\td/sub\n24\t2026-01-01_05:40:00_+0530\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-time-style-tz-europe-dublin
+    args: ["--time", "--time-style=+%F_%T_%z", "d"]
+    env: { TZ: "Europe/Dublin" }
+    files: *tz-times
+    expect:
+      stdout: "8\t2025-07-16_01:10:00_+0100\td/sub/deep\n12\t2025-07-16_01:10:00_+0100\td/sub\n24\t2026-01-01_00:10:00_+0000\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-hardlinks  # one inode reached twice is counted once (pitfall 2)
+    # Real hard links: `files:` can make them now, `{hardlink: TARGET}` (06 §4, added for
+    # this case). `d/b` is a second name for `d/a` in the same tree, and `e/c` a third
+    # reached through the second operand. An entry with more than one link is remembered at
+    # its first name and skipped at the next (`du.c:547`); with two operands every entry is
+    # remembered (`hash_all`, `du.c:1048`). Recorded from GNU.
+    args: ["-c", "d", "e"]
+    files:
+      d/a: "aaa"
+      d/b: { hardlink: d/a }
+      e/c: { hardlink: d/a }
+    expect:
+      stdout: "8\td\n4\te\n12\ttotal\n"
+      stderr: ''
+      code: 0
+
+  - id: du-hardlinks-l  # the same tree with `-l`: every link is counted
+    args: ["-c", "-l", "d", "e"]
+    files:
+      d/a: "aaa"
+      d/b: { hardlink: d/a }
+      e/c: { hardlink: d/a }
+    expect:
+      stdout: "12\td\n8\te\n20\ttotal\n"
+      stderr: ''
+      code: 0
+
+  - id: du-hardlinks-two-names  # one directory reached by two names, not one inode by three
+    # This is what the case was before `files:` could make a hard link: two names for one
+    # *directory*, through a symlink. With more than one operand `hash_all` is on
+    # (`du.c:1043,1048`), so the second walk prints nothing; `du-count-links` is the `-l`
+    # answer for it, and tests/uutils.rs ports the upstream hard-link tests.
+    args: ["-L", "-c", "d", "e"]
+    files:
+      d/a: "aaa"
+      e: { symlink: d }
+    expect:
+      stdout: "8\td\n8\ttotal\n"
+      stderr: ''
+      code: 0
+
+  - id: du-count-links  # `-l` counts every link
+    args: ["-L", "-l", "-c", "d", "e"]
+    files:
+      d/a: "aaa"
+      e: { symlink: d }
+    expect:
+      stdout: "8\td\n8\te\n16\ttotal\n"
+      stderr: ''
+      code: 0
+
+  - id: du-null  # `-0` ends each record with NUL
+    args: ["-0", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8\td/sub\016\td\0"
+      stderr: ''
+      code: 0
+
+  - id: du-inodes  # `--inodes` counts entries, not bytes
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["--inodes", "-a", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+      d/sub/c: "ccc"
+    expect:
+      stdout: "1\td/a\n1\td/sub/c\n1\td/sub/b\n3\td/sub\n5\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-S  # `--separate-dirs`: a subdirectory adds nothing to its parent
+    args: ["-S", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+      d/sub/deeper/c: "c"
+    expect:
+      stdout: "8\td/sub/deeper\n8\td/sub\n8\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-x  # `-x` stays on one file system
+    args: ["-x", "-a", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "4\td/a\n4\td/sub/b\n8\td/sub\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-links  # `-P` (default), `-L`, `-H` on a link to a directory
+    args: ["-a", "-L", "d"]
+    files:
+      d/a: "aaa"
+      d/sub: { dir: true }
+      d/sub/b: "bbbb"
+      d/link: { symlink: sub }
+    expect:
+      stdout: "4\td/a\n4\td/sub/b\n8\td/sub\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-links-H  # `-H` follows only the operand
+    args: ["-a", "-H", "d"]
+    files:
+      d/a: "aaa"
+      d/sub: { dir: true }
+      d/sub/b: "bbbb"
+      d/link: { symlink: sub }
+    expect:
+      stdout: "4\td/a\n4\td/sub/b\n8\td/sub\n0\td/link\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-files0-from  # `--files0-from=F`
+    args: ["--files0-from=list"]
+    files:
+      list: { hex: "64006500" }
+      d/a: "aaa"
+      e/b: "bbbb"
+    expect:
+      stdout: "8\td\n8\te\n"
+      stderr: ''
+      code: 0
+
+  - id: du-files0-from-stdin  # `--files0-from=-`: the list arrives on the stage input
+    args: ["--files0-from=-"]
+    files:
+      d/a: "aaa"
+      e/b: "bbbb"
+    stdin: { hex: "64006500" }
+    expect:
+      stdout: "8\td\n8\te\n"
+      stderr: ''
+      code: 0
+
+  - id: du-trailing-slash  # an operand's trailing slash is kept in what it prints
+    args: ["d/"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8\td/sub\n16\td/\n"
+      stderr: ''
+      code: 0
+
+  - id: du-trailing-slashes  # but only one of them: `fts_open` trims them to one before it
+    # stats or prints anything, keeps `//` as `//`, and leaves interior slashes alone
+    # (`lib/fts.c:471-477`, review round 1 F3). `tests/gnu-diff.yaml` has the same six
+    # spellings against GNU.
+    args: ["-a", "d///", "d//sub//"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "4\td/a\n4\td/sub/b\n8\td/sub\n16\td/\n"
+      stderr: ''
+      code: 0
+
+  - id: du-trailing-slash-link  # the same trimming in front of a link to a directory: the
+    # trailing slash makes the *lookup* follow it, which `-P` at an operand's own level
+    # never does. `du -a fl//` on a link to a file answers `Not a directory`; the
+    # `link-to-a//` row in tests/gnu-diff.yaml is that one.
+    args: ["-a", "lt//"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+      lt: { symlink: d }
+    expect:
+      stdout: "4\tlt/a\n4\tlt/sub/b\n8\tlt/sub\n16\tlt/\n"
+      stderr: ''
+      code: 0
+
+  - id: du-weird-names  # names with spaces, a newline, and invalid UTF-8 are printed raw
+    args: ["-a", "d"]
+    files:
+      "d/with space": "aaa"
+      "d/new\nline": "bbb"
+      "d/bad-\xff-utf8": "ccc"
+    expect:
+      stdout: "4\td/with space\n4\td/bad-ÿ-utf8\n4\td/new\nline\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-depth-deep  # a tree deeper than `-d` says: the deep part is still counted
+    args: ["-d", "1", "d"]
+    files:
+      d/one/two/three/four/deep: "deep"
+    expect:
+      stdout: "20\td/one\n24\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-huge-block-size  # `-B` with a value past u64::MAX is refused, not slow
+    args: ["-B", "99999999999999999999999", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -B argument '99999999999999999999999' too large
+      code: 1

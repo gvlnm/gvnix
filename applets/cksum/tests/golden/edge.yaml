@@ -1,0 +1,152 @@
+# Golden cases, suite `edge` (06 §4): the inputs the `text` suite's fixtures do not reach,
+# plus the two cases whose expectation is gvnix's own (`skip_gnu: true`, hand-written, with
+# the reason in the comment and a row in NOTES.md).
+#
+# The corpus items are the shared ones (`tests/corpus/`, 06 §3): `nul-bytes`, `invalid-utf8`,
+# `crlf`, `utf8-multibyte`, `random-1mib`. A checksum does not care what the bytes mean, and
+# these cases say so: the answer is GNU's for those exact bytes.
+applet: cksum
+suite: edge
+cases:
+  - id: cksum-nul-bytes  # a file that is not text at all
+    args: ["n.bin"]
+    files: { n.bin: { corpus: nul-bytes } }
+    expect:
+      stdout: |
+        2240159592 12 n.bin
+      stderr: ''
+      code: 0
+  - id: cksum-invalid-utf8  # bytes no locale can decode
+    args: ["u.bin"]
+    files: { u.bin: { corpus: invalid-utf8 } }
+    expect:
+      stdout: |
+        2543879043 31 u.bin
+      stderr: ''
+      code: 0
+  - id: cksum-utf8-multibyte  # multi-byte characters in the content
+    args: ["u.txt"]
+    files: { u.txt: { corpus: utf8-multibyte } }
+    expect:
+      stdout: |
+        3017828913 47 u.txt
+      stderr: ''
+      code: 0
+  - id: cksum-crlf  # the size column counts bytes, CR included
+    args: ["c.txt"]
+    files: { c.txt: { corpus: crlf } }
+    expect:
+      stdout: |
+        2795605705 32 c.txt
+      stderr: ''
+      code: 0
+  - id: cksum-no-trailing-nl  # and a file with no final newline
+    args: ["t.txt"]
+    files: { t.txt: { corpus: no-trailing-nl } }
+    expect:
+      stdout: |
+        1099060606 35 t.txt
+      stderr: ''
+      code: 0
+  - id: cksum-empty-file  # an empty file as an operand: the CRC register, size 0, named
+    args: ["e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |
+        4294967295 0 e.txt
+      stderr: ''
+      code: 0
+  - id: cksum-empty-bsd  # the two old checksums of nothing, in their widths
+    args: ["-a", "bsd"]
+    files: {}
+    stdin: ''
+    expect:
+      stdout: |
+        00000     0
+      stderr: ''
+      code: 0
+  - id: cksum-empty-sysv  # … `sysv` prints `0 0`
+    args: ["-a", "sysv"]
+    files: {}
+    stdin: ''
+    expect:
+      stdout: |
+        0 0
+      stderr: ''
+      code: 0
+  - id: cksum-1mib-crc  # spec card §8: the streaming path, 1 MiB
+    args: ["big.bin"]
+    files: { big.bin: { corpus: random-1mib } }
+    expect:
+      stdout: |
+        2877303712 1048633 big.bin
+      stderr: ''
+      code: 0
+  - id: cksum-1mib-sha512  # spec card §8: the same size through the SHA-2 family
+    args: ["-a", "sha512", "big.bin"]
+    files: { big.bin: { corpus: random-1mib } }
+    expect:
+      stdout: |
+        SHA512 (big.bin) = 0e629be9fa0629700efc190d9070844d8d93f5486d6bc31300f27f4fbf1a6d7e1c980218973d4c499f289aa7c1ccd5951ccb428873b814a20395d4a57c4c148b
+      stderr: ''
+      code: 0
+  - id: cksum-1mib-md5-check  # the same size checked against its own digest
+    args: ["-a", "md5", "-c", "sums.md5"]
+    files:
+      big.bin: { corpus: random-1mib }
+      sums.md5: "9e1a11ec53699e5c8e032606c7d2ce32  big.bin\n"
+    expect:
+      stdout: |
+        big.bin: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: cksum-zero-newline-name  # `-z` disables the escaping: the NUL ends the line, the
+    args: ["-z", "-a", "md5", "new\nline"]   # newline in the name is printed as it is
+    files: { "new\nline": "abc" }
+    expect:
+      stdout: "MD5 (new\nline) = 900150983cd24fb0d6963f7d28e17f72\0"
+      stderr: ''
+      code: 0
+  - id: cksum-name-with-spaces  # a name with spaces is still one name, unquoted
+    args: ["a b.txt"]
+    files: { "a b.txt": "abc" }
+    expect:
+      stdout: |
+        1219131554 3 a b.txt
+      stderr: ''
+      code: 0
+  - id: cksum-name-looks-like-option  # `--` ends the options; the file is named as it is
+    args: ["--", "-a.txt"]
+    files: { "-a.txt": "abc" }
+    expect:
+      stdout: |
+        1219131554 3 -a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-version  # skip_gnu: GNU's `--version` names its package and its authors; gvnix
+    args: ["--version"]   # names itself (NOTES.md, "Deliberate deviations")
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: |
+        cksum (gvnix, GNU coreutils compatible) 9.4
+        Tested against GNU coreutils 9.4; gvnix's own version: cksum --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix, from uutils/coreutils.
+      stderr: ''
+      code: 0
+  - id: cksum-debug  # skip_gnu: `--debug` is out of scope (spec card §3), so gvnix refuses it
+    args: ["--debug", "a.txt"]   # the way the other pilot applets refuse their out-of-scope
+    files: { a.txt: "abc" }      # flags; GNU prints which implementation it used and runs
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--debug' is not supported by gvnix yet
+        Try 'cksum --help' for more information.
+      code: 1

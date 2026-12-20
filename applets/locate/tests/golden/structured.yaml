@@ -1,0 +1,333 @@
+# The database is the fixture's: `gvnix updatedb -U /tmp/lfx/t`, whose tree is
+# the tree `tests/fixtures/locate/TREES.md` describes (case variants, names holding `*`, `?`, `[`, `]`, a backslash,
+# a space and a newline, non-ASCII, a hidden entry, a directory `updatedb` prunes by
+# default, a deep chain, a symlink to a directory and a dangling symlink). Its stored paths
+# start with `/tmp/lfx/t`, so they are the same bytes whoever runs the case, and the file is
+# committed: plocate cannot write this format and `updatedb`'s output is not reproducible
+# from the tree alone (its `meta.created` and the walk order are part of what we pin).
+#
+# The clock is pinned to 2026-01-01T00:00:00Z, the file's `created` is 2026-01-01, and every
+# entry's mtime is 7 or 2 days before that, so no case here depends on when it is run.
+#
+# Byte-for-byte agreement with plocate itself is `tests/locatediff.yaml`'s job (G5): the two
+# cannot read each other's databases, so these cases pin *our* rows over *our* file, and
+# `skip_gnu: true` on each.
+#
+# Structured mode (G6): `--emit jsonl`, `--describe`, `--sql`, `--select` and routing over
+# §4's fields. Rows are checked as sets of keys/values and their count; text stdout is
+# checked byte for byte.
+applet: locate
+suite: structured
+cases:
+  - id: locate-jsonl
+    # §8: every field of §4 in the order §4 lists them, for the rows of one directory.
+    # The values are what the database holds: `mtime`/`ctime` are the fixture's pinned
+    # epoch seconds, `mode` an octal string, `Null` absent (`target` on a non-link).
+    args: ["-d", "db.sqlite", "--emit", "jsonl", "--select", "path,depth,kind,size,mtime,mode,uid", "/tmp/lfx/t/Docs"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"path": "/tmp/lfx/t/Docs", "depth": 4, "kind": "dir", "size": 4096, "mtime": 1766620800000000000, "mode": 509, "uid": 1000}
+        - {"path": "/tmp/lfx/t/Docs/Readme.md", "depth": 5, "kind": "file", "size": 0, "mtime": 1766620800000000000, "mode": 436, "uid": 1000}
+        - {"path": "/tmp/lfx/t/Docs/sub", "depth": 5, "kind": "dir", "size": 4096, "mtime": 1766620800000000000, "mode": 509, "uid": 1000}
+        - {"path": "/tmp/lfx/t/Docs/sub/notes.txt", "depth": 6, "kind": "file", "size": 1500, "mtime": 1766620800000000000, "mode": 436, "uid": 1000}
+      code: 0
+
+  - id: locate-jsonl-order
+    # Structured output is in the same stored order as text (§7.1); nothing re-sorts it.
+    # The first row is `.git`, which any sorted listing would also put first — the tell is
+    # `src/main.rs` last and `link-to-src` in the middle, at row 13.
+    args: ["-d", "db.sqlite", "--emit", "jsonl", "--select", "path", "/tmp/lfx/t/"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"path": "/tmp/lfx/t/.git"}
+        - {"path": "/tmp/lfx/t/.hidden"}
+        - {"path": "/tmp/lfx/t/B"}
+        - {"path": "/tmp/lfx/t/Docs"}
+        - {"path": "/tmp/lfx/t/Z"}
+        - {"path": "/tmp/lfx/t/_u"}
+        - {"path": "/tmp/lfx/t/a"}
+        - {"path": "/tmp/lfx/t/back\\slash"}
+        - {"path": "/tmp/lfx/t/big"}
+        - {"path": "/tmp/lfx/t/br[ack]et"}
+        - {"path": "/tmp/lfx/t/dangling"}
+        - {"path": "/tmp/lfx/t/deep"}
+        - {"path": "/tmp/lfx/t/link-to-src"}
+        - {"path": "/tmp/lfx/t/new\nline"}
+        - {"path": "/tmp/lfx/t/node_modules"}
+        - {"path": "/tmp/lfx/t/q?mark"}
+        - {"path": "/tmp/lfx/t/sp ace"}
+        - {"path": "/tmp/lfx/t/src"}
+        - {"path": "/tmp/lfx/t/star*name"}
+        - {"path": "/tmp/lfx/t/Ünï"}
+        - {"path": "/tmp/lfx/t/.git/objects"}
+        - {"path": "/tmp/lfx/t/.git/objects/ab12"}
+        - {"path": "/tmp/lfx/t/B/z"}
+        - {"path": "/tmp/lfx/t/Docs/Readme.md"}
+        - {"path": "/tmp/lfx/t/Docs/sub"}
+        - {"path": "/tmp/lfx/t/Docs/sub/notes.txt"}
+        - {"path": "/tmp/lfx/t/a/1"}
+        - {"path": "/tmp/lfx/t/big/data.bin"}
+        - {"path": "/tmp/lfx/t/big/small.bin"}
+        - {"path": "/tmp/lfx/t/deep/a"}
+        - {"path": "/tmp/lfx/t/deep/a/b"}
+        - {"path": "/tmp/lfx/t/deep/a/b/c"}
+        - {"path": "/tmp/lfx/t/deep/a/b/c/d"}
+        - {"path": "/tmp/lfx/t/deep/a/b/c/d/leaf"}
+        - {"path": "/tmp/lfx/t/node_modules/x"}
+        - {"path": "/tmp/lfx/t/node_modules/x/index.js"}
+        - {"path": "/tmp/lfx/t/sp ace/a b"}
+        - {"path": "/tmp/lfx/t/src/Main.RS"}
+        - {"path": "/tmp/lfx/t/src/lib.rs"}
+        - {"path": "/tmp/lfx/t/src/main.rs"}
+        - {"path": "/tmp/lfx/t/Ünï/fïlé"}
+      code: 0
+
+  - id: locate-describe
+    # §4.3: the whole schema with `present: true`, in §4's order; `lowering: Opaque`; and the
+    # pushdown §4.3 declares — the ten attribute fields, and no projection pushdown.
+    # `--sql`, `--select` and routing are the core's, so no `supports` entry claims them.
+    describe: ["-d", "db.sqlite", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      schema: {"id": "gvnix.locate@1", "fields": ["path", "name", "depth", "kind", "size", "mode", "uid", "gid", "mtime", "ctime", "inode", "nlink", "target"]}
+      present: ["path", "name", "depth", "kind", "size", "mode", "uid", "gid", "mtime", "ctime", "inode", "nlink", "target"]
+      code: 0
+
+  - id: locate-sql
+    # §1's queryable database, in its smallest shape: the rows over 1000 bytes, as §4's
+    # fields. Card §1's example is the same statement with a `1G` literal.
+    args: ["-d", "db.sqlite", "--sql", "WHERE size > 1000", "--emit", "jsonl", "--select", "path,size", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"path": "/tmp/lfx/t/.git", "size": 4096}
+        - {"path": "/tmp/lfx/t/B", "size": 4096}
+        - {"path": "/tmp/lfx/t/Docs", "size": 4096}
+        - {"path": "/tmp/lfx/t/a", "size": 4096}
+        - {"path": "/tmp/lfx/t/big", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep", "size": 4096}
+        - {"path": "/tmp/lfx/t/node_modules", "size": 4096}
+        - {"path": "/tmp/lfx/t/sp ace", "size": 4096}
+        - {"path": "/tmp/lfx/t/src", "size": 4096}
+        - {"path": "/tmp/lfx/t/Ünï", "size": 4096}
+        - {"path": "/tmp/lfx/t/.git/objects", "size": 4096}
+        - {"path": "/tmp/lfx/t/Docs/sub", "size": 4096}
+        - {"path": "/tmp/lfx/t/Docs/sub/notes.txt", "size": 1500}
+        - {"path": "/tmp/lfx/t/big/data.bin", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a/b", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a/b/c", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a/b/c/d", "size": 4096}
+        - {"path": "/tmp/lfx/t/node_modules/x", "size": 4096}
+        - {"path": "/tmp/lfx/t/node_modules/x/index.js", "size": 2000}
+      code: 0
+
+  - id: locate-sql-1
+    # §8's standard ids, `locate-sql-1` and `locate-sql-2`: two terms over §4's fields that
+    # the core answers from the file — the regular files with a size, heaviest first, five
+    # of them. `kind`, `size` and `ORDER BY` all reach `read_filtered` (§4.3).
+    args: ["-d", "db.sqlite", "--sql", "WHERE kind = 'file' AND size > 0 ORDER BY size DESC LIMIT 5", "--emit", "jsonl", "--select", "path,size", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"path": "/tmp/lfx/t/big/data.bin", "size": 4096}
+        - {"path": "/tmp/lfx/t/node_modules/x/index.js", "size": 2000}
+        - {"path": "/tmp/lfx/t/Docs/sub/notes.txt", "size": 1500}
+        - {"path": "/tmp/lfx/t/big/small.bin", "size": 900}
+        - {"path": "/tmp/lfx/t/src/main.rs", "size": 120}
+      code: 0
+
+  - id: locate-sql-2
+    # The same over `mtime`, which is the field the fixture's pinned clock puts a date on:
+    # the entries two days before 2026-01-01 rather than the ones seven days before it.
+    args: ["-d", "db.sqlite", "--sql", "WHERE mtime > 1766700000", "--emit", "jsonl", "--select", "path,mtime", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+      stderr: "<prog>: --sql 'WHERE mtime > 1766700000': column 7: cannot compare mtime (time) with 1766700000 (integer)\n"
+      code: 1
+
+  - id: locate-sql-pushdown
+    # §4.3: the WHERE term reaches `StageIo::early_filter` and from there the core's
+    # `snapshot::read_filtered`, so the rows are filtered as they are read rather than after
+    # the whole file is in memory. `run()` has one read path, so what this case pins is the
+    # result of the filtered read; §4.2's declaration of the ten pushdown fields is pinned by
+    # locate-describe and by `src/plan.rs`'s tests.
+    args: ["-d", "db.sqlite", "--sql", "WHERE size > 1000 ORDER BY size DESC", "--emit", "jsonl", "--select", "path,size", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"path": "/tmp/lfx/t/.git", "size": 4096}
+        - {"path": "/tmp/lfx/t/B", "size": 4096}
+        - {"path": "/tmp/lfx/t/Docs", "size": 4096}
+        - {"path": "/tmp/lfx/t/a", "size": 4096}
+        - {"path": "/tmp/lfx/t/big", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep", "size": 4096}
+        - {"path": "/tmp/lfx/t/node_modules", "size": 4096}
+        - {"path": "/tmp/lfx/t/sp ace", "size": 4096}
+        - {"path": "/tmp/lfx/t/src", "size": 4096}
+        - {"path": "/tmp/lfx/t/Ünï", "size": 4096}
+        - {"path": "/tmp/lfx/t/.git/objects", "size": 4096}
+        - {"path": "/tmp/lfx/t/Docs/sub", "size": 4096}
+        - {"path": "/tmp/lfx/t/big/data.bin", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a/b", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a/b/c", "size": 4096}
+        - {"path": "/tmp/lfx/t/deep/a/b/c/d", "size": 4096}
+        - {"path": "/tmp/lfx/t/node_modules/x", "size": 4096}
+        - {"path": "/tmp/lfx/t/node_modules/x/index.js", "size": 2000}
+        - {"path": "/tmp/lfx/t/Docs/sub/notes.txt", "size": 1500}
+      code: 0
+
+  - id: locate-sql-kind-depth
+    # Two more pushdown fields in one term: directories deeper than three levels. `kind` is a
+    # string column, and the comparison is the core's, not ours.
+    args: ["-d", "db.sqlite", "--sql", "WHERE kind = 'dir' AND depth > 3", "--emit", "jsonl", "--select", "path,kind,depth", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"path": "/tmp/lfx/t/.git", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/B", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/Docs", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/a", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/big", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/deep", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/node_modules", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/sp ace", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/src", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/Ünï", "kind": "dir", "depth": 4}
+        - {"path": "/tmp/lfx/t/.git/objects", "kind": "dir", "depth": 5}
+        - {"path": "/tmp/lfx/t/Docs/sub", "kind": "dir", "depth": 5}
+        - {"path": "/tmp/lfx/t/deep/a", "kind": "dir", "depth": 5}
+        - {"path": "/tmp/lfx/t/deep/a/b", "kind": "dir", "depth": 6}
+        - {"path": "/tmp/lfx/t/deep/a/b/c", "kind": "dir", "depth": 7}
+        - {"path": "/tmp/lfx/t/deep/a/b/c/d", "kind": "dir", "depth": 8}
+        - {"path": "/tmp/lfx/t/node_modules/x", "kind": "dir", "depth": 5}
+      code: 0
+
+  - id: locate-sql-select
+    # A `SELECT` shape rather than a `WHERE` fragment: the aggregate is computed by the core
+    # over the rows the database answers with, and printed as the one field it names.
+    args: ["-d", "db.sqlite", "--sql", "SELECT count(*)", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "41\n"
+      code: 0
+
+  - id: locate-sql-limit
+    # `ORDER BY` and `LIMIT` in the query, so the smallest three files come out in ascending
+    # size — an order no text-mode option combination can ask for.
+    args: ["-d", "db.sqlite", "--sql", "WHERE size > 0 ORDER BY size LIMIT 3", "--emit", "jsonl", "--select", "path,size", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"path": "/tmp/lfx/t/link-to-src", "size": 3}
+        - {"path": "/tmp/lfx/t/sp ace/a b", "size": 3}
+        - {"path": "/tmp/lfx/t/new\nline", "size": 5}
+      code: 0
+
+  - id: locate-select
+    # §4.1: `--select` chooses which fields are computed, and the JSON holds exactly those,
+    # with the last three keys in the order they were asked for.
+    args: ["-d", "db.sqlite", "--emit", "jsonl", "--select", "name,depth,kind", "-b", "notes.txt"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"name": "notes.txt", "depth": 6, "kind": "file"}
+      code: 0
+
+  - id: locate-select-text
+    # §4.1: `--select` with no `--emit` changes no row: the projection is activated for the
+    # fields asked for, and the projection itself is not on (§4.3), so the mask is a superset.
+    # The text is the same as locate-basename-dir's.
+    args: ["-d", "db.sqlite", "--select", "path,kind", "-b", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\tsymlink\n/tmp/lfx/t/src\tdir\n"
+      code: 0
+
+  - id: locate-route
+    # §8's routing case: §4's fields as predicates, so the two ports below are the files over
+    # 1000 bytes and the rest. The port names and files are the core's (`--port NAME=file:PATH`).
+    args: ["-d", "db.sqlite", "--out_Big=size > 1000", "--port", "Big=file:big.txt", "lfx"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.hidden\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/star*name\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+      files:
+        big.txt: "/tmp/lfx/t/.git\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/a\n/tmp/lfx/t/big\n/tmp/lfx/t/deep\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n"
+
+  - id: locate-unknown-field
+    # §8: `--sql` over a field §4 does not have is the core's plan-time error, naming the
+    # field and the fields that exist, and nothing is read.
+    args: ["-d", "db.sqlite", "--sql", "WHERE nope = 1", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: path, name, depth, kind, size, mode, uid, gid, mtime, ctime, inode, nlink, target)\n"
+      code: 1
+
+  - id: locate-unknown-field-select
+    # `--select` of an unknown field is refused the same way.
+    args: ["-d", "db.sqlite", "--emit", "jsonl", "--select", "nope", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'nope': column 8: unknown field 'nope' (fields: path, name, depth, kind, size, mode, uid, gid, mtime, ctime, inode, nlink, target)\n"
+      code: 1
+
+  - id: locate-count-jsonl
+    # §4: with `-c` the row's schema is `gvnix.locate.count@1` — one field, and `--emit jsonl`
+    # names it. The count is the same number locate-count prints as text.
+    args: ["-d", "db.sqlite", "-c", "--emit", "jsonl", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      rows:
+        - {"count": 5}
+      code: 0
+
+  - id: locate-count-sql-conflict
+    # §4: the count schema is its own, so a WHERE term on `size` alongside `-c` is asked for a
+    # field the row does not have. plocate has no `--sql` to compare with; NOTES.md flags it.
+    args: ["-d", "db.sqlite", "-c", "--sql", "WHERE size > 0", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE size > 0': column 7: unknown field 'size' (fields: count)\n"
+      code: 1

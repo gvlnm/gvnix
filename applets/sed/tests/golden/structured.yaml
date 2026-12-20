@@ -1,0 +1,55 @@
+# Golden cases, suite `structured` (06 §4): sed's output is text (`line`, `lineno`).
+applet: sed
+suite: structured
+cases:
+  - id: sed-jsonl
+    args: ["s/a/A/", "--emit", "jsonl"]
+    stdin: "abc\nxyz\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "Abc", lineno: 1 }
+        - { line: "xyz", lineno: 2 }
+      code: 0
+  - id: sed-describe
+    describe: ["s/a/b/"]
+    expect:
+      present: [line, lineno]
+  - id: sed-sql-1  # WHERE on sed's lines
+    args: ["s/^/> /", "--sql", "WHERE line LIKE '%b%'"]
+    stdin: "abc\nxyz\nbbb\n"
+    skip_gnu: true
+    expect: { stdout: "> abc\n> bbb\n", code: 0 }
+  - id: sed-sql-2  # aggregate over sed's output
+    args: ["-n", "/a/p", "--sql", "SELECT count(*) AS n"]
+    stdin: "a\nb\nab\n"
+    skip_gnu: true
+    expect: { stdout: "2\n", code: 0 }
+  - id: sed-select
+    args: ["s/x/X/", "--select", "lineno, line", "--emit", "jsonl"]
+    stdin: "x\ny\n"
+    skip_gnu: true
+    expect:
+      rows: [ { lineno: 1, line: "X" }, { lineno: 2, line: "y" } ]
+  - id: sed-route
+    args: ["s/^/-/", "--out_Long=length(line) > 3", "--port", "Long=file:long.txt"]
+    stdin: "ab\nabcd\n"
+    skip_gnu: true
+    expect:
+      stdout: "-ab\n"
+      files: { long.txt: "-abcd\n" }
+      code: 0
+  - id: sed-unknown-field
+    args: ["p", "--sql", "WHERE nope = 1"]
+    stdin: "a\n"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: sed-structured-input  # rows in: sed edits the text they render as (JSON lines)
+    pipeline: "from jsonl in.jsonl --select name | sed 's/^/[/;s/$/]/'"
+    files: { in.jsonl: "{\"name\":\"a\",\"x\":1}\n{\"name\":\"b\",\"x\":2}\n" }
+    skip_gnu: true
+    expect: { stdout: "[{\"name\":\"a\"}]\n[{\"name\":\"b\"}]\n", code: 0 }
+  - id: sed-describe-lowering  # sed -n '/re/p' is a filter on line
+    describe: ["-n", "/x/p"]
+    expect:
+      present: [line, lineno]

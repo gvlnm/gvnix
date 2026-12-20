@@ -1,0 +1,200 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the fixture tree
+# (tests/fixtures/proc), written from gvnix's output and reviewed by Claude. Spec card §4: the
+# rows are {pid, comm, program} and §4.1 says all three are always present — pidof has no flag
+# that changes the mask, so `describe` answers the same for every command line and the only way
+# to narrow a row is a query naming fewer fields.
+applet: pidof
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pidof-jsonl  # every row carries the three fields §4.1 always activates; `program` is
+    # the operand as the command line gave it, the same for both matches of one operand
+    args: ["sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":142,"comm":"sleep","program":"sleep"}
+        {"pid":80,"comm":"sleep","program":"sleep"}
+      stderr: ''
+      code: 0
+  - id: pidof-jsonl-path  # a path operand is recorded as typed, not as the `exe` it matched
+    # (`/usr/bin/sleep` is found through `<pid>/exe`, and 80's command line says only `sleep`)
+    args: ["/usr/bin/sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":142,"comm":"sleep","program":"/usr/bin/sleep"}
+        {"pid":80,"comm":"sleep","program":"/usr/bin/sleep"}
+      stderr: ''
+      code: 0
+  - id: pidof-jsonl-several  # two operands: each row names the operand that produced it, which
+    # is what one text line of pids cannot tell you
+    args: ["sleep", "worker", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":142,"comm":"sleep","program":"sleep"}
+        {"pid":80,"comm":"sleep","program":"sleep"}
+        {"pid":143,"comm":"worker","program":"worker"}
+        {"pid":90,"comm":"worker","program":"worker"}
+      stderr: ''
+      code: 0
+  - id: pidof-jsonl-zombie  # `-z` widens the search, not the row: 81 joins the same three fields
+    args: ["-z", "sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":142,"comm":"sleep","program":"sleep"}
+        {"pid":81,"comm":"sleep","program":"sleep"}
+        {"pid":80,"comm":"sleep","program":"sleep"}
+      stderr: ''
+      code: 0
+  - id: pidof-jsonl-quiet  # `-q` belongs to killall5's text output (`if (!quiet)` around its
+    # printf, killall5.c:1066-1069), which is what `PdText` renders; the rows are gvnix's data,
+    # so they still flow to a `--emit` or a routing port
+    args: ["-q", "sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":142,"comm":"sleep","program":"sleep"}
+        {"pid":80,"comm":"sleep","program":"sleep"}
+      stderr: ''
+      code: 0
+  - id: pidof-jsonl-none  # no match: no rows, and the status killall5 answers with
+    args: ["nosuchprogram", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-describe  # the mask of §4.1: all three, whatever the flags
+    describe: ["sleep"]
+    skip_gnu: true
+    expect:
+      present: [pid, comm, program]
+  - id: pidof-describe-flags  # and with the flags that change the text: still the same three
+    describe: ["-s", "-z", "-d", ",", "sleep", "worker"]
+    skip_gnu: true
+    expect:
+      present: [pid, comm, program]
+  - id: pidof-sql-1  # the whole mask named, in a different order than the schema: the row
+    # follows the SELECT list
+    args: ["sleep", "--emit", "jsonl", "--sql", "SELECT program, pid, comm"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"program":"sleep","pid":142,"comm":"sleep"}
+        {"program":"sleep","pid":80,"comm":"sleep"}
+      stderr: ''
+      code: 0
+  - id: pidof-sql-2  # a predicate over the pids, with text output: the survivors go through
+    # killall5's own line, separator and newline (the text formatter is the rows, not a table)
+    args: ["sleep", "worker", "--sql", "WHERE pid > 100"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 143
+      stderr: ''
+      code: 0
+  - id: pidof-sql-3  # a projection and a predicate together, over a `-z` search: the zombie 81
+    # is in the rows and out of the answer
+    args: ["-z", "sleep", "--emit", "jsonl", "--sql", "SELECT pid WHERE pid > 100"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":142}
+      stderr: ''
+      code: 0
+  - id: pidof-sql-4  # `program` is a string: matching an operand is a query the applet never
+    # had a flag for
+    args: ["sleep", "worker", "--sql", "WHERE program = 'worker'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        143 90
+      stderr: ''
+      code: 0
+  - id: pidof-select  # only the named fields, tab-separated
+    args: ["sleep", "--select", "pid,program"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "142\tsleep\n80\tsleep\n"
+      stderr: ''
+      code: 0
+  - id: pidof-route  # the rows of one operand to a port, the other's to stdout; a pid of one
+    # search that the other does not find stays where it belongs
+    args:
+      - "sleep"
+      - "worker"
+      - "--out_w=program = 'worker'"
+      - "--port"
+      - "w=file:w.txt"
+      - "--emit"
+      - "jsonl"
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":142,"comm":"sleep","program":"sleep"}
+        {"pid":80,"comm":"sleep","program":"sleep"}
+      stderr: ''
+      files:
+        w.txt: |
+          {"pid":143,"comm":"worker","program":"worker"}
+          {"pid":90,"comm":"worker","program":"worker"}
+      code: 0
+  - id: pidof-unknown-field  # the three fields of `proc.pidof@1`, named (as pgrep's case does);
+    # the process table's other columns are not in this applet's schema (§4)
+    args: ["sleep", "--sql", "WHERE bogus = 1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE bogus = 1': column 7: unknown field 'bogus' (fields: pid, comm, program)
+      code: 1
+  - id: pidof-unknown-field-state  # `state` is in the process table and in pgrep's schema, but
+    # not here: `-z` is a search rule, not a column (§4.1); a query cannot ask for it
+    args: ["-z", "sleep", "--sql", "SELECT pid, comm, program, state"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'SELECT pid, comm, program, state': column 28: unknown field 'state' (fields: pid, comm, program)
+      code: 1

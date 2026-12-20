@@ -1,0 +1,376 @@
+# Golden cases, suite `errors` (G8). Expectations are recorded from the pinned reference
+# (`cargo xtask golden chgrp --record-from-gnu <id>`) except the `skip_gnu` ones (the
+# actions of spec card §5 and the auth-denied case), whose expectations are written by
+# hand from that table and 04 §4's auth contract.
+#
+# chgrp's usage errors exit **1**, not 2: every one of them is `usage (EXIT_FAILURE)`
+# (`src/chgrp.c`'s `usage (EXIT_FAILURE)` and its `default:` in the option loop), which
+# is `AppletImpl::USAGE_EXIT = 1` in `src/lib.rs`.
+#
+# The cases whose `-v` line names the file's group pin the group database exactly as
+# `text.yaml` explains: `root` at 0, `ubuntu` at 1000.
+applet: chgrp
+suite: errors
+cases:
+  # ---- the card's §8 error set -------------------------------------------------
+  - id: chgrp-not-permitted  # card §8 / pitfall 3: only root may take a group that is
+    # not one's own; the diagnostic goes to stderr, the `-v` line to stdout
+    # (`chown-core.c:339-345, 197`, measured)
+    args: ["-v", "root", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change group of 'f' from ubuntu to root
+      stderr: |
+        <prog>: changing group of 'f': Operation not permitted
+      code: 1
+  - id: chgrp-f-not-permitted  # card §8 / pitfall 3 with `-f`: no diagnostics at all,
+    # and the status is still 1 (measured)
+    args: ["-f", "root", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: chgrp-invalid-group  # card §8 / pitfall 1: a name that is neither in the group
+    # database nor a number, before any file is touched (measured)
+    args: ["nogrpxyz", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘nogrpxyz’
+      code: 1
+  - id: chgrp-colon-group  # card §8 / pitfall 7: a leading `:` is not GNU's — chgrp has
+    # no user part to separate it from, so `:x` is a name that is not there (measured)
+    args: [":x", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘:x’
+      code: 1
+  - id: chgrp-invalid-group-number-ish  # `1000.` is not `strtoumax`'s, and no name is
+    # there either (measured: `invalid group: ‘1000.’`)
+    args: ["1000.", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘1000.’
+      code: 1
+      literal: true
+  - id: chgrp-invalid-group-out-of-range  # above the gid: `strtoumax` succeeds and the
+    # range check fails (measured: `invalid group: ‘4294967296’`)
+    args: ["4294967296", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘4294967296’
+      code: 1
+  - id: chgrp-invalid-group-huge  # an endless number is no id, and no allocation either
+    # (08 §2: memory may not grow with a number)
+    args: ["18446744073709551615", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘18446744073709551615’
+      code: 1
+  - id: chgrp-invalid-group-several  # the group is resolved before any file, so nothing
+    # is touched (measured: one line even with several operands)
+    args: ["-v", "nogrpxyz", "a", "b"]
+    files:
+      a: { content: "", mode: "0644" }
+      b: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘nogrpxyz’
+      code: 1
+  - id: chgrp-reference-missing  # card §8 / pitfall 8: `--reference` of a name that is
+    # not there: one line with the errno, status 1, and no file is touched (`chgrp.c`'s
+    # `error (EXIT_FAILURE, errno, …)`, measured)
+    args: ["--reference=nope", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to get attributes of 'nope': No such file or directory
+      code: 1
+  - id: chgrp-missing-file  # card §8 / pitfall 9: an operand that is not there
+    args: ["{gid}", "nope"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+  - id: chgrp-preserve-root  # card §8 / pitfall 10: `-R --preserve-root` refuses `/`
+    # with its two lines (measured)
+    args: ["-R", "--preserve-root", "{gid}", "/"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on '/'
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: chgrp-missing-operand  # card §8 / pitfall 11, first form: no operand at all
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'chgrp --help' for more information.
+      code: 1
+  - id: chgrp-missing-operand-after  # card §8 / pitfall 11, second form: one operand,
+    # which is the group, and no file
+    args: ["ubuntu"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘ubuntu’
+        Try 'chgrp --help' for more information.
+      code: 1
+  - id: chgrp-from  # `--from` is not GNU's; the option loop refuses it (measured)
+    args: ["--from=x", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--from=x'
+        Try 'chgrp --help' for more information.
+      code: 1
+
+  # ---- more of GNU's option loop (measured) -------------------------------------
+  - id: chgrp-ambiguous-r  # glibc lists the possibilities in the order of GNU's
+    # `long_options` (measured: `--r` → `--recursive` `--reference`)
+    args: ["--r", "{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--r' is ambiguous; possibilities: '--recursive' '--reference'
+        Try 'chgrp --help' for more information.
+      code: 1
+  - id: chgrp-ambiguous-v  # `--v` reaches `--verbose` and `--version`
+    args: ["--v", "{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--v' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'chgrp --help' for more information.
+      code: 1
+  - id: chgrp-ambiguous-n  # `--n` reaches the two `no-` options, in table order
+    args: ["--n", "{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--n' is ambiguous; possibilities: '--no-dereference' '--no-preserve-root'
+        Try 'chgrp --help' for more information.
+      code: 1
+  - id: chgrp-err-r-dereference  # `-R --dereference` with nothing to traverse by: its
+    # own line, and **no Try line** (`chown.c:231-241`, `error (EXIT_FAILURE, 0, …)`)
+    args: ["-R", "--dereference", "{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -R --dereference requires either -H or -L
+      code: 1
+  - id: chgrp-err-r-dereference-before-operand-check  # the reference raises that one
+    # while it still parses options, so it comes before `missing operand` (measured)
+    args: ["-R", "--dereference"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -R --dereference requires either -H or -L
+      code: 1
+  - id: chgrp-err-invalid-option  # `-V` is not one of GNU's shorts (`chgrp.c`'s optstring
+    # is `HLPRcfhv` plus the long-only options)
+    args: ["-V"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'chgrp --help' for more information.
+      code: 1
+  - id: chgrp-err-reference-directory-loop  # `--reference` on a name that cannot be
+    # statted because of a loop in it
+    args: ["-v", "--reference=l", "f"]
+    files:
+      l: { symlink: l }
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to get attributes of 'l': Too many levels of symbolic links
+      code: 1
+  - id: chgrp-err-permission-read-dir  # a directory that cannot be opened at all is
+    # never changed (`chown-core.c:352-357`, measured)
+    args: ["-R", "{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/sub: { dir: true, mode: "0000" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot read directory 'd/sub': Permission denied
+      code: 1
+  - id: chgrp-err-directory-operand  # a directory named without `-R` is an ordinary file
+    # to `chgrp`: it is changed, and not descended into
+    args: ["{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- G8.4: one case per row of the spec card's Actions table (§5) ------------
+  - id: chgrp-actions-1  # §5 row 1, the plain form: `chgrp.set_group`, Admin,
+    # Path(each operand). `-` is a file named `-`, not the stage input.
+    actions: ["1000", "a", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chgrp.set_group
+          class: Admin
+          resources:
+            - { path: "a" }
+            - { path: "-" }
+            - { path: "b c" }
+          attrs: { gid: 1000 }
+  - id: chgrp-actions-recursive  # §5 row 1 with `-R`: the `recursive` attribute
+    actions: ["-R", "50", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chgrp.set_group
+          class: Admin
+          resources:
+            - { path: "d" }
+          attrs: { gid: 50, recursive: true }
+  - id: chgrp-actions-names  # a GROUP of names carries no id: the id comes from the group
+    # database, which `actions()` may not read (04 §2: it is pure, and `PlanCtx` reaches
+    # no services; card §7 pitfall 4)
+    actions: ["-R", "ubuntu", "d", "e"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chgrp.set_group
+          class: Admin
+          resources:
+            - { path: "d" }
+            - { path: "e" }
+          attrs: { recursive: true }
+  - id: chgrp-actions-reference  # §5 row 2: `--reference=RFILE` adds the Read action on
+    # RFILE, and its gid comes from a `stat`, so no gid attribute here either
+    actions: ["--reference=r", "f", "g"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chgrp.set_group
+          class: Admin
+          resources:
+            - { path: "f" }
+            - { path: "g" }
+        - name: chgrp.read_reference
+          class: Read
+          resources:
+            - { path: "r" }
+  - id: chgrp-actions-empty  # an empty GROUP carries no gid either: it asks for nothing
+    # at run time, and the action's attribute table says the same
+    actions: ["", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chgrp.set_group
+          class: Admin
+          resources:
+            - { path: "f" }
+  - id: chgrp-actions-flags  # the traversal and reporting flags change no action
+    actions: ["-R", "-L", "-h", "--preserve-root", "-v", "-c", "-f", "1000", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chgrp.set_group
+          class: Admin
+          resources:
+            - { path: "d" }
+          attrs: { gid: 1000, recursive: true }
+
+  # ---- G8.5: the test policy ---------------------------------------------------
+  - id: chgrp-auth-denied  # the test policy refuses the action; nothing is changed
+    args: ["-R", "{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: chgrp-auth-denied-verbose  # with `-v` the stage is refused all the same: it never
+    # runs, so no row and no report line
+    args: ["-Rv", "{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

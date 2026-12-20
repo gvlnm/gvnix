@@ -1,0 +1,77 @@
+# Golden cases, suite `structured` (G6, 06 §4.1). All are `skip_gnu`: they test gvnix
+# features around the applet, which GNU has no equivalent of, and every expectation is
+# written by hand from what the core does with the card's §4 description (an empty
+# present mask) — reviewed by Claude.
+#
+# `touch` is not a `VERBATIM_ARGS` applet (04 §8), so the reserved options are recognized
+# anywhere in its arguments: no `--gvnix` marker is needed.
+applet: touch
+suite: structured
+cases:
+  - id: touch-jsonl  # the files are touched; no row is emitted, so the output is empty
+    args: ["f", "--emit", "jsonl"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+  - id: touch-jsonl-several  # several operands, an error among them: still no rows
+    args: ["f", "sub/missing", "--emit", "jsonl"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 1
+  - id: touch-describe  # card §4.1: no field is present, for any arguments
+    describe: ["-t", "202001011200", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+  - id: touch-describe-reference  # `-r` changes the actions, not the mask
+    describe: ["-r", "ref", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+  - id: touch-sql-1  # filtering a stream with no rows is empty; the files are still touched
+    args: ["f", "--sql", "WHERE line = 'x'"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: touch-sql-2  # a query over a stage that computes no field: no rows
+    args: ["f", "--sql", "SELECT line"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: touch-select  # projection of a field the applet never computes: the stream stays empty
+    args: ["f", "--select", "line", "--emit", "jsonl"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [line, lineno]
+      code: 0
+  - id: touch-route  # routing has nothing to route: the port file stays empty and unused
+    args: ["f", "--out_One=line = 'x'", "--port", "One=file:one.txt"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: touch-unknown-field  # a field that is not in the schema at all: a plan-time error
+    args: ["f", "--sql", "WHERE nope = 1"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect: { code: 1 }
+  - id: touch-explain  # `explain` shows the settled mask: nothing is present
+    args: ["f", "--explain"]
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    expect: { code: 0 }

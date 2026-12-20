@@ -1,0 +1,213 @@
+# Golden cases, suite `errors` (06 §4), from spec card §8's table and §7's pitfalls.
+#
+# The `pty` cases are `skip_gnu` (a `pty` case is compared with GNU in
+# tests/procdiff.yaml instead); the rest are recorded from GNU coreutils 9.4 and still
+# compared live. The card's "both messages" rows are two cases each: one case is one
+# command, and each message is one command.
+applet: stty
+suite: errors
+cases:
+  - id: stty-bad-setting  # pitfall 3: an unknown word, quoted GNU-style, with the Try line
+    args: ["nonsense"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: invalid argument ‘nonsense’
+        Try 'stty --help' for more information.
+      code: 1
+  - id: stty-missing-arg  # pitfall 4: a control character's name with no value
+    args: ["erase"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: missing argument to ‘erase’
+        Try 'stty --help' for more information.
+      code: 1
+  - id: stty-bad-integer  # pitfall 5, first message: not an integer at all, no Try line
+    args: ["min", "x"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: invalid integer argument: ‘x’
+      code: 1
+  - id: stty-bad-integer-range  # pitfall 5, second message: out of range, no Try line
+    args: ["min", "300"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: invalid integer argument: ‘300’: Numerical result out of range
+      code: 1
+  - id: stty-all-and-save  # pitfall 6, first message: the two styles are exclusive
+    args: ["-a", "-g"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: the options for verbose and stty-readable output styles are
+        mutually exclusive
+      code: 1
+  - id: stty-save-and-setting  # pitfall 6, second message: a style with a setting
+    args: ["-g", "echo"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: when specifying an output style, modes may not be set
+      code: 1
+  - id: stty-device-missing  # pitfall 2: `-F` on a path that cannot be opened
+    args: ["-F", "/no/such/device"]
+    env: { GVNIX_TEST_TERM_ONLY: /no/such/device } # the fence, extended to the (non-)device
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /no/such/device: No such file or directory
+      code: 1
+  - id: stty-device-not-terminal  # pitfall 2: `-F /dev/null` opens but is not a terminal
+    args: ["-F", "/dev/null"]
+    env: { GVNIX_TEST_TERM_ONLY: /dev/null } # the fence, extended to the (non-)device
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /dev/null: Inappropriate ioctl for device
+      code: 1
+  - id: stty-line-warning-not-terminal  # G12 round 3: the checking pass's `line`
+    # warning prints before the device is opened, so it comes out even when opening
+    # then fails: the warning, then the ENOTTY line, exit 1 (recorded from GNU 9.4;
+    # `stty line 256 </dev/null`).
+    args: ["line", "256"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line discipline ‘256’
+        <prog>: 'standard input': Inappropriate ioctl for device
+      code: 1
+  - id: stty-f-line-warning-not-terminal  # G12 round 3, `-F` form: the warning, then
+    # the device's own error, exit 1 (`stty -F /dev/null line 256`; recorded from GNU 9.4).
+    args: ["-F", "/dev/null", "line", "256"]
+    env: { GVNIX_TEST_TERM_ONLY: /dev/null } # the fence, extended to the (non-)device
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line discipline ‘256’
+        <prog>: /dev/null: Inappropriate ioctl for device
+      code: 1
+  - id: stty-option-between-setting-and-value  # G12 round 3: an option between a
+    # setting and its value blanks the value slot: GNU refuses with `missing argument`
+    # (exit 1), it does not skip the option and take the word after it. Recorded from
+    # GNU 9.4; the device is never opened, so the fence never matters.
+    args: ["intr", "-F", "/dev/null", "^X"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing argument to ‘intr’
+        Try 'stty --help' for more information.
+      code: 1
+  - id: stty-intr-file-between-pty  # G12 round 3, on a pty: the same refusal leaves
+    # the terminal unchanged (the `[pty]` line is the fresh pty's own settings).
+    args: ["intr", "-F", "/dev/null", "^X"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: missing argument to ‘intr’
+        Try 'stty --help' for more information.
+      code: 1
+  - id: stty-rows-file-between-pty  # G12 round 3, on a pty: a numeric setting
+    # (`rows -F PTY 5`) is refused alike, terminal unchanged.
+    args: ["rows", "-F", "/dev/null", "5"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: missing argument to ‘rows’
+        Try 'stty --help' for more information.
+      code: 1
+  - id: stty-speed-not-supported  # §3: a speed is refused, nothing is changed, exit 1
+    args: ["9600"]
+    pty: true
+    skip_gnu: true  # GNU accepts `9600`; gvnix 0.1 refuses it by design (NOTES.md)
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: ‘9600’: setting the line speed is not supported in gvnix 0.1
+      code: 1
+  - id: stty-line-warning-then-speed-refusal # G12 round 2: the checking pass's `line`
+    # warning prints before the §3 refusal at `9600` (GNU warns in the checking pass
+    # too, stty.c:1251; gvnix prints it via UsageError::earlier), exit 1
+    args: ["line", "256", "9600"]
+    pty: true
+    skip_gnu: true  # GNU accepts `9600`; gvnix 0.1 refuses it by design (NOTES.md)
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: invalid line discipline ‘256’
+        <prog>: ‘9600’: setting the line speed is not supported in gvnix 0.1
+      code: 1
+  - id: stty-parity-not-supported  # §3: the old parity combinations are refused alike
+    args: ["evenp"]
+    pty: true
+    skip_gnu: true  # GNU accepts `evenp`; gvnix 0.1 refuses it by design (NOTES.md)
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: ‘evenp’: this setting is not supported in gvnix 0.1
+      code: 1
+  - id: stty-combo-not-supported  # §3, third row: the old terminal combinations
+    args: ["tabs"]
+    pty: true
+    skip_gnu: true  # GNU accepts `tabs`; gvnix 0.1 refuses it by design (NOTES.md)
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: ‘tabs’: this setting is not supported in gvnix 0.1
+      code: 1
+  - id: stty-policy-refuses-set  # §5: the policy refuses the write; nothing changed
+    args: ["-echo"]
+    env: { GVNIX_TEST_POLICY: deny }
+    pty: true
+    skip_gnu: true  # GNU has no policy; the shape follows chmod-auth-denied
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: permission denied by policy: stty.read
+      code: 126
+  - id: stty-device-permission-denied  # G12 #2: the OS refuses -F, not the policy —
+    # GNU's `stty: DEVICE: Permission denied`, exit 1; the same EACCES `-F /dev/tty1`
+    # gives a normal user. The path names the case's mode-0000 file through
+    # `/proc/self/cwd`, so the `GVNIX_TEST_TERM_ONLY` fence (a lexical list of paths)
+    # admits it and the real open(2) reaches the file: a bare `locked` would be refused
+    # by the fence instead, and its absolute path varies per run. Recorded from GNU 9.4.
+    args: ["-F", "/proc/self/cwd/locked"]
+    files:
+      locked: { content: "", mode: "0000" }
+    env: { GVNIX_TEST_TERM_ONLY: /proc/self/cwd/locked }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /proc/self/cwd/locked: Permission denied
+      code: 1

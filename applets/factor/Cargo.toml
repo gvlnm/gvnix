@@ -1,0 +1,33 @@
+[package]
+name = "applet-factor"
+version = "0.1.0"
+description = "gvnix applet `factor` (spec card: docs/applets/factor.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+# Spec card §11 (owner 2026-12-06): big integers and factorization are the one
+# non-std dependency — `num-bigint` for NUMBERs past u128, `num-prime`'s factorization
+# functions (`factorize64`, `factorize128`, `factors`) exactly as upstream uses them.
+num-bigint = "=0.4.8"
+num-prime = "=0.5.0"
+# The delimiter scan of the stdin loop is the std slice/iterator API (job 241: no
+# `memchr`; it is not in the card §11).
+
+[dev-dependencies]
+gvnix-test.workspace = true
+# The lint allows no dev-dependencies (job 241): the ported upstream tests use a
+# seeded xorshift of their own for the random-number tests, fixed expected
+# outputs instead of sha1 digests, and the applet's own prime tables instead of
+# `num_prime::nt_funcs::nprimes` — see UPSTREAM.md.
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

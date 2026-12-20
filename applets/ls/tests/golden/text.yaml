@@ -1,0 +1,939 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU ls 9.4 in the
+# reference container: `cargo xtask golden ls --record-from-gnu <id>`.
+#
+# Two things make `ls` text depend on where it runs, and the cases are written around them:
+# - times: every file and directory a long listing shows has a pinned `mtime` (epoch
+#   seconds; the runner's clock is 2026-01-01T00:00:00Z, so 1766658600 = 2025-12-25 10:30
+#   is "recent" and 1592222400 = 2020-06-15 12:00 is not);
+# - owner and group names: the recording runs as uid 1000 in the container (`ubuntu`), the
+#   live run as uid 1000 on the host (another name), so long listings use `-n` (or `-g -o`).
+#   Names are compared by the probe and gnu-diff, which run both sides in the container.
+# Inode numbers differ between the two materialisations, so `-i` is compared live
+# (pipeline.yaml, `ls-i-s-live`); `ls-i-s` here shows `-s`.
+#
+# The `ls-tz-*` cases add a third: the zone. They set `TZ` to a name of a zone file, and
+# every golden and differential run has `TZDIR` = `vendor/tzdata/2026f` (the same files the
+# reference container mounts as /usr/share/zoneinfo), so the name means the same zone on
+# both sides.
+applet: ls
+suite: text
+cases:
+  - id: ls-l-basic  # `-l` on a small tree (numeric ids, see above)
+    args: ["-ln", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/a.txt: { content: "hello\n", mtime: 1766658600 }
+      d/b.log: { content: "0123456789", mtime: 1592222400 }
+      d/sub: { dir: true, mtime: 1764490500 }
+      d/sub/x: { content: "x", mtime: 1764490500 }
+      d/run.sh: { content: "#!/bin/sh\n", mode: "0755", mtime: 1767222000 }
+      d/link: { symlink: a.txt, mtime: 1704164645 }
+    expect:
+      stdout: |
+        total 16
+        -rw-r--r-- 1 {uid} {gid}    6 Dec 25 10:30 a.txt
+        -rw-r--r-- 1 {uid} {gid}   10 Jun 15  2020 b.log
+        lrwxrwxrwx 1 {uid} {gid}    5 Jan  2  2024 link -> a.txt
+        -rwxr-xr-x 1 {uid} {gid}   10 Dec 31 23:00 run.sh
+        drwxr-xr-x 2 {uid} {gid} 4096 Nov 30 08:15 sub
+      stderr: ''
+      code: 0
+  - id: ls-la-dotfiles  # `-la`: . and .. and dotfiles (`..` is d, which the case pins;
+    # the case directory itself gets the runner's own files, so it is never listed)
+    args: ["-lan", "d/sub"]
+    files:
+      d: { dir: true, mtime: 1748736000 }
+      d/sub: { dir: true, mtime: 1766658600 }
+      d/sub/.hidden: { content: "h", mtime: 1766658600 }
+      d/sub/.config: { dir: true, mtime: 1592222400 }
+      d/sub/visible: { content: "v", mtime: 1766658600 }
+    expect:
+      stdout: |
+        total 20
+        drwxr-xr-x 3 {uid} {gid} 4096 Dec 25 10:30 .
+        drwxr-xr-x 3 {uid} {gid} 4096 Jun  1  2025 ..
+        drwxr-xr-x 2 {uid} {gid} 4096 Jun 15  2020 .config
+        -rw-r--r-- 1 {uid} {gid}    1 Dec 25 10:30 .hidden
+        -rw-r--r-- 1 {uid} {gid}    1 Dec 25 10:30 visible
+      stderr: ''
+      code: 0
+  - id: ls-lh  # `-lh` sizes across the unit boundaries
+    args: ["-lhn", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/s0: { content: "", mtime: 1766658600 }
+      d/s1023: { content: { file: data/s1023 }, mtime: 1766658600 }
+      d/s1024: { content: { file: data/s1024 }, mtime: 1766658600 }
+      d/s1536: { content: { file: data/s1536 }, mtime: 1766658600 }
+      d/s5000: { content: { file: data/s5000 }, mtime: 1766658600 }
+      d/s10241: { content: { file: data/s10241 }, mtime: 1766658600 }
+    expect:
+      stdout: |
+        total 32K
+        -rw-r--r-- 1 {uid} {gid}    0 Dec 25 10:30 s0
+        -rw-r--r-- 1 {uid} {gid} 1023 Dec 25 10:30 s1023
+        -rw-r--r-- 1 {uid} {gid} 1.0K Dec 25 10:30 s1024
+        -rw-r--r-- 1 {uid} {gid}  11K Dec 25 10:30 s10241
+        -rw-r--r-- 1 {uid} {gid} 1.5K Dec 25 10:30 s1536
+        -rw-r--r-- 1 {uid} {gid} 4.9K Dec 25 10:30 s5000
+      stderr: ''
+      code: 0
+  - id: ls-lS-r  # `-lSr`: smallest first; ties by name, reversed too
+    args: ["-lSrn", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/big: { content: { file: data/s5000 }, mtime: 1766658600 }
+      d/mid: { content: { file: data/s1024 }, mtime: 1766658600 }
+      d/mid2: { content: { file: data/s1024 }, mtime: 1766658600 }
+      d/zero: { content: "", mtime: 1766658600 }
+    expect:
+      stdout: |
+        total 16
+        -rw-r--r-- 1 {uid} {gid}    0 Dec 25 10:30 zero
+        -rw-r--r-- 1 {uid} {gid} 1024 Dec 25 10:30 mid2
+        -rw-r--r-- 1 {uid} {gid} 1024 Dec 25 10:30 mid
+        -rw-r--r-- 1 {uid} {gid} 5000 Dec 25 10:30 big
+      stderr: ''
+      code: 0
+  - id: ls-lt  # `-lt` with pinned mtimes (newest first; a tie sorts by name)
+    args: ["-ltn", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/oldest: { content: "o", mtime: 1592222400 }
+      d/newest: { content: "n", mtime: 1767222000 }
+      d/mid-a: { content: "a", mtime: 1764490500 }
+      d/mid-b: { content: "b", mtime: 1764490500 }
+      d/future: { content: "f", mtime: 1769904000 }
+    expect:
+      stdout: |
+        total 20
+        -rw-r--r-- 1 {uid} {gid} 1 Feb  1  2026 future
+        -rw-r--r-- 1 {uid} {gid} 1 Dec 31 23:00 newest
+        -rw-r--r-- 1 {uid} {gid} 1 Nov 30 08:15 mid-a
+        -rw-r--r-- 1 {uid} {gid} 1 Nov 30 08:15 mid-b
+        -rw-r--r-- 1 {uid} {gid} 1 Jun 15  2020 oldest
+      stderr: ''
+      code: 0
+  - id: ls-R  # `-R` tree: headers, blank lines, an empty directory, depth first
+    args: ["-R", "d"]
+    files:
+      d/a: "a"
+      d/b/c/deep: "x"
+      d/b/file: "y"
+      d/empty: { dir: true }
+      d/z: "z"
+    expect:
+      stdout: |
+        d:
+        a
+        b
+        empty
+        z
+      
+        d/b:
+        c
+        file
+      
+        d/b/c:
+        deep
+      
+        d/empty:
+      stderr: ''
+      code: 0
+  - id: ls-d  # `-d` on directories and a file
+    args: ["-d", "d", "e", "f.txt"]
+    files:
+      d/inside: "x"
+      e: { dir: true }
+      f.txt: "f"
+    expect:
+      stdout: |
+        d
+        e
+        f.txt
+      stderr: ''
+      code: 0
+  - id: ls-F  # `-F` indicators: / * @ and none
+    args: ["-F", "d"]
+    files:
+      d/dir: { dir: true }
+      d/exec: { content: "#!/bin/sh\n", mode: "0755" }
+      d/plain: "p"
+      d/link: { symlink: plain }
+      d/dirlink: { symlink: dir }
+    expect:
+      stdout: |
+        dir/
+        dirlink@
+        exec*
+        link@
+        plain
+      stderr: ''
+      code: 0
+  - id: ls-full-time  # `--full-time`
+    args: ["--full-time", "-n", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/a: { content: "a", mtime: 1766658600 }
+      d/old: { content: "o", mtime: 1592222400 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-12-25 10:30:00.000000000 +0000 a
+        -rw-r--r-- 1 {uid} {gid} 1 2020-06-15 12:00:00.000000000 +0000 old
+      stderr: ''
+      code: 0
+  - id: ls-i-s  # `-s` allocation and its column; `-i` itself is compared live
+    args: ["-s", "d"]
+    files:
+      d/empty: ""
+      d/small: "x"
+      d/s5000: { file: data/s5000 }
+    expect:
+      stdout: |
+        total 12
+        0 empty
+        8 s5000
+        4 small
+      stderr: ''
+      code: 0
+  - id: ls-weird-names  # spaces, a newline, a leading dash, UTF-8, literal style
+    args: ["-1", "d"]
+    files:
+      "d/a b": "1"
+      "d/new\nline": "2"
+      d/-dash: "3"
+      "d/it's": "4"
+      "d/ünï": "5"
+      "d/漢字": "6"
+    expect:
+      stdout: |
+        -dash
+        a b
+        it's
+        new
+        line
+        ünï
+        漢字
+      stderr: ''
+      code: 0
+  - id: ls-multi-operand  # files first, then each directory with a header
+    args: ["z.txt", "d2", "a.txt", "d1"]
+    files:
+      a.txt: "a"
+      z.txt: "z"
+      d1/one: "1"
+      d2/two: "2"
+      d2/three: "3"
+    expect:
+      stdout: |
+        a.txt
+        z.txt
+      
+        d1:
+        one
+      
+        d2:
+        three
+        two
+      stderr: ''
+      code: 0
+  - id: ls-widen-file-dir  # a file operand and a directory operand: gnu pads the file
+    # group's size column to the width of the *directory's* size (ls.c:3615-3685
+    # `gobble_file` widens every column for each command-line operand; ls.c:3741
+    # `extract_dirs_from_files` moves the directory out afterwards but does not reset the
+    # widths, and only ls.c:3255-3269 `clear_files` does, per directory listing at
+    # ls.c:3026). The directory's own listing keeps its own widths (1 here).
+    args: ["-ln", "d/f", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/f: { content: "a\n", mtime: 1766658600 }
+    expect:
+      stdout: |
+        -rw-r--r-- 1 {uid} {gid}    2 Dec 25 10:30 d/f
+      
+        d:
+        total 4
+        -rw-r--r-- 1 {uid} {gid} 2 Dec 25 10:30 f
+      stderr: ''
+      code: 0
+  - id: ls-widen-quoting-c  # the same, with `-Q`: the quoted name follows the widened
+    # columns, so the closing quote moves with them
+    args: ["-ln", "--quoting-style=c", "d/f", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/f: { content: "a\n", mtime: 1766658600 }
+    expect:
+      stdout: |
+        -rw-r--r-- 1 {uid} {gid}    2 Dec 25 10:30 "d/f"
+      
+        "d":
+        total 4
+        -rw-r--r-- 1 {uid} {gid} 2 Dec 25 10:30 "f"
+      stderr: ''
+      code: 0
+  - id: ls-widen-dir-only  # control: directory operands only. There is no file group,
+    # so nothing is widened: each listing has its own columns (the file inside `d` is
+    # padded to the width of `d`'s size only where `d` itself appears, which is never
+    # in this listing).
+    args: ["-ln", "d", "e"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/f: { content: "a\n", mtime: 1766658600 }
+      e: { dir: true, mtime: 1766658600 }
+    expect:
+      stdout: |
+        d:
+        total 4
+        -rw-r--r-- 1 {uid} {gid} 2 Dec 25 10:30 f
+      
+        e:
+        total 0
+      stderr: ''
+      code: 0
+  - id: ls-C-w80  # `-C -w 80`: columns, tab padding
+    args: ["-C", "-w", "80", "d"]
+    files:
+      d/alpha: ""
+      d/bravo: ""
+      d/charlie: ""
+      d/delta: ""
+      d/echo: ""
+      d/foxtrot: ""
+      d/golf: ""
+      d/hotel: ""
+      d/india: ""
+      d/juliett: ""
+      d/kilo: ""
+      d/lima: ""
+      d/mike-is-a-longer-name: ""
+      d/november: ""
+      d/oscar: ""
+      d/papa: ""
+    expect:
+      stdout: "alpha  charlie\techo\t golf\tindia\t kilo  mike-is-a-longer-name  oscar\nbravo  delta\tfoxtrot  hotel\tjuliett  lima  november\t\t      papa\n"
+      stderr: ''
+      code: 0
+  # ---- more
+  - id: ls-C-w40-unicode  # widths of wide and combining characters; a newline counts 0
+    args: ["-C", "-w", "40", "d"]
+    files:
+      "d/漢字漢字": ""
+      "d/éé": ""
+      "d/new\nline": ""
+      d/plain: ""
+      d/x: ""
+      d/longer-name-here: ""
+    expect:
+      stdout: "éé\t\t  new\nline  x\nlonger-name-here  plain    漢字漢字\n"
+      stderr: ''
+      code: 0
+  - id: ls-C-T0  # `-T 0`: spaces only
+    args: ["-C", "-w", "30", "-T", "0", "d"]
+    files: { d/aa: "", d/bbbbbbb: "", d/cc: "", d/dddd: "", d/eeeeeeeeee: "", d/f: "" }
+    expect:
+      stdout: |
+        aa       cc    eeeeeeeeee
+        bbbbbbb  dddd  f
+      stderr: ''
+      code: 0
+  - id: ls-C-w0  # `-w 0`: no limit, one line
+    args: ["-C", "-w", "0", "d"]
+    files: { d/a: "", d/b: "", d/c: "", d/d: "" }
+    expect:
+      stdout: |
+        a  b  c  d
+      stderr: ''
+      code: 0
+  - id: ls-columns-env  # COLUMNS when there is no -w
+    args: ["-C", "d"]
+    env: { COLUMNS: "20" }
+    files: { d/aaaa: "", d/bbbb: "", d/cccc: "", d/dddd: "", d/eeee: "" }
+    expect:
+      stdout: |
+        aaaa  cccc  eeee
+        bbbb  dddd
+      stderr: ''
+      code: 0
+  - id: ls-A  # `-A`: dotfiles without . and ..
+    args: ["-A", "d"]
+    files: { d/.h: "", d/v: "" }
+    expect:
+      stdout: |
+        .h
+        v
+      stderr: ''
+      code: 0
+  - id: ls-a  # `-a`: . and .. sorted first
+    args: ["-a", "d"]
+    files: { d/.h: "", d/v: "" }
+    expect:
+      stdout: |
+        .
+        ..
+        .h
+        v
+      stderr: ''
+      code: 0
+  - id: ls-r  # reverse name order
+    args: ["-r", "d"]
+    files: { d/a: "", d/B: "", d/c: "", d/_x: "" }
+    expect:
+      stdout: |
+        c
+        a
+        _x
+        B
+      stderr: ''
+      code: 0
+  - id: ls-X  # by extension; none first
+    args: ["-X", "d"]
+    files: { d/b.txt: "", d/a.c: "", d/z: "", d/a.txt: "", d/c.tar.gz: "", d/.rc: "" }
+    expect:
+      stdout: |
+        z
+        a.c
+        c.tar.gz
+        a.txt
+        b.txt
+      stderr: ''
+      code: 0
+  - id: ls-v  # natural (version) sort
+    args: ["-v", "d"]
+    files: { d/file10: "", d/file2: "", d/file1: "", d/file1.10: "", d/file1.9: "", d/a~: "" }
+    expect:
+      stdout: |
+        a~
+        file1
+        file1.9
+        file1.10
+        file2
+        file10
+      stderr: ''
+      code: 0
+  - id: ls-sort-word  # --sort=extension, abbreviated (argmatch)
+    args: ["--sort=ext", "d"]
+    files: { d/b.txt: "", d/a.c: "" }
+    expect:
+      stdout: |
+        a.c
+        b.txt
+      stderr: ''
+      code: 0
+  - id: ls-group-directories-first  # dirs (and links to dirs) first
+    args: ["--group-directories-first", "d"]
+    files: { d/zdir: { dir: true }, d/afile: "", d/mdir: { dir: true }, d/dlink: { symlink: zdir } }
+    expect:
+      stdout: |
+        dlink
+        mdir
+        zdir
+        afile
+      stderr: ''
+      code: 0
+  - id: ls-p  # `-p`: only / is shown
+    args: ["-p", "d"]
+    files: { d/dir: { dir: true }, d/exec: { content: "", mode: "0755" }, d/link: { symlink: dir } }
+    expect:
+      stdout: |
+        dir/
+        exec
+        link
+      stderr: ''
+      code: 0
+  - id: ls-file-type  # --file-type: like -F without *
+    args: ["--file-type", "d"]
+    files: { d/dir: { dir: true }, d/exec: { content: "", mode: "0755" }, d/link: { symlink: exec } }
+    expect:
+      stdout: |
+        dir/
+        exec
+        link@
+      stderr: ''
+      code: 0
+  - id: ls-lF-symlink-target  # -lF: the target gets the indicator, not the link
+    args: ["-lFn", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/dir: { dir: true, mtime: 1766658600 }
+      d/exe: { content: "", mode: "0755", mtime: 1766658600 }
+      d/l1: { symlink: dir, mtime: 1766658600 }
+      d/l2: { symlink: exe, mtime: 1766658600 }
+      d/l3: { symlink: missing, mtime: 1766658600 }
+    expect:
+      stdout: |
+        total 4
+        drwxr-xr-x 2 {uid} {gid} 4096 Dec 25 10:30 dir/
+        -rwxr-xr-x 1 {uid} {gid}    0 Dec 25 10:30 exe*
+        lrwxrwxrwx 1 {uid} {gid}    3 Dec 25 10:30 l1 -> dir/
+        lrwxrwxrwx 1 {uid} {gid}    3 Dec 25 10:30 l2 -> exe*
+        lrwxrwxrwx 1 {uid} {gid}    7 Dec 25 10:30 l3 -> missing
+      stderr: ''
+      code: 0
+  - id: ls-lgo  # -g and -o together: neither owner nor group
+    args: ["-lgo", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "a", mtime: 1766658600 } }
+    expect:
+      stdout: |
+        total 4
+        -rw-r--r-- 1 1 Dec 25 10:30 a
+      stderr: ''
+      code: 0
+  - id: ls-long-iso  # --time-style=long-iso
+    args: ["-ln", "--time-style=long-iso", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "a", mtime: 1766658600 }, d/o: { content: "o", mtime: 1592222400 } }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-12-25 10:30 a
+        -rw-r--r-- 1 {uid} {gid} 1 2020-06-15 12:00 o
+      stderr: ''
+      code: 0
+  - id: ls-iso  # --time-style=iso: recent and old differ
+    args: ["-ln", "--time-style=iso", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "a", mtime: 1766658600 }, d/o: { content: "o", mtime: 1592222400 } }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 12-25 10:30 a
+        -rw-r--r-- 1 {uid} {gid} 1 2020-06-15  o
+      stderr: ''
+      code: 0
+  - id: ls-time-style-format  # +FORMAT, with the old/recent newline form
+    args: ["-ln", "--time-style=+%Y-%m\n%d %H:%M", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "a", mtime: 1766658600 }, d/o: { content: "o", mtime: 1592222400 } }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 25 10:30 a
+        -rw-r--r-- 1 {uid} {gid} 1 2020-06 o
+      stderr: ''
+      code: 0
+  - id: ls-time-style-env  # TIME_STYLE when --time-style is not given
+    args: ["-ln", "d"]
+    env: { TIME_STYLE: "posix-long-iso" }
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "a", mtime: 1766658600 } }
+    expect:
+      stdout: |
+        total 4
+        -rw-r--r-- 1 {uid} {gid} 1 2025-12-25 10:30 a
+      stderr: ''
+      code: 0
+  - id: ls-lh-si  # --si
+    args: ["-ln", "--si", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/s1536: { content: { file: data/s1536 }, mtime: 1766658600 }, d/s10241: { content: { file: data/s10241 }, mtime: 1766658600 } }
+    expect:
+      stdout: |
+        total 17k
+        -rw-r--r-- 1 {uid} {gid}  11k Dec 25 10:30 s10241
+        -rw-r--r-- 1 {uid} {gid} 1.6k Dec 25 10:30 s1536
+      stderr: ''
+      code: 0
+  - id: ls-quoting-shell  # shell style: quotes only where needed
+    args: ["--quoting-style=shell", "d"]
+    files: { "d/a b": "", "d/it's": "", d/plain: "", "d/new\nline": "" }
+    expect:
+      stdout: |
+        'a b'
+        "it's"
+        'new
+        line'
+        plain
+      stderr: ''
+      code: 0
+  - id: ls-quoting-shell-escape  # shell-escape: $'\n'
+    args: ["--quoting-style=shell-escape", "d"]
+    files: { "d/a b": "", "d/new\nline": "", d/plain: "" }
+    expect:
+      stdout: |
+        'a b'
+        'new'$'\n''line'
+        plain
+      stderr: ''
+      code: 0
+  - id: ls-quoting-c  # -Q
+    args: ["-Q", "d"]
+    files: { "d/a\"b": "", "d/new\nline": "", d/plain: "" }
+    expect:
+      stdout: |
+        "a\"b"
+        "new\nline"
+        "plain"
+      stderr: ''
+      code: 0
+  - id: ls-quoting-escape  # -b: escapes, a space too
+    args: ["-b", "d"]
+    files: { "d/a b": "", "d/new\nline": "" }
+    expect:
+      stdout: |
+        a\ b
+        new\nline
+      stderr: ''
+      code: 0
+  - id: ls-quoting-env  # QUOTING_STYLE
+    args: ["d"]
+    env: { QUOTING_STYLE: "shell-always" }
+    files: { d/plain: "", "d/a b": "" }
+    expect:
+      stdout: |
+        'a b'
+        'plain'
+      stderr: ''
+      code: 0
+  - id: ls-q  # -q: ? for a control character
+    args: ["-q", "d"]
+    files: { "d/new\nline": "", "d/tab\there": "" }
+    expect:
+      stdout: |
+        new?line
+        tab?here
+      stderr: ''
+      code: 0
+  - id: ls-align-quoted-C  # shell-escape in columns: unquoted names get a space
+    args: ["-C", "-w", "60", "--quoting-style=shell-escape", "d"]
+    files: { "d/a b": "", d/plain: "", d/other: "" }
+    expect:
+      stdout: |
+        'a b'   other   plain
+      stderr: ''
+      code: 0
+  - id: ls-align-quoted-long  # the same in a long listing
+    args: ["-ln", "--quoting-style=shell-escape", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, "d/a b": { content: "", mtime: 1766658600 }, d/plain: { content: "", mtime: 1766658600 } }
+    expect:
+      stdout: |
+        total 0
+        -rw-r--r-- 1 {uid} {gid} 0 Dec 25 10:30 'a b'
+        -rw-r--r-- 1 {uid} {gid} 0 Dec 25 10:30  plain
+      stderr: ''
+      code: 0
+  - id: ls-ls  # -ls: blocks before each long line, and the total
+    args: ["-lsn", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/small: { content: "x", mtime: 1766658600 }, d/s5000: { content: { file: data/s5000 }, mtime: 1766658600 } }
+    expect:
+      stdout: |
+        total 12
+        8 -rw-r--r-- 1 {uid} {gid} 5000 Dec 25 10:30 s5000
+        4 -rw-r--r-- 1 {uid} {gid}    1 Dec 25 10:30 small
+      stderr: ''
+      code: 0
+  - id: ls-empty-dir-long  # `total 0` for an empty directory
+    args: ["-l", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: |
+        total 0
+      stderr: ''
+      code: 0
+  - id: ls-two-empty-dirs  # headers with nothing under them
+    args: ["d", "e"]
+    files: { d: { dir: true }, e: { dir: true } }
+    expect:
+      stdout: |
+        d:
+      
+        e:
+      stderr: ''
+      code: 0
+  - id: ls-recursive-long  # -lR: totals per directory
+    args: ["-lRn", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/sub: { dir: true, mtime: 1766658600 }
+      d/sub/f: { content: "f", mtime: 1766658600 }
+      d/g: { content: "g", mtime: 1766658600 }
+    expect:
+      stdout: |
+        d:
+        total 8
+        -rw-r--r-- 1 {uid} {gid}    1 Dec 25 10:30 g
+        drwxr-xr-x 2 {uid} {gid} 4096 Dec 25 10:30 sub
+      
+        d/sub:
+        total 4
+        -rw-r--r-- 1 {uid} {gid} 1 Dec 25 10:30 f
+      stderr: ''
+      code: 0
+  - id: ls-cwd  # no operand: the current directory, `./` paths in -R headers
+    args: ["-R"]
+    files: { a: "", sub/b: "" }
+    expect:
+      stdout: |
+        .:
+        a
+        sub
+      
+        ./sub:
+        b
+      stderr: ''
+      code: 0
+  - id: ls-u-sorts-by-atime  # -u without -l sorts by access time
+    args: ["-u", "d"]
+    files: { d/a: { content: "", mtime: 1592222400 }, d/b: { content: "", mtime: 1766658600 } }
+    expect:
+      stdout: |
+        b
+        a
+      stderr: ''
+      code: 0
+  - id: ls-unsorted-f  # -f: every entry, directory order (one entry: deterministic)
+    args: ["-f", "d"]
+    files: { d/only: "" }
+    expect:
+      stdout: |
+        ..
+        only
+        .
+      stderr: ''
+      code: 0
+  - id: ls-L-dirlink  # a command-line link to a directory lists the directory
+    args: ["l"]
+    files: { d/inside: "", l: { symlink: d } }
+    expect:
+      stdout: |
+        inside
+      stderr: ''
+      code: 0
+  - id: ls-l-dirlink  # but -l shows the link itself
+    args: ["-ln", "l"]
+    files: { d: { dir: true, mtime: 1766658600 }, l: { symlink: d, mtime: 1766658600 } }
+    expect:
+      stdout: |
+        lrwxrwxrwx 1 {uid} {gid} 1 Dec 25 10:30 l -> d
+      stderr: ''
+      code: 0
+  - id: ls-H  # -H follows it with -l
+    args: ["-lnH", "l"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/x: { content: "x", mtime: 1766658600 }, l: { symlink: d, mtime: 1766658600 } }
+    expect:
+      stdout: |
+        total 4
+        -rw-r--r-- 1 {uid} {gid} 1 Dec 25 10:30 x
+      stderr: ''
+      code: 0
+
+  # --- the run's zone (api-0.92) -------------------------------------------------------
+  # `TZ` names a zone of the pinned TZDIR. Each case pins one mtime in July
+  # (1752580800 = 2025-07-15 12:00 UTC, DST for the northern zones and standard time for
+  # the southern ones) and one in January (1736942400 = 2025-01-15 12:00 UTC, the other
+  # half of the year): the offset and abbreviation shown are the ones in effect at each
+  # instant, never the run's. Before api-0.92 `ls` read the zone name as UTC, so every
+  # line below carries an hour that only a real zone gives.
+  - id: ls-tz-new-york-full-iso  # July -0400 EDT, January -0500 EST
+    args: ["-ln", "--time-style=full-iso", "d"]
+    env: { TZ: "America/New_York" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 07:00:00.000000000 -0500 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 08:00:00.000000000 -0400 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-new-york-long-iso  # the same two instants, minute resolution
+    args: ["-ln", "--time-style=long-iso", "d"]
+    env: { TZ: "America/New_York" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 07:00 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 08:00 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-new-york-z-format  # %z and %Z per instant, not one for the whole run
+    args: ["-ln", "--time-style=+%F %T %z %Z", "d"]
+    env: { TZ: "America/New_York" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 07:00:00 -0500 EST jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 08:00:00 -0400 EDT jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-new-york-default-l  # the default (locale) time column: `recent` shows
+    # %b %e %H:%M and an older file %b %e  %Y — both in the zone, and the old one in
+    # summer (EDT) while the recent one is in winter (EST)
+    args: ["-ln", "d"]
+    env: { TZ: "America/New_York" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/edt: { content: "e", mtime: 1752580800 }
+      d/est: { content: "s", mtime: 1766658600 }
+      d/old: { content: "o", mtime: 1592222400 }
+    expect:
+      stdout: |
+        total 12
+        -rw-r--r-- 1 {uid} {gid} 1 Jul 15 08:00 edt
+        -rw-r--r-- 1 {uid} {gid} 1 Dec 25 05:30 est
+        -rw-r--r-- 1 {uid} {gid} 1 Jun 15  2020 old
+      stderr: ''
+      code: 0
+  - id: ls-tz-kolkata-full-iso  # +0530 all year (no DST since 1941)
+    args: ["-ln", "--time-style=full-iso", "d"]
+    env: { TZ: "Asia/Kolkata" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 17:30:00.000000000 +0530 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 17:30:00.000000000 +0530 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-kolkata-long-iso
+    args: ["-ln", "--time-style=long-iso", "d"]
+    env: { TZ: "Asia/Kolkata" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 17:30 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 17:30 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-kolkata-z-format
+    args: ["-ln", "--time-style=+%F %T %z %Z", "d"]
+    env: { TZ: "Asia/Kolkata" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 17:30:00 +0530 IST jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 17:30:00 +0530 IST jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-lord-howe-full-iso  # +1030/+1100: a half hour of DST, and the seasons are
+    # reversed, so July is the offset in force and January is not
+    args: ["-ln", "--time-style=full-iso", "d"]
+    env: { TZ: "Australia/Lord_Howe" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 23:00:00.000000000 +1100 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 22:30:00.000000000 +1030 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-lord-howe-long-iso
+    args: ["-ln", "--time-style=long-iso", "d"]
+    env: { TZ: "Australia/Lord_Howe" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 23:00 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 22:30 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-lord-howe-z-format  # the abbreviation is the numeric one of the zone file
+    args: ["-ln", "--time-style=+%F %T %z %Z", "d"]
+    env: { TZ: "Australia/Lord_Howe" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 23:00:00 +1100 +11 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 22:30:00 +1030 +1030 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-dublin-full-iso  # IST (+0100) in July, GMT (+0000) in January
+    args: ["-ln", "--time-style=full-iso", "d"]
+    env: { TZ: "Europe/Dublin" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 12:00:00.000000000 +0000 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 13:00:00.000000000 +0100 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-dublin-long-iso
+    args: ["-ln", "--time-style=long-iso", "d"]
+    env: { TZ: "Europe/Dublin" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 12:00 jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 13:00 jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-dublin-z-format
+    args: ["-ln", "--time-style=+%F %T %z %Z", "d"]
+    env: { TZ: "Europe/Dublin" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 12:00:00 +0000 GMT jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 13:00:00 +0100 IST jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-posix-string-z-format  # a POSIX `TZ` string needs no zone file: the DST
+    # dates and times are the string's own (`M3.2.0`/`M11.1.0`, both at 02:00 local)
+    args: ["-ln", "--time-style=+%F %T %z %Z", "d"]
+    env: { TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/jan: { content: "j", mtime: 1736942400 }
+      d/jul: { content: "J", mtime: 1752580800 }
+    expect:
+      stdout: |
+        total 8
+        -rw-r--r-- 1 {uid} {gid} 1 2025-01-15 07:00:00 -0500 EST jan
+        -rw-r--r-- 1 {uid} {gid} 1 2025-07-15 08:00:00 -0400 EDT jul
+      stderr: ''
+      code: 0
+  - id: ls-tz-posix-string-default-l  # the same string through the default time column
+    args: ["-ln", "d"]
+    env: { TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    files:
+      d: { dir: true, mtime: 1752580800 }
+      d/edt: { content: "e", mtime: 1752580800 }
+      d/est: { content: "s", mtime: 1766658600 }
+      d/old: { content: "o", mtime: 1592222400 }
+    expect:
+      stdout: |
+        total 12
+        -rw-r--r-- 1 {uid} {gid} 1 Jul 15 08:00 edt
+        -rw-r--r-- 1 {uid} {gid} 1 Dec 25 05:30 est
+        -rw-r--r-- 1 {uid} {gid} 1 Jun 15  2020 old
+      stderr: ''
+      code: 0

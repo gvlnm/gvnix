@@ -1,0 +1,256 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true` and every
+# expectation is written by hand from the spec card §4/§4.1 — and then checked against what
+# the binary really prints (each one was run; the `rows:`/`present:`/`files:` forms are the
+# harness's, as in applets/tr/tests/golden/structured.yaml and applets/mkdir's). There is
+# no `expect: null` here.
+#
+# What is specific to `mv`: the three fields are activated together by `-v` and by nothing
+# else (card §4.1), so a query naming any of them without `-v` is a plan-time error
+# (04 §2.2); and no pushdown is declared (card §4.3), so a query never widens the mask.
+# The rows are the `-v` announcements: `src`, `dst` and which of the two ways the move
+# worked (`op`), so `--sql`/`--select`/routing over them selects moves by destination or
+# by kind — the effect on the file system is unchanged.
+applet: mv
+suite: structured
+cases:
+  - id: mv-jsonl  # card §8: -v rows as JSONL: one per move, in the order the moves ran
+    args: ["-v", "a", "d", "--emit", "jsonl"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "a"
+          dst: "d/a"
+          op: "rename"
+      code: 0
+  - id: mv-jsonl-several  # `-t DIR`: one row per source, in argument order
+    args: ["-v", "-t", "d", "a", "b", "--emit", "jsonl"]
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "a"
+          dst: "d/a"
+          op: "rename"
+        - src: "b"
+          dst: "d/b"
+          op: "rename"
+      code: 0
+  - id: mv-jsonl-no-verbose  # without -v the stage emits nothing at all (§4.1)
+    args: ["a", "d", "--emit", "jsonl"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+  - id: mv-jsonl-skipped  # `-n` skips: no row, and the reason is an error record
+    args: ["-n", "-v", "a", "d", "--emit", "jsonl"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      stderr: "<prog>: not replacing 'd/a'\n"
+      code: 1
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: mv-describe  # no -v: no field present
+    describe: ["a", "b"]
+    skip_gnu: true
+    expect:
+      present: []
+  - id: mv-describe-verbose  # -v: all three fields
+    describe: ["-v", "a", "b"]
+    skip_gnu: true
+    expect:
+      present: [src, dst, op]
+  - id: mv-describe-flags  # every other in-scope flag activates nothing
+    describe: ["-f", "-n", "-u", "--strip-trailing-slashes", "-t", "d", "a"]
+    skip_gnu: true
+    expect:
+      present: []
+  # G6.3: `--sql` over two fields of the schema
+  - id: mv-sql-1  # a predicate on `dst`: only the move to that name is kept
+    args:
+      [
+        "-vt",
+        "d",
+        "a",
+        "b",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "WHERE dst = 'd/b'",
+      ]
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "b"
+          dst: "d/b"
+          op: "rename"
+      code: 0
+  - id: mv-sql-2  # a second fragment: SELECT with an expression, ORDER BY, LIMIT
+    args:
+      [
+        "-vt",
+        "d",
+        "aa",
+        "b",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT dst, length(dst) AS n ORDER BY n DESC LIMIT 2",
+      ]
+    files:
+      aa: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - dst: "d/aa"
+          n: 4
+        - dst: "d/b"
+          n: 3
+      code: 0
+  - id: mv-sql-op  # `op` is a field like any other: a query can ask for a copy
+    args:
+      [
+        "-v",
+        "a",
+        "d",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "WHERE op = 'copy+remove'",
+      ]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+  - id: mv-sql-no-verbose  # no field is computed without -v: a plan-time error (04 §2.2)
+    args: ["a", "d", "--sql", "WHERE dst = 'd/a'"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE dst = 'd/a'\": column 7: field 'dst' is not computed by mv with these arguments\n"
+      code: 1
+  # G6.4: projection through `--select` and through `SELECT`
+  - id: mv-select  # the fields are passed through, unchanged
+    args: ["-v", "-t", "d", "a", "b", "--emit", "jsonl", "--select", "dst"]
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - dst: "d/a"
+        - dst: "d/b"
+      code: 0
+  - id: mv-select-rename  # `AS` renames the column
+    args: ["-v", "a", "d", "--select", "dst AS into"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: "d/a\n"
+      code: 0
+  - id: mv-select-no-verbose  # the same plan-time error through --select
+    args: ["a", "d", "--select", "dst"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'dst': column 8: field 'dst' is not computed by mv with these arguments\n"
+      code: 1
+  - id: mv-route  # G6.5: the matching rows go to the named port, the rest to stdout
+    args:
+      [
+        "-vt",
+        "d",
+        "a",
+        "b",
+        "--emit",
+        "jsonl",
+        "--out_Big=dst = 'd/b'",
+        "--port",
+        "Big=file:big.jsonl",
+      ]
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"src":"a","dst":"d/a","op":"rename"}
+      files:
+        big.jsonl: |
+          {"src":"b","dst":"d/b","op":"rename"}
+      code: 0
+  - id: mv-err-route  # the error record carries errno and code (04 §8, api-0.32), and
+    # routing it to a port takes it away from stderr
+    args:
+      [
+        "-v",
+        "nope",
+        "d",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files:
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""  # routed to the port: the record is not printed to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"mv","path":"nope","errno":"ENOENT","code":2,"message":"cannot stat 'nope': No such file or directory","lineno":null}
+      code: 1
+  - id: mv-unknown-field  # G6.7: a field this schema does not have, at plan time
+    args: ["-v", "a", "d", "--emit", "jsonl", "--sql", "WHERE nope = 'x'"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE nope = 'x'\": column 7: unknown field 'nope' (fields: src, dst, op)\n"
+      code: 1
+  - id: mv-route-by-errno  # a route on a field that does not exist is a plan error too
+    args: ["-v", "a", "d", "--out_X=nope = 'y'", "--port", "X=file:x.jsonl"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --out_X=\"nope = 'y'\": column 1: unknown field 'nope' (fields: src, dst, op)\n"
+      code: 1

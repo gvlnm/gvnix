@@ -1,0 +1,70 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container; the `skip_gnu`
+# cases test gvnix-only behaviour (hand-written, reviewed by Claude).
+#
+# `du` is a source (spec card: Input None): as a middle stage it drops what is in front of it,
+# as `sh` does — except with `--files0-from=-`, where its operand names arrive on the port
+# (`du.c:1013` freopen of stdin), which is what the `du-files0-from-pipe` case feeds it.
+applet: du
+suite: pipeline
+cases:
+  - id: du-middle-stage  # the bytes in front are dropped; both sides walk d
+    pipeline: 'cat a.txt | du d | cat'
+    files:
+      a.txt: "ignored\n"
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+  - id: du-first-stage  # du's rows through two text stages
+    pipeline: 'du -a d | cat -n | cat'
+    files:
+      d/a: "aaa"
+      d/b: "bbbb"
+  - id: du-into-cut  # its text is `<size>\t<path>`: a column split works on it
+    pipeline: 'du -a d | cut -f2'
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+  - id: du-files0-from-pipe  # the operand names come from the stage in front
+    pipeline: 'cat list | du --files0-from=- | cat'
+    files:
+      list: { hex: "64006500" }
+      d/a: "aaa"
+      e/b: "bbbb"
+  - id: du-exclude-piped  # `-X -` takes the patterns from the same port
+    pipeline: 'cat pats | du -X - -a d | cat'
+    files:
+      pats: "b\n"
+      d/a: "aaa"
+      d/b: "bbbb"
+  - id: du-early-close  # head stops after one line: du must stop walking at once
+    pipeline: 'du -a / | head -n 1'
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { code: 0, max_ms: 5000 }
+  - id: du-bounded-mem  # a large tree: memory is the walk's depth, not its size
+    pipeline: 'du -a /usr/share | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: du-pipefail  # a failing du behind a stage that succeeds
+    pipeline: 'du nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot access 'nope': No such file or directory\n"
+      code: 1
+  - id: du-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'du nope | cat'
+  - id: du-cancel  # SIGINT in the middle of a long walk
+    pipeline: 'du -a / | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: du-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'du d | cat | head -n 1'
+    files: { d/x: "" }
+    env: { GVNIX_TEST_PANIC: du }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

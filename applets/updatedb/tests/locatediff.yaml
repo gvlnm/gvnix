@@ -1,0 +1,50 @@
+# §9's GNU differential matrix for `updatedb` (G5). Each case's `updatedb:` list is put
+# after the harness's own `-U /work/t -o <db>` for both sides, on the tree in
+# `xtask/src/locatediff.rs`; no `args:`, so the case compares the two `updatedb` runs —
+# exit status, and `-v`'s path list, which is where every pruning option shows.
+#
+# The harness runs as root, so the image's `/etc/updatedb.conf` (`PRUNE_BIND_MOUNTS="yes"`,
+# a `PRUNEPATHS` list of system directories, a long `PRUNEFS`) is read by both sides; none
+# of its entries name anything in the tree, which is why the pruning cases below say what
+# they prune. The `locked` directory is mode 000 and root reads it, so §8's
+# `updatedb-unreadable` lives in the errors golden instead.
+cases:
+  # §2's `-v`: each directory's entries, in readdir's order, sorted paths for the database.
+  - { id: verbose, updatedb: ["-v"] }
+  # §2's `-n`/`-e`/`-f`: the names, paths and file system types pruned, added to the file's.
+  - { id: prune-names, updatedb: ["-v", "-n", ".git node_modules"] }
+  - { id: prune-name-one, updatedb: ["-v", "-n", "Docs"] }
+  - { id: prune-name-case, updatedb: ["-v", "-n", "DOCS docs"] }
+  - { id: prune-paths, updatedb: ["-v", "-e", "/work/t/deep /work/t/src"] }
+  - { id: prune-path-rel, updatedb: ["-v", "-e", "t/deep"] }
+  - { id: prune-path-slash, updatedb: ["-v", "-e", "/work/t/deep/"] }
+  - { id: add-single-prunepath, updatedb: ["-v", "--add-single-prunepath", "/work/t/Docs"] }
+  - { id: prune-fs, updatedb: ["-v", "-f", "proc sysfs tmpfs"] }
+  - { id: prune-fs-none, updatedb: ["-v", "-f", "none"] }
+  # The replacing forms: the same pruning, but the file's list is dropped (`conf.cpp:462`).
+  - { id: replace-names, updatedb: ["-v", "--prunenames", ".git node_modules"] }
+  - { id: replace-paths, updatedb: ["-v", "--prunepaths", "/work/t/deep"] }
+  - { id: replace-fs, updatedb: ["-v", "--prunefs", "ext4"] }
+  - { id: add-and-replace, updatedb: ["-v", "-n", ".git", "--prunenames", "node_modules"] }
+  - { id: replaced-then-added, updatedb: ["-v", "--prunenames", "node_modules", "-n", ".git"] }
+  # §2's `--prune-bind-mounts`, both spellings of the flag.
+  - { id: bind-yes, updatedb: ["-v", "--prune-bind-mounts", "yes"] }
+  - { id: bind-no, updatedb: ["-v", "--prune-bind-mounts", "no"] }
+  # §2's `-l` and `-b`: accepted, and nothing about the output changes.
+  - { id: visibility-yes, updatedb: ["-v", "-l", "yes"] }
+  - { id: visibility-no, updatedb: ["-v", "-l", "no"] }
+  - { id: visibility-one, updatedb: ["-v", "-l", "1"] }
+  - { id: visibility-zero, updatedb: ["-v", "-l", "0"] }
+  - { id: block-size, updatedb: ["-v", "-b", "16"] }
+  - { id: block-size-junk, updatedb: ["-v", "-b", "1x"] }
+  # Several options at once, the way a cron job's line looks.
+  - { id: combined, updatedb: ["-v", "-n", ".git node_modules", "-e", "/work/t/deep", "-f", "none"] }
+  - { id: repeated-n, updatedb: ["-v", "-n", ".git", "-n", "node_modules"] }
+  - { id: repeated-e, updatedb: ["-v", "-e", "/work/t/deep", "-e", "/work/t/src"] }
+  # §6's command-line errors, which the option loop makes before anything is read.
+  - { id: err-badopt, updatedb: ["-v", "-Z"] }
+  - { id: err-longopt, updatedb: ["--no-such-option"] }
+  - { id: err-operand, updatedb: ["-v", "extra"] }
+  - { id: err-quiet, updatedb: [] }
+  - { id: err-visibility-word, updatedb: ["-v", "-l", "maybe"] }
+  - { id: err-block-missing, updatedb: ["-v", "-b"] }

@@ -1,0 +1,14 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: shuf --random-source={corpus:random-1mib-x100} {corpus:numbers-1e6}
+  - id: shuf-1
+    args: ["--random-source={corpus:random-1mib-x100}", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: shuf --random-source={corpus:random-1mib-x100} -i 1-1000000000 -n 1000
+  - id: shuf-2
+    args: ["--random-source={corpus:random-1mib-x100}", "-i", "1-1000000000", "-n", "1000"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

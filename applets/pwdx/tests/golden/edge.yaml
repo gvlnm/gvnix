@@ -1,0 +1,153 @@
+# Golden cases, suite `edge` (06 §4): regressions for the rules spec card §7 states, over the
+# fixture tree (tests/fixtures/proc). Written by hand (skip_gnu) from procps's formulas and
+# reviewed; the same command lines against procps are in tests/procdiff.yaml and
+# tests/gnu-diff.yaml, which carry the live `/proc/` shapes.
+#
+# What the edge cases pin: `check_pid_argument` is glibc's `strtol` (leading white space and
+# `+`/`-` are its, `0` is out, trailing junk is out, `ERANGE` is out), and the operand is
+# echoed exactly as the command line typed it — but procfs resolves only the kernel's own
+# spelling of the pid, so the spellings `strtol` takes and procfs does not (`077`, `+77`,
+# ` 77`, `/proc/077`) are `No such process` even when the pid itself is there.
+applet: pwdx
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: pwdx-edge-space  # leading white space is `strtol`'s, so ` 77` is a pid to
+    # `check_pid_argument` — but the operand as typed is not the kernel's spelling of 77,
+    # and procfs has no link under it: `No such process` (measured with a live pid). The
+    # expectation is a quoted scalar, not a block: a `|` block takes its base indent from
+    # its first line, which would eat the very leading space this case exists to pin
+    # (the deep stage caught it: the baseline wanted `77:` and the run printed ` 77:`).
+    args: [" 77"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: " 77: No such process\n"
+      code: 1
+  - id: pwdx-edge-tab  # the same class as `pwdx-edge-space` with a tab (also `strtol`'s
+    # white space, also not the kernel's spelling): the operand's own bytes come back on
+    # stderr (measured with a live pid: `$'\tP'` → `No such process`)
+    args: ["\t77"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "\t77: No such process\n"
+      code: 1
+  - id: pwdx-edge-plus  # `strtol` takes a sign, so `+77` is a pid to `check_pid_argument` —
+    # and procfs has no link under that name either: `No such process` (measured)
+    args: ["+77"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        +77: No such process
+      code: 1
+  - id: pwdx-edge-lead-zero  # a leading zero is `strtol`'s, not the kernel's spelling: pid
+    # 77 is in the fixture and still `No such process` (measured with a live pid)
+    args: ["077"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        077: No such process
+      code: 1
+  - id: pwdx-edge-proc-lead-zero  # the `/proc/` prefix does not change that: the link is
+    # opened under the canonical decimal name only (measured: `/proc/0P` → `No such process`)
+    args: ["/proc/077"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        /proc/077: No such process
+      code: 1
+  - id: pwdx-edge-plus-zero  # …but `+0` is still `pid < 1`
+    args: ["+0"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid process id: +0
+      code: 1
+  - id: pwdx-edge-trailing  # trailing junk after the digits is `strtol`'s `endptr`
+    args: ["77 "]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: invalid process id: 77 \n"
+      code: 1
+  - id: pwdx-edge-empty  # an empty operand: no digits at all
+    args: [""]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: invalid process id: \n"
+      code: 1
+  - id: pwdx-edge-dup  # §7.1's order with the same pid twice: one line per occurrence, in
+    # argument order (no dedup — measured: `pwdx 1 1` prints two lines)
+    args: ["1", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1: /
+        1: /
+      stderr: ''
+      code: 0
+  - id: pwdx-edge-max-pid  # `LONG_MAX` parses; no process can have it, so it prints like a
+    # vanished pid does (measured on the reference)
+    args: ["9223372036854775807"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        9223372036854775807: No such process
+      code: 1
+  - id: pwdx-edge-refused-then-live  # G12 round 2: a refused spelling prints `No such
+    # process` and takes no row, so the next operand keeps its own line (measured on the
+    # reference: `pwdx 0P P` prints `P: <cwd>`, never `0P: <cwd>`)
+    args: ["077", "77"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+      stderr: |
+        077: No such process
+      code: 1
+  - id: pwdx-edge-live-refused-live  # the same rule in the middle: `+77` names no pid for
+    # the formatter, so `/proc/77` keeps the row pid 77's second line (measured)
+    args: ["77", "+77", "/proc/77"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+        /proc/77: /srv/build
+      stderr: |
+        +77: No such process
+      code: 1

@@ -1,0 +1,12 @@
+version: 1
+id: processes.of-program
+title: Process numbers of a program
+category: processes
+help: The numbers and command lines of the running programs with this name.
+command: pgrep -a {pattern}
+params:
+  - name: pattern
+    label: Program name
+    type: pattern
+    default: systemd
+    required: true

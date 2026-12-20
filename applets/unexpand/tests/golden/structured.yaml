@@ -1,0 +1,93 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: GNU has no `--emit`, `--sql`,
+# `--select` or routing, so these expectations are hand-written (the text case is worked
+# out below) and reviewed by Claude.
+#
+# unexpand's rows are the text schema (spec card §4): `line` is one output line —
+# unexpand writes exactly one line per input line, so `lineno` is also the input line's
+# number — and the blank-to-tab conversion happens before the row is built. The one
+# place the two come apart is a last line with no newline of its own:
+# `unexpand-jsonl-unterminated-tail`.
+applet: unexpand
+suite: structured
+cases:
+  - id: unexpand-jsonl
+    args: ["-t", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "a   b\n\tx\ty\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        # "a   b" at 4-column stops: the run's third blank lands exactly on the stop,
+        # so the run becomes one tab (measured: `printf 'a   b\n' | unexpand -t 4`)
+        - { line: "a\tb", lineno: 1 }
+        # a tab is not a blank: "\tx\ty" passes through (tabs chase stops, unexpand
+        # never writes one of its own here)
+        - { line: "\tx\ty", lineno: 2 }
+      code: 0
+  - id: unexpand-jsonl-unterminated-tail
+    # The last line has no newline of its own, so `run` hands it to the port as bytes
+    # (the same shape as `expand-jsonl-unterminated-tail`). A rows consumer lowers
+    # those bytes as a fresh text stream, whose own counter starts at 1 — see NOTES.md,
+    # "Open questions for review".
+    args: ["-t", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "a   b\nc  d\ntail" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a\tb", lineno: 1 }
+        # "c  d": the two blanks never reach the stop at 4, so they stay
+        - { line: "c  d", lineno: 2 }
+        # the tail row's own number restarts at 1
+        - { line: "tail", lineno: 1 }
+      code: 0
+  - id: unexpand-describe
+    describe: ["-t", "4"]
+    expect:
+      present: [line, lineno]
+  - id: unexpand-sql-1  # lineno counts lines of output, which is one per line of input
+    args: ["-t", "4", "a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "a   b\nc  d\n" }
+    skip_gnu: true
+    expect: { stdout: "c  d\n", code: 0 }  # only the second row survives the predicate
+  - id: unexpand-sql-2  # the predicate sees the converted line, not the input line
+    args: ["-t", "4", "a.txt", "--sql", "WHERE line = 'a\tb'"]
+    files: { a.txt: "a   b\nx\n" }
+    skip_gnu: true
+    expect: { stdout: "a\tb\n", code: 0 }
+  - id: unexpand-select
+    args: ["-t", "4", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "a   b\nc\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a\tb" }, { line: "c" } ]
+      absent: [lineno]
+  - id: unexpand-route
+    args: ["-t", "4", "a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a   b\nc  d\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\tb\n"
+      files: { two.txt: "c  d\n" }
+      code: 0
+  - id: unexpand-unknown-field  # a plan-time error, before any input is read
+    args: ["-t", "4", "a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a   b\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: unexpand-structured-input  # seq's rows reach a text consumer as their text
+    pipeline: "seq 9 11 | unexpand --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "9", lineno: 1 }
+        - { line: "10", lineno: 2 }
+        - { line: "11", lineno: 3 }
+      code: 0
+  - id: unexpand-jsonl-first-only  # `--first-only` is the same decision on the leading run
+    args: ["--first-only", "-t", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "        a   b\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        # eight leading blanks are two tabs; the run after `a` is left alone
+        - { line: "\t\ta   b", lineno: 1 }
+      code: 0

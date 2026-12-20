@@ -1,0 +1,17 @@
+version: 1
+id: files.empty-folders
+title: Empty folders
+category: files
+help: Folders with nothing in them.
+command: find {path} -type d -empty --sql 'ORDER BY path LIMIT {limit}' --select path,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 100
+    min: 1
+    max: 10000

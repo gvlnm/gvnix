@@ -1,0 +1,349 @@
+# Golden cases, suite `errors` (06 §4). The `expect:` blocks of the cases named
+# `recorded-from-gnu` come from the pinned GNU tool in the reference container
+# (`cargo xtask golden df --record-from-gnu <id>`); the others are the auth and actions
+# cases 06 §4.3 allows as `skip_gnu`, and the cases whose *table* comes from the core's
+# mount-table fixture (which GNU cannot see) live in tests/golden/edge.yaml, because
+# `skip_gnu` is not allowed in this suite (xtask/src/golden.rs:170-182).
+applet: df
+suite: errors
+cases:
+  - id: df-err-missing-file  # one operand that is not there: the table is not printed at all
+    args: ["nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: df-err-missing-two  # a failed operand does not stop the loop over the rest
+    args: ["nope", "nope2", "nope3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+        <prog>: nope2: No such file or directory
+        <prog>: nope3: No such file or directory
+      code: 1
+  - id: df-err-empty-name  # the empty operand: `open("")` is ENOENT (api-0.63)
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: df-err-dash-operand  # `-` is a file named `-`, not the stage input: df stats it
+    args: ["-"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: No such file or directory
+      code: 1
+  - id: df-err-permission  # a stat that is refused: EACCES, and no table
+    args: ["d/f"]
+    files:
+      d: { dir: true, mode: "0000" }
+      d/f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d/f: Permission denied
+      code: 1
+  - id: df-err-usage  # an unknown option (exit 1, GNU's message and the Try line)
+    args: ["--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-usage-field  # an unknown --output field
+    args: ["--output=source,nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option --output: field ‘nope’ unknown
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-usage-field-twice  # the same --output field twice
+    args: ["--output=target,source,target"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option --output: field ‘target’ used more than once
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-usage-block  # a block size that is not one
+    args: ["-B", "1fb"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in -B argument '1fb'
+      code: 1
+  - id: df-err-usage-block-zero  # a block size of zero
+    args: ["--block-size=0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --block-size argument '0'
+      code: 1
+  - id: df-err-conflict-i  # `-i` after `--output`: which name the message blames
+    args: ["--output=source", "-i"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: options -i and --output are mutually exclusive
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-conflict-t  # `-T` before `--output`
+    args: ["-T", "--output=source"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: options -T and --output are mutually exclusive
+        Try 'df --help' for more information.
+      code: 1
+  # ---- api-0.80: `OPTIONS_IN_ORDER` (04 §2, "Value errors before a later getopt error")
+  #
+  # `df.c` checks these option values *inside* its option loop (`df.c:1613-1728`): the
+  # block size at `df.c:1626-1633` (which ends the run through `xstrtol_fatal`,
+  # lib/xstrtol-error.c:86), the `--output` field list at `df.c:1713-1715` (through
+  # `usage (EXIT_FAILURE)`), and the mutually exclusive pairs at `df.c:1634-1641`,
+  # `df.c:1661-1676`, `df.c:1697-1712`. glibc reports a getopt error only when its loop
+  # *reaches* that option, so the value error is what the user sees and the later option
+  # is never read. `src/args.rs` answers in that order (`const
+  # OPTIONS_IN_ORDER: bool = true`, `src/lib.rs`); NOTES.md, "In-loop and post-loop
+  # checks", is the list. The last two cases are the other half of it: what the reference
+  # checks *after* its loop (`df.c:1749-1770`, the type both selected and excluded) and
+  # what it accepts inside the loop but this applet refuses (`df.c:1677-1682`) must stay
+  # behind getopt's error. Recorded from GNU, like every usage error here.
+  - id: df-err-order-block  # a refused block size before an option getopt would reject
+    args: ["-B", "x", "-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument 'x'
+      code: 1
+  - id: df-err-order-block-long  # the same, with the long name and an ambiguous option
+    args: ["--block-size=1fb", "--t", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in --block-size argument '1fb'
+      code: 1
+  - id: df-err-order-field  # an unknown `--output` field before an unknown option
+    args: ["--output=bad", "-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option --output: field ‘bad’ unknown
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-order-field-twice  # a field used twice, then a long option getopt refuses
+    args: ["--output=target,target", "--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option --output: field ‘target’ used more than once
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-order-mutual  # the in-loop conflict comes first, and blames the second name
+    args: ["-i", "--output=source", "-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: options -i and --output are mutually exclusive
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-order-both-values  # two in-loop bad values: the one read first wins
+    args: ["--output=bad", "-B", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option --output: field ‘bad’ unknown
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-order-type-then-getopt  # `df.c:1749-1770` is after the loop: not reported
+    args: ["-t", "ext4", "-x", "ext4", "-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-order-sync-then-getopt  # `df.c:1677-1682` accepts `--sync`: the refusal is
+    args: ["--sync", "-Q"]  # ours, not the reference's, so under a cut it stays silent
+    files: {}
+    stdin: null  # and glibc's error is exactly what GNU prints here
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-err-type-both  # a type both selected and excluded (no Try line, exit 1)
+    args: ["-t", "ext4", "-x", "ext4"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: file system type ‘ext4’ both selected and excluded
+      code: 1
+  - id: df-err-no-fs  # nothing of the type asked for
+    args: ["-t", "nosuchtype"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no file systems processed
+      code: 1
+  - id: df-err-operand-then-file  # a failed operand is reported and the loop goes on: the
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["--output=source,file", "nope", "input"]  # row of the one that worked
+    files: { input: "" }
+    stdin: null
+    expect:
+      stdout: |
+        Filesystem     File
+        /dev/nvme1n1p1 input
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: df-err-operands-two-files  # two operands on one device: `df` does not merge the
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["--output=source,file", "a", "b"]  # rows it was asked for (the `file` column
+    files: { a: "", b: "" }  # is what differs; the `source` of the case directory is
+    stdin: null  # the same device on both sides of this test)
+    expect:
+      stdout: |
+        Filesystem     File
+        /dev/nvme1n1p1 a
+        /dev/nvme1n1p1 b
+      stderr: ''
+      code: 0
+  - id: df-err-operand-dir  # a directory operand: the file system holding it
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["--output=source,file", "."]  # no `target`: the case directory is /work in the container
+    files: { a: "" }
+    stdin: null
+    expect:
+      stdout: |
+        Filesystem     File
+        /dev/nvme1n1p1 .
+      stderr: ''
+      code: 0
+  # ---- review round 1, item 1: a valued option takes the next argument whatever it starts with
+ #
+ # glibc reads an option's value from the next argv word before it looks at that word at
+ # all: `df.c:1616`'s optstring is `"aB:iF:hHklmPTt:vx:"` and the value cases are `B:`, `t:`,
+ # `x:` (`df.c:1626-1633`, `df.c:1684-1688`, `df.c:1693-1695` — which call `add_fs_type`/
+ # `add_excluded_fs_type` with `optarg`). So `df -B -1 /` reaches `xstrtol_fatal` with the
+ # value `-1` (`lib/xstrtol-error.c:86`), not a getopt error for `-1`; `df -t -x` selects
+ # the type `-x` and answers `no file systems processed`; `df -x -t` (edge.yaml) excludes it
+ # and prints its table. `command()` has to declare every valued option with
+ # `allow_hyphen_values` (src/args.rs) — clap only validates the line here (`parse()` replays
+ # `ctx.args`), and without it the core turns clap's "a value is required" into glibc's
+ # wording (registry.rs:153-160). `--block-size=-1` was already right: an inline `=` value
+ # never goes through that decision. The `df-err-order-value-b-hyphen` case is the same
+ # value under `OPTIONS_IN_ORDER` (api-0.80): it is answered inside the loop, so `-Q` is
+ # never read.
+  - id: df-err-value-b-hyphen  # `-B` takes `-1` as its value, as glibc does
+    args: ["-B", "-1", "/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument '-1'
+      code: 1
+  - id: df-err-value-t-hyphen  # `-t` takes `-x` as its value: no such type
+    args: ["-t", "-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no file systems processed
+      code: 1
+  - id: df-err-value-block-hyphen  # the long form, value inline as written
+    args: ["--block-size=-1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --block-size argument '-1'
+      code: 1
+  - id: df-err-order-value-b-hyphen  # the same value, with an option after it that getopt
+    args: ["-B", "-1", "-Q"]  # would reject: `xstrtol_fatal` ends the loop first
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument '-1'
+      code: 1
+  - id: df-auth-denied  # the test policy denies the one Read action
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: df-actions-1  # actions table row 1 (card §5): always `df.read`, Read, and
+    actions: []  # with no operands there is no resource (`Path(each operand) or None`)
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: df.read, class: Read, resources: [] }
+  - id: df-actions-operands  # the same action with the operands as resources; `-` is a path
+    actions: ["-t", "ext4", "a b", "-"]  # here, because df stats it rather than reading stdin
+    skip_gnu: true
+    expect:
+      actions:
+        - name: df.read
+          class: Read
+          resources:
+            - path: "a b"
+            - path: "-"
+  - id: df-actions-total  # `--total` and `-a` change the rows, not the actions (card §5)
+    actions: ["-a", "--total", "/dev"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: df.read, class: Read, resources: [ { path: /dev } ] }

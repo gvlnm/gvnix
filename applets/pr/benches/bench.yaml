@@ -1,0 +1,22 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The card names "pr -3 on a 64 MiB text file" and "pr -m of two 32 MiB files"; the
+# corpus in this tree (xtask/src/corpus.rs) has no 64 MiB multi-line text item and no
+# 32 MiB item — `long-line-64mib` is one line (nothing to columnate) and the multi-line
+# items are `random-1mib` (1 MiB) and `random-1mib-x100` (100 MiB). The shape the card
+# asks for — columnating and merging tens of MiB of word-line text — is the 100 MiB
+# `random-1mib-x100`, as `cut`'s bench.yaml does for its own card sizes. NOTES.md
+# records it for the review.
+benches:
+  # from the spec card: pr -3 on a 64 MiB text file
+  - id: pr-1
+    args: ["-3", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: pr -m of two 32 MiB files
+  - id: pr-2
+    args: ["-m", "{corpus:random-1mib-x100}", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

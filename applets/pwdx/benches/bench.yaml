@@ -1,0 +1,15 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # card §10: pwdx of 100 pids. In the bench container most of 1..100 are live processes and
+  # the rest print their `No such process` line on stderr, exactly as procps does; the rows
+  # and lines are the same shape on both sides, which is what the ratio measures.
+  - id: pwdx-100-pids
+    args: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "100"]
+    # most of 1..100 are not processes in the bench container, so both sides end on their
+    # `No such process` line and exit 1 (timed with hyperfine `-i`, after each side's status is
+    # checked — tools.rs's `exit_code`)
+    exit_code: 1
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

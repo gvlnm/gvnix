@@ -1,0 +1,250 @@
+# Golden cases, suite `errors` (06 §4). The syntax errors do not depend on the process
+# table, so they are recorded from procps: `cargo xtask golden ps --record-from-gnu <id>`.
+applet: ps
+suite: errors
+cases:
+  - id: ps-err-usage  # an unknown SysV option
+    args: ["-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: unsupported SysV option
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-long  # an unknown GNU long option
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown gnu long option
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-p-missing  # -p without its list
+    args: ["-p"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: list of process IDs must follow -p
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-p-syntax  # a pid that is not a number
+    args: ["-p", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: process ID list syntax error
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-o-missing  # -o without its format
+    args: ["-o"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: format specification must follow -o
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-o-unknown  # an unknown column
+    args: ["-o", "bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown user-defined format specifier "bogus"
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-o-expr  # a format specifier with an expression: procps rejects the whole -o
+    args: ["-eo", "pid,vsz/10^9,comm"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown user-defined format specifier "vsz/10^9"
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-o-expr-sql  # the same bad -o with --sql: procps's error, not a SQL error
+    args: ["-eo", "pid,vsz/10^9,comm", "--sql", "where pid > 1"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown user-defined format specifier "vsz/10^9"
+       
+        Usage:
+         ps [options]
+       
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+       
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-o-expr-select  # the same bad -o with --select: procps's error again
+    args: ["-eo", "pid,vsz/10^9,comm", "--select", "pid"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown user-defined format specifier "vsz/10^9"
+       
+        Usage:
+         ps [options]
+       
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+       
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-o-expr-emit  # the same bad -o with --emit: still procps's error, no rows
+    args: ["-eo", "pid,vsz/10^9,comm", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown user-defined format specifier "vsz/10^9"
+       
+        Usage:
+         ps [options]
+       
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+       
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-o-bad-select  # another bad -o with --select
+    args: ["-o", "pid,bad", "--select", "pid"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown user-defined format specifier "bad"
+       
+        Usage:
+         ps [options]
+       
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+       
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-sort  # an unknown sort key
+    args: ["--sort", "bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: unknown sort specifier
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-conflict  # -l with -o, also as BSD words: the first error is printed
+    args: ["-l", "-o", "pid"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: conflicting format options
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-err-user  # a user name that does not exist
+    args: ["-u", "nosuchuserzz"]
+    expect:
+      stdout: ''
+      stderr: |
+        error: user name does not exist
+      
+        Usage:
+         ps [options]
+      
+         Try 'ps --help <simple|list|output|threads|misc|all>'
+          or 'ps --help <s|l|o|t|m|a>'
+         for additional help text.
+      
+        For more details see ps(1).
+      code: 1
+  - id: ps-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: ps-actions-1  # actions table row 1: always ps.read, class Read, no resources
+    actions: ["-ef"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "ps.read", class: "Read", resources: [] }
+  - id: ps-actions-bsd  # the BSD grammar reads the same table: the same action
+    actions: ["aux"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "ps.read", class: "Read", resources: [] }

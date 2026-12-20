@@ -1,0 +1,64 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run with the `inputs` corpus on stdin (stty reads no file and no stdin bytes:
+# every vector below dies at the terminal check or the argument check before any input
+# matters, and both sides say the same). No vector prints a version (docs/06).
+#
+# Not here, by design: §3's refusals (`9600`, `evenp`, …) — GNU accepts them and gvnix
+# 0.1 refuses them (NOTES.md), so they can never be identical; and `--version`/`--help`
+# (the version text is the core's, compared in tests/procdiff.yaml with `version: true`).
+applet: stty
+operand: false
+stdin: true
+inputs: [empty]
+# gvnix's test fence (`GVNIX_TEST_TERM_ONLY`, api-0.136) refuses every device but the ones
+# listed; `/dev/null` is listed so the `-F /dev/null` row reaches the real ioctl and both
+# sides say ENOTTY. GNU ignores the variable, so the env means the same on both sides.
+envs:
+  - { GVNIX_TEST_TERM_ONLY: /dev/null }
+matrix:
+  # the displays, and the gate that refuses them together with a setting: on a pipe every
+  # one dies at `tcgetattr` with the same not-a-terminal error (pitfall 1).
+  - []
+  - ["-a"]
+  - ["-g"]
+  - ["--all"]
+  - ["--save"]
+  - ["-a", "-g"]
+  - ["-g", "echo"]
+  - ["-a", "echo"]
+  # the argument errors of §7 that need no terminal (pitfalls 3-6): the checking pass runs
+  # before the terminal is opened, so both sides answer the same before any ioctl.
+  - ["nonsense"]
+  - ["--foo"]
+  - ["-x"]
+  - ["min", "x"]
+  - ["min", "300"]
+  - ["erase"]
+  - ["rows"]
+  - ["1:2:3"]
+  # settings that pass the checking pass and then die at the terminal check alike.
+  - ["raw"]
+  - ["-raw"]
+  - ["sane"]
+  - ["-echo"]
+  - ["size"]
+  - ["speed"]
+  - ["line", "1"]
+  - ["rows", "50", "cols", "100"]
+  - ["columns", "77"]
+  - ["min", "5", "time", "2"]
+  - ["erase", "^H"]
+  - ["intr", "undef"]
+  - ["drain"]
+  - ["-drain"]
+  # `-F /dev/null` opens but is not a terminal: `stty: '/dev/null': Inappropriate ioctl
+  # for device` on both sides (pitfall 2; quoted ASCII-style by GNU's `quotef`).
+  - ["-F", "/dev/null"]
+  # G12 round 3: the checking pass's `line` warning prints before the device is opened,
+  # so it comes out even when the device then fails (pitfall 1 and 2 alike).
+  - ["line", "256"]
+  - ["-F", "/dev/null", "line", "256"]
+  # G12 round 3: an option between a setting and its value blanks the value slot —
+  # `missing argument to '…'` on both sides, nothing changed.
+  - ["intr", "-F", "/dev/null", "^X"]
+  - ["rows", "-F", "/dev/null", "5"]

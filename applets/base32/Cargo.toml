@@ -1,0 +1,25 @@
+[package]
+name = "applet-base32"
+version = "0.1.0"
+description = "gvnix applet `base32` (spec card: docs/applets/base32.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+# spec card §11: the codec uucore's `base32` wrapper uses — `uucore::encoding`'s
+# `Base32Wrapper` is a `data_encoding::BASE32` (RFC 4648 §6 alphabet, `=` padding).
+data-encoding = "2.6"
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

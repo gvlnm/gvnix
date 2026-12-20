@@ -1,0 +1,220 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden tee --record-from-gnu <id>`), except the gvnix-only auth and actions
+# cases (`skip_gnu: true`, reviewed by Claude). `expect: files:` is written by hand: the
+# recorder captures stdout/stderr/exit code only.
+
+applet: tee
+suite: errors
+cases:
+  - id: tee-unwritable  # a directory as an operand: "Is a directory", the rest continues
+    args: ["d", "ok"]
+    files: { d: { dir: true } }
+    stdin: "copied anyway\n"
+    expect:
+      stdout: |
+        copied anyway
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+      files:
+        ok: |
+          copied anyway
+  - id: tee-err-missing-file  # a path under a directory that does not exist
+    args: ["nodir/x"]
+    stdin: "x\n"
+    expect:
+      stdout: |
+        x
+      stderr: |
+        <prog>: nodir/x: No such file or directory
+      code: 1
+  - id: tee-err-permission  # an operand that exists but cannot be written
+    args: ["locked", "ok"]
+    files:
+      locked: { content: "secret\n", mode: "0444" }
+      ok: { content: "", mode: "0644" }
+    stdin: "x\n"
+    expect:
+      stdout: |
+        x
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+      files:
+        ok: |
+          x
+        locked: |
+          secret
+  - id: tee-err-usage
+    args: ["-x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-usage-long
+    args: ["--bogus"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-hyphen-is-not-an-option  # tee has no `-h`; GNU's optstring is "aip"
+    args: ["-h"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-flag-does-not-take-a-value
+    args: ["--append=1"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--append' doesn't allow an argument
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-p-takes-no-value  # `-p=x` is glibc's "invalid option", not a MODE
+    args: ["-p=x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '='
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-mode-argument  # argmatch's message, in GNU's option order
+    args: ["--output-error=bogus", "out"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--output-error’
+        Valid arguments are:
+          - ‘warn’
+          - ‘warn-nopipe’
+          - ‘exit’
+          - ‘exit-nopipe’
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-mode-ambiguous
+    args: ["--output-error=w", "out"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘w’ for ‘--output-error’
+        Valid arguments are:
+          - ‘warn’
+          - ‘warn-nopipe’
+          - ‘exit’
+          - ‘exit-nopipe’
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-mode-empty  # `--output-error=` matches every MODE, so it is ambiguous
+    args: ["--output-error=", "out"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--output-error’
+        Valid arguments are:
+          - ‘warn’
+          - ‘warn-nopipe’
+          - ‘exit’
+          - ‘exit-nopipe’
+        Try 'tee --help' for more information.
+      code: 1
+  - id: tee-err-open-exit-mode  # `exit` ends the run where the open failed: nothing is
+    # copied and the later operand is never opened (the run's own unit tests assert that the
+    # file is not created; `expect: files:` can only say what a created file holds)
+    args: ["--output-error=exit", "d", "ok"]
+    files: { d: { dir: true } }
+    stdin: "copied anyway\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: tee-err-open-exit-nopipe-mode
+    args: ["--output-error=exit-nopipe", "ok", "d"]
+    files: { d: { dir: true } }
+    stdin: "copied anyway\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+      files:
+        ok: ''
+  - id: tee-err-open-warn-mode  # `warn` diagnoses and keeps going, as the default does
+    args: ["--output-error=warn", "d", "ok"]
+    files: { d: { dir: true } }
+    stdin: "copied anyway\n"
+    expect:
+      stdout: |
+        copied anyway
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+      files:
+        ok: |
+          copied anyway
+  - id: tee-err-open-p  # `-p` is `--output-error=warn-nopipe`: same for an open error
+    args: ["-p", "d", "ok"]
+    files: { d: { dir: true } }
+    stdin: "copied anyway\n"
+    expect:
+      stdout: |
+        copied anyway
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+      files:
+        ok: |
+          copied anyway
+  - id: tee-err-two-bad-paths-in-order  # both are reported, in the order given
+    args: ["nodir/x", "d", "ok"]
+    files: { d: { dir: true } }
+    stdin: "x\n"
+    expect:
+      stdout: |
+        x
+      stderr: |
+        <prog>: nodir/x: No such file or directory
+        <prog>: d: Is a directory
+      code: 1
+      files:
+        ok: |
+          x
+  - id: tee-auth-denied
+    args: ["out"]
+    stdin: "x\n"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: tee-actions-1  # actions table row 1: always tee.write, Path(each FILE), append for -a
+    actions: ["-a", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: tee.write
+          class: Write
+          resources:
+            - { path: "a.txt" }
+            - { path: "-" }
+            - { path: "b c" }
+          attrs: { append: true }
+  - id: tee-actions-no-append  # without -a there is no attribute and no resource
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tee.write", class: "Write", resources: [] }

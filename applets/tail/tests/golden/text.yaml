@@ -1,0 +1,1104 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden tail --record-from-gnu <id>`. Never write them by hand.
+#
+# The ids spec card §8 requires are marked with their §8 row; the rest are the
+# behaviours found while matching `tail.c` (each one is a bug fixed or a difference
+# checked — see NOTES.md).
+applet: tail
+suite: text
+cases:
+  - id: tail-basic-stdin  # §8: reads stdin
+    args: []
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+      l6
+      l7
+      l8
+      l9
+      l10
+      l11
+      l12
+    expect:
+      stdout: |
+        l3
+        l4
+        l5
+        l6
+        l7
+        l8
+        l9
+        l10
+        l11
+        l12
+      stderr: ''
+      code: 0
+  - id: tail-n3  # §8: `-n 3`
+    args: ["-n", "3"]
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+      l6
+    expect:
+      stdout: |
+        l4
+        l5
+        l6
+      stderr: ''
+      code: 0
+  - id: tail-n-plus2  # §8: `-n +2`
+    args: ["-n", "+2"]
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+    expect:
+      stdout: |
+        l2
+        l3
+        l4
+        l5
+      stderr: ''
+      code: 0
+  - id: tail-c4  # §8: `-c 4`
+    args: ["-c", "4"]
+    stdin: |
+      abcdefghijkl
+    expect:
+      stdout: |
+        jkl
+      stderr: ''
+      code: 0
+  - id: tail-c-plus3  # §8: `-c +3`
+    args: ["-c", "+3"]
+    stdin: "abcdefghij\n"
+    expect:
+      stdout: |
+        cdefghij
+      stderr: ''
+      code: 0
+  - id: tail-pipe-input  # §8: stdin, not seekable (see NOTES.md: the harness makes stdin
+    # a regular file; the unseekable shape is covered by the ring tests in `run.rs` and
+    # by `tail-middle-stage` here)
+    args: ["-n", "2"]
+    stdin: |
+      p1
+      p2
+      p3
+      p4
+    expect:
+      stdout: |
+        p3
+        p4
+      stderr: ''
+      code: 0
+  - id: tail-multi-headers  # §8: two files
+    args: ["-n", "2", "a.txt", "b.txt"]
+    files: { a.txt: "A1\nA2\nA3\nA4\n", b.txt: "B1\nB2\n" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A3
+        A4
+      
+        ==> b.txt <==
+        B1
+        B2
+      stderr: ''
+      code: 0
+  - id: tail-z  # §8: `-z`
+    args: ["-z", "-n", "2"]
+    stdin: { hex: "610062006300" }
+    expect:
+      stdout: "b\0c\0"
+      stderr: ''
+      code: 0
+  - id: tail-no-trailing-nl  # §8: last line without a newline
+    args: ["-n", "2"]
+    stdin: "l1\nl2\nl3"
+    expect:
+      stdout: |-
+        l2
+        l3
+      stderr: ''
+      code: 0
+  - id: tail-big-seekable  # §8: `-n 1` on a big seekable file is fast
+    args: ["-n", "1"]
+    stdin: { corpus: numbers-1e6 }
+    expect:
+      stdout: |
+        1000000
+      stderr: ''
+      code: 0
+
+  # ---- the same forms on a file operand (a different input shape: `open_operands`)
+  - id: tail-operand-lines
+    args: ["-n", "3", "input"]
+    files: { input: "x1\nx2\nx3\nx4\nx5\n" }
+    expect:
+      stdout: |
+        x3
+        x4
+        x5
+      stderr: ''
+      code: 0
+  - id: tail-operand-bytes
+    args: ["-c", "5", "input"]
+    files: { input: "abcdefghij" }
+    expect:
+      stdout: fghij
+      stderr: ''
+      code: 0
+  - id: tail-operand-plus
+    args: ["-n", "+3", "input"]
+    files: { input: "x1\nx2\nx3\nx4\n" }
+    expect:
+      stdout: |
+        x3
+        x4
+      stderr: ''
+      code: 0
+  - id: tail-operand-bytes-plus
+    args: ["-c", "+4", "input"]
+    files: { input: "abcdefghij" }
+    expect:
+      stdout: defghij
+      stderr: ''
+      code: 0
+  - id: tail-operand-no-trailing-nl
+    args: ["-n", "2", "input"]
+    files: { input: "a\nb\nc" }
+    expect:
+      stdout: |-
+        b
+        c
+      stderr: ''
+      code: 0
+
+  # ---- the inputs above `HELD_MAX`, where the run reads the file twice instead of
+  # holding its tail (the difference CONTRACT_REQUEST.md §2 asks the core to remove)
+  - id: tail-big-operand-lines
+    args: ["-n", "3", "input"]
+    files: { input: { corpus: random-1mib-x100 } }
+    expect:
+      stdout: |2
+         gamma
+        ERROR
+        café fox  debug debug /var/log/x /var/log/x gamma brown info ERROR
+      stderr: ''
+      code: 0
+  - id: tail-big-operand-bytes
+    args: ["-c", "24", "input"]
+    files: { input: { corpus: random-1mib-x100 } }
+    expect:
+      stdout: |2
+         gamma brown info ERROR
+      stderr: ''
+      code: 0
+  - id: tail-big-stdin-lines
+    args: ["-n", "3"]
+    stdin: { corpus: random-1mib-x100 }
+    expect:
+      stdout: |2
+         gamma
+        ERROR
+        café fox  debug debug /var/log/x /var/log/x gamma brown info ERROR
+      stderr: ''
+      code: 0
+  - id: tail-big-stdin-bytes
+    args: ["-c", "24"]
+    stdin: { corpus: random-1mib-x100 }
+    expect:
+      stdout: |2
+         gamma brown info ERROR
+      stderr: ''
+      code: 0
+  - id: tail-huge-line-bytes
+    args: ["-c", "12"]
+    stdin: { corpus: long-line-64mib }
+    expect:
+      stdout: |
+        xxxxxxxxxxx
+      stderr: ''
+      code: 0
+
+  # ---- headers (§7.4) and `-`
+  - id: tail-verbose-one
+    args: ["-v", "-n", "1"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: |
+        ==> standard input <==
+        b
+      stderr: ''
+      code: 0
+  - id: tail-quiet-many
+    args: ["-q", "-n", "1", "a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: |
+        A
+        B
+      stderr: ''
+      code: 0
+  - id: tail-quiet-wins-last
+    args: ["-v", "-q", "-n", "1", "a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: |
+        A
+        B
+      stderr: ''
+      code: 0
+  - id: tail-verbose-wins-last
+    args: ["-q", "-v", "-n", "1", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A
+      stderr: ''
+      code: 0
+  - id: tail-dash-twice
+    args: ["-n", "1", "-", "-"]
+    stdin: |
+      a
+      b
+      c
+    expect:
+      stdout: |
+        ==> standard input <==
+        c
+      
+        ==> standard input <==
+      stderr: ''
+      code: 0
+  - id: tail-dash-and-file
+    args: ["-n", "1", "-", "b.txt"]
+    files: { b.txt: "B1\nB2\n" }
+    stdin: |
+      s1
+      s2
+    expect:
+      stdout: |
+        ==> standard input <==
+        s2
+      
+        ==> b.txt <==
+        B2
+      stderr: ''
+      code: 0
+  - id: tail-missing-then-good
+    args: ["-n", "1", "nope", "b.txt"]
+    files: { b.txt: "B\n" }
+    expect:
+      stdout: |
+        ==> b.txt <==
+        B
+      stderr: |
+        <prog>: cannot open 'nope' for reading: No such file or directory
+      code: 1
+
+  # ---- zero counts and empty inputs
+  - id: tail-n0
+    args: ["-n", "0"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-c0
+    args: ["-c", "0"]
+    stdin: |
+      abc
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-n0-verbose-many
+    args: ["-n", "0", "-v", "a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-empty-input
+    args: []
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-only-newlines
+    args: ["-n", "2"]
+    stdin: "\n\n\n"
+    expect:
+      stdout: |2+
+      
+      
+      stderr: ''
+      code: 0
+  - id: tail-zero-count-missing-file
+    args: ["-n", "0", "nope"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- `-n +0`, `-c +0`, and counts past the end
+  - id: tail-n-plus0
+    args: ["-n", "+0"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: tail-c-plus0
+    args: ["-c", "+0"]
+    stdin: "abc"
+    expect:
+      stdout: abc
+      stderr: ''
+      code: 0
+  - id: tail-n-past-end
+    args: ["-n", "+9"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-c-past-end
+    args: ["-c", "+99"]
+    stdin: "abc"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-n-more-than-there
+    args: ["-n", "100"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: tail-n-negative-sign
+    args: ["-n", "-3"]
+    stdin: |
+      a
+      b
+      c
+      d
+    expect:
+      stdout: |
+        b
+        c
+        d
+      stderr: ''
+      code: 0
+  - id: tail-c-negative-sign
+    args: ["-c", "-3"]
+    stdin: "abcdef"
+    expect:
+      stdout: def
+      stderr: ''
+      code: 0
+
+  # ---- the obsolete forms (§2)
+  - id: tail-obsolete-lines
+    args: ["-2"]
+    stdin: |
+      a
+      b
+      c
+      d
+    expect:
+      stdout: |
+        c
+        d
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-plus-lines
+    args: ["+2"]
+    stdin: |
+      a
+      b
+      c
+      d
+    expect:
+      stdout: |
+        b
+        c
+        d
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-bytes
+    args: ["-3c"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        gh
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-plus-bytes
+    args: ["+3c"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        cdefgh
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-blocks
+    args: ["-2b"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abcdefgh
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-default-blocks
+    args: ["-b"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abcdefgh
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-lines-letter
+    args: ["-2l"]
+    stdin: |
+      a
+      b
+      c
+      d
+    expect:
+      stdout: |
+        c
+        d
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-with-dash
+    args: ["-2", "-"]
+    stdin: |
+      a
+      b
+      c
+    expect:
+      stdout: |
+        b
+        c
+      stderr: ''
+      code: 0
+  - id: tail-obsolete-then-option
+    args: ["-3", "-n", "1"]
+    stdin: |
+      a
+      b
+      c
+      d
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 3
+      code: 1
+
+  # ---- suffixes, big counts, and every error path of the option loop
+  - id: tail-c-suffix-k
+    args: ["-c", "1K", "input"]
+    files: { input: { corpus: numbers-1e6 } }
+    expect:
+      stdout: |2
+      
+        999855
+        999856
+        999857
+        999858
+        999859
+        999860
+        999861
+        999862
+        999863
+        999864
+        999865
+        999866
+        999867
+        999868
+        999869
+        999870
+        999871
+        999872
+        999873
+        999874
+        999875
+        999876
+        999877
+        999878
+        999879
+        999880
+        999881
+        999882
+        999883
+        999884
+        999885
+        999886
+        999887
+        999888
+        999889
+        999890
+        999891
+        999892
+        999893
+        999894
+        999895
+        999896
+        999897
+        999898
+        999899
+        999900
+        999901
+        999902
+        999903
+        999904
+        999905
+        999906
+        999907
+        999908
+        999909
+        999910
+        999911
+        999912
+        999913
+        999914
+        999915
+        999916
+        999917
+        999918
+        999919
+        999920
+        999921
+        999922
+        999923
+        999924
+        999925
+        999926
+        999927
+        999928
+        999929
+        999930
+        999931
+        999932
+        999933
+        999934
+        999935
+        999936
+        999937
+        999938
+        999939
+        999940
+        999941
+        999942
+        999943
+        999944
+        999945
+        999946
+        999947
+        999948
+        999949
+        999950
+        999951
+        999952
+        999953
+        999954
+        999955
+        999956
+        999957
+        999958
+        999959
+        999960
+        999961
+        999962
+        999963
+        999964
+        999965
+        999966
+        999967
+        999968
+        999969
+        999970
+        999971
+        999972
+        999973
+        999974
+        999975
+        999976
+        999977
+        999978
+        999979
+        999980
+        999981
+        999982
+        999983
+        999984
+        999985
+        999986
+        999987
+        999988
+        999989
+        999990
+        999991
+        999992
+        999993
+        999994
+        999995
+        999996
+        999997
+        999998
+        999999
+        1000000
+      stderr: ''
+      code: 0
+  - id: tail-n-suffix-k
+    args: ["-n", "1k"]
+    stdin: { corpus: one-line }
+    expect:
+      stdout: |
+        hello world
+      stderr: ''
+      code: 0
+  - id: tail-c-huge-count
+    args: ["-c", "18446744073709551615"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0
+  - id: tail-n-huge-count
+    args: ["-n", "18446744073709551615"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: tail-err-invalid-count
+    args: ["-c", "x"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: tail-err-invalid-lines
+    args: ["-n", "5x"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘5x’
+      code: 1
+  - id: tail-err-overflow-count
+    args: ["-c", "18446744073709551616"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘18446744073709551616’: Value too large for defined data type
+      code: 1
+  - id: tail-err-obsolete-number
+    args: ["-10000000000000000000000"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘-10000000000000000000000’: Numerical result out of range
+      code: 1
+  - id: tail-err-digit-not-first
+    args: ["a.txt", "-1"]
+    files: { a.txt: "A\n" }
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 1
+      code: 1
+  - id: tail-err-invalid-option
+    args: ["-x"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-unrecognized-long
+    args: ["--definitely-invalid"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-ambiguous-long
+    args: ["--ver"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--ver' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-ambiguous-s
+    args: ["--s", "1"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--silent' '--sleep-interval'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-missing-value
+    args: ["-n"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'n'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-flag-with-value
+    args: ["--retry=1"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--retry' doesn't allow an argument
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-bare-hidden-hook
+    args: ["--presume-input-pipe"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--presume-input-pipe'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-pr-abbrev  # job 333: `--pr` is no GNU option (`--p` abbreviates `--pid`)
+    args: ["--pr", "-n", "1"]
+    stdin: "a\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--pr'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-standin-hidden-hook  # job 333: the stand-in clap long is GNU's no-such-option too
+    args: ["--xpresume-input-pipe"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--xpresume-input-pipe'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-err-invalid-seconds
+    args: ["-s", "x"]
+    stdin: "a\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of seconds: ‘x’
+      code: 1
+  - id: tail-err-invalid-pid
+    args: ["--pid=x"]
+    stdin: "a\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid PID: ‘x’
+      code: 1
+  - id: tail-err-obsolete-bad-letter
+    args: ["-1x"]
+    stdin: "a\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 1
+      code: 1
+
+  # ---- the warnings of `parse_options` (M2 has no follow, so the "ignored" branch)
+  - id: tail-warn-retry
+    args: ["--retry", "-n", "1"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        b
+      stderr: |
+        <prog>: warning: --retry ignored; --retry is useful only when following
+      code: 0
+  - id: tail-warn-pid
+    args: ["--pid=1", "-n", "1"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        b
+      stderr: |
+        <prog>: warning: PID ignored; --pid=PID is useful only when following
+      code: 0
+  - id: tail-p-abbrev-pid  # job 333: `--p` abbreviates `--pid`, as in GNU
+    args: ["--p", "1", "-n", "1"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        b
+      stderr: |
+        <prog>: warning: PID ignored; --pid=PID is useful only when following
+      code: 0
+  - id: tail-p-inline-pid  # job 333: `--p=1` is the same option with an attached value
+    args: ["--p=1", "-n", "1"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        b
+      stderr: |
+        <prog>: warning: PID ignored; --pid=PID is useful only when following
+      code: 0
+  - id: tail-warn-pid-zero
+    args: ["--pid=0", "-n", "1"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+  - id: tail-warn-with-zero-count
+    args: ["--retry", "-n", "0", "nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: --retry ignored; --retry is useful only when following
+      code: 0
+
+  # ---- hidden test hooks are accepted and change nothing
+  - id: tail-presume-input-pipe
+    args: ["---presume-input-pipe", "-n", "2"]
+    stdin: { corpus: numbers-1e6 }
+    expect:
+      stdout: |
+        999999
+        1000000
+      stderr: ''
+      code: 0
+  - id: tail-disable-inotify
+    args: ["---disable-inotify", "-n", "1"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+
+  # ---- other inputs and names
+  - id: tail-crlf
+    args: ["-n", "2"]
+    stdin: { corpus: crlf }
+    expect:
+      stdout: "\r\nlast\r\n"
+      stderr: ''
+      code: 0
+  - id: tail-invalid-utf8
+    args: ["-n", "2"]
+    stdin: { corpus: invalid-utf8 }
+    expect:
+      stdout:
+        hex: 8081820a656e640a
+      stderr: ''
+      code: 0
+  - id: tail-nul-bytes
+    args: ["-c", "6"]
+    stdin: { corpus: nul-bytes }
+    expect:
+      stdout: "\0\0d\n\0\n"
+      stderr: ''
+      code: 0
+  - id: tail-z-operand
+    args: ["-z", "-n", "2", "input"]
+    files: { input: { hex: "610062006300" } }
+    expect:
+      stdout: "b\0c\0"
+      stderr: ''
+      code: 0
+  - id: tail-name-with-space
+    args: ["-n", "1", "a file"]
+    files: { "a file": "A\n" }
+    expect:
+      stdout: |
+        A
+      stderr: ''
+      code: 0
+  - id: tail-name-leading-dash
+    args: ["-n", "1", "--", "-dash"]
+    files: { "-dash": "D\n" }
+    expect:
+      stdout: |
+        D
+      stderr: ''
+      code: 0
+  - id: tail-dev-null
+    args: ["-n", "1", "/dev/null"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-directory
+    args: ["-n", "1", "d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      
+        ==> a.txt <==
+        A
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: tail-directory-plus
+    args: ["-c", "+2", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+
+  # ------------------------------------------------------------------ follow mode (M5)
+  #
+  # spec card §7.1. `during:` steps (06 §4) change the case directory while the command
+  # runs — the reference container applies the same steps from a background subshell, so
+  # every expectation below is GNU's own answer, recorded with `--record-from-gnu`.
+  # Timings: a step is at least 200 ms from the timeout and 400 ms from the next, so the
+  # reference's 200 ms-scale reaction and ours land in the same order.
+  - id: tail-follow-append
+    args: ["-f", "f"]
+    files: { f: "l1\nl2\n" }
+    during:
+      - { after_ms: 300, append: f, data: "a1\n" }
+      - { after_ms: 700, append: f, data: "a2\n" }
+    timeout_ms: 1200
+    expect:
+      stdout: |
+        l1
+        l2
+        a1
+        a2
+      stderr: ''
+      code: 124
+      timed_out: true
+  - id: tail-follow-two-files
+    args: ["-f", "a", "b"]
+    files: { a: "A1\n", b: "B1\n" }
+    during:
+      - { after_ms: 300, append: a, data: "A2\n" }
+      - { after_ms: 700, append: b, data: "B2\n" }
+    timeout_ms: 1200
+    expect:
+      stdout: |
+        ==> a <==
+        A1
+      
+        ==> b <==
+        B1
+      
+        ==> a <==
+        A2
+      
+        ==> b <==
+        B2
+      stderr: ''
+      code: 124
+      timed_out: true
+  - id: tail-follow-truncate
+    args: ["-f", "f"]
+    files: { f: "x\ny\n" }
+    during:
+      - { after_ms: 300, truncate: f }
+      - { after_ms: 700, append: f, data: "z\n" }
+    timeout_ms: 1200
+    expect:
+      stdout: |
+        x
+        y
+        z
+      stderr: |
+        <prog>: f: file truncated
+      code: 124
+      timed_out: true
+  - id: tail-F-rotate
+    args: ["-F", "f"]
+    files: { f: "r1\n" }
+    during:
+      - { after_ms: 300, rename: f, to: f.1 }
+      - { after_ms: 700, write: f, data: "new\n" }
+    timeout_ms: 1200
+    expect:
+      stdout: |
+        r1
+        new
+      stderr: |
+        <prog>: 'f' has become inaccessible: No such file or directory
+        <prog>: 'f' has appeared;  following new file
+      code: 124
+      timed_out: true
+  - id: tail-F-missing-then-appears
+    # Nothing is open at the start, so the reference polls (`tail.c:2419-2437`: inotify
+    # only when some operand is open) and its rounds are a whole `-s` = 1 s apart: the
+    # name is seen at the round at ~1 s, and its content only at ~2 s, past the timeout.
+    args: ["-F", "f"]
+    during:
+      - { after_ms: 400, write: f, data: "" }
+      - { after_ms: 800, append: f, data: "first\n" }
+    timeout_ms: 1500
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'f' for reading: No such file or directory
+        <prog>: 'f' has appeared;  following new file
+      code: 124
+      timed_out: true
+  - id: tail-follow-pid
+    # `--pid` of a process that does not exist: GNU reads the file once and exits 0
+    # (tail.c:1274-1286). No `during:`, no timeout: the run ends by itself.
+    args: ["-f", "--pid=999999", "f"]
+    files: { f: "p1\np2\n" }
+    expect:
+      stdout: |
+        p1
+        p2
+      stderr: ''
+      code: 0

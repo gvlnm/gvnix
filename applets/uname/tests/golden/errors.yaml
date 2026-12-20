@@ -1,0 +1,162 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from the pinned GNU
+# (`cargo xtask golden uname --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) with hand-written expectations for Claude to review.
+#
+# GNU 9.4 `uname.c` reports every argument error through `usage (EXIT_FAILURE)`, so a usage
+# error exits **1**, not 2 — `AppletImpl::USAGE_EXIT` keeps its default of 1 and the cases
+# below pin that code. `uname` opens no file, so there are no missing-file / permission /
+# is-a-directory cases: its only operand complaint is `extra operand`, and the field values
+# themselves cannot fail on Linux (`cannot get system name` needs a failing `uname(2)`).
+# The `GVNIX_TEST_UNAME` pin of the text suite is not used here: every case below fails
+# before any value is read, except the actions/auth ones, which read nothing.
+applet: uname
+suite: errors
+cases:
+  - id: uname-err-usage  # `-x` is not an option of GNU uname
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-unknown-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-no-short-help  # GNU has no `-h`: glibc reports an invalid option
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-no-short-version  # GNU has no `-V`
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-all-labeled  # `-A` is a uutils option, not a GNU 9.4 one (UPSTREAM.md)
+    args: ["-A"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'A'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-ambiguous-k  # the possibilities are listed in GNU's long_options order
+    args: ["--k"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--k' is ambiguous; possibilities: '--kernel-name' '--kernel-release' '--kernel-version'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-ambiguous-h  # `--h`: hardware-platform before help, as in GNU's table
+    args: ["--h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--h' is ambiguous; possibilities: '--hardware-platform' '--help'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-prefix-of-nothing  # `--i` is not a prefix of `hardware-platform`
+    args: ["--i"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--i'
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-flag-with-value  # a boolean flag never takes a value
+    args: ["--kernel-name=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--kernel-name' doesn't allow an argument
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-options-end-at-dash-dash  # `--` ends option parsing, so `x` is an
+    args: ["--", "x"]  # operand, and GNU reports it as one
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-operand  # GNU's only operand complaint
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-operand-with-flag
+    args: ["-a", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-first-operand-only  # GNU names the first extra operand and stops
+    args: ["one", "two"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘one’
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-operand-dash  # a lone `-` is an operand for GNU
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'uname --help' for more information.
+      code: 1
+  - id: uname-err-operand-quoted  # GNU quotes the operand in the locale style
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘a b’
+        Try 'uname --help' for more information.
+      code: 1
+
+  # G8.5: with the policy DenyAll the applet does nothing (the core refuses the action)
+  - id: uname-auth-denied
+    args: ["-a"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, one case per row of the spec card's Actions table (§5): `always` → `uname.read`,
+  # Read, no resources — no flag changes that, so the flags are what the cases vary.
+  - id: uname-actions-1  # actions table row 1: the default call
+    actions: []  # actions table row 1 (spec card §5): always `uname.read`, class Read,
+    skip_gnu: true  # no resources — `uname` opens no file and touches no device
+    expect:
+      actions:
+        - { name: "uname.read", class: "Read", resources: [] }
+  - id: uname-actions-all  # `-a` reads the same system information: the same action
+    actions: ["-a"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "uname.read", class: "Read", resources: [] }
+  - id: uname-actions-flags  # every field-activating flag at once: still one action, with
+    actions: ["-s", "-n", "-r", "-v", "-m", "-p", "-i", "-o"]  # no resources and no attrs
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "uname.read", class: "Read", resources: [] }

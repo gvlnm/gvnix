@@ -1,0 +1,147 @@
+# GNU differential matrix (G5, spec card §9): every entry runs against each `inputs`
+# corpus item in the GNU reference container and in the gvnix build, as the FILE operand
+# (`operand: true`), and stdout, normalized stderr and the exit code must be identical.
+#
+# The `tree` item is the fixture: files, a symlink to one (`link-to-a`), a dangling link,
+# two levels of directories, a FIFO, a mode-000 file, and names with a space, a newline, a
+# leading dash and bytes that are not UTF-8 — copied with its modes and symlinks for both
+# sides (`xtask corpus`), plus a plain file.
+#
+# Every row's answer must be a string both sides can produce. `readlink` has no
+# `--relative-to`, and `-f`/`-e`/`-m` print an *absolute* path, so a mode row can only take
+# an operand under `/` — the two sides run in different case directories (`/work/cN` in the
+# container, a host temporary directory), and an absolute answer built from one of those
+# could never compare. The mode rows below therefore use `/dev`, `/etc`, `/usr/share` and
+# names under `/` that do not exist; the same modes over the tree's links are pinned by the
+# text and edge suites, whose `stdout_regex` expectations absorb the case directory.
+# Rows that print a *stored* target (`link-to-a` → `a.txt`) or an error message quoting the
+# operand as it was given are comparable as they stand, and those are the tree's share.
+#
+# `bad-\xff-name` is written with a literal backslash: a YAML scalar cannot hold the byte
+# `0xff`, so the row compares what both sides were handed (a name that does not exist) and
+# the real non-UTF-8 name is reached by the generated stage (05 §G9) and by the ported
+# upstream tests.
+#
+# `stdin: false`: `readlink` reads no input port, so a corpus item on stdin cannot change
+# what it does. The flag matrix is: every in-scope option alone (§2 of the spec card), the
+# three canonicalize modes in every order (they are three assignments to one variable),
+# `-q`/`-s`/`-v` in every order (likewise), `-n` alone and with more than one operand, `-z`,
+# clusters, long abbreviations, option-looking words after an operand, and `--`.
+applet: readlink
+operand: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  # ---- the default mode: one `readlink(2)`, nothing resolved -----------------------
+  - ["input/link-to-a"]
+  - ["input/dangling-link"]
+  - ["input/a.txt"]
+  - ["input"]
+  - ["input/sub"]
+  - ["input/nope"]
+  - ["input/link-to-a/"]
+  - ["input/sub/deeper/../b.log"]
+  # ---- `-v`: the errno of every failing operand, quoting the operand ---------------
+  - ["-v", "input/link-to-a"]
+  - ["-v", "input/a.txt"]
+  - ["-v", "input/dangling-link"]
+  - ["-v", "input/nope"]
+  - ["-v", "input"]
+  - ["-v", "input/fifo"]
+  - ["-v", "input/unreadable"]
+  - ["-v", "input/unreadable/x"]
+  - ["-v", "input/with space.txt"]
+  - ["-v", "input/new\nline"]
+  - ["-v", "input/bad-\\xff-name"]
+  - ["-v", "--", "input/-leading-dash"]
+  - ["-v", "input/./sub"]
+  - ["-v", ""]
+  - ["-vv", "input/nope"]
+  - ["-v", "input/nope", "input/link-to-a", "input/a.txt"]
+  # ---- `-q` / `-s` / `-v`: last occurrence wins (readlink.c:133-139) --------------
+  - ["-q", "input/a.txt"]
+  - ["-s", "input/a.txt"]
+  - ["-q", "input/nope"]
+  - ["-v", "-q", "input/a.txt"]
+  - ["-q", "-v", "input/a.txt"]
+  - ["-vs", "input/a.txt"]
+  - ["-sv", "input/a.txt"]
+  - ["--quiet", "input/nope"]
+  - ["--s", "input/nope"]
+  - ["-v", "--silent", "input/a.txt"]
+  # ---- `-n`: the terminator of one row, and its warning ---------------------------
+  - ["-n", "input/link-to-a"]
+  - ["-n", "input/dangling-link"]
+  - ["-n", "input/a.txt"]
+  - ["-n", "input/nope"]
+  - ["-n", "-v", "input/nope"]
+  - ["-n", "input/link-to-a", "input/dangling-link"]
+  - ["-n", "input/a.txt", "input/link-to-a"]
+  - ["-v", "-n", "input/link-to-a", "input/a.txt"]
+  - ["--no", "input/link-to-a"]
+  - ["--n", "input/link-to-a", "input/link-to-a"]
+  # ---- `-z`: NUL instead of newline ----------------------------------------------
+  - ["-z", "input/link-to-a"]
+  - ["-z", "input/link-to-a", "input/dangling-link"]
+  - ["-z", "input/a.txt"]
+  - ["-z", "-v", "input/nope"]
+  - ["-z", "-n", "input/link-to-a"]
+  - ["-z", "-n", "input/link-to-a", "input/link-to-a"]
+  - ["--zero", "input/link-to-a", "input/dangling-link"]
+  - ["--ze", "input/link-to-a"]
+  # ---- the three modes over absolute names ---------------------------------------
+  - ["-f", "/dev/null"]
+  - ["-e", "/dev/null"]
+  - ["-m", "/dev/null"]
+  - ["-f", "/etc/hostname"]
+  - ["-e", "/usr/share/doc"]
+  - ["-m", "/etc/os-release"]
+  - ["-f", "/tmp/../etc"]
+  - ["-m", "/dev/../dev/zero"]
+  - ["-f", "/nope"]
+  - ["-e", "/nope"]
+  - ["-m", "/nope"]
+  - ["-f", "/nope/x/y"]
+  - ["-e", "/nope/x/y"]
+  - ["-m", "/nope/x/y"]
+  - ["-m", "/nope/../x"]
+  - ["-f", "/etc/hostname/"]
+  - ["-e", "/etc/hostname/"]
+  - ["-m", "/etc/hostname/"]
+  - ["-e", "/etc/hostname/x"]
+  - ["-m", "/"]
+  - ["-e", "/"]
+  - ["-v", "-f", "/nope"]
+  - ["-v", "-e", "/nope"]
+  - ["-v", "-m", "/nope/x"]
+  - ["-q", "-e", "/nope"]
+  # ---- mode order: the last of `-f`/`-e`/`-m` wins -------------------------------
+  - ["-f", "-e", "/nope"]
+  - ["-e", "-f", "/nope"]
+  - ["-e", "-m", "/nope/x"]
+  - ["-m", "-e", "/nope/x"]
+  - ["-f", "-m", "/nope/x"]
+  - ["-m", "-f", "/nope/x"]
+  - ["-emf", "/nope"]
+  - ["-fme", "/nope"]
+  - ["-mfe", "/nope"]
+  - ["-e", "-m", "-f", "/nope/x/y"]
+  - ["--canonicalize-e", "/nope"]
+  - ["--canonicalize-m", "/nope/x"]
+  - ["--canonicalize", "/dev/null"]
+  - ["--canonicalize-", "/dev/null"]
+  - ["--c", "/dev/null"]
+  - ["--canonicaliz", "/dev/null"]
+  # ---- clusters, long forms, and where options may appear -------------------------
+  - ["-vz", "input/nope", "input/link-to-a"]
+  - ["-zf", "/dev/null"]
+  - ["-ne", "/dev/null"]
+  - ["-en", "/dev/null"]
+  - ["-mz", "/nope/x"]
+  - ["-vq", "input/a.txt"]
+  - ["input/link-to-a", "-z"]
+  - ["input/link-to-a", "-n", "input/dangling-link"]
+  - ["input/a.txt", "-v"]
+  - ["--", "input/link-to-a"]
+  - ["--", "-z"]
+  - ["-z", "--", "input/link-to-a"]

@@ -1,0 +1,72 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; the
+# `skip_gnu` cases test gvnix-only behaviour (hand-written, reviewed by Claude).
+#
+# `ls` is a source (spec card: Input None), so as a middle stage it drops what is in front
+# of it, as `sh` does. Its rows reach a text stage rendered by its own formatter.
+applet: ls
+suite: pipeline
+cases:
+  - id: ls-middle-stage  # the bytes in front are dropped; both sides list d
+    pipeline: 'cat a.txt | ls d | cat'
+    files: { a.txt: "A\n", d/x: "", d/y: "" }
+  - id: ls-first-stage  # ls's text through two text stages
+    pipeline: 'ls -1 d | cat -n | cat'
+    files: { d/b: "", d/a: "", "d/new\nline": "" }
+  - id: ls-widen-live  # a file operand and a directory operand: gnu pads the file group's
+    # block-count and size columns to the *directory operand's* numbers (`gobble_file`,
+    # ls.c:3615-3685, is not undone by `extract_dirs_from_files`, ls.c:3741), while
+    # `d`'s own listing keeps its own columns. Compared live rather than recorded: the
+    # case does not freeze a machine's block counts. `-i` is left out because each side
+    # materialises the fixture in its own container, so only the inode *numbers* differ
+    # (see the note at the top of text.yaml).
+    pipeline: 'ls -lns d/f d | cat'
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/f: { content: "a\n", mtime: 1766658600 }
+  - id: ls-long-into-cut  # a long listing rendered for a text consumer
+    pipeline: 'ls -ln d | cut -c1-10'
+    files: { d: { dir: true, mtime: 1766658600 }, d/f: { content: "f", mtime: 1766658600 }, d/s: { dir: true, mtime: 1766658600 } }
+  - id: ls-recursive-into-wc  # -R headers and blank lines are text like any other
+    pipeline: 'ls -R d | wc -l'
+    files: { d/a/b/c: "", d/e: { dir: true } }
+  - id: ls-early-close  # head stops after one line: ls must stop walking at once
+    pipeline: 'ls -R / | head -n 1'
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "/:\n", code: 0, max_ms: 5000 }
+  - id: ls-bounded-mem  # a large tree through a text stage: memory bounded by a directory
+    pipeline: 'ls -lR /usr/share | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: ls-pipefail  # a failing ls behind stages that succeed
+    pipeline: 'ls nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot access 'nope': No such file or directory\n"
+      code: 2
+  - id: ls-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'ls nope | cat'
+  - id: ls-cancel  # SIGINT in the middle of a long walk
+    pipeline: 'ls -lR / | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: ls-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'ls d | cat | head -n 1'
+    files: { d/x: "" }
+    env: { GVNIX_TEST_PANIC: ls }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+  - id: ls-unsupported-flag  # an out-of-scope flag (spec card §3) is refused, never half done
+    pipeline: 'ls -x d'
+    files: { d/x: "" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '-x' is not supported by gvnix yet\nTry 'ls --help' for more information.\n"
+      code: 2

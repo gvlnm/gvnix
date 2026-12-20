@@ -1,0 +1,112 @@
+# Golden cases, suite `structured` (06 §4). `triage` is gvnix-native (no GNU reference):
+# every case is skip_gnu, its expectation written by hand from the core's documented
+# routing behaviour (card §7 pitfall 4; 04 §8, 02 §6-§7, crates/gvnix-cli/tests/routing.rs)
+# and checked by running it.
+applet: triage
+suite: structured
+cases:
+  # ---- card §8: the five routing cases ----
+  - id: triage-two-ports  # two conditions + the default: unmatched rows go to stdout
+    args: ["--out_A=lineno % 2 = 0", "--port", "A=a.txt", "--out_B=lineno > 4", "--port", "B=b.txt"]
+    stdin: "1\n2\n3\n4\n5\n"
+    skip_gnu: true
+    expect:
+      stdout: |
+        1
+        3
+      files: { a.txt: "2\n4\n", b.txt: "5\n" }
+      code: 0
+  - id: triage-first-wins  # overlapping conditions: the first that holds takes the row (02 §6)
+    args: ["--out_A=lineno > 3", "--port", "A=a.txt", "--out_B=lineno % 2 = 0", "--port", "B=b.txt"]
+    stdin: "1\n2\n3\n4\n5\n6\n"
+    skip_gnu: true
+    expect:
+      stdout: |
+        1
+        3
+      files: { a.txt: "4\n5\n6\n", b.txt: "2\n" }
+      code: 0
+  - id: triage-err-port  # error records: a soft error's record routes to the --err_ port
+    args: ["nope", "--err_M=errno = 'ENOENT'", "--port", "M=m.txt"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files: { m.txt: "triage: nope: No such file or directory\n" }
+      code: 1
+  - id: triage-unbound  # a rule's port with no --port binding: plan-time error (pitfall 2)
+    args: ["--out_X=lineno > 1"]
+    stdin: "1\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --out_X: no --port X=URI binding (rows are never dropped silently)\n"
+      code: 2
+  - id: triage-plus-reserved  # `+=` (a copy rule) with no binding is refused the same way;
+    # a bound `+=` copies and lets the row on (02 §6, M4) — that path is the core's own
+    # tests (crates/gvnix-cli/tests/routing.rs), so this case pins the refusal of the
+    # unbound copy rule (NOTES.md)
+    args: ["--out_X+=lineno > 1"]
+    stdin: "1\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --out_X+: no --port X=URI binding (rows are never dropped silently)\n"
+      code: 2
+  # ---- the standard structured cases (06 §4.1), adapted to triage ----
+  - id: triage-jsonl  # the rows out as JSON (the stage's --emit)
+    args: ["a.txt", "--emit", "jsonl"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", lineno: 1 }
+        - { line: "b", lineno: 2 }
+      code: 0
+  - id: triage-describe
+    describe: []
+    expect:
+      present: [line, lineno]
+  - id: triage-sql-1  # WHERE on the stage's rows
+    args: ["a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect: { stdout: "b\nc\n", code: 0 }
+  - id: triage-sql-2
+    args: ["a.txt", "--sql", "WHERE line LIKE '%x%'"]
+    files: { a.txt: "ax\nb\nxc\n" }
+    skip_gnu: true
+    expect: { stdout: "ax\nxc\n", code: 0 }
+  - id: triage-select  # --select keeps the named fields, in that order
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a" } ]
+      absent: [lineno]
+  - id: triage-route  # the reserved options on the stage itself: routing to a port
+    args: ["a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\nc\n"
+      files: { two.txt: "b\n" }
+      code: 0
+  - id: triage-unknown-field  # a condition or --sql naming an unknown field: refused
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: line, lineno)\n"
+      code: 1
+  - id: triage-structured-input  # a row edge in, the rows out unchanged (the upstream schema
+    # passes through describe; here `--in jsonl` decodes what cat emitted)
+    pipeline: "cat a.txt --emit jsonl | triage --in jsonl --emit jsonl"
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a", lineno: 1 } ]
+      code: 0

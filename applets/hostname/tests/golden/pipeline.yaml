@@ -1,0 +1,38 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The `skip_gnu`
+# cases test gvnix-only behaviour; their expectations are hand-written and reviewed by Claude.
+#
+# Notes, in the shape the `uname` review accepted:
+# - `hostname` reads no port and writes one line, so as a middle stage it *drops* its input
+#   and the stage behind it sees only that line. A shell does exactly the same with
+#   `cat F | hostname | cat`, which is why those cases can be compared live with GNU.
+# - The live cases print bytes equal on the host and in the reference container, so they use
+#   `-h` (the reference's usage text, byte for byte, exit 255 in a middle stage; `-V` is the
+#   core's version text since api-0.137, not the reference's) — the nodename differs between
+#   the host and the container, and `GVNIX_TEST_UNAME` is a gvnix hook GNU would ignore.
+#   The one case that does print the name pins it with the hook and is `skip_gnu: true`.
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case below keeps the shape (a 1 GiB upstream edge that is never read must
+#   not turn into a buffer in the runner) and checks the observable contract: right bytes, no
+#   hang, flat RSS.
+applet: hostname
+suite: pipeline
+cases:
+  - id: hostname-middle-stage  # hostname drops a file's bytes; both sides print the usage
+    pipeline: 'cat a.txt | hostname -h | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: hostname-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'hostname -h | cat a.txt | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: hostname-early-close  # the downstream stops after the first line; the upstream is
+    pipeline: 'seq 1 3000000 | hostname -h | head -n 1'  # never read: both sides finish at once
+  - id: hostname-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | hostname -s | cat > out.txt'  # the bytes go to a file,
+    env: { GVNIX_TEST_UNAME: "Linux host 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true  # so the case can check them as well as the memory
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "host\n"

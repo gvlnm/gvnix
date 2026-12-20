@@ -1,0 +1,30 @@
+# Golden cases, suite `edge` (06 §4). `xtask` generates the standard edge cases (empty input
+# and operand, no trailing newline, a 64 MiB line, invalid UTF-8, NUL bytes, `/dev/null`, the
+# odd file names with a space / a leading dash / a newline, the huge-argument set, and the
+# FIFO pairing) and G9 runs them; add fuzz regressions here.
+#
+# For `comm` the generated set reaches two things the suites above cannot: one 64 MiB line on
+# either side (the merge must compare and print it without holding a copy of the whole input —
+# the read chunk is far smaller, so the line arrives in pieces), and names that are a space, a
+# leading dash or a newline, which the messages must quote the way `quotef` does. Nothing to
+# add so far: the two-input shapes are in the `text` and `pipeline` suites, whose cases the
+# harness runs against the same corpus files.
+#
+# One case of our own, at the review's request: a locale name that is no locale. glibc's
+# `setlocale` fails for such a name and the reference compares as in `C`; that is the core's rule
+# now (api-0.64, `Collation::is_locale_name`), and this case pins it here — those two files
+# cross over, so a run that used the CLDR root order would fail it. A well-shaped name with no
+# CLDR data (`xx_YY`) stays the root order by the owner's reading of 02 §11.1, which is a
+# documented deviation instead (NOTES.md, USAGE.md) and is covered by a unit test.
+applet: comm
+suite: edge
+cases:
+  - id: comm-locale-name-that-is-no-locale  # LC_ALL=not-a-locale: byte order, as the
+    args: ["--check-order", "f1.txt", "f2.txt"] # reference's failed setlocale leaves it. These
+    env: { LC_ALL: not-a-locale }          # two files cross over, so only one order calls
+    files: { f1.txt: "a\nB\n", f2.txt: "B\na\n" } # either side sorted.
+    expect:
+      stdout: "\tB\n\t\ta\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+      code: 1

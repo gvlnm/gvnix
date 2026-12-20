@@ -1,0 +1,258 @@
+# Golden cases, suite `text` (06 §4), the ids of docs/applets/kill.md §8. procps cannot read
+# a fixture tree, so the cases that send something are written from gvnix's output over
+# tests/fixtures/proc and reviewed by Claude (`skip_gnu`); the GNU comparison of a process
+# applet is its namespace differential (tests/procdiff.yaml). The cases that only print —
+# `-l`, `-L`, `-h`, `-V` — are recorded from the pinned reference, because for them procps
+# needs no process table at all.
+#
+# The fixture is the one `ps`, `pgrep` and `pkill` document (tests/tools/make_fixture.py) and
+# its `self` link is pid 50, which is why 50 is never signalled (§7.6). Two of its pids have
+# a `reused/<pid>` entry (api-0.98, 0.99): the snapshot's 90 (`worker`) is a `cat` and the
+# snapshot's 120 (`agent`) is another `agent` by the time the pid is pinned. `kill` is handed
+# numbers, not names, so it has nothing to compare a pin against: it signals whoever holds the
+# pid now, and the log line carries that process's start time (NOTES.md, "a pid that was
+# reused").
+#
+# `<proc>/signals` is the fixture's signal log, `<pid> <start time> <signal>`; a fixture send
+# is only a line in that file, never a real signal. It is declared empty so a case that sends
+# nothing can show that nothing was appended. In text mode a `kill` row prints nothing (§4:
+# the ledger is for a pipeline, and procps' words for a failed target are on stderr), so the
+# `stdout` of a signalling case is empty whatever the flags.
+applet: kill
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  "proc/signals": ""
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: kill-term  # §8: no signal word at all, so the default SIGTERM (kill.c:153)
+    args: ["80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 15\n"
+
+  - id: kill-num  # §8: `-9`, the whole word read before the option loop (kill.c:151)
+    args: ["-9", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 9\n"
+
+  - id: kill-name  # §8: `-s HUP`, the option spelling (kill.c:119-121)
+    args: ["-s", "HUP", "81"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "81 700100 1\n"
+
+  - id: kill-name-long  # §8 again: `--signal KILL`, the long spelling of the same option
+    args: ["--signal", "KILL", "95"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "95 8645000 9\n"
+
+  - id: kill-name-word  # §8 again: `-SIGINT`, the one-word spelling, name not number. 120 is
+    # one of the reused pids: the pin answers for the `agent` that holds it now (start
+    # 912000), which is the process the number names at that moment.
+    args: ["-SIGINT", "120"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "120 912000 2\n"
+
+  - id: kill-check  # §8: `-0` asks whether the process could be signalled and sends nothing
+    # real; the fixture still logs it, which is how the case sees the call was made
+    args: ["-0", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-check-gone  # the same check on a pid the fixture has never heard of: §7.2's line
+    args: ["-0", "3999999"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 1
+      files:
+        proc/signals: ''
+
+  - id: kill-missing  # §8, §7.2: one pid missing, one there. The loop goes on (kill.c:156-162)
+    # and `exitvalue` is the failure the missing one earned; the signal that did go out is in
+    # the log, in operand order.
+    args: ["-0", "3999999", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 1
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-order  # §7.1: the operands are signalled in the order they were given, not in
+    # pid order; 90 is the other reused pid and its log line reads the replacement's start.
+    args: ["-0", "120", "80", "90"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "120 912000 0\n80 700000 0\n90 990000 0\n"
+
+  - id: kill-self  # §7.6: the fixture's `self` is pid 50, which is the running stage's own
+    # pid; `kill` refuses it where procps would hand it to the kernel and watch it work.
+    args: ["-0", "50"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (50): refusing to signal its own process
+      code: 1
+      files:
+        proc/signals: ''
+
+  - id: kill-list  # §8: `-l`, the names on two lines (local/signals.c's `unix_print_signals`)
+    args: ["-l"]
+    files: *files
+    env: *env
+    expect:
+      stdout: |
+        HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STKFLT
+        CHLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH POLL PWR SYS
+      stderr: ''
+      code: 0
+
+  - id: kill-list-one  # §8: `-l 9`, a number to a name
+    args: ["-l", "9"]
+    files: *files
+    env: *env
+    expect:
+      stdout: |
+        KILL
+      stderr: ''
+      code: 0
+
+  - id: kill-list-name  # §8 again: `-l KILL`, a name to a number
+    args: ["-l", "KILL"]
+    files: *files
+    env: *env
+    expect:
+      stdout: |
+        9
+      stderr: ''
+      code: 0
+
+  - id: kill-list-unknown  # `-l` of a name the table has no row for: the warning, and exit 0
+    # — kill.c:104-110 `xwarnx`es and then `exit(EXIT_SUCCESS)`
+    args: ["-l", "BOGUS"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unknown signal name BOGUS
+      code: 0
+
+  - id: kill-table  # §8: `-L`, seven columns a row (local/signals.c's `pretty_print_signals`)
+    args: ["-L"]
+    files: *files
+    env: *env
+    expect:
+      stdout: " 1 HUP      2 INT      3 QUIT     4 ILL      5 TRAP     6 ABRT     7 BUS\n 8 FPE      9 KILL    10 USR1    11 SEGV    12 USR2    13 PIPE    14 ALRM\n15 TERM    16 STKFLT  17 CHLD    18 CONT    19 STOP    20 TSTP    21 TTIN\n22 TTOU    23 URG     24 XCPU    25 XFSZ    26 VTALRM  27 PROF    28 WINCH\n29 POLL    30 PWR     31 SYS     \n"
+      stderr: ''
+      code: 0
+
+  - id: kill-h  # `-h` is procps' usage block, on stdout, exit 0 (kill.c:113, print_usage
+    # exits SUCCESS when the stream is not stderr)
+    args: ["-h"]
+    files: *files
+    env: *env
+    expect:
+      stdout: |2
+      
+        Usage:
+         kill [options] <pid> [...]
+      
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see kill(1).
+      stderr: ''
+      code: 0
+
+  - id: kill-version  # `-V`: the core's text (08 §2, api-0.137), procps-ng 4.0.4 in its shape
+    args: ["-V"]
+    files: *files
+    env: *env
+    expect:
+      stdout: |
+        kill from gvnix (procps-ng compatible) 4.0.4
+        Tested against procps-ng 4.0.4; gvnix's own version: kill --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix.
+      stderr: ''
+      code: 0

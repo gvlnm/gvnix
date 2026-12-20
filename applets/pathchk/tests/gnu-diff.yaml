@@ -1,0 +1,50 @@
+# GNU differential matrix (G5, spec card §9: "the golden set"). Each `matrix` row is run
+# with the same (empty) input against the pinned GNU 9.4 and against us in the reference
+# container; stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one empty input: `pathchk` reads no port (card: Input = None), and
+# a `-` operand is a name called `-`, not the stage input (spec card §2). Keeping the
+# matrix to one input keeps it fast; every name shape that GNU and we must agree on is a
+# row here or a golden case (tests/golden/, recorded from the same reference).
+#
+# `--help` and `--version` are deliberately *not* rows: `--version` prints gvnix's text
+# (see NOTES.md), and `--help` is GNU's bytes verbatim but pinned by `src/args.rs` tests
+# instead of by a container round trip. Their exit code and the fact that they end option
+# processing are pinned by the errors suite and by `src/args.rs` tests.
+#
+# The rows are all deterministic in the container: a name that does not exist is silent
+# (ENOENT, the limits are far away), `/etc/passwd/x` is ENOTDIR, and the portability
+# rows touch no file system at all (card §2).
+applet: pathchk
+operand: false
+inputs: [empty]
+matrix:
+  # no operand at all, and one or several names
+  - []
+  - ["a"]
+  - ["a", "b"]
+  - ["-p", "a"]
+  - ["-P", "a"]
+  - ["-p", "-P", "a"]
+  - ["--portability", "a"]
+  # the empty name, in every mode
+  - ["-p", ""]
+  - ["-P", ""]
+  - [""]
+  # portability diagnostics (the message wording and the quoting)
+  - ["-p", "aé"]
+  - ["-p", "a b/c"]
+  - ["-p", "aaaaaaaaaaaaaaa"]
+  - ["-P", "--", "-x"]
+  - ["-P", "a/-b"]
+  # the file system: a name under a file is ENOTDIR
+  - ["/etc/passwd/x"]
+  # pitfall 6: option processing stops at the first operand
+  - ["--portability", "x", "--version"]
+  - ["x", "--version"]
+  # unknown options
+  - ["-h"]
+  - ["--definitely-invalid"]
+  # GNU quotef in a file-system error (job 222, review): quoted only when needed
+  - ["/etc/passwd/a b"]
+  - ["/etc/passwd/it's"]

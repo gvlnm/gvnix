@@ -1,0 +1,46 @@
+# Golden cases, suite `pipeline` (06 §4): a pipe into `uptime` and a pipe out of it, over the
+# fixture tree (written from gvnix's output and reviewed by Claude, `skip_gnu`: the reference
+# would read the real `/proc`). What the suite shows: uptime reads no input of its own (the
+# middle-stage case — the file on its stdin is drained and dropped, InputKind::None), its one
+# line can be closed early (the early-close case), and its rows survive an in-stage query
+# (the sql-stage case, §4.2: it lowers to nothing, the filter runs in the core).
+applet: uptime
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  utmp: { file: ../fixtures/utmp }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_UTMP: utmp
+  GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+  TZ: UTC
+cases:
+  - id: uptime-middle-stage  # the file on its stdin is never read; the line passes through
+    pipeline: 'cat a.txt | uptime | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  1 user,  load average: 0.42, 0.38, 0.30\n"
+      stderr: ''
+      code: 0
+  - id: uptime-early-close  # the downstream takes the line and closes: there is nothing left
+    # to write, so no signal to trip over
+    pipeline: 'uptime | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  1 user,  load average: 0.42, 0.38, 0.30\n"
+      stderr: ''
+      code: 0
+  - id: uptime-sql-stage  # a query inside the applet stage: a row that fails the filter leaves
+    # no line at all (§4.1: `present` never narrows, so the filter is the query's)
+    pipeline: 'uptime --sql "WHERE users > 1" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0

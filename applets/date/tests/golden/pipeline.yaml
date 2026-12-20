@@ -1,0 +1,68 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# `date` is a source: it reads no port (spec card §2, `Input: None`), so as a middle stage
+# it drops whatever is in front of it — exactly what `sh` does with `cat F | date | cat`,
+# and why those cases can be compared live. What is specific to this applet is `-f`: the
+# one argument that makes it read a stream, so early close, memory, and cancellation are
+# all tested through it.
+applet: date
+suite: pipeline
+cases:
+  - id: date-middle-stage  # date ignores the bytes in front of it; both sides print a date
+    pipeline: 'cat a.txt | date -u +%s | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: date-first-stage  # the simplest pipeline: a source feeding two text stages
+    pipeline: 'date -u -d @0 +%FT%T | cat | cat'
+  - id: date-formats-unchanged  # a text stage in front of a `date` does not change it
+    pipeline: 'date -u -d @0 +%s | cat'
+  # `head` stops after three lines: `date` must stop reading its file, and the pipeline
+  # finishes at once. Not comparable with GNU here: the corpus file is a host path, and
+  # the reference container sees only the case directory (06 §4.2). The three lines are
+  # the first three times of the file, which is what GNU prints for them too — compare
+  # `date-d-hours` in the text suite.
+  - id: date-early-close
+    pipeline: 'date -u -f {corpus:numbers-1e6} +%s | head -n 3'
+    skip_gnu: true
+    expect:
+      stdout: "1767229200\n1767232800\n1767236400\n"
+      code: 0
+      max_ms: 5000
+  - id: date-bounded-mem  # 1e6 lines through the row path: a fixed amount of memory
+    pipeline: 'date -u -f {corpus:numbers-1e6} +%s | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 180000
+    # the last stage's status wins (no pipefail); the bad lines are what GNU reports too
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: date-bounded-mem-rows  # the same rows with `--emit`, still one line at a time
+    pipeline: 'date -u -f {corpus:numbers-1e6} --emit jsonl | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 180000
+    # the last stage's status wins (no pipefail); the bad lines are what GNU reports too
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: date-pipefail  # a failing stage in the middle: the right pipefail status
+    pipeline: 'date -u -f nope.txt +%s | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope.txt: No such file or directory\n"  # the date stage names itself
+      code: 1
+  - id: date-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'date -u -f nope.txt +%s | cat'
+  - id: date-bad-line-keeps-streaming  # one bad line is a diagnostic, not the end
+    pipeline: 'date -u -f dates.txt +%s | cat'
+    files: { dates.txt: "garbage\n2020-01-01\n" }
+  - id: date-cancel  # SIGINT in the middle of a long `-f`: stop within a second
+    pipeline: 'date -u -f {corpus:numbers-1e6} +%s | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: date-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'date -u +%s | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: date }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

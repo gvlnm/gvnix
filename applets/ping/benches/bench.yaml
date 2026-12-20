@@ -1,0 +1,14 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card §10: `ping -c 20 -i 0.01 127.0.0.1` in the namespace. The wall
+  # ratio is recorded, not gated: 20 probes at a 10 ms interval spend ~200 ms in the
+  # inter-probe wait, which dominates both sides' wall and is scheduling, not work —
+  # the card says exactly this ("wall_recorded_only if the interval dominates:
+  # measure"). RSS gates: the pilot keeps only the running stats table, so it is flat
+  # in -c.
+  - id: ping-1
+    args: ["-c", "20", "-i", "0.01", "127.0.0.1"]
+    wall_recorded_only: true
+    max_ratio_rss: 2.0

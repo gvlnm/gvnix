@@ -1,0 +1,15 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. The harness sends stdout to
+# /dev/null itself, so the spec card's `> /dev/null` is not repeated here.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: `unlink` of one file — the start-up bound. The harness has no
+  # setup hook ("setup: create it in the bench row", card §10): `writable: true` makes
+  # the corpus item a writable copy under `/work` that hyperfine's `--prepare` restores
+  # before every timed run, so each timed run unlinks a fresh file exactly as the card
+  # describes, and the copy is not timed.
+  - id: unlink-1
+    args: ["{corpus:empty}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,11 @@
+# G10 benchmarks (06 §9), from spec card §10. `yes` never ends on its own, so every row
+# bounds it with head, as the card says. Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # spec card: yes | head -c 1G against GNU's
+  - id: yes-head-1g
+    gvnix_stages: ["yes", "head -c 1G"]
+    gnu_stages: ["yes", "head -c 1G"]
+  # a longer line: the repeated block is built from the operand
+  - id: yes-word-head-1g
+    gvnix_stages: ["yes abcdefghijklmnopqrstuvwxyz", "head -c 1G"]
+    gnu_stages: ["yes abcdefghijklmnopqrstuvwxyz", "head -c 1G"]

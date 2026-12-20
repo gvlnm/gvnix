@@ -1,0 +1,181 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from the pinned GNU
+# (`cargo xtask golden printenv --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) with hand-written expectations for Claude to review.
+#
+# `printenv` takes no file and no value-taking option, so its error surface is small: the
+# glibc option wording of 04 §2 (which the core, not the applet, produces), and the operand
+# shapes that are *not* errors — an unset name, a name containing `=`, an empty name — which
+# GNU answers with no output and exit **1**, reserving exit **2** for the option errors of
+# spec card §7 pitfall 4. The cases below keep that line: exit 2 only where getopt spoke.
+#
+# Most of them need no pinned variable: the option cases stop before the environment is read,
+# and the operand cases look names up in an environment that holds none of them. The two that
+# do pin one (`KEY`, `FOO`) pin it so the case says something about a *found* entry next to a
+# rejected argument.
+applet: printenv
+suite: errors
+cases:
+  - id: printenv-bad-option  # pitfall 4: an unknown long option is getopt's, exit 2, and it
+    args: ["--bogus"]  # carries the "Try 'printenv --help'" line that exit-1 cases never do
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'printenv --help' for more information.
+      code: 2
+
+  - id: printenv-invalid-short  # an unknown short option: glibc's `invalid option -- 'Z'`
+    args: ["-Z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+        Try 'printenv --help' for more information.
+      code: 2
+
+  - id: printenv-no-short-help  # GNU 9.4 printenv has no `-h`; only `--help` (UPSTREAM.md)
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'printenv --help' for more information.
+      code: 2
+
+  - id: printenv-no-short-version  # and no `-V`, though uutils has one (UPSTREAM.md)
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'printenv --help' for more information.
+      code: 2
+
+  - id: printenv-flag-with-value  # `--null` is a flag: getopt refuses the value
+    args: ["--null=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--null' doesn't allow an argument
+        Try 'printenv --help' for more information.
+      code: 2
+
+  - id: printenv-empty-option  # an option with no name is a prefix of all three long options,
+    args: ["--=x"]  # so glibc lists the possibilities in its own table order
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--=x' is ambiguous; possibilities: '--null' '--help' '--version'
+        Try 'printenv --help' for more information.
+      code: 2
+
+  - id: printenv-bad-option-after-name  # GNU stops option parsing at the first operand, so
+    args: ["KEY", "--bogus"]  # `--bogus` behind a name is a *name*: KEY prints, exit 1 not 2
+    env: { KEY: "VALUE" }
+    expect:
+      stdout: |
+        VALUE
+      stderr: ''
+      code: 1
+
+  # The four cases below pin the exit code and the silence of stderr around `--help` and
+  # `--version`, and drop `stdout:` on purpose: those bytes are gvnix's own text, not the
+  # reference's (NOTES.md, "Deliberate deviations"), as for every applet here. G11 checks that
+  # `--help` lists the in-scope options against the running binary, and `tests/uutils.rs`
+  # checks the text against what upstream's own tests ask for.
+  - id: printenv-help  # the help, exit 0, nothing on stderr
+    args: ["--help"]
+    tags: ["flag:--help"]
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: printenv-version  # and the same for `--version`
+    args: ["--version"]
+    tags: ["flag:--version"]
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: printenv-abbrev-help  # `--he` is glibc's abbreviation of `--help`: the same answer,
+    args: ["--he"]  # and the abbreviation of `--null` is pinned in the text suite
+    tags: ["flag:--help"]
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: printenv-help-before-bad-option  # `--help` is answered inside the option loop, so it
+    args: ["--help", "--bogus"]  # wins over the bad option behind it and exits 0
+    tags: ["flag:--help"]
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: printenv-version-beats-null  # `-0 --version`: the display option still wins, and no
+    args: ["-0", "--version"]  # environment line is printed before it
+    tags: ["flag:--version", "flag:-0"]
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: printenv-dashdash-operand  # after `--` everything is an operand: `--null` becomes a
+    args: ["--", "--null"]  # name to look up, which is unset — exit 1, no getopt error
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: printenv-operand-with-space  # a name with a space is a name, not a usage problem
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: printenv-name-that-looks-like-a-variable  # spec card §7 pitfall 2
+    args: ["FOO=bar"]
+    env: { FOO: "VALUE" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: printenv-cluster-of-two-unknowns  # getopt reports the first bad short option and
+    args: ["-ZQ"]  # stops; one message, not two
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+        Try 'printenv --help' for more information.
+      code: 2
+
+  # G8.5: with the policy DenyAll the applet does nothing (the core refuses the action). The
+  # refusal is gvnix-only, so this case has no GNU counterpart.
+  - id: printenv-auth-denied
+    args: ["HOME"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, one case per row of the spec card's Actions table (§5): one row, `always`, so
+  # `printenv.read` is the whole manifest and no flag or operand changes it.
+  - id: printenv-actions-listing  # actions table row 1 (spec card §5): always
+    # `printenv.read`, class Read, no resources and no attrs — the environment is read as a
+    # unit, so the names asked for are not part of what the run asks permission for
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "printenv.read", class: "Read", resources: [] }
+  - id: printenv-actions-named  # the named form: the same single action, unchanged by the
+    actions: ["HOME", "PATH"]  # operands and unchanged by `-0`
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "printenv.read", class: "Read", resources: [] }
+  - id: printenv-actions-null  # `--null` selects a separator, not an action
+    actions: ["-0", "HOME"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "printenv.read", class: "Read", resources: [] }

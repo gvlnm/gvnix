@@ -1,0 +1,16 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. Output goes to /dev/null:
+# the runner redirects it there (`xtask/src/tools.rs:336`), so the card's
+# `> /dev/null` is not repeated in `args`.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: du -s {corpus:tree-10k}
+  - id: du-1
+    args: ["-s", "{corpus:tree-10k}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: du -a {corpus:tree-10k} > /dev/null
+  - id: du-2
+    args: ["-a", "{corpus:tree-10k}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

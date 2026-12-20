@@ -1,0 +1,39 @@
+# GNU differential matrix (G5, card §9: "run the golden set" — the five suites above are
+# the golden set; this matrix keeps the interface whole around it).
+#
+# `link` has no options (card §2/§3: there is nothing to refuse either), so every row is
+# an operand shape. With `operand: true` and `operand_first: false` the corpus item is
+# always the *last* operand (`input`): a one-word row is the pair `link input l`, a
+# missing-word row is the pair `link nonexist input`, and an empty row is the one-operand
+# refusal. `stdin: false`: `link` reads no port (card: Input = none).
+#
+# `--help`/`--version` are not rows: that text is gvnix's, not GNU's (NOTES.md). The tree
+# item also exercises FILE1 a directory (a copy of `tree` as `input` → EPERM) and a
+# symlink inside it.
+applet: link
+operand: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  # the empty row: one operand, `missing operand after 'input'`
+  - []
+  # the pair: a fresh FILE2 — a hard link to the corpus item (or EPERM: `input` a directory)
+  - ["l"]
+  # an existing FILE2: the EEXIST of `input` itself
+  - ["input"]
+  # the refusals of the call itself
+  - ["nonexist"]
+  - ["sub/nope"]
+  - ["."]
+  - [".."]
+  - ["/"]
+  # operand counts once more, with the pair spelled out in the row
+  - ["a", "b"]
+  - ["--", "l"]
+  # names that exercise the quoting of the messages
+  - ["a b"]
+  - ["l\nname"]
+  # unknown and invalid options: the core's clap answers them in GNU's wording (04 §2)
+  - ["-x"]
+  - ["-Q"]
+  - ["--bogus"]

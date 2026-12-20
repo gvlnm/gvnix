@@ -1,0 +1,228 @@
+# Golden cases, suite `edge` (06 §4): the corners of the option loop that are not errors,
+# over the fixture tree (written from gvnix's output and reviewed by Claude, `skip_gnu`).
+# procps's loop exits at `-h`/`-s`/`-V` from inside `getopt_long`'s walk (src/uptime.c:69-90),
+# so a display word ends the read wherever it sits; the corners below show that and the
+# `-p`/`-s` interactions.
+applet: uptime
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  proc-since: { tree: ../fixtures/proc-since }
+  proc-hexp: { tree: ../fixtures/proc-hexp }
+  proc-hexneg: { tree: ../fixtures/proc-hexneg }
+  proc-infinity: { tree: ../fixtures/proc-infinity }
+  proc-infin: { tree: ../fixtures/proc-infin }
+  proc-infin-mid: { tree: ../fixtures/proc-infin-mid }
+  proc-dangle: { tree: ../fixtures/proc-dangle }
+  utmp: { file: ../fixtures/utmp }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_UTMP: utmp
+  GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+  TZ: UTC
+cases:
+  - id: uptime-p-after-s  # `-p` is remembered, but the loop exits at `-s` from inside: the
+    # since line wins (src/uptime.c:77-80)
+    args: ["-p", "-s"]
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc-since
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "2026-01-01 23:53:20\n"
+      stderr: ''
+      code: 0
+  - id: uptime-pp  # a repeated flag is still one flag
+    args: ["-p", "-p"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "up 24 hours, 0 minutes\n"
+      stderr: ''
+      code: 0
+  - id: uptime-double-dash  # `--` ends the scan: nothing after it can be an option, and with
+    # no operand left the live line prints (glibc stops at the `--`)
+    args: ["--"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  1 user,  load average: 0.42, 0.38, 0.30\n"
+      stderr: ''
+      code: 0
+  - id: uptime-prefix-pretty  # getopt_long's prefix matching: `--pre` is `--pretty`
+    args: ["--pre"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "up 24 hours, 0 minutes\n"
+      stderr: ''
+      code: 0
+  - id: uptime-pretty-exact-units  # exactly a day is not *more than* a day, so the count
+    # stays in hours and the trailing zero minute appears (library/uptime.c:236, 253-261)
+    args: ["-p"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "up 24 hours, 0 minutes\n"
+      stderr: ''
+      code: 0
+  # Round-3 B4 follow-up (job 291): one uptime and one loadavg case of each numbered item,
+  # expected values from procps-ng 4.0.4 through the harness (log-up3b.txt, log-load3b.txt).
+  - id: uptime-hexp-p  # 1. a hex float's `p` scales the mantissa: `0x10p1` is 32 s
+    args: ["-p"]
+    files:
+      proc-hexp: { tree: ../fixtures/proc-hexp }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-hexp
+      GVNIX_TEST_UTMP: utmp
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "up 0 minutes\n"
+      stderr: ''
+      code: 0
+  - id: uptime-hexp-loadavg  # 1. the same number on the default line, loadavg `0x1p4` is 16.00
+    args: []
+    files:
+      proc-hexp: { tree: ../fixtures/proc-hexp }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-hexp
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 0 min,  1 user,  load average: 16.00, 1.00, 2.00\n"
+      stderr: ''
+      code: 0
+  - id: uptime-hexneg-s  # 2. a negative hex number keeps its sign: `-0x10` is −16 s, boot now+16
+    args: ["-s"]
+    files:
+      proc-hexneg: { tree: ../fixtures/proc-hexneg }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-hexneg
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "2026-01-02 00:00:16\n"
+      stderr: ''
+      code: 0
+  - id: uptime-hexneg-loadavg  # 2. `-0x10` loads as −16.00 (the up column truncates to 0 min)
+    args: []
+    files:
+      proc-hexneg: { tree: ../fixtures/proc-hexneg }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-hexneg
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 0 min,  1 user,  load average: -16.00, 1.00, 2.00\n"
+      stderr: ''
+      code: 0
+  - id: uptime-infinity-p  # 3. `infinity` is one word to glibc: the same number as `inf`
+    args: ["-p"]
+    files:
+      proc-infinity: { tree: ../fixtures/proc-infinity }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-infinity
+      GVNIX_TEST_UTMP: utmp
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "up -6 decade, -68 year, -3550 week, -24855 day, -596523 hour, -35791394 minutes\n"
+      stderr: ''
+      code: 0
+  - id: uptime-infinity-loadavg  # 3. loadavg `infinity 1 2` → inf, 1.00, 2.00 (up as `inf`)
+    args: []
+    files:
+      proc-infinity: { tree: ../fixtures/proc-infinity }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-infinity
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up -24855 day, -3:-14,  1 user,  load average: inf, 1.00, 2.00\n"
+      stderr: ''
+      code: 0
+  - id: uptime-infin-loadavg  # 3 (0.1.1). A partial `infinity` word fails the conversion:
+    # `infin 1 2` fills no slot (recorded from procps 4.0.4 through the harness,
+    # loadvals-r4c: `0.00, 0.00, 0.00`)
+    args: []
+    files:
+      proc-infin: { tree: ../fixtures/proc-infin }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-infin
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  1 user,  load average: 0.00, 0.00, 0.00\n"
+      stderr: ''
+      code: 0
+  - id: uptime-infin-mid-loadavg  # 3 (0.1.1). The same failure mid-line: `1 infin 2` keeps
+    # only the first number (procps: `1.00, 0.00, 0.00`)
+    args: []
+    files:
+      proc-infin-mid: { tree: ../fixtures/proc-infin-mid }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-infin-mid
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  1 user,  load average: 1.00, 0.00, 0.00\n"
+      stderr: ''
+      code: 0
+  - id: uptime-dangle-p  # 4. a dangling `e` is consumed and its digits kept: `400e` is 400 s
+    args: ["-p"]
+    files:
+      proc-dangle: { tree: ../fixtures/proc-dangle }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-dangle
+      GVNIX_TEST_UTMP: utmp
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "up 6 minutes\n"
+      stderr: ''
+      code: 0
+  - id: uptime-dangle-loadavg  # 4. loadavg `1e 2 3` → 1.00, 2.00, 3.00 (the scan no longer
+    # stops at the dangling `e`)
+    args: []
+    files:
+      proc-dangle: { tree: ../fixtures/proc-dangle }
+      utmp: { file: ../fixtures/utmp }
+    env:
+      GVNIX_TEST_PROC: proc-dangle
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 6 min,  1 user,  load average: 1.00, 2.00, 3.00\n"
+      stderr: ''
+      code: 0

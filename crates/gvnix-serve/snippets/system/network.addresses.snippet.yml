@@ -1,0 +1,7 @@
+version: 1
+id: network.addresses
+title: IP addresses of this computer
+category: network
+platforms: [linux]
+help: The network adapters with their state and IP addresses.
+command: ip -br addr

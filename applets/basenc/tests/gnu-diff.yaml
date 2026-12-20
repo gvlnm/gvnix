@@ -1,0 +1,107 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# The matrix is the interface for a transform applet: one row per shape of argument, over
+# the flags of spec card §2 and the pitfalls of §7. basenc is `base64`'s program with a
+# choice of alphabet, so the decode rows are where the corpus matters most: `crlf` puts a
+# `\r` inside a group, `nul-bytes` and `invalid-utf8` put non-alphabet bytes in one,
+# `no-trailing-nl` ends one early, and `random-1mib` runs the streaming path long enough
+# to cross chunk boundaries — the prefix written before `invalid input` has to be ours as
+# exactly as it is GNU's. The five gvnix extras (§2.1) have no GNU counterpart and are
+# not rows here: they are the lib round-trip tests and the reference-recorded goldens.
+#
+# `--help` and `--version` are not rows: what they print is gvnix's text (GNU's texts with
+# the extras listed, spec card §2), not GNU's; their behaviour is pinned by the lib tests.
+applet: basenc
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  # ── the encoding types (§2), and the last one wins (§7.1) ─────────────────────────
+  - ["--base64"]
+  - ["--base64url"]
+  - ["--base32"]
+  - ["--base32hex"]
+  - ["--base16"]
+  - ["--base2msbf"]
+  - ["--base2lsbf"]
+  - ["--z85"]
+  - ["--base64", "--base32"]
+  - ["--base32", "--base64url"]
+  - ["--z85", "--base16", "--base64"]
+  # ── decode: the corpus is not encoded text, so most rows fail mid-stream; the prefix
+  #    written before `basenc: invalid input` is what has to be identical (§7.3's shape)
+  - ["-d", "--base64"]
+  - ["-d", "--base64url"]
+  - ["-d", "--base32"]
+  - ["-d", "--base32hex"]
+  - ["-d", "--base16"]
+  - ["-d", "--base2msbf"]
+  - ["-d", "--base2lsbf"]
+  - ["-d", "--z85"]
+  - ["--base64", "-d"]
+  - ["-di", "--base64"]
+  - ["-di", "--base32"]
+  - ["-di", "--base16"]
+  - ["-di", "--base2msbf"]
+  - ["-di", "--z85"]
+  - ["-i", "--base64url", "-d"]
+  # ── wrap (§7.6): off, tiny, at the default, around it, glued, long, repeated ─────
+  - ["--base64", "-w", "0"]
+  - ["--base64", "-w", "1"]
+  - ["--base64", "-w", "4"]
+  - ["--base64", "-w", "10"]
+  - ["--base64", "-w", "76"]
+  - ["--base64", "-w", "77"]
+  - ["--base32", "-w", "4"]
+  - ["--base32", "-w", "76"]
+  - ["--base32hex", "--wrap=5"]
+  - ["--base16", "-w", "8"]
+  - ["--base2msbf", "-w", "16"]
+  - ["--base2lsbf", "-w0"]
+  - ["--z85", "-w", "1"]
+  - ["--z85", "-w", "0"]
+  - ["--base64url", "-w0"]
+  - ["-w", "5", "--wrap=0"]
+  - ["--wrap=0", "-w", "5"]
+  - ["-w", "+10", "--base64"]
+  - ["-w", "0076", "--base32"]
+  - ["--base64", "-w", "9223372036854775807"]  # the largest column GNU wraps at
+  - ["--base64", "-w", "9223372036854775808"]  # above IDX_MAX: no wrapping, no error
+  - ["-w", "999999999999999999999999", "--base64"]
+  # ── wrap and decode together: the decode side ignores the wrap ────────────────────
+  - ["-d", "--base64", "-w", "0"]
+  - ["-d", "--base64", "-w", "10"]
+  - ["-di", "--base64", "-w", "4"]
+  # ── errors (§7.1, §7.2, §7.4): a `-w` GNU refuses is reported before the type ─────
+  - ["-w", "x"]
+  - ["-w", ""]
+  - ["-w", "-1"]
+  - ["-w", "+x"]
+  - ["-w", "10x"]
+  - ["-w", "1_0"]
+  - ["-w", "0x10"]
+  - ["-w", "1e3"]
+  - ["-w", " "]
+  - ["--wrap="]
+  - ["-w", "x", "--base64"]
+  - ["--base64", "-w", "x"]
+  - ["-w", "x", "--help"]  # the option loop answers `-w` before it ever reaches `--help`
+  - ["-w", "x", "a", "b"]  # and before the operand check
+  - []                     # missing encoding type (§7.1)
+  - ["-d"]                 # the same with the decode flag
+  - ["--base64", "a", "b"] # one operand only; operand mode adds the corpus file
+  # ── option syntax, which the core reports in glibc's wording ──────────────────────
+  - ["-w"]
+  - ["--wrap"]
+  - ["--wrap=10", "--wrap"]
+  - ["-h"]                 # long-only: -h and -V are invalid options for basenc
+  - ["-V"]
+  - ["-x"]
+  - ["--bogus"]
+  - ["--d"]                # an unambiguous prefix of --decode, as glibc matches it
+  - ["--base32h"]          # … and of --base32hex
+  - ["--z8"]               # … and of --z85
+  - ["-", "--base64"]      # `-` is the stage input
+  - ["--base64", "-"]

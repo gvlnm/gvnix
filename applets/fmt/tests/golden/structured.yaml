@@ -1,0 +1,60 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. This build reports the capabilities `run actions auth describe help`,
+# so the `--emit`/`--sql`/`--select`/`--out_` cases are skipped by the runner until M3 (SQL)
+# and M4 (routing); the `describe` case runs today.
+#
+# fmt's rows are the text schema (spec card §4): `line` is a line fmt *prints* — a reflowed
+# paragraph line, not an input line — and `lineno` counts the lines it prints, as for fold.
+applet: fmt
+suite: structured
+cases:
+  - id: fmt-jsonl
+    args: ["-w", "5", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "ab\ncd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "ab", lineno: 1 }
+        - { line: "cd", lineno: 2 }
+      code: 0
+  - id: fmt-describe
+    describe: ["-w", "40"]
+    expect:
+      present: [line, lineno]
+  - id: fmt-sql-1  # lineno counts output lines: past the blank line that ended paragraph one
+    args: ["-w", "5", "a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "ab\ncd\n\nef\n" }
+    skip_gnu: true
+    expect: { stdout: "cd\n\nef\n", code: 0 }
+  - id: fmt-sql-2  # the predicate sees the reflowed line, not the input lines
+    args: ["-w", "5", "a.txt", "--sql", "WHERE line = 'ef'"]
+    files: { a.txt: "ef\n" }
+    skip_gnu: true
+    expect: { stdout: "ef\n", code: 0 }
+  - id: fmt-select
+    args: ["-w", "5", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "ab\ncd\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "ab" }, { line: "cd" } ]
+      absent: [lineno]
+  - id: fmt-route
+    args: ["-w", "2", "a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "ab\ncd\n" }
+    skip_gnu: true
+    expect:
+      stdout: "ab\n"
+      files: { two.txt: "cd\n" }
+      code: 0
+  - id: fmt-unknown-field  # spec card §7.5: a plan-time error
+    args: ["-w", "5", "a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "ab\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: fmt-structured-input  # a pipeline's text reaches a text consumer as its rows
+    pipeline: "printf 'ab cd ef\\n' | fmt -w 20 --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "ab cd ef", lineno: 1 }
+      code: 0

@@ -1,0 +1,30 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name.
+# The spec card writes `> /dev/null`; it is left out here as in `cat`'s list, because
+# hyperfine already discards the command's stdout and a `>` in the argument list would be
+# an operand, not a redirection (06 §9).
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # spec card §10: seq 10000000 > /dev/null — the integer fast path, 79 MB of text
+  - id: seq-1
+    args: ["10000000"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # spec card §10: seq 0 0.1 100000 > /dev/null — the general path: 1e6 values of an
+  # exact decimal with a 1-digit precision, formatted through the derived `%.1f`
+  - id: seq-2
+    args: ["0", "0.1", "100000"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # Not from the spec card: the shape G9's fuzzer found. A precision past the end of the
+  # value's own digits is padding — glibc fills it, and so do we — and one row of it has
+  # to be materialized once, not twice. Without those, `%.00758580200A` and
+  # `%01483782086A` cost 3 GiB and a five-second fuzz timeout; here they are a few MB
+  # each, measured against the same request to GNU.
+  - id: seq-f-huge-decimal-precision
+    args: ["-f", "%.200000f", "1", "1", "20"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: seq-f-huge-hex-precision
+    args: ["-f", "%.200000a", "0x1.8", "0x1.8", "0x1p8"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

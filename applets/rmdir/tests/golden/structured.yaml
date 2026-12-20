@@ -1,0 +1,189 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true` and every
+# expectation is written by hand from the spec card §4/§4.1 — and then checked against what
+# the binary really prints (each one was run; the `rows:`/`present:`/`files:` forms are the
+# harness's, as in applets/mkdir/tests/golden/structured.yaml). There is no `expect: null`
+# here.
+#
+# What is specific to `rmdir` is that **one flag** activates the one field: `-v` makes
+# `path` present, and without it no field is computed at all, so a query naming `path`
+# without `-v` is a plan-time error (04 §2.2). No pushdown is declared (card §4.3), so a
+# query never widens the mask. The rows come out in removal order — the operand first, then
+# each parent — the mirror of `mkdir`'s creation order.
+applet: rmdir
+suite: structured
+cases:
+  - id: rmdir-jsonl  # card §8: -v rows as JSONL, one per directory removed, operand first
+    args: ["-pv", "a/b/c", "--emit", "jsonl"]
+    files:
+      a/b/c: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a/b/c"
+        - path: "a/b"
+        - path: "a"
+      code: 0
+
+  - id: rmdir-jsonl-no-verbose  # without -v the stage emits nothing at all (§4.1)
+    args: ["-p", "a/b", "--emit", "jsonl"]
+    files:
+      a/b: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: rmdir-describe  # card §8: no -v: no field present
+    describe: ["d"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: rmdir-describe-verbose  # -v: the one field
+    describe: ["-v", "d"]
+    skip_gnu: true
+    expect:
+      present: [path]
+
+  - id: rmdir-describe-flags  # -p activates nothing; the schema itself is unchanged
+    describe: ["-p", "a/b"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  # G6.3: `--sql` over the schema's field, matching and not matching
+  - id: rmdir-sql-1  # a predicate that keeps one row
+    args: ["-pv", "a/b/c", "--emit", "jsonl", "--sql", "WHERE path = 'a/b'"]
+    files:
+      a/b/c: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a/b"
+      code: 0
+
+  - id: rmdir-sql-2  # a second fragment: SELECT with an expression, ORDER BY, LIMIT
+    args:
+      [
+        "-pv",
+        "a/b/c",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT path, length(path) AS n ORDER BY n DESC LIMIT 2",
+      ]
+    files:
+      a/b/c: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a/b/c"
+          n: 5
+        - path: "a/b"
+          n: 3
+      code: 0
+
+  - id: rmdir-sql-no-verbose  # `path` is not computed without -v: a plan-time error (04 §2.2)
+    args: ["-p", "a/b", "--sql", "WHERE path = 'a'"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE path = 'a'\": column 7: field 'path' is not computed by rmdir with these arguments\n"
+      code: 1
+
+  - id: rmdir-select  # projection: the field is passed through, unchanged
+    args: ["-pv", "a/b", "--emit", "jsonl", "--select", "path"]
+    files:
+      a/b: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a/b"
+        - path: "a"
+      code: 0
+
+  - id: rmdir-select-rename  # `AS` renames the column; the projection writes its own text
+    args: ["-pv", "a/b", "--select", "path AS dir"]
+    files:
+      a/b: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: |
+        a/b
+        a
+      code: 0
+
+  - id: rmdir-select-no-verbose  # the same plan-time error through --select
+    args: ["-p", "a/b", "--select", "path"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'path': column 8: field 'path' is not computed by rmdir with these arguments\n"
+      code: 1
+
+  - id: rmdir-route  # G6.5: the matching rows go to the named port, the rest to stdout
+    args:
+      [
+        "-pv",
+        "a/b/c",
+        "--emit",
+        "jsonl",
+        "--out_Top=path = 'a/b/c'",
+        "--port",
+        "Top=file:top.jsonl",
+      ]
+    files:
+      a/b/c: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"path":"a/b"}
+        {"path":"a"}
+      files:
+        top.jsonl: |
+          {"path":"a/b/c"}
+      code: 0
+
+  # The error record carries errno and code (04 §8, api-0.32), and routing it to a port
+  # takes it away from stderr
+  - id: rmdir-err-route
+    args:
+      [
+        "nope",
+        "--emit",
+        "jsonl",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""  # routed to the port: the record is not printed to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"rmdir","path":"nope","errno":"ENOENT","code":2,"message":"failed to remove 'nope': No such file or directory","lineno":null}
+      code: 1
+
+  - id: rmdir-unknown-field  # G6.7: a field this schema does not have, at plan time
+    args: ["-v", "a", "--emit", "jsonl", "--sql", "WHERE nope = 'x'"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE nope = 'x'\": column 7: unknown field 'nope' (fields: path)\n"
+      code: 1
+
+  - id: rmdir-route-by-errno  # a route on a field that does not exist is a plan error too
+    args: ["-pv", "a", "--out_X=nope = 'y'", "--port", "X=file:x.jsonl"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --out_X=\"nope = 'y'\": column 1: unknown field 'nope' (fields: path)\n"
+      code: 1

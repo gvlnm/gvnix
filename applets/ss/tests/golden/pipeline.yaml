@@ -1,0 +1,126 @@
+# Golden cases, suite `pipeline` (06 §4) over the recording (see text.yaml); reviewed by Claude.
+applet: ss
+suite: pipeline
+cases:
+  - id: ss-middle-stage  # ss reads no stdin: the pipe's content is dropped, its rows printed
+    pipeline: 'cat a.txt | ss -tln | cat'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+      a.txt: "A\nB\n"
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      COLUMNS: "200"
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      5                  *:2222            *:*          \nLISTEN 0      5               [::]:2223         [::]:*          \n"
+      code: 0
+  - id: ss-early-close  # the downstream stops after one line
+    pipeline: 'ss -tan | head -n 1'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      COLUMNS: "200"
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process\n"
+      code: 0
+  - id: ss-sql-stage  # a downstream stage reads ss's own rows
+    pipeline: 'ss -tan --emit jsonl --select netid,state,local_port | cat'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      COLUMNS: "200"
+    skip_gnu: true
+    expect:
+      stdout: "{\"netid\":\"tcp\",\"state\":\"ESTAB\",\"local_port\":46488}\n{\"netid\":\"tcp\",\"state\":\"LISTEN\",\"local_port\":2222}\n{\"netid\":\"tcp\",\"state\":\"LISTEN\",\"local_port\":2223}\n{\"netid\":\"tcp\",\"state\":\"ESTAB\",\"local_port\":2222}\n"
+      code: 0
+  - id: ss-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | ss -tln | cat > out.txt'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      COLUMNS: "200"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+  - id: ss-pipefail  # a filter that will not parse (exit 1) behind a successful last stage
+    pipeline: 'ss -t bogusfilter | cat'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      GVNIX_PIPEFAIL: "1"
+      COLUMNS: "200"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+  - id: ss-no-pipefail  # without pipefail the last stage's status wins
+    pipeline: 'ss -t bogusfilter | cat'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      COLUMNS: "200"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+  - id: ss-cancel  # SIGINT while the pipeline is still alive
+    pipeline: 'ss -tan | sleep 30 | cat'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      COLUMNS: "200"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: ss-panic-isolation  # a panic in the ss stage; the other stages stop
+    pipeline: 'ss -tan | cat | head -n 1'
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env:
+      GVNIX_TEST_NETLINK: net.txt
+      GVNIX_TEST_ETC_SERVICES: services
+      GVNIX_TEST_CGROUP: cgroups
+      GVNIX_TEST_PANIC: ss
+      COLUMNS: "200"
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

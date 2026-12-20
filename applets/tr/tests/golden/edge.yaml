@@ -1,0 +1,102 @@
+# Golden cases, suite `edge` (06 §4), on top of the cases `xtask` generates itself (empty
+# input, no trailing newline, a 64 MiB line, invalid UTF-8, NUL bytes, odd file names, a
+# FIFO, a read-only target). `tr` takes no file operands, so the generated operand cases are
+# the extra-operand errors; the cases here put those same inputs behind a real SET, byte
+# for byte against the reference except where the note says otherwise.
+applet: tr
+suite: edge
+cases:
+  # A `[c*n]` count in SET1 that the reference cannot materialize: `tr '[a*9e18]' xy` is
+  # still running after 30 s in the container (it expands SET1 into a list), and 9e18 bytes
+  # is more memory than the machine has. The expectation is the pairing the reference does
+  # agree to at every size it can reach — `[a*100000000] xy` → `ybc`, recorded as a row of
+  # tests/gnu-diff.yaml — because the last position of the run is what pairs with SET2's
+  # last character. We keep the count as a number, so the answer is immediate (08 §2).
+  - id: tr-huge-repeat-set1
+    args: ["[a*9223372036854775807]", "xy"]
+    stdin: "abc\n"
+    skip_gnu: true
+    expect:
+      stdout: "ybc\n"
+      stderr: ''
+      code: 0
+  # … and the count that is just inside what GNU's `intmax_t` accepts, as a set the
+  # reference does answer: SET2's padding to SET1's length is a count too.
+  - id: tr-huge-repeat-count-max-intmax
+    args: ["ab", "[x*9223372036854775807]"]
+    stdin: "ab\n"
+    expect:
+      stdout: |
+        xx
+      stderr: ''
+      code: 0
+  # The top of the range a set may describe: exactly `REPEAT_COUNT_MAXIMUM` = 2⁶⁴−2
+  # characters (tr.c:1300-1305), which the old `intmax_t` reading refused outright. The
+  # reference accepts it and then walks the set: `tr '[a*18446744073709551613]b' pq` is
+  # still running at the 30 s timeout of `xtask gnu-run` (exit 124). The bytes are the
+  # pairing the reference does agree to at a size it can reach — `[a*13]b pq` → `qq`, a row
+  # of tests/gnu-diff.yaml — because the last position of the run is what pairs with the
+  # last character of the padded SET2.
+  - id: tr-huge-repeat-set1-length-bound
+    args: ["[a*18446744073709551613]b", "pq"]
+    stdin: "ab\n"
+    skip_gnu: true
+    expect:
+      stdout: |
+        qq
+      stderr: ''
+      code: 0
+  - id: tr-edge-nul-and-high-bytes  # NUL is a byte like any other (spec card §7.2)
+    args: ["-d", "\\0\\377"]
+    stdin: { bytes_hex: "6100 6200 ff0a c3a9 0080 0a" }
+    expect:
+      stdout:
+        hex: 61620ac3a9800a
+      stderr: ''
+      code: 0
+  - id: tr-edge-invalid-utf8  # the same bytes as a translation, not a deletion
+    args: ["a-z", "A-Z"]
+    stdin: { bytes_hex: "fffe c3280a 800a 6162 630a" }
+    expect:
+      stdout:
+        hex: fffec3280a800a4142430a
+      stderr: ''
+      code: 0
+  - id: tr-edge-crlf-squeeze  # `-s` over a CRLF stream: `\r` and `\n` are separate bytes
+    args: ["-s", "\r\n"]
+    stdin: { bytes_hex: "610d 0a0d 0a62 0d0a 0d0d 0a0a 63" }
+    expect:
+      stdout: "a\r\n\r\nb\r\n\r\nc"
+      stderr: ''
+      code: 0
+  - id: tr-edge-no-trailing-newline
+    args: ["-d", "b"]
+    stdin: "abc"
+    expect:
+      stdout: ac
+      stderr: ''
+      code: 0
+  - id: tr-edge-empty-sets  # both SETs empty: nothing to map, and no error
+    args: ["", ""]
+    stdin: "a\0b\n"
+    expect:
+      stdout: "a\0b\n"
+      stderr: ''
+      code: 0
+  - id: tr-edge-translate-every-byte  # `-c ''` is the whole byte range
+    args: ["-c", "", "x"]
+    stdin: { bytes_hex: "0001 020a 7f80 feff" }
+    expect:
+      stdout: xxxxxxxx
+      stderr: ''
+      code: 0
+  # A run of one byte far longer than the stage's read chunk, to show the squeeze state is
+  # per stream and not per chunk (the 200 KB of `a` are a fixture, not inline YAML).
+  - id: tr-edge-squeeze-state-across-chunks
+    args: ["-s", "a"]
+    stdin: { file: "../fixtures/tr/a-run-200k.txt" }
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0

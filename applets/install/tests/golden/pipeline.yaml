@@ -1,0 +1,49 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. `skip_gnu`
+# cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the runner writes
+# them).
+#
+# `install` reads its input from file operands, not from stdin, so as a middle stage it
+# *drops* its input and the stage behind it sees just the `-v` lines. A shell does exactly
+# the same with `cat F | install src dst | cat`, so those cases are compared live with GNU.
+# The early-close case is where `Flow::Stop` matters: the runner's downstream leaves after
+# one line, and the `install` stage must stop writing (GNU dies of SIGPIPE at the same
+# point). What each side leaves *on disk* is not compared — it is the applet's own side
+# effect, not its output.
+applet: install
+suite: pipeline
+cases:
+  - id: install-middle-stage  # the input is dropped; the -v line reaches the next stage
+    pipeline: 'cat a.txt | install -v src dst | cat'
+    files:
+      a.txt: "ignored\n"
+      src: "S\n"
+
+  - id: install-first-stage  # as the first stage it feeds a stage that just passes it through
+    pipeline: 'install -v src dst | cat'
+    files:
+      src: "S\n"
+
+  - id: install-three-stages  # the copy line through two `cat`s
+    pipeline: 'install -v src dst | cat | cat'
+    files:
+      src: "S\n"
+
+  - id: install-flags-after-a-pipe  # one flag on this stage, one on the next
+    pipeline: 'cat a.txt | install -v src dst | cat -n | cat'
+    files:
+      a.txt: "ignored\n"
+      src: "S\n"
+
+  - id: install-early-close  # the downstream stops after the first line
+    pipeline: 'install -v -t d s1 s2 s3 s4 s5 s6 s7 s8 | head -n 1'
+    files:
+      d: { dir: true }
+      s1: "1\n"
+      s2: "2\n"
+      s3: "3\n"
+      s4: "4\n"
+      s5: "5\n"
+      s6: "6\n"
+      s7: "7\n"
+      s8: "8\n"

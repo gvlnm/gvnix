@@ -1,0 +1,85 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container; the `skip_gnu`
+# cases test gvnix-only behaviour, with hand-written expectations for Claude to review.
+#
+# The shape of every live case here follows from the one thing that makes `nproc` awkward in
+# a pipeline (spec card §6, §9): its bytes are the machine's counts, and the two sides of a
+# live case run on different machines — gvnix on the host running the gate, GNU in a container
+# whose CPU set is whatever slot the gate pinned it to. `GVNIX_TEST_CPUS` cannot fix that,
+# because GNU ignores it. So no live case here prints `nproc`'s output: they print what the
+# stage behind it makes of it, which is the same number of bytes on both sides —
+# `wc -l` answers `1` because `nproc` writes exactly one line, wherever it runs. What the
+# count *is* is pinned in the `text` suite and in G5's differential instead.
+#
+# `nproc` reads no port and writes one line, so as a middle stage it drops its input and the
+# stage behind it sees only that line; `sh` does exactly the same with `cat a.txt | nproc`,
+# which is why the middle-stage cases are comparable live at all.
+applet: nproc
+suite: pipeline
+cases:
+  - id: nproc-first-stage  # as the first stage it feeds a stage that reads its stdin:
+    pipeline: 'nproc | wc -l'  # one line out, on any machine
+
+  - id: nproc-through-cat  # its line survives a stage that neither buffers nor filters
+    pipeline: 'nproc | cat | wc -l'
+
+  - id: nproc-twice  # a second nproc ignores the line the first one wrote: still one line
+    pipeline: 'nproc | nproc | wc -l'
+
+  - id: nproc-middle-stage  # nproc drops a file's bytes; both sides see one line come out
+    pipeline: 'cat a.txt | nproc | wc -l'
+    files: { a.txt: "A\nB\n" }
+
+  - id: nproc-middle-stage-flags  # one flag on nproc, one on the stage behind it
+    pipeline: 'cat a.txt | nproc --ignore=999 | wc -l'
+    files: { a.txt: "ignored\n" }
+
+  - id: nproc-early-close  # the downstream stops after the first line, so the upstream is
+    pipeline: 'seq 1 3000000 | nproc | head -n 1 | wc -l'  # never read: both sides finish at
+    timeout_ms: 30000  # once, and the `1` they print is the count-free shape of the line
+
+  - id: nproc-no-pipefail  # without pipefail the last stage's status wins (sh semantics):
+    pipeline: 'nproc | cat - nope | wc -l'  # cat's complaint goes to stderr, the count to wc
+
+  - id: nproc-pipefail  # a failing stage behind a successful source, with the core's
+    pipeline: 'nproc | cat - nope | wc -l'  # shell semantics
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "1\n"  # the line nproc wrote reached wc; the count itself is not pinned
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+
+  - id: nproc-out-in-pipeline  # routing inside a pipeline: the row leaves on the port and
+    pipeline: "nproc --emit jsonl --out_Four=\"line = '4'\" --port Four=file:four.jsonl | wc -l"
+    env: { GVNIX_TEST_CPUS: "4 8" }  # so the routed predicate has something to match
+    skip_gnu: true  # a gvnix-only stage option: GNU has no rows to route
+    expect:
+      stdout: "0\n"  # nothing reached stdout, so wc saw no line at all
+      files:
+        four.jsonl: |
+          {"line":"4"}
+      code: 0
+
+  - id: nproc-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | nproc | wc -l > out.txt'  # the bytes go to a file,
+    skip_gnu: true  # so the case can check them as well as the memory
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "1\n"
+
+  - id: nproc-cancel  # SIGINT while the pipeline is still alive (the next stage sleeps)
+    pipeline: 'nproc | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: nproc-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'nproc | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: nproc }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

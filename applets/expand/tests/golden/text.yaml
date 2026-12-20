@@ -1,0 +1,377 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden expand --suite text --record-from-gnu all`. Never write them by hand.
+#
+# The first eight ids are the spec card's §8 list (G4 checks them by id). The rest cover
+# what the card's §7 pitfalls and `expand-common.c` add: the `--tabs` spellings and glibc's
+# abbreviations, a single number being a repeat distance rather than a list, the `-t`
+# values GNU appends instead of replacing, tabs past the last stop, the control bytes that
+# count as one column each, and operands that end without a newline. NOTES.md has the
+# measurement notes for the ones that look surprising.
+applet: expand
+suite: text
+cases:
+  # ---- the case ids spec card §8 requires (G4 checks them by id)
+  - id: expand-default  # tabs to 8
+    args: []
+    stdin: "a\tb\n\tc\nd\te\tf\n"
+    expect:
+      stdout: |
+        a       b
+                c
+        d       e       f
+      stderr: ''
+      code: 0
+  - id: expand-t4  # `-t 4`
+    args: ["-t", "4"]
+    stdin: "a\tb\n\tc\nd\te\tf\n"
+    expect:
+      stdout: |
+        a   b
+            c
+        d   e   f
+      stderr: ''
+      code: 0
+  - id: expand-list  # `-t 2,5`
+    args: ["-t", "2,5"]
+    stdin: "x\ty\tza\t\tbcd\n"
+    expect:
+      stdout: |
+        x y  za  bcd
+      stderr: ''
+      code: 0
+  - id: expand-slash  # `-t 3,/4` (stops 3, then 4, 8, 12, …)
+    args: ["-t", "3,/4"]
+    stdin: "a\tb\tc\td\n"
+    expect:
+      stdout: |
+        a  b    c   d
+      stderr: ''
+      code: 0
+  - id: expand-plus  # `-t 3,+4` (3, then 7, 11, …)
+    args: ["-t", "3,+4"]
+    stdin: "1\t2\t3\t4\n"
+    expect:
+      stdout: |
+        1  2   3   4
+      stderr: ''
+      code: 0
+  - id: expand-initial  # `-i`: the tab after a non-blank stays a tab
+    args: ["-i"]
+    stdin: "\ta\tb\n \tc\td\n\t\te\n"
+    expect:
+      stdout: "        a\tb\n        c\td\n                e\n"
+      stderr: ''
+      code: 0
+  - id: expand-bytes  # multibyte and backspace (card §7 pitfall 1): columns are bytes
+    args: []
+    stdin: "é\tx\n一\ty\na\bb\tc\n"
+    expect:
+      stdout: "é      x\n一     y\na\bb       c\n"
+      stderr: ''
+      code: 0
+  - id: expand-obsolete  # `-4`, the obsolete spelling of `-t 4`
+    args: ["-4"]
+    stdin: "a\tb\n\tc\n"
+    expect:
+      stdout: |
+        a   b
+            c
+      stderr: ''
+      code: 0
+
+  # ---- the other spellings of the same two flags
+  - id: expand-long-option  # `--tabs=6`
+    args: ["--tabs=6"]
+    stdin: "a\tb\n\tc\n"
+    expect:
+      stdout: |
+        a     b
+              c
+      stderr: ''
+      code: 0
+  - id: expand-long-option-spaced  # `--tabs 6`
+    args: ["--tabs", "6"]
+    stdin: "a\tb\n\tc\n"
+    expect:
+      stdout: |
+        a     b
+              c
+      stderr: ''
+      code: 0
+  - id: expand-long-option-abbrev  # glibc takes an unambiguous prefix, `--t 6`
+    args: ["--t", "6"]
+    stdin: "a\tb\n\tc\n"
+    expect:
+      stdout: |
+        a     b
+              c
+      stderr: ''
+      code: 0
+  - id: expand-attached-value  # `-t6`, the value attached to the short flag
+    args: ["-t6"]
+    stdin: "a\tb\n\tc\n"
+    expect:
+      stdout: |
+        a     b
+              c
+      stderr: ''
+      code: 0
+  - id: expand-initial-long  # `--initial`
+    args: ["--initial"]
+    stdin: "\ta\tb\n"
+    expect:
+      stdout: "        a\tb\n"
+      stderr: ''
+      code: 0
+  - id: expand-initial-cluster-obsolete  # `-i4`: `-i`, then the obsolete number 4
+    args: ["-i4"]
+    stdin: "\ta\tb\n \tc\n"
+    expect:
+      stdout: "    a\tb\n    c\n"
+      stderr: ''
+      code: 0
+  - id: expand-flag-after-operand  # getopt permutes: the flag still applies
+    args: ["a.txt", "-i"]
+    files: { a.txt: "\ta\tb\n" }
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: "        a\tb\n"
+      stderr: ''
+      code: 0
+
+  # ---- what one number, a list, and a specifier mean (`finalize_tab_stops`)
+  - id: expand-single-number-is-a-distance  # `-t 3` repeats every 3 columns
+    args: ["-t", "3"]
+    stdin: "1\t2\t3\t4\t5\n"
+    expect:
+      stdout: |
+        1  2  3  4  5
+      stderr: ''
+      code: 0
+  - id: expand-list-of-two-is-a-list  # `-t 3,7` is a list, not a distance
+    args: ["-t", "3,7"]
+    stdin: "1\t2\t3\t4\t5\n"
+    expect:
+      stdout: |
+        1  2   3 4 5
+      stderr: ''
+      code: 0
+  - id: expand-blank-separated-list  # in the C locale a blank separates stops too
+    args: ["-t", "2 5"]
+    stdin: "x\ty\tz\n"
+    expect:
+      stdout: |
+        x y  z
+      stderr: ''
+      code: 0
+  - id: expand-slash-only  # `-t /3` alone: stops at every multiple of 3
+    args: ["-t", "/3"]
+    stdin: "a\tb\tc\td\n"
+    expect:
+      stdout: |
+        a  b  c  d
+      stderr: ''
+      code: 0
+  - id: expand-plus-only  # `-t +4` alone: the GNU source leaves `tab_size` at the default
+    args: ["-t", "+4"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: |
+        a   b   c
+      stderr: ''
+      code: 0
+  - id: expand-size-one  # every column is a stop: a tab is one space
+    args: ["-t", "1"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: |
+        a b c
+      stderr: ''
+      code: 0
+  - id: expand-second-list-appends  # two `-t` values add to one list, they do not replace
+    args: ["-t", "4", "-t", "8"]
+    stdin: "\tx\n\t\ty\n"
+    expect:
+      stdout: |2
+            x
+                y
+      stderr: ''
+      code: 0
+  - id: expand-beyond-the-last-stop  # past the last stop of `4,8` a tab is one space
+    args: ["-t", "4,8"]
+    stdin: "a\tb\tc\td\te\tf\tg\n"
+    expect:
+      stdout: |
+        a   b   c d e f g
+      stderr: ''
+      code: 0
+
+  # ---- columns, control bytes and the shape of the input
+  - id: expand-trailing-tab  # a tab that ends the line still expands
+    args: []
+    stdin: "a\t\n\t\n\t\t\n"
+    expect:
+      stdout: "a       \n        \n                \n"
+      stderr: ''
+      code: 0
+  - id: expand-tab-on-the-stop  # a tab that starts exactly on a stop
+    args: ["-t", "4"]
+    stdin: "abc\tx\nabcd\ty\nabcde\tz\n"
+    expect:
+      stdout: |
+        abc x
+        abcd    y
+        abcde   z
+      stderr: ''
+      code: 0
+  - id: expand-many-tabs-one-line  # eleven stops crossed in one line
+    args: []
+    stdin: "\t\t\t\t\t\tx\n"
+    expect:
+      stdout: |2
+                                                        x
+      stderr: ''
+      code: 0
+  - id: expand-spaces-before-a-tab  # spaces count as columns, tabs chase them
+    args: []
+    stdin: "   \tx\n      \ty\n         \tz\n"
+    expect:
+      stdout: |2
+                x
+                y
+                        z
+      stderr: ''
+      code: 0
+  - id: expand-backspace  # `\b` moves the column back and re-aligns the next tab
+    args: ["-t", "2,5"]
+    stdin: "aaaa\b\tb\n\b\b\b\tx\naaaa\b\b\b\b\b\tb\n"
+    expect:
+      stdout: "aaaa\b  b\n\b\b\b  x\naaaa\b\b\b\b\b  b\n"
+      stderr: ''
+      code: 0
+  - id: expand-cr-ends-a-line-in-columns  # CR is one column, not a line break
+    args: ["-t", "4"]
+    stdin: "a\rb\tc\nab\rcd\te\n"
+    expect:
+      stdout: "a\rb c\nab\rcd   e\n"
+      stderr: ''
+      code: 0
+  - id: expand-control-bytes  # VT, FF and CR each take one column of their own
+    args: []
+    stdin: { hex: "61 09 62 09 0b 63 09 64 0c 65 09 66 0a" }
+    expect:
+      stdout: "a       b       \vc      d\fe     f\n"
+      stderr: ''
+      code: 0
+  - id: expand-nul-bytes  # NUL is one column and passes through
+    args: ["-t", "4"]
+    stdin: { hex: "61 00 62 09 58 0a 00 09 59 0a" }
+    expect:
+      stdout: "a\0b X\n\0   Y\n"
+      stderr: ''
+      code: 0
+  - id: expand-invalid-utf8  # undecodable bytes are bytes like any other
+    args: ["-t", "4"]
+    stdin: { hex: "ff 09 58 0a fe ff 41 09 0a" }
+    expect:
+      stdout:
+        hex: ff202020580afeff41200a
+      stderr: ''
+      code: 0
+  - id: expand-multibyte-t4  # 2-byte and 3-byte sequences, counted as 2 and 3 columns
+    args: ["-t", "4"]
+    stdin: "é\tX\n一\tX\n"
+    expect:
+      stdout: |
+        é  X
+        一 X
+      stderr: ''
+      code: 0
+  - id: expand-no-trailing-newline  # the last line keeps its missing newline
+    args: []
+    stdin: "a\tb"
+    expect:
+      stdout: a       b
+      stderr: ''
+      code: 0
+  - id: expand-empty-input  # empty input: no output at all
+    args: []
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: expand-empty-line  # an empty line is still a line
+    args: []
+    stdin: "\n\n\t\n\n"
+    expect:
+      stdout: "\n\n        \n\n"
+      stderr: ''
+      code: 0
+  - id: expand-crlf  # CR LF: the CR is a column, LF breaks the line
+    args: ["-t", "4"]
+    stdin: "a\tb\r\nc\td\r\n"
+    expect:
+      stdout: "a   b\r\nc   d\r\n"
+      stderr: ''
+      code: 0
+
+  # ---- operands
+  - id: expand-one-file
+    args: ["a.txt"]
+    files: { a.txt: "\ta\tb\n" }
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: |2
+                a       b
+      stderr: ''
+      code: 0
+  - id: expand-two-files  # one column counter across the operands, as in GNU's loop
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "a\tb\n", b.txt: "\tc\n" }
+    expect:
+      stdout: |
+        a       b
+                c
+      stderr: ''
+      code: 0
+  - id: expand-file-without-final-newline  # the next operand continues the same line
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "ab", b.txt: "\tx\n" }
+    expect:
+      stdout: |
+        ab      x
+      stderr: ''
+      code: 0
+  - id: expand-file-without-final-newline-initial  # `-i` carries over too
+    args: ["-i", "a.txt", "b.txt"]
+    files: { a.txt: "x", b.txt: "\ty\n" }
+    expect:
+      stdout: "x\ty\n"
+      stderr: ''
+      code: 0
+  - id: expand-dash-is-stdin  # `-` names standard input, in argv order
+    args: ["a.txt", "-"]
+    files: { a.txt: "\ta\n" }
+    stdin: "b\tc\n"
+    expect:
+      stdout: |2
+                a
+        b       c
+      stderr: ''
+      code: 0
+  - id: expand-empty-file
+    args: ["a.txt"]
+    files: { a.txt: "" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: expand-long-lines-many-stops  # a line that crosses thirty tab stops
+    args: []
+    stdin: "0123456789012345678901234567890123456789012345678901234567890123456789\t\tx\n"
+    expect:
+      stdout: |
+        0123456789012345678901234567890123456789012345678901234567890123456789          x
+      stderr: ''
+      code: 0

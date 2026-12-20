@@ -1,0 +1,97 @@
+# Golden cases, suite `edge` (06 §4): the shapes the container's own process cannot be put
+# in — a real and an effective gid that differ, a supplementary list, a database the hook
+# names but that is not there — measured against GNU in the reference container the way the
+# comments say, or recorded from it like the `text` suite. Every hand-written expectation
+# here was run against the reference image (`gvnix-gnu-ref:527c64ca5aa9`) byte for byte.
+applet: groups
+suite: edge
+cases:
+  # The supplementary list the process carries: the effective gid heads, then the kernel's
+  # list without repeats (`lib/mgetgroups.c:158-196`). Measured:
+  #   docker run --rm --entrypoint sh -u 0 -v …/applets/groups/tests/fixtures/groups:/db:ro \
+  #     gvnix-gnu-ref:527c64ca5aa9 -c '
+  #     setpriv --reuid 1000 --regid 1000 --groups=4,27 /usr/bin/groups'
+  # → `ubuntu adm sudo` (exit 0). The fakes here mirror that process; the fixture databases
+  # are the image's own `/etc/passwd` and `/etc/group`.
+  - id: groups-edge-supp-list
+    args: []
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000 4,27", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      literal: true
+      stdout: "ubuntu adm sudo\n"
+      stderr: ""
+      code: 0
+
+  # A database the hook names but that is not there: the core's `user_groups` answers
+  # `ENOENT`, which is GNU's `n_groups < 0` — the record stops where it stands, with the
+  # message of `group-list.c:59-70` and the errno in it (04 §8). The path in the message is
+  # the case directory, which the harness writes as `<tmp>`. The head — the login group —
+  # is printed whatever the ask answers (`group-list.c:42-48`), and here even its name is
+  # gone: the same missing file answers `getgrgid` too, so the complaint for the number
+  # comes first (`group-list.c:96-104`).
+  #
+  # The reference cannot be put in this position by taking its group file away: measured, an
+  # unreadable `/etc/group` makes `getgrouplist` answer with the primary group alone, not
+  # fail — this is the position the core's own database hook can be in, with the reference's
+  # rules for it.
+  - id: groups-edge-group-database-missing
+    args: ["ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: nope }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      literal: true
+      stdout: "ubuntu : 1000\n"
+      stderr: |
+        <prog>: cannot find name for group ID 1000
+        <prog>: failed to get groups for user ‘ubuntu’: GVNIX_TEST_GROUP=<tmp>/nope: No such file or directory
+      code: 1
+
+  # The hook's version of "the database has no entries", which is what a reference process
+  # with an empty `/etc/group` sees (measured for `id` the same way: glibc answers
+  # `getgrouplist` with the primary group alone). Every name is gone — `getgrgid` reads the
+  # same file — so the number stands, the complaint goes out, and the run fails.
+  - id: groups-edge-group-file-empty
+    args: ["ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: empty-group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      empty-group: ""
+    expect:
+      literal: true
+      stdout: "ubuntu : 1000\n"
+      stderr: "<prog>: cannot find name for group ID 1000\n"
+      code: 1
+
+  # The same empty database with no operand: the process's list needs no group file at all
+  # (`getgroups()`), and the one gid it carries has no name in the empty file.
+  - id: groups-edge-group-file-empty-self
+    args: []
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: empty-group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      empty-group: ""
+    expect:
+      literal: true
+      stdout: "1000\n"
+      stderr: "<prog>: cannot find name for group ID 1000\n"
+      code: 1
+
+  # A repeated operand is two lines: GNU asks `getpwnam` per argv (`groups.c:110-130`),
+  # and nothing between the two lines is cached.
+  - id: groups-edge-repeat
+    args: ["root", "root"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        root : root
+        root : root
+      stderr: ''
+      code: 0

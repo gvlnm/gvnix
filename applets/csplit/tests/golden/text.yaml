@@ -1,0 +1,224 @@
+# Golden cases, suite `text` (06 §4), the ids the spec card §8 requires. Every expectation
+# was recorded from the pinned GNU 9.4 (`cargo xtask golden csplit --record-from-gnu`);
+# none of it is written by hand. `csplit` prints the size of every piece it writes on
+# stdout and creates `xx*` files, so the cases that produce pieces name them in
+# `record_files` and the runner compares those contents on both sides.
+#
+# `literal: true` on every case: csplit's stdout is a run of piece sizes and its pieces
+# hold arbitrary bytes; neither is this user's id or this disk's device, so the runner must
+# keep the numbers exactly as recorded (docs/12 §2).
+#
+# Two inputs carry the cases: `seq10` (`seq 1 10`, 21 bytes) for the line-count and suffix
+# shapes, and `rx` (ten lines with an `x` on every even line, 27 bytes) for the regular
+# expression shapes.
+applet: csplit
+suite: text
+cases:
+  - id: csplit-lineno  # pitfall 1: `csplit seq10 4` -> pieces 1..3 and 4..10, sizes 6 and 15
+    args: [seq10.txt, "4"]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    record_files: [xx00, xx01]
+    expect:
+      stdout: |
+        6
+        15
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        xx00: |
+          1
+          2
+          3
+        xx01: |
+          4
+          5
+          6
+          7
+          8
+          9
+          10
+
+  - id: csplit-regex-repeat  # pitfall 2: `/x/ {*} ` repeats until the pattern no longer matches
+    args: [rx.txt, /x/, "{*}"]
+    files:
+      rx.txt: "l1\nl2\nx\nl4\nx\nl6\nx\nl8\nx\nl10\n"
+    record_files: [xx00, xx01, xx02, xx03, xx04]
+    expect:
+      stdout: |
+        6
+        5
+        5
+        5
+        6
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        xx00: |
+          l1
+          l2
+        xx01: |
+          x
+          l4
+        xx02: |
+          x
+          l6
+        xx03: |
+          x
+          l8
+        xx04: |
+          x
+          l10
+
+  - id: csplit-skip  # `%RE%` skips to the match without writing the skipped part
+    args: [rx.txt, "%x%"]
+    files:
+      rx.txt: "l1\nl2\nx\nl4\nx\nl6\nx\nl8\nx\nl10\n"
+    record_files: [xx00]
+    expect:
+      stdout: |
+        21
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        xx00: |
+          x
+          l4
+          x
+          l6
+          x
+          l8
+          x
+          l10
+
+  - id: csplit-offsets  # `/RE/+2`: the piece runs two lines past the match
+    args: [rx.txt, /x/+2]
+    files:
+      rx.txt: "l1\nl2\nx\nl4\nx\nl6\nx\nl8\nx\nl10\n"
+    record_files: [xx00, xx01]
+    expect:
+      stdout: |
+        11
+        16
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        xx00: |
+          l1
+          l2
+          x
+          l4
+        xx01: |
+          x
+          l6
+          x
+          l8
+          x
+          l10
+
+  - id: csplit-offsets-negative  # `/RE/-1`: the piece stops one line before the match
+    args: [rx.txt, /x/-1]
+    files:
+      rx.txt: "l1\nl2\nx\nl4\nx\nl6\nx\nl8\nx\nl10\n"
+    record_files: [xx00, xx01]
+    expect:
+      stdout: |
+        3
+        24
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        xx00: |
+          l1
+        xx01: |
+          l2
+          x
+          l4
+          x
+          l6
+          x
+          l8
+          x
+          l10
+
+  - id: csplit-elide  # pitfall 4: `-z` drops empty pieces and numbers the kept ones
+    args: ["-z", seq10.txt, /1/, /5/]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    record_files: [xx00, xx01]
+    expect:
+      stdout: |
+        8
+        13
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        xx00: |
+          1
+          2
+          3
+          4
+        xx01: |
+          5
+          6
+          7
+          8
+          9
+          10
+
+  - id: csplit-suffix  # pitfall 5: `-b` overrides `-n`; `pre000.txt`, `pre001.txt`
+    args: ["-f", pre, "-n", "3", "-b", "%03d.txt", seq10.txt, "2"]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    record_files: [pre000.txt, pre001.txt]
+    expect:
+      stdout: |
+        2
+        19
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        pre000.txt: |
+          1
+        pre001.txt: |
+          2
+          3
+          4
+          5
+          6
+          7
+          8
+          9
+          10
+
+  - id: csplit-suppress  # `--suppress-matched`: the matched line is not written
+    args: ["--suppress-matched", "-k", rx.txt, /x/]
+    files:
+      rx.txt: "l1\nl2\nx\nl4\nx\nl6\nx\nl8\nx\nl10\n"
+    record_files: [xx00, xx01]
+    expect:
+      stdout: |
+        6
+        19
+      stderr: ''
+      code: 0
+      literal: true
+      files:
+        xx00: |
+          l1
+          l2
+        xx01: |
+          l4
+          x
+          l6
+          x
+          l8
+          x
+          l10

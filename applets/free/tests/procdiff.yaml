@@ -1,0 +1,36 @@
+# free's namespace differential: procps and gvnix on the same live system. Only the
+# deterministic outputs are comparable — two reads of `/proc/meminfo` never agree on the
+# numbers (they are masked only for `PID`-headed tables, and free's header is not one), so
+# the report cases live in `tests/golden/text.yaml` over the fixture tree instead, and
+# what is left here is everything about the argument handling: the usage block, the
+# version line and every error message, compared verbatim.
+cases:
+  - { id: help, args: ["--help"] }
+  - { id: version, args: ["-V"], version: true }  # the core's text (08 §2): status + stderr
+  - { id: version-long, args: ["--version"], version: true }
+  - { id: plain, args: ["-"] }
+  - { id: operand, args: ["extra-operand"] }
+  - { id: operand-after-flags, args: ["extra-operand", "-h"] }
+  - { id: unknown-short, args: ["-Z"] }
+  - { id: unknown-long, args: ["--definitely-invalid"] }
+  - { id: ambiguous, args: ["--s"] }
+  - { id: ambiguous-2, args: ["--se"] }
+  - { id: missing-seconds, args: ["--seconds"] }
+  - { id: missing-count, args: ["-c"] }
+  - { id: missing-short, args: ["-s"] }
+  - { id: seconds-zero, args: ["-s", "0"] }
+  - { id: seconds-neg, args: ["-s", "-0.5"] }
+  - { id: seconds-junk, args: ["-s", "abc"] }
+  - { id: seconds-hex, args: ["-s", "0x10"] }
+  - { id: seconds-junk2, args: ["-s", "2x"] }
+  - { id: seconds-inline, args: ["--seconds=abc"] }
+  - { id: count-zero, args: ["-c", "0"] }
+  - { id: count-neg, args: ["-c", "-1"] }
+  - { id: count-float, args: ["-c", "1.5"] }
+  - { id: count-junk, args: ["-c", "1x"] }
+  - { id: count-huge, args: ["-c", "18446744073709551616"] }
+  - { id: multiple-units, args: ["-b", "-m"] }
+  - { id: multiple-units-2, args: ["--kilo", "--mebi"] }
+  - { id: flag-with-value, args: ["--wide=1"] }
+  - { id: bad-then-bad, args: ["-s", "0", "-c", "0"] }
+  - { id: err-order, args: ["-c", "2", "-s", "0", "-x"] }

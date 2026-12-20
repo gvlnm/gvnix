@@ -1,0 +1,53 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. Cases needing --sql/--select/--emit/routing are skipped until
+# the core supports them (M3/M4).
+#
+# `basenc` writes bytes, so what a structured consumer sees is the text schema over its
+# own output: one row per emitted line (`line`, `lineno`), exactly as `base64`'s rows look
+# (spec card §4: `gvnix.text@1`, no custom fields).
+applet: basenc
+suite: structured
+cases:
+  - id: basenc-jsonl
+    args: ["--base64", "-w", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "abcd" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "YWJj", lineno: 1 }
+        - { line: "ZA==", lineno: 2 }
+      code: 0
+  - id: basenc-describe
+    describe: ["--base64", "-d"]
+    expect:
+      present: [line, lineno]
+  - id: basenc-sql-1
+    args: ["--base64", "-w", "4", "a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "abcd" }
+    skip_gnu: true
+    expect: { stdout: "ZA==\n", code: 0 }
+  - id: basenc-sql-2
+    args: ["--base64", "-w", "4", "a.txt", "--sql", "WHERE line LIKE '%J%'"]
+    files: { a.txt: "abcd" }
+    skip_gnu: true
+    expect: { stdout: "YWJj\n", code: 0 }
+  - id: basenc-select
+    args: ["--base64", "-w", "4", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "abcd" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "YWJj" }, { line: "ZA==" } ]
+      absent: [lineno]
+  - id: basenc-route
+    args: ["--base64", "-w", "4", "a.txt", "--out_First=lineno = 1", "--port", "First=file:first.txt"]
+    files: { a.txt: "abcd" }
+    skip_gnu: true
+    expect:
+      stdout: "ZA==\n"
+      files: { first.txt: "YWJj\n" }
+      code: 0
+  - id: basenc-unknown-field
+    args: ["--base64", "a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "abcd" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

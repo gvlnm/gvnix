@@ -1,0 +1,99 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The `skip_gnu`
+# cases test gvnix-only behaviour; their expectations are hand-written and reviewed by Claude.
+#
+# `tsort` is a transform (spec card §2: Input Either), so it reads the port upstream of it
+# when the pipeline gives it one and the named FILE when it is given an operand — both are
+# exercised below. Two notes on what this applet can and cannot do in a pipeline:
+#
+# - It holds the whole graph to produce its first node, so no case here can stream: the
+#   volume cases push a large *input* through and check that the run finishes with the right
+#   bytes, which is the observable contract (`docs/applets/tsort.md` §10 says `bounded_memory
+#   false` for exactly this reason; the RSS of the graph is G10's business, not G7's).
+# - Its diagnostics go to stderr and its exit code is 1 whenever the input has a loop, so the
+#   live cases put `cat` last: without `GVNIX_PIPEFAIL` both sides report the last stage.
+applet: tsort
+suite: pipeline
+cases:
+  - id: tsort-middle-stage  # the stage reads the port, not a file
+    pipeline: "cat graph.txt | tsort | cat"
+    files: { graph.txt: "a b\nb c\n" }
+
+  - id: tsort-middle-stage-branch  # the queue order (pitfall 2) survives two more stages
+    pipeline: "cat branch.txt | tsort | cat -n | cat"
+    files: { branch.txt: "a b c d\nb e\n" }
+
+  - id: tsort-middle-stage-both-ends  # the bytes reach the last stage unchanged
+    pipeline: "cat graph.txt | tsort | cat | cat > /dev/null"
+    files: { graph.txt: "a b\nb c\n" }
+
+  - id: tsort-source-operand  # a FILE operand inside a pipeline: the port is ignored
+    pipeline: "tsort graph.txt | cat"
+    files: { graph.txt: "x y\nz w\n" }
+
+  - id: tsort-loop-stage  # a loop: nodes down the pipe, report aside, and the pipe goes on
+    pipeline: "cat loop.txt | tsort | cat"
+    files: { loop.txt: "b a\na b\nc c\n" }
+
+  - id: tsort-odd-stage  # an odd token count: nothing at all reaches the next stage
+    pipeline: "cat odd.txt | tsort | cat"
+    files: { odd.txt: "a\n" }
+
+  - id: tsort-empty-stage  # an empty graph in the middle of a pipeline
+    pipeline: "cat empty.txt | tsort | cat -n | cat"
+    files: { empty.txt: '' }
+
+  - id: tsort-binary-names-stage  # names that are not text pass through the pipe
+    pipeline: "cat bin.txt | tsort | cat"
+    files: { bin.txt: { hex: "fffe20610a6120666666650a" } }  # "\xff\xfe a\na \xff\xfe\n"
+
+  - id: tsort-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "tsort nope.txt | cat"
+
+  - id: tsort-early-close  # downstream stops after the first node of a 500 000-edge graph
+    pipeline: "tsort {corpus:numbers-1e6} | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 20000 }
+
+  - id: tsort-volume-million-tokens  # 1 MiB tokens through the sort and two stages
+    pipeline: "cat {corpus:numbers-1e6} | tsort | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0 }
+
+  - id: tsort-cancel  # SIGINT while the graph is being printed into a stage that stopped
+    pipeline: "tsort {corpus:numbers-1e6} | sleep 30"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: tsort-pipefail  # the failing stage is the sort itself (odd token count)
+    pipeline: "tsort odd.txt | cat"
+    files: { odd.txt: "a\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: odd.txt: input contains an odd number of tokens\n"
+      code: 1
+
+  - id: tsort-pipefail-loop  # a loop in the graph is a failing stage too
+    pipeline: "tsort loop.txt | cat"
+    files: { loop.txt: "b a\na b\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "a\nb\n"
+      stderr: |
+        <prog>: loop.txt: input contains a loop:
+        <prog>: a
+        <prog>: b
+      code: 1
+
+  - id: tsort-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "cat graph.txt | tsort | head -n 1"
+    files: { graph.txt: "a b\nb c\n" }
+    env: { GVNIX_TEST_PANIC: tsort }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

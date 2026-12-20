@@ -1,0 +1,36 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # From the spec card: "`updatedb -U` a 200k-entry tree (corpus): <= 2x plocate's updatedb
+  # wall time; RSS reported (the rows stream to the file; nothing is held but the walk's
+  # stack)" — so the wall ratio the row allows is the card's 2.0, and `tree-200k` (202 201
+  # paths: 200 directories, 2 000 subdirectories, 200 000 sparse files with differing sizes
+  # and mtimes) is the tree it names.
+  #
+  # `-l 0` is for the container: `exec::docker_run` passes `--user $(id -u)`, and plocate with
+  # visibility checking on ends its run by `fchown`ing the database to the `plocate` group,
+  # which only root can do (database-builder.cpp:480-512, `perror("fchown"); exit(1)`). gvnix
+  # takes the same option and ignores it (card §5: the group is core's business).
+  #
+  # `-o` is inside the walked tree, and `writable: true` makes the tree a copy under /work that
+  # is restored before every timed run. Two reasons, both about fairness: neither side inherits
+  # a database from the previous run — plocate reads its `existing_db` and would get cheaper
+  # while gvnix does the same work twice — and the output directory is the tree's root, which is
+  # where a run's own staging file shows up. plocate's builder file is an anonymous O_TMPFILE
+  # and cannot be met; gvnix's writer stages under a real name and the walk leaves it out
+  # (`db::staged`), so neither of them indexes the database it is writing.
+  - id: updatedb-1
+    args:
+      - "-l"
+      - "0"
+      - "-U"
+      - "{corpus:tree-200k}"
+      - "-o"
+      - "{corpus:tree-200k}/out.db"
+    writable: true
+    max_ratio_wall: 2.0
+    # owner, 2026-12-01 (card §10): plocate stores names, this database a stat of every
+    # path and the snapshot layout; the wall ratio is recorded, not gated. RSS gates.
+    wall_recorded_only: true
+    max_ratio_rss: 2.0

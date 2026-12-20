@@ -1,0 +1,325 @@
+# Golden cases, suite `text` (06 §4). Most expectations are recorded from the pinned GNU
+# (`cargo xtask golden nproc --suite text --record-from-gnu all`); the rest are written by
+# hand and tagged `[hook]`, for the reason 06 §4 allows and `df` documents in its own header:
+# `nproc`'s numbers belong to the machine it runs on, and the reference container reads its
+# own machine. `skip_gnu` is not allowed in this suite (xtask/src/golden.rs, "skip_gnu is not
+# allowed in the `text` suite"), so a case whose GNU answer is "however many CPUs the run
+# happened to have" is written out instead, from the api-0.107 hook, and its behaviour is
+# checked against GNU in tests/gnu-diff.yaml wherever GNU's answer *is* fixed (spec card §9).
+#
+# Every case sets `GVNIX_TEST_CPUS: "4 8"` (spec card §6): available 4, configured 8, what
+# `RunCtx::cpus()` returns in place of `sched_getaffinity` and
+# `sysconf(_SC_NPROCESSORS_CONF)`. GNU ignores that variable, so:
+#
+# - a case whose GNU answer does not depend on the machine's counts — an OpenMP variable that
+#   fixes the number, an `OMP_THREAD_LIMIT` below any machine's count, a `--ignore` that
+#   swallows it, any usage error — is recorded from the container;
+# - a case whose GNU answer *is* the container's count is `[hook]`: the expectation is read
+#   off the pinned hook (the same four values on any host), and the pitfall it covers is
+#   differential in G5.
+#
+# A `[hook]` case is not a weaker check than a recorded one: the number it asserts comes from
+# the same two lines of `run.rs` as the numbers of the recorded cases around it, and the pair
+# `GVNIX_TEST_CPUS="4 8"` makes the available and the configured count distinguishable, so
+# `--all` cannot pass by printing the wrong one.
+applet: nproc
+suite: text
+cases:
+  - id: nproc-default  # spec card §8: the hook's available count, not the host's
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook: GNU printed the container's own count
+
+  - id: nproc-all  # `--all`: the configured count of the hook
+    args: ["--all"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "8\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook
+
+  - id: nproc-ignore  # `--ignore=1`: one less than the bare call printed
+    args: ["--ignore=1"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "3\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook: the container printed 31 less one, whatever it is
+
+  - id: nproc-ignore-too-many  # pitfall 3: subtracting more than there are gives 1
+    args: ["--ignore=999"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp  # pitfall 1: OMP_NUM_THREADS sets the count without `--all`
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "3" }
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-limit  # pitfall 2: OMP_THREAD_LIMIT caps the result
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_THREAD_LIMIT: "1" }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+
+  # ---- the OpenMP variables, one shape each (spec card §7 pitfalls 1 and 2) ----
+  - id: nproc-omp-above-count  # the variable *is* the count: the machine's number does not
+    args: []  # cap it (measured: 42 with the container on 32 cpus)
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "42" }
+    expect:
+      stdout: |
+        42
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-limit-caps-omp  # pitfall 2 measured together with OMP_NUM_THREADS
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "42", OMP_THREAD_LIMIT: "3" }
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-limit-caps-before-ignore  # the cap applies to the count, *then* --ignore
+    args: ["--ignore=1"]  # subtracts: 42 -> 2 -> 1. upstream's clamp(1, limit) after the
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "42", OMP_THREAD_LIMIT: "2" }  # subtract
+    # would print 2 (UPSTREAM.md, "Upstream behaviour that differs from GNU" 2)
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+  - id: nproc-omp-comma  # `2,4` uses the first number (pitfall 1)
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "2,4" }
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-limit-comma  # the same first-field rule for OMP_THREAD_LIMIT
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_THREAD_LIMIT: "2,4" }
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-space  # C whitespace around the number is skipped
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: " 42 " }
+    expect:
+      stdout: |
+        42
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-overflow  # a count too large for u64 saturates, it is not an error
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "99999999999999999999" }
+    expect:
+      stdout: |
+        18446744073709551615
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-with-ignore  # `--ignore` subtracts from the OMP count (upstream's test)
+    args: ["--ignore=40"]
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "42" }
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-nonnumber  # pitfall 1: a non-number is ignored ...
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "x" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # ... so GNU printed the container's count
+
+  - id: nproc-omp-plus  # GNU's OMP grammar has no sign: `+7` is not a number either
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "+7" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-omp-zero  # a zero OMP_NUM_THREADS is unset (upstream's test_nproc_omp_limit)
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "0" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-omp-empty  # an empty OMP_NUM_THREADS is unset (upstream's test too)
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-limit-above-count  # a cap above the machine's count changes nothing
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_THREAD_LIMIT: "60" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # GNU printed min(60, its own count) = its own count
+
+  - id: nproc-limit-zero  # a zero OMP_THREAD_LIMIT is unset
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_THREAD_LIMIT: "0" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-limit-bad-number  # an unparsable OMP_THREAD_LIMIT is unset
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_THREAD_LIMIT: "2bad" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-limit-equals-count  # a cap equal to the count changes nothing
+    args: []
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_THREAD_LIMIT: "4" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  # ---- --all and the variables, and --ignore over both ----
+  - id: nproc-all-ignores-omp  # pitfall 1's second half: `--all` is untouched by OMP
+    args: ["--all"]
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "3", OMP_THREAD_LIMIT: "1" }
+    expect:
+      stdout: "8\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-all-prefix  # glibc's long-option abbreviation (`--a`, `--al`, `--all`)
+    args: ["--al"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "8\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-ignore-all  # `--ignore` subtracts from the configured count too
+    args: ["--all", "--ignore=1"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "7\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-ignore-all-too-many  # `--all --ignore=999` is still 1
+    args: ["--all", "--ignore=999"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+
+  - id: nproc-ignore-space  # `--ignore= 1` is the number 1 (GNU's xstrtoumax skips it)
+    args: ["--ignore= 1"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "3\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-ignore-plus  # one leading `+` is allowed, unlike in an OMP variable
+    args: ["--ignore=+1"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "3\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-ignore-leading-zeros  # `007` is 7, and it subtracts from the OMP count
+    args: ["--ignore=007"]
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "42" }
+    expect:
+      stdout: |
+        35
+      stderr: ''
+      code: 0
+
+  - id: nproc-ignore-repeat  # the last `--ignore` wins (GNU's loop overwrites)
+    args: ["--ignore=1", "--ignore=2"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "2\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-ignore-zero  # `--ignore=0` is the plain count
+    args: ["--ignore=0"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: "4\n"
+      stderr: ''
+      code: 0
+    tags: [hook]
+
+  - id: nproc-ignore-all-max  # the largest u64: subtracted from 4, never below 1
+    args: ["--ignore=18446744073709551615"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+
+  - id: nproc-omp-then-ignore-huge  # 42 - 999 is 1, not a negative count
+    args: ["--ignore=999"]
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "42" }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0

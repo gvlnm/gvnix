@@ -1,0 +1,343 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned GNU
+# with `cargo xtask golden env --record-from-gnu <id>`; none of them is written by hand.
+#
+# The cases that print the environment always pass `-i`. The reference prints the
+# environment it was given, in the order it was given it; the harness hands the container
+# `base_env` plus its own `FAKETIME`/`LD_PRELOAD` (xtask/src/exec.rs), which no gvnix stage
+# can answer with — and gvnix's own starting point is the stage's environment in `ctx`'s
+# order, sorted by name (04 §4). With `-i` both sides start from nothing, so what is printed
+# is exactly what the `NAME=VALUE` operands put there: the entries, in the order given,
+# a repeated name replaced where it stands (spec card §7 pitfall 4, `run::env_entries`).
+#
+# A `COMMAND` that names a gvnix applet runs in the stage (spec card §2), and the same name
+# outside gvnix is `/usr/bin/<name>`. `echo` and `true` answer the same either way, which is
+# what lets the `env-i-cmd` and `env-S` cases be recorded from the reference at all.
+applet: env
+suite: text
+cases:
+  - id: env-print  # spec card §8: `-i` and two assignments
+    args: ["-i", "A=1", "B=2"]
+    expect:
+      stdout: |
+        A=1
+        B=2
+      stderr: ''
+      code: 0
+  - id: env-i-cmd  # spec card §8: `-i A=1 <command>` — `echo` is a gvnix applet here
+    args: ["-i", "A=1", "echo", "hello"]
+    expect:
+      stdout: |
+        hello
+      stderr: ''
+      code: 0
+  - id: env-u  # spec card §8: `-u NAME` removes a variable the stage was given
+    args: ["-u", "GOLD", "printenv", "GOLD"]
+    env: { GOLD: "x" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: env-0  # spec card §8: `-0` separates the entries with NUL
+    args: ["-i", "-0", "A=1", "B=2"]
+    expect:
+      stdout: "A=1\0B=2\0"
+      stderr: ''
+      code: 0
+  - id: env-C  # spec card §8: `-C DIR COMMAND`
+    args: ["-C", "/tmp", "pwd"]
+    expect:
+      stdout: |
+        /tmp
+      stderr: ''
+      code: 0
+  - id: env-S  # spec card §8: `-S 'echo a b'`
+    args: ["-S", "echo a b"]
+    expect:
+      stdout: |
+        a b
+      stderr: ''
+      code: 0
+  - id: env-external  # spec card §8: a COMMAND no applet has is the external one
+    args: ["-i", "sh", "-c", "echo hi"]
+    expect:
+      stdout: |
+        hi
+      stderr: ''
+      code: 0
+
+  # the order the entries are printed in (spec card §7 pitfall 4): the order given, a name
+  # repeated replaced where it stands, a name unset and set again appended at the end
+  - id: env-order-given  # `env -i A=1 Z=2 B=3` prints A, Z, B
+    args: ["-i", "A=1", "Z=2", "B=3"]
+    expect:
+      stdout: |
+        A=1
+        Z=2
+        B=3
+      stderr: ''
+      code: 0
+  - id: env-order-replace  # `env -i A=1 A=2` prints A=2, once
+    args: ["-i", "A=1", "A=2"]
+    expect:
+      stdout: |
+        A=2
+      stderr: ''
+      code: 0
+  - id: env-order-set-after-unset  # `-u` is an option, so it runs before the assignment
+    args: ["-i", "-u", "A", "A=9"]
+    expect:
+      stdout: |
+        A=9
+      stderr: ''
+      code: 0
+  - id: env-empty-name  # GNU's `putenv` accepts `=a`, and prints it (spec card §7)
+    args: ["-i", "=a", "B="]
+    expect:
+      stdout: |
+        =a
+        B=
+      stderr: ''
+      code: 0
+  - id: env-value-with-equals  # the split is at the *first* `=`
+    args: ["-i", "A=1=2", "B==3"]
+    expect:
+      stdout: |
+        A=1=2
+        B==3
+      stderr: ''
+      code: 0
+
+  # a mere `-` implies `-i`, in the one place GNU's usage line puts it
+  - id: env-dash  # `env - A=1 printenv A`
+    args: ["-", "A=1", "printenv", "A"]
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+  - id: env-dash-empty  # `env -` prints an empty environment
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: env-dash-later-is-a-command  # a second `-` is no longer the `-` of the usage line
+    args: ["-", "-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘-’: No such file or directory
+      code: 127
+  - id: env-dash-after-assignment  # `env A=1 -` runs the command `-`
+    args: ["A=1", "-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘-’: No such file or directory
+      code: 127
+
+  # `-S` (spec card §7 pitfall 3): quotes, escapes, `${VAR}`, and the splice itself
+  - id: env-S-quotes  # a quoted word keeps its space
+    args: ["-S", "echo \"a b\""]
+    expect:
+      stdout: |
+        a b
+      stderr: ''
+      code: 0
+  - id: env-S-single-quotes
+    args: ["-S", "echo 'a b'"]
+    expect:
+      stdout: |
+        a b
+      stderr: ''
+      code: 0
+  - id: env-S-escape-underscore  # `\_` is a separator, `\<space>` is an invalid sequence
+    args: ["-S", "echo a\\_b"]
+    expect:
+      stdout: |
+        a b
+      stderr: ''
+      code: 0
+  - id: env-S-comment  # a `#` that starts a word ends the whole string
+    args: ["-S", "echo a #b"]
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: env-S-comment-inside-word  # inside a word it is text
+    args: ["-S", "echo a#b"]
+    expect:
+      stdout: |
+        a#b
+      stderr: ''
+      code: 0
+  - id: env-S-option-word  # a word that is an option is taken as one
+    args: ["-S", "-i true"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: env-S-nested  # a word may be another `-S`
+    args: ["-S", "-S echo x"]
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0
+  - id: env-S-two-strings  # the second `-S` never reaches the option loop: it is `echo`'s
+    args: ["-S", "echo a", "-S", "b"]
+    expect:
+      stdout: |
+        a -S b
+      stderr: ''
+      code: 0
+  - id: env-S-inline  # `-S<value>` and `--split-string=<value>` take the same slot
+    args: ["-Secho inline"]
+    expect:
+      stdout: |
+        inline
+      stderr: ''
+      code: 0
+  - id: env-S-cluster  # the option inside a cluster, with its value attached
+    args: ["-iSecho clustered"]
+    expect:
+      stdout: |
+        clustered
+      stderr: ''
+      code: 0
+  - id: env-S-assignment  # a word that is an assignment is taken as one
+    args: ["-S", "A=1 printenv A"]
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+  - id: env-S-variable  # `${VAR}` is expanded from the environment, and not split again
+    args: ["-S", "echo ${GREET}!"]
+    env: { GREET: "hello there" }
+    expect:
+      stdout: |
+        hello there!
+      stderr: ''
+      code: 0
+  - id: env-S-variable-unset  # an unset variable expands to nothing and starts no word
+    args: ["-S", "echo ${NOPE_SUCH}x"]
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0
+  - id: env-S-empty  # an empty `-S` produces no word at all: `env` prints the environment
+    args: ["-i", "-S", ""]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: env-S-argv-after  # `-S` ends where the first word is not an option
+    args: ["-S", "echo a -u b"]
+    expect:
+      stdout: |
+        a -u b
+      stderr: ''
+      code: 0
+
+  # the command's own behaviour: its status, its arguments, and the stage's input
+  - id: env-cmd-status  # `env` answers with the command's exit status (spec card §7.2)
+    args: ["-i", "sh", "-c", "exit 7"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 7
+  - id: env-cmd-args-with-equals  # after the command, `NAME=VALUE` is an argument
+    args: ["-i", "A=1", "echo", "A=2", "-i"]
+    expect:
+      stdout: |
+        A=2 -i
+      stderr: ''
+      code: 0
+  - id: env-cmd-flags-after-command  # GNU's `+` optstring: they reach the command
+    args: ["-i", "echo", "-n", "x"]
+    expect:
+      stdout: x
+      stderr: ''
+      code: 0
+  - id: env-cmd-stdin  # an external command reads the stage's input (04 §4, `run_with`)
+    args: ["-i", "/bin/cat"]
+    stdin: "A\nB\n"
+    expect:
+      stdout: |
+        A
+        B
+      stderr: ''
+      code: 0
+  - id: env-cmd-applet-stdin  # and so does a gvnix applet run in the stage
+    args: ["-i", "cat"]
+    stdin: "A\nB\n"
+    expect:
+      stdout: |
+        A
+        B
+      stderr: ''
+      code: 0
+  - id: env-cmd-null-assignments  # the assignments reach the command, in `-i` order
+    args: ["-i", "A=1", "Z=2", "B=3", "sh", "-c", "echo $A $Z $B"]
+    expect:
+      stdout: |
+        1 2 3
+      stderr: ''
+      code: 0
+
+  # What the review of 0.1.0 found fixed underneath by api-0.62: a COMMAND that is a gvnix
+  # applet runs as `gvnix APPLET` would (its own parse, its own formatter, its own errors),
+  # `-C DIR` moves *both* kinds of command, and a file the kernel cannot run is run by
+  # `/bin/sh`, as `execvp` does. Every expectation below is recorded from the reference,
+  # which answers the same way — that is the point of these cases.
+  - id: env-nested-ls  # `env ls` in a directory with two files: ls's own text
+    args: ["ls"]
+    files: { "one.txt": "1\n", "two.txt": "22\n" }
+    expect:
+      stdout: |
+        one.txt
+        two.txt
+      stderr: ''
+      code: 0
+  - id: env-C-applet  # `-C DIR ls` lists DIR, not the stage's directory
+    args: ["-C", "sub", "ls"]
+    files: { "sub/in-sub.txt": "inside\n", "top.txt": "outside\n" }
+    expect:
+      stdout: |
+        in-sub.txt
+      stderr: ''
+      code: 0
+  - id: env-C-applet-cat  # `-C DIR cat f` reads the file that is there
+    args: ["-C", "sub", "cat", "in-sub.txt"]
+    files: { "sub/in-sub.txt": "inside\n" }
+    expect:
+      stdout: |
+        inside
+      stderr: ''
+      code: 0
+  # The review's `-C DIR sh -c 'cat; pwd'`: `cat` proves the child got the stage's input,
+  # and the name of the directory proves which one it runs in. The full path is the case's
+  # own temporary directory, which differs between the reference container (`/work/cN`) and
+  # the gvnix side (`target/xtask/tmp/…`), so the case keeps just its last component — as
+  # realpath's card requires of a path in stdout.
+  - id: env-C-stdin  # `-C DIR sh -c 'cat; pwd'`: the stage's input and the new directory
+    args: ["-C", "sub", "sh", "-c", "cat; pwd | sed 's#.*/##'"]
+    stdin: "fed\n"
+    files: { "sub/keep.txt": "" }
+    expect:
+      stdout: |
+        fed
+        sub
+      stderr: ''
+      code: 0
+  - id: env-noshebang  # no `#!` line: /bin/sh runs the file, and the arguments reach it
+    args: ["-i", "./no-shebang", "a b"]
+    files: { "no-shebang": { content: "echo ran \"$@\"\n", mode: "0755" } }
+    expect:
+      stdout: |
+        ran a b
+      stderr: ''
+      code: 0

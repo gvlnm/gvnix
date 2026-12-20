@@ -1,0 +1,261 @@
+# Golden cases, suite `edge` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden expand --suite edge --record-from-gnu all`.
+#
+# The odd corners of the argument grammar and of the byte loop: a list made only of
+# separators, the obsolete `-N` form with a value that is not a number, a directory operand,
+# names that look like flags, backspace at column 0, and a tab stop far enough out to be
+# worth timing. No case here needs a huge amount of work from either side — the ones that
+# would (`-t 18446744073709551615`, which the reference accepts and then never finishes) are
+# left out and called out in NOTES.md instead.
+applet: expand
+suite: edge
+cases:
+  - id: expand-operand-is-a-directory
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "a\tb\n" }
+    expect:
+      stdout: |
+        a       b
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: expand-operand-is-a-directory-needs-quoting
+    args: ["d d", "a.txt"]
+    files: { "d d": { dir: true }, a.txt: "a\tb\n" }
+    expect:
+      stdout: |
+        a       b
+      stderr: |
+        <prog>: 'd d': Is a directory
+      code: 1
+  - id: expand-operand-named-dashdash-number  # `-- -4`: a file name, not the obsolete flag
+    args: ["--", "-4"]
+    files: { "-4": "\tx\n" }
+    expect:
+      stdout: |2
+                x
+      stderr: ''
+      code: 0
+  - id: expand-operand-named-like-a-flag  # `-- -t`: a file called `-t`
+    args: ["--", "-t"]
+    files: { "-t": "\ty\n" }
+    expect:
+      stdout: |2
+                y
+      stderr: ''
+      code: 0
+  - id: expand-operand-named-dash  # `-` is standard input
+    args: ["-"]
+    stdin: "\ta\n"
+    expect:
+      stdout: |2
+                a
+      stderr: ''
+      code: 0
+  - id: expand-operand-dash-twice  # the same stage input twice: the second read is at EOF
+    args: ["-", "-"]
+    stdin: "b\t\n"
+    expect:
+      stdout: "b       \n"
+      stderr: ''
+      code: 0
+
+  # ---- list grammar that is not an error
+  - id: expand-empty-list  # `-t ""` leaves the default of 8
+    args: ["-t", ""]
+    stdin: "a\tb\n"
+    expect:
+      stdout: |
+        a       b
+      stderr: ''
+      code: 0
+  - id: expand-comma-only-list  # `-t ","` has no number in it at all
+    args: ["-t", ","]
+    stdin: "a\tb\n"
+    expect:
+      stdout: |
+        a       b
+      stderr: ''
+      code: 0
+  - id: expand-blank-only-list
+    args: ["-t", " "]
+    stdin: "a\tb\n"
+    expect:
+      stdout: |
+        a       b
+      stderr: ''
+      code: 0
+  - id: expand-leading-comma-list  # the empty field before 5 is dropped
+    args: ["-t", ",5"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: |
+        a    b    c
+      stderr: ''
+      code: 0
+  - id: expand-trailing-comma-list
+    args: ["-t", "5,"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: |
+        a    b    c
+      stderr: ''
+      code: 0
+  - id: expand-trailing-specifier-without-a-number  # `4,+/` sets no increment
+    args: ["-t", "4,+/"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: |
+        a   b   c
+      stderr: ''
+      code: 0
+  - id: expand-repeated-i  # `-i` twice is still `-i`
+    args: ["-i", "-i"]
+    stdin: "\ta\tb\n"
+    expect:
+      stdout: "        a\tb\n"
+      stderr: ''
+      code: 0
+  - id: expand-repeated-t-single  # the same repeat distance twice is not ascending
+    args: ["-t", "8", "-t", "8"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+
+  # ---- the obsolete `-N` spelling
+  - id: expand-obsolete-40  # `-40`, one token, one number
+    args: ["-40"]
+    stdin: "a\tb\n\tc\n"
+    expect:
+      stdout: |
+        a                                       b
+                                                c
+      stderr: ''
+      code: 0
+  - id: expand-obsolete-list  # `-4,8`: the comma separates the obsolete value's list
+    args: ["-4,8"]
+    stdin: "a\tb\tc\td\n"
+    expect:
+      stdout: |
+        a   b   c d
+      stderr: ''
+      code: 0
+  - id: expand-obsolete-zero  # `-0`, which is the zero tab size GNU refuses after the loop
+    args: ["-0"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+  - id: expand-obsolete-two-digits-clustered  # `-i4` then `-8`: the lists append
+    args: ["-i4", "-8"]
+    stdin: "\ta\tb\n"
+    expect:
+      stdout: "    a\tb\n"
+      stderr: ''
+      code: 0
+
+  # ---- the byte loop's corners
+  - id: expand-backspace-at-column-zero  # `\b` cannot take the column below 0
+    args: ["-t", "4"]
+    stdin: "\b\b\b\tx\n\b\ta\n"
+    expect:
+      stdout: "\b\b\b    x\n\b    a\n"
+      stderr: ''
+      code: 0
+  - id: expand-backspace-between-operands  # the column counter is shared across operands
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "aaaa\b", b.txt: "\tb\n" }
+    expect:
+      stdout: "aaaa\b     b\n"
+      stderr: ''
+      code: 0
+  - id: expand-cr-only  # a line of nothing but carriage returns
+    args: ["-t", "4"]
+    stdin: "\r\r\r\tx\n"
+    expect:
+      stdout: "\r\r\r x\n"
+      stderr: ''
+      code: 0
+  - id: expand-nul-only-line  # a line of NUL bytes, then a tab
+    args: ["-t", "4"]
+    stdin: { hex: "00 00 00 09 58 0a" }
+    expect:
+      stdout: "\0\0\0 X\n"
+      stderr: ''
+      code: 0
+  - id: expand-high-bytes  # undecodable bytes on both sides of a tab
+    args: []
+    stdin: { hex: "c3 28 09 61 ff 09 62 0a" }
+    expect:
+      stdout:
+        hex: c32820202020202061ff202020202020620a
+      stderr: ''
+      code: 0
+  - id: expand-tab-last-byte-no-newline  # the input ends with a tab and no newline
+    args: []
+    stdin: "abc\t"
+    expect:
+      stdout: 'abc     '
+      stderr: ''
+      code: 0
+  - id: expand-initial-tab-only-line  # `-i` on a line of nothing but tabs and blanks
+    args: ["-i"]
+    stdin: "\t \t \tx\t\n"
+    expect:
+      stdout: "                        x\t\n"
+      stderr: ''
+      code: 0
+
+  # ---- a far tab stop: the spaces are the output, so this must stay bounded
+  - id: expand-huge-stop-without-a-tab  # `-t 1000000000`, a line with no tab in it
+    args: ["-t", "1000000000"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abcdefgh
+      stderr: ''
+      code: 0
+  - id: expand-stop-list-of-three  # a stop list with a two-digit stop in it
+    args: ["-t", "4,8,100"]
+    stdin: "a\tb\tc\td\n"
+    expect:
+      stdout: |
+        a   b   c                                                                                           d
+      stderr: ''
+      code: 0
+  - id: expand-stop-at-tab-column  # the tab sits exactly on 100: it moves to the next stop
+    args: ["-t", "100"]
+    stdin: "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\tx\n"
+    expect:
+      stdout: |
+        0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789                                                                                                    x
+      stderr: ''
+      code: 0
+  # ---- G9's first fuzz finding, `-5//9999999999999999999999999-` (artifact
+  # `fuzz/artifacts/fuzz_args/timeout-2b489270ab532deaa9d34d937fc5cc79b2bde97a`, CI deep stage
+  # 2026-12-04). The reference does not terminate on it:
+  # `cargo xtask gnu-run expand -- -5//9999999999999999999999999-` prints the first three lines
+  # over and over until the 10 s wall kills it, with no exit status. The cause is
+  # `parse_tab_stops` resuming at `num_start + len` (`expand-common.c:203`), which is behind the
+  # byte being read here, because `/` reports and goes on without clearing `have_tabval`. The
+  # port resumes forward and reports each overflowing run once, so the run ends with the
+  # diagnostics GNU's first pass printed and exit 1. Hand-written because there is nothing to
+  # record from (06 §4, `skip_gnu`); `upstream_expand::tests::grammar_errors_are_the_messages_of_the_reference`
+  # pins the same four messages at unit level, where the fast gate can see them.
+  - id: expand-obsolete-digit-two-specifiers-huge-run
+    skip_gnu: true
+    args: ["-5//9999999999999999999999999-"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier not at start of number: ‘//9999999999999999999999999-’
+        <prog>: '/' specifier not at start of number: ‘/9999999999999999999999999-’
+        <prog>: tab stop is too large ‘5’
+        <prog>: tab size contains invalid character(s): ‘-’
+      code: 1

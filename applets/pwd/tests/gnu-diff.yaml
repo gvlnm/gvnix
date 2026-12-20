@@ -1,0 +1,68 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# What is masked: nothing here. `xtask/src/diff.rs` mounts each side's case directory
+# at the same `/work/cN`, so both programs print the *same* working directory and the
+# path can be compared as it is; that is also why the `envs` rows below do not set
+# `PWD`.
+#
+# What is fixed by another gate: the two displays. `--help` and `--version` as *sole*
+# arguments are not in the matrix, because the bytes they print are gvnix's own (the
+# help text is adapted to 04 §14 and the version line names gvnix, 04 §15); G11 checks
+# the text lists every in-scope option, and the golden `text` suite pins its first
+# line (`pwd-help`). Where a display is reached at all is still compared: `-x --help`
+# is a usage error on both sides, because glibc's loop hits the bad option first.
+#
+# The input corpus: `pwd` reads no input and takes no file operands (an operand is a
+# warning), so the eight items decide nothing. They are kept as the card's §9 wrote
+# them: the warning line and the exit code have to stay identical for all of them.
+#
+# What is normalized: the program name, by `xtask/src/diff.rs`'s `normalize_stderr`
+# (`pwd` against `gvnix pwd`), and nothing else; `operand: true` is the card's, which
+# also puts each row's arguments behind the `input` file, where `pwd` warns.
+#
+# The rows are the card's §6 matrix. Its two `--help`-after-an-argument rows are here
+# in the comparable form (`-x --help`, where the error comes first) and, for the order
+# glibc decides the other way, as the real options (`x -L`, `-P x`); the same argument
+# orders with `--help` are the golden `pwd-option-after-operand` and
+# `pwd-posixly-correct-operand-then-help`, which are the two the `+` optstring in
+# `src/args.rs` used to get wrong. `envs` runs every row once with `POSIXLY_CORRECT`
+# in the environment too: that is the switch §6 says to test, and it is what makes
+# glibc stop its option loop at the first operand.
+applet: pwd
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+envs:
+  - {}
+  - { POSIXLY_CORRECT: "1" }
+matrix:
+  # §6: no options, the two flags, the two clusters (both orders), the long forms
+  - []
+  - ["-P"]
+  - ["-L"]
+  - ["-LP"]
+  - ["-PL"]
+  - ["--physical"]
+  - ["--logical"]
+  # §6: the long option the pilot does not know, and an unambiguous abbreviation
+  - ["--enable"]
+  - ["--logi"]
+  # §6: a bad short option, the bare separator, an operand, operands and options mixed
+  - ["-x"]
+  - ["--"]
+  - ["x"]
+  - ["--", "x"]
+  - ["-L", "x"]
+  - ["x", "-L"]
+  - ["-P", "x"]
+  - ["x", "-P"]
+  - ["x", "--logical"]
+  # the option words after an operand that are not options at all (glibc permutes to
+  # them, and the core's own option check stops at the first operand: 04 §2)
+  - ["x", "-q"]
+  - ["x", "--bogus"]
+  - ["x", "--logical=y"]
+  # the error comes first in the loop, so no help text is printed on either side
+  - ["-x", "--help"]

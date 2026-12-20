@@ -1,0 +1,66 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a corpus file (`cargo xtask corpus --large` makes the big
+# generated ones).
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The card names the 1 GiB input `{corpus:big-1gb}`; the corpus's item of that size is
+# `1g-lines`, so that is what the first two rows use. They are the row that can lose the
+# gate: 1 GiB must cost one `READ_BUF` (`crates/gvnix-applet-api/src/checksum/digest.rs`), not
+# a gigabyte, and the CRC's slice-at-a-time inner loop (`crc.c`'s `crc32_slice8`) is the part
+# of this applet where a naive Rust translation would be several times slower than C.
+#
+# The three algorithms then cover the family's three implementations: `sysv` and `bsd` are
+# `sum.c`'s one-byte-at-a-time loops with their rotation and carry (the slowest thing in the
+# command, and the one a vectorised rewrite gets wrong), `md5`/`blake2b`/`sha512` are the
+# digest wrappers (measured at 100 MiB, where the hash itself dominates and a per-chunk
+# allocation would show), and `sha512` at 1 MiB is the point where a wrapper's fixed cost is
+# still visible.
+#
+# The card's cross-tool baselines — `cksum -a md5` against `md5sum`, `cksum -a sha256 --tag`
+# against `sha256sum --tag` — are not rows here: a row runs the *same* argv under gvnix and
+# under GNU, and a different program cannot be expressed. `tests/gnu-diff.yaml` compares the
+# same shapes for correctness instead, and NOTES.md "Timings" records the two by hand.
+benches:
+  # from the card: `cksum {corpus:big-1gb}` — the same size, named `1g-lines` here
+  - id: cksum-1g
+    args: ["{corpus:1g-lines}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the card's stdin form: `cat {corpus:big-1gb} | cksum`, as one command
+  - id: cksum-1g-stdin
+    args: ["-"]
+    stdin: "{corpus:1g-lines}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the process floor: a few bytes, where startup dominates and a ratio is noise
+  - id: cksum-small
+    args: ["{corpus:one-line}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the two `sum` algorithms over a mid-size file: 100 MiB of the byte loops
+  - id: cksum-sysv-100mib
+    args: ["-a", "sysv", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: cksum-bsd-100mib
+    args: ["-a", "bsd", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # a digest at the same size, both the hex and the raw encoding (spec card §10: --raw RSS)
+  - id: cksum-md5-100mib
+    args: ["-a", "md5", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: cksum-md5-raw-1mib  # `--raw` prints 16 bytes instead of a line: the same reading,
+    args: ["-a", "md5", "--raw", "{corpus:random-1mib}"]  # nothing held
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the other two implementations in the family: SHA-512 and BLAKE2b at a chosen length
+  - id: cksum-sha512-1mib
+    args: ["-a", "sha512", "{corpus:random-1mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: cksum-blake2b-256-100mib
+    args: ["-a", "blake2b", "-l", "256", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

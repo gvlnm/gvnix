@@ -1,0 +1,12 @@
+version: 1
+id: processes.by-name
+title: Find a program
+category: processes
+help: Running programs whose name contains a text.
+command: ps -e --sql "WHERE comm LIKE '%' || {name:sql} || '%'" --select pid,ppid,user,comm,args,rss,start
+params:
+  - name: name
+    label: Name contains
+    type: text
+    default: ssh
+    required: true

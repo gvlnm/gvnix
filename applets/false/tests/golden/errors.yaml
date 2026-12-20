@@ -1,0 +1,103 @@
+# Golden cases, suite `errors` (06 §4.3). Expectations are recorded from GNU:
+# `cargo xtask golden false --suite errors --record-from-gnu <id>`. Only the gvnix-only cases
+# (the actions table and the auth policy) are hand-written, which is what `skip_gnu` is for
+# here.
+#
+# `false` has no error path of its own either (spec card §2, §7): it takes no operands, so
+# there is no missing file, no refusal and no usage error to record — but unlike `true`, every
+# case here exits 1 *without* an error message. That is the shape this suite pins: exit 1,
+# empty stderr, and no message for any spelling of a "bad" argument. GNU `false` never exits 2
+# and never says "invalid option", and neither do we.
+applet: false
+suite: errors
+cases:
+  - id: false-err-plain  # spec card §8: the bare run is the applet's whole "error"
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-err-help  # spec card §8: `--help` alone prints and still exits 1
+    args: ["--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Usage: false [ignored command line arguments]
+          or:  false OPTION
+        Exit with a status code indicating failure.
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        NOTE: your shell may have its own version of false, which usually supersedes
+        the version described here.  Please refer to your shell's documentation
+        for details about the options it supports.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/false>
+        or available locally via: info '(coreutils) false invocation'
+      stderr: ''
+      code: 1
+  - id: false-err-ignores-args  # spec card §8: `a --bogus -x`
+    args: ["a", "--bogus", "-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-err-bogus-option  # spec card §7: GNU `false` never reports an option error
+    args: ["--bogus", "-Z", "--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-err-stdin-ignored  # Input: None — bytes on stdin change nothing (spec card §9)
+    args: []
+    files: {}
+    stdin: "some bytes that false never reads\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-err-stdin-no-newline  # nor does a truncated last line on a stream it never reads
+    args: ["x"]
+    files: {}
+    stdin: "no trailing newline"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  # The actions table, one case per row (spec card §5: exactly one row, always).
+  - id: false-actions-1
+    actions: []
+    expect:
+      actions:
+        - { name: false.run, class: Read, resources: [] }
+    skip_gnu: true
+  - id: false-actions-1-with-args  # the same row for a run that prints the help text
+    actions: ["--help"]
+    expect:
+      actions:
+        - { name: false.run, class: Read, resources: [] }
+    skip_gnu: true
+  - id: false-auth-denied  # the core's auth gate outranks the applet's own status (§5): the
+    # run is refused before `run()` is called, so the status is 126 and not the 1 that
+    # `false` would have returned. The message is the core's, not the applet's: measured with
+    # `GVNIX_TEST_POLICY=deny ./target/debug/gvnix-dev false` → `false: permission denied by
+    # policy: false.run`, the same shape as every other applet's; the golden harness writes the
+    # program name as `<prog>`.
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: permission denied by policy: false.run\n"
+      code: 126

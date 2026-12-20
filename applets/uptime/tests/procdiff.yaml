@@ -1,0 +1,36 @@
+# `uptime`'s namespace differential (docs/applets/uptime.md §1), the shape `applets/pidof`
+# set: procps-ng 4.0.4's `/usr/bin/uptime` and `gvnix uptime` run on the *same* system in
+# one container (`xtask/src/procdiff.rs`'s SETUP), so the only difference that can show up
+# is in the code. `cargo xtask procdiff uptime` must report `0 different`; `--self-check`
+# runs the reference on both sides and proves the harness itself is neutral.
+#
+# Line numbers are procps-ng 4.0.4's (`src/uptime.c`, `library/uptime.c`); the quoted code
+# is what to grep for.
+#
+# What a case here can hold is what does not move between the two runs: the help and
+# version blocks (`usage()`/`printf(PROCPS_NG_VERSION)`, src/uptime.c:104-122; the version
+# text is the core's, so those cases compare status and stderr) and the
+# command-line errors — glibc getopt's wordings and procps's usage block, the whole error
+# surface of an applet with no operands. The default line, `-p` and `-s` are not cases:
+# their clock, uptime and load numbers move between two reads (the procdiff harness masks
+# volatile columns of a PID-headed table only), so those wordings are covered by the
+# fixture goldens (`skip_gnu`, hand-written from the vendored source's formulas) and the
+# GNU-diff matrix's deterministic entries instead.
+cases:
+  # --- the help
+  - { id: help, args: ["-h"] }
+  - { id: help-long, args: ["--help"] }
+  # --- the version: the text is the core's (08 §2, api-0.137), so these compare exit status
+  # and stderr only (`version: true`); the golden case `uptime-version` pins the text
+  - { id: version, args: ["-V"], version: true }
+  - { id: version-long, args: ["--version"], version: true }
+  - { id: version-wins-over-operand, args: ["-V", "foo"], version: true } # inside the loop
+  - { id: version-after-pretty, args: ["-pV"], version: true }
+  # --- the command-line errors: glibc's wordings plus the usage block (src/uptime.c:96)
+  - { id: unknown-short, args: ["-Q"] }
+  - { id: unknown-long, args: ["--bogus"] }
+  - { id: prefix-long, args: ["--pre"] } # getopt_long matches --pretty by prefix
+  - { id: takes-no-argument, args: ["--pretty=x"] }
+  - { id: operand, args: ["foo"] } # `optind != argc` → usage(stderr), exit 1
+  - { id: operand-after-option, args: ["-p", "foo"] }
+  - { id: bare-dash, args: ["-"] } # an operand, as glibc's getopt has it

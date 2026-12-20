@@ -1,0 +1,218 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. Cases needing --sql/--select/--emit/routing are skipped until
+# the core supports them (M3/M4) — the shape is written out so the case runs when it does.
+#
+# `tail`'s rows are the text schema: `line` is one line of its output and `lineno`
+# numbers the lines it printed, exactly as for any text applet (spec card §4). The bytes
+# it writes are a suffix of its input's bytes, so `--emit jsonl` shows the last N lines;
+# §4.1 activates both fields for every argument set, and §4.2 lowers nothing (opaque) —
+# "the last N" is not a plan operation, so no case here depends on a lowering.
+applet: tail
+suite: structured
+cases:
+  - id: tail-jsonl
+    args: ["--emit", "jsonl", "-n", "2", "a.txt"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "b", lineno: 1 }
+        - { line: "c", lineno: 2 }
+      code: 0
+  - id: tail-jsonl-plus  # `-n +2` keeps the tail of the stream, and the numbering is the
+    # output's (§4.1: both fields, always)
+    args: ["--emit", "jsonl", "-n", "+3", "a.txt"]
+    files: { a.txt: "a\nb\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "c", lineno: 1 }
+        - { line: "d", lineno: 2 }
+      code: 0
+  - id: tail-describe
+    describe: ["-n", "2"]
+    expect:
+      present: [line, lineno]
+  - id: tail-describe-bytes
+    # the same fields for every other flag combination (§4.1: always both)
+    describe: ["-c", "+3", "-z", "-v", "a.txt", "b.txt"]
+    expect:
+      present: [line, lineno]
+  - id: tail-describe-default
+    describe: []
+    expect:
+      present: [line, lineno]
+  - id: tail-sql-1
+    args: ["a.txt", "--sql", "WHERE lineno > 2"]
+    files: { a.txt: "a\nb\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "c\nd\n", code: 0 }
+  - id: tail-sql-2
+    args: ["a.txt", "--sql", "WHERE line LIKE '%x%'"]
+    files: { a.txt: "ax\nb\nxc\n" }
+    skip_gnu: true
+    expect: { stdout: "ax\nxc\n", code: 0 }
+  - id: tail-select
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a" } ]
+      absent: [lineno]
+  - id: tail-route
+    args: ["a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\nc\n"
+      files: { two.txt: "b\n" }
+      code: 0
+  - id: tail-unknown-field
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: tail-structured-input
+    pipeline: "cat a.txt | tail -n 1 --emit jsonl"
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "b", lineno: 1 } ]
+
+  # --err_* routes on the record's fields, so an I/O error must carry its errno (04 §8,
+  # api-0.32). The port holds the text rendering of the record (`<applet>: <message>`),
+  # stderr stays empty, and the status is still GNU's 1: routing moves the record, it does
+  # not forgive it. GNU's wording is pinned in errors.yaml; these cases pin the routing.
+  - id: tail-err-route-enoent
+    args: ["nope.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "tail: cannot open 'nope.txt' for reading: No such file or directory\n"
+      code: 1
+  - id: tail-err-eisdir-errno
+    # GNU opens a directory and fails on the read — `tail.c:1973`'s open succeeds, the read
+    # is `pipe_lines`' `error (0, errno, _("error reading %s"), …)` (tail.c:678) for the
+    # default `-n 10`, so this is the read site's record, not the open one.
+    args: ["d", "--err_Dir=errno = 'EISDIR'", "--port", "Dir=dir.txt"]
+    files: { d: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        dir.txt: "tail: error reading 'd': Is a directory\n"
+      code: 1
+  - id: tail-err-route-eacces
+    # an operand `tail` could not open: the errno separates it from ENOENT
+    args: ["locked", "--err_Perm=errno = 'EACCES'", "--port", "Perm=perm.txt"]
+    files: { locked: { content: "secret\n", mode: "0000" } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        perm.txt: "tail: cannot open 'locked' for reading: Permission denied\n"
+      code: 1
+  - id: tail-err-eisdir-fatal-still-stops
+    # the `dump_remainder` shape (NOTES.md, "One error path per GNU function"): the read
+    # failure ends the run, routed or not — f.txt is never opened, and the code is 1
+    # (tail.c:445 `error (EXIT_FAILURE, errno, _("error reading %s"), …)`)
+    args: ["-c", "+1", "d", "f.txt", "--err_Dir=errno = 'EISDIR'", "--port", "Dir=dir.txt"]
+    files: { d: { dir: true }, f.txt: "l1\nl2\n" }
+    skip_gnu: true
+    expect:
+      stdout: "==> d <==\n"
+      stderr: ''
+      files:
+        dir.txt: "tail: error reading 'd': Is a directory\n"
+      code: 1
+  - id: tail-err-usage-has-no-errno
+    # a usage-like complaint has no I/O error behind it, so it has no errno to match and
+    # an `errno =` rule leaves it on stderr (04 §8)
+    args: ["-c", "x", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+
+
+  # ---- follow mode (§7.1 point 8). skip_gnu: no GNU equivalent (a gvnix query, a
+  # gvnix decoder). Two of them end with SIGINT (`signal:`) rather than a timeout, and
+  # that is a core limitation, not a test choice: a query or `--in …,at=output` stage is
+  # folded into its applet's stage and runs after it (crates/gvnix-runner/src/exec.rs:180-186
+  # `Stage::is_query`, `fold` → `Fold::IntoPrevious`), so it sees rows only once the
+  # applet stage has ended — `tail -f` never ends by itself. The rows and records below
+  # are what a real following run produced, read out with `kill -INT` at the same point
+  # the `signal:` step names. CONTRACT_REQUEST.md §4 asks the core to let those stages
+  # run beside the applet; when it does, these cases can carry `timed_out` instead.
+  - id: tail-follow-sql
+    # WHERE streams on an endless output (§4.4): the filter is applied to the lines that
+    # arrive *after* the run started, not only to what was there at its start.
+    args: ["-f", "f", "--sql", "WHERE line LIKE 'E%'"]
+    files: { f: "E1\nquiet\n" }
+    during:
+      - { after_ms: 300, append: f, data: "E2\n" }
+      - { after_ms: 600, append: f, data: "quiet2\n" }
+    signal: { after_ms: 900 }
+    timeout_ms: 2000
+    skip_gnu: true
+    expect:
+      stdout: |
+        E1
+        E2
+      stderr: ''
+      code: 130
+  - id: tail-follow-order-by-refused
+    # `unbounded` is decided from the arguments, at plan time: exit 2, nothing read, no
+    # file opened (§4.4). The message is the core's.
+    args: ["-f", "nope.txt", "--sql", "ORDER BY line"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'ORDER BY line': ORDER BY needs the whole input, and this command's output never ends (only WHERE, SELECT, DISTINCT and LIMIT work on it)
+      code: 2
+  - id: tail-F-jsonl-records
+    # A line format after a followed stage: a record that does not decode is an error
+    # record on `err`, and the stream goes on with the next line (04 §8 `unbounded`).
+    # Without `-f` the same input stops the stage (the M4 rule) — that case is in
+    # crates/gvnix-runner's own tests; here the point is that `-F` sets `unbounded`.
+    args: ["-F", "j.jsonl", "--in", "jsonl,at=output", "--emit", "jsonl"]
+    files: { j.jsonl: "{\"a\":1}\n" }
+    during:
+      - { after_ms: 300, append: j.jsonl, data: "bad\n" }
+      - { after_ms: 600, append: j.jsonl, data: "{\"a\":2}\n" }
+    signal: { after_ms: 900 }
+    timeout_ms: 2000
+    skip_gnu: true
+    expect:
+      rows: [ { a: 1 }, { a: 2 } ]
+      stderr: |
+        <prog>: --in jsonl: line 2: expected value at column 1
+      code: 130
+  - id: tail-F-msgpack-rotate
+    # A binary format: no lines to resync on, so the restart marker (`Output::boundary`,
+    # called where `recheck` follows a new file) is what re-syncs the decoder. The fixture
+    # is `gvnix from jsonl x.jsonl --emit msgpack` with its last byte replaced by 0xc1,
+    # which msgpack has no value for: `81a16101` is {"a":1} and `c1` is the bad record.
+    # The renamed-away name and the new one are the rotation.
+    args: ["-F", "m.msg", "-c", "+1", "--in", "msgpack,at=output", "--emit", "jsonl"]
+    files: { m.msg: { hex: "81a16101c1" } }
+    during:
+      - { after_ms: 300, rename: m.msg, to: m.1 }
+      - { after_ms: 700, write: m.msg, data: { hex: "81a1610181a16102" } }
+    signal: { after_ms: 1100 }
+    timeout_ms: 2000
+    skip_gnu: true
+    expect:
+      rows: [ { a: 1 }, { a: 1 }, { a: 2 } ]
+      stderr: |
+        <prog>: 'm.msg' has become inaccessible: No such file or directory
+        <prog>: 'm.msg' has appeared;  following new file
+        <prog>: --in msgpack: msgpack: a record is a map; the records up to where the input restarts are skipped
+      code: 130

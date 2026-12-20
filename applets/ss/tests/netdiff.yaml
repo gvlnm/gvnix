@@ -1,0 +1,150 @@
+# ss's network differential (docs/03 C56.5, spec card §9): iproute2 and gvnix on the same
+# network, one container per run. Every in-scope flag alone and in pairs, every filter form;
+# the flags card §3 puts out of scope (`-w`, `-O`, ...) are not cases here -- ss refuses them
+# and tests/golden/errors.yaml records the refusal in the container.
+# `mask:` makes a value that moves between the two reads of the same socket (a timer, an RTT,
+# a byte counter, an inode) compare by shape, digits to 9; `-s`'s `Total:` counts every socket
+# in the namespace, so it includes the netlink socket the other side's ss had just closed. `ss-tuxanH` is the text anchor the
+# structured oracle is read against (card §9; its gvnix side is `ss-sql-oracle` in
+# tests/golden/structured.yaml).
+applet: ss
+mask: []
+cases:
+  - {"id": "ss-tan", "args": ["-t", "-a", "-n"]}
+  - {"id": "ss-tl", "args": ["-t", "-l", "-n"]}
+  - {"id": "ss-uan", "args": ["-u", "-a", "-n"]}
+  - {"id": "ss-ul", "args": ["-u", "-l", "-n"]}
+  - {"id": "ss-xan", "args": ["-x", "-a", "-n"]}
+  - {"id": "ss-xl", "args": ["-x", "-l", "-n"]}
+  - {"id": "ss-tuan", "args": ["-t", "-u", "-a", "-n"]}
+  - {"id": "ss-txan", "args": ["-t", "-x", "-a", "-n"]}
+  - {"id": "ss-uxan", "args": ["-u", "-x", "-a", "-n"]}
+  - {"id": "ss-tuxan", "args": ["-t", "-u", "-x", "-a", "-n"]}
+  - {"id": "ss-finets", "args": ["-f", "inet", "-a", "-n"]}
+  - {"id": "ss-A-inet", "args": ["-A", "inet", "-a", "-n"]}
+  - {"id": "ss-A-tcp", "args": ["-A", "tcp", "-a", "-n"]}
+  - {"id": "ss-A-tcp-default-states", "args": ["-A", "tcp", "-n"]}
+  - {"id": "ss-A-udp", "args": ["-A", "udp", "-a", "-n"]}
+  - {"id": "ss-A-unix", "args": ["-A", "unix", "-a", "-n"]}
+  - {"id": "ss-A-unix-stream", "args": ["-A", "unix_stream", "-a", "-n"]}
+  - {"id": "ss-A-unix-dgram", "args": ["-A", "unix_dgram", "-a", "-n"]}
+  - {"id": "ss-A-unix-seqpacket", "args": ["-A", "unix_seqpacket", "-a", "-n"]}
+  - {"id": "ss-A-not-inet", "args": ["-A", "!inet", "-a", "-n"]}
+  - {"id": "ss-A-inet-not-tcp", "args": ["-A", "inet,!tcp", "-a", "-n"]}
+  - {"id": "ss-A-list", "args": ["-A", "tcp,unix", "-a", "-n"]}
+  - {"id": "ss-A-twice", "args": ["-A", "unix_stream", "-A", "unix_dgram", "-a", "-n"]}
+  - {"id": "ss-A-tcp-x", "args": ["-A", "tcp", "-x", "-a", "-n"]}
+  - {"id": "ss-A-tcp-l", "args": ["-A", "tcp", "-l", "-n"]}
+  - {"id": "ss-A-tcp-4", "args": ["-A", "tcp", "-4", "-a", "-n"]}
+  - {"id": "ss-A-udp-6", "args": ["-A", "udp", "-6", "-a", "-n"]}
+  - {"id": "ss-A-bogus", "args": ["-A", "bogus", "-a", "-n"]}
+  - {"id": "ss-A-upper", "args": ["-A", "UDP", "-a", "-n"]}
+  - {"id": "ss-A-empty", "args": ["-A", "", "-a", "-n"]}
+  - {"id": "ss-finet6", "args": ["-f", "inet6", "-a", "-n"]}
+  - {"id": "ss-funix", "args": ["-f", "unix", "-a", "-n"]}
+  - {"id": "ss-finet-l", "args": ["-f", "inet", "-l", "-n"]}
+  - {"id": "ss-4", "args": ["-4", "-t", "-a", "-n"]}
+  - {"id": "ss-6", "args": ["-6", "-t", "-a", "-n"]}
+  - {"id": "ss-4-uan", "args": ["-4", "-u", "-a", "-n"]}
+  - {"id": "ss-6-uan", "args": ["-6", "-u", "-a", "-n"]}
+  - {"id": "ss-tanp", "args": ["-t", "-a", "-n", "-p"]}
+  - {"id": "ss-tane", "args": ["-t", "-a", "-n", "-e"]}
+  - {"id": "ss-tanm", "args": ["-t", "-a", "-n", "-m"], "mask": ["skmem\\(([^)]*)\\)"]}
+  - {"id": "ss-tano", "args": ["-t", "-a", "-n", "-o"], "mask": ["timer:[^ ]*", "estab [0-9:]*"]}
+  - {"id": "ss-tani", "args": ["-t", "-a", "-n", "-i"], "mask": ["rtt:[^ ]*", "lastsnd:[^ ]*", "lastrcv:[^ ]*", "lastack:[^ ]*", "retrans:[^/]*", "bytes_sent:[^ ]*", "bytes_received:[^ ]*", "rcv_space:[^ ]*", "pacing_rate [^ ]*", "delivery_rate [^ ]*", "last_data_sent [^ ]*", "last_data_recv [^ ]*", "last_ack_recv [^ ]*", "rcv_ssthresh [^ ]*", "ssthresh [^ ]*", "unacked [^ ]*", "retrans [^ ]*", "state [A-Z-]*", "wqueue [^ ]*", "backlog [^ ]*", "advmss [^ ]*"]}
+  - {"id": "ss-tans", "mask": ["Total: +[0-9]+"], "args": ["-t", "-a", "-n", "-s"]}
+  - {"id": "ss-tanH", "args": ["-t", "-a", "-n", "-H"]}
+  - {"id": "ss-tanr", "args": ["-t", "-a", "-n", "-r"]}
+  - {"id": "ss-tanl", "args": ["-t", "-a", "-n", "-l"]}
+  - {"id": "ss-tanei", "args": ["-t", "-a", "-n", "-e", "-i"], "mask": ["rtt:[^ ]*", "lastsnd:[^ ]*", "lastrcv:[^ ]*", "lastack:[^ ]*", "retrans:[^/]*", "bytes_sent:[^ ]*", "bytes_received:[^ ]*", "rcv_space:[^ ]*", "pacing_rate [^ ]*", "delivery_rate [^ ]*"]}
+  - {"id": "ss-tanem", "args": ["-t", "-a", "-n", "-e", "-m"], "mask": ["skmem\\(([^)]*)\\)"]}
+  - {"id": "ss-taneo", "args": ["-t", "-a", "-n", "-e", "-o"], "mask": ["timer:[^ ]*", "estab [0-9:]*"]}
+  - {"id": "ss-tanep", "args": ["-t", "-a", "-n", "-e", "-p"]}
+  - {"id": "ss-tanim", "args": ["-t", "-a", "-n", "-i", "-m"], "mask": ["rtt:[^ ]*", "lastsnd:[^ ]*", "lastrcv:[^ ]*", "lastack:[^ ]*", "retrans:[^/]*", "bytes_sent:[^ ]*", "bytes_received:[^ ]*", "rcv_space:[^ ]*", "pacing_rate [^ ]*", "delivery_rate [^ ]*", "skmem\\(([^)]*)\\)"]}
+  - {"id": "ss-tanio", "args": ["-t", "-a", "-n", "-i", "-o"], "mask": ["rtt:[^ ]*", "lastsnd:[^ ]*", "lastrcv:[^ ]*", "lastack:[^ ]*", "retrans:[^/]*", "bytes_sent:[^ ]*", "bytes_received:[^ ]*", "rcv_space:[^ ]*", "pacing_rate [^ ]*", "delivery_rate [^ ]*", "timer:[^ ]*", "estab [0-9:]*"]}
+  - {"id": "ss-tanip", "args": ["-t", "-a", "-n", "-i", "-p"], "mask": ["rtt:[^ ]*", "lastsnd:[^ ]*", "lastrcv:[^ ]*", "lastack:[^ ]*", "retrans:[^/]*", "bytes_sent:[^ ]*", "bytes_received:[^ ]*", "rcv_space:[^ ]*", "pacing_rate [^ ]*", "delivery_rate [^ ]*"]}
+  - {"id": "ss-tanmo", "args": ["-t", "-a", "-n", "-m", "-o"], "mask": ["skmem\\(([^)]*)\\)", "timer:[^ ]*", "estab [0-9:]*"]}
+  - {"id": "ss-tanmp", "args": ["-t", "-a", "-n", "-m", "-p"], "mask": ["skmem\\(([^)]*)\\)"]}
+  - {"id": "ss-tanop", "args": ["-t", "-a", "-n", "-o", "-p"], "mask": ["timer:[^ ]*", "estab [0-9:]*"]}
+  - {"id": "ss-xane", "args": ["-x", "-a", "-n", "-e"]}
+  - {"id": "ss-xanp", "args": ["-x", "-a", "-n", "-p"]}
+  - {"id": "ss-xanpe", "args": ["-x", "-a", "-n", "-p", "-e"]}
+  - {"id": "ss-uanp", "args": ["-u", "-a", "-n", "-p"]}
+  - {"id": "ss-uanme", "args": ["-u", "-a", "-n", "-m", "-e"]}
+  - {"id": "ss-tlnp", "args": ["-t", "-l", "-n", "-p"]}
+  - {"id": "ss-tlnpe", "args": ["-t", "-l", "-n", "-p", "-e"]}
+  - {"id": "ss-tlne", "args": ["-t", "-l", "-n", "-e"], "mask": ["ino:[0-9]+"]}
+  - {"id": "ss-tlni", "args": ["-t", "-l", "-n", "-i"], "mask": ["rtt:[^ ]*", "lastsnd:[^ ]*", "lastrcv:[^ ]*", "lastack:[^ ]*", "retrans:[^/]*", "bytes_sent:[^ ]*", "bytes_received:[^ ]*", "rcv_space:[^ ]*", "pacing_rate [^ ]*", "delivery_rate [^ ]*"]}
+  - {"id": "ss-tlnH", "args": ["-t", "-l", "-n", "-H"]}
+  - {"id": "ss-tlnr", "args": ["-t", "-l", "-r"]}
+  - {"id": "ss-tlnrn", "args": ["-t", "-l", "-r", "-n"]}
+  - {"id": "ss-san", "mask": ["Total: +[0-9]+"], "args": ["-s", "-a", "-n"]}
+  - {"id": "ss-tsan", "mask": ["Total: +[0-9]+"], "args": ["-t", "-s", "-a", "-n"]}
+  - {"id": "ss-usan", "mask": ["Total: +[0-9]+"], "args": ["-u", "-s", "-a", "-n"]}
+  - {"id": "ss-xsan", "mask": ["Total: +[0-9]+"], "args": ["-x", "-s", "-a", "-n"]}
+  - {"id": "ss-tl-names", "args": ["-t", "-l"]}
+  - {"id": "ss-ul-names", "args": ["-u", "-l"]}
+  - {"id": "ss-tr", "args": ["-t", "-a", "-r"]}
+  - {"id": "ss-ur", "args": ["-u", "-a", "-r"]}
+  - {"id": "ss-er", "args": ["-t", "-a", "-r", "-e"]}
+  - {"id": "ss-tuxanH", "args": ["-t", "-u", "-x", "-a", "-n", "-H"]}
+  - {"id": "ss-tuxanpe", "args": ["-t", "-u", "-x", "-a", "-n", "-p", "-e"]}
+  - {"id": "ss-state-established", "args": ["-t", "-n", "state", "established"]}
+  - {"id": "ss-state-listen", "args": ["-t", "-n", "state", "listen"]}
+  - {"id": "ss-state-close", "args": ["-t", "-n", "state", "close"]}
+  - {"id": "ss-state-syn-send", "args": ["-t", "-n", "state", "syn-send"]}
+  - {"id": "ss-state-syn-recv", "args": ["-t", "-n", "state", "syn-recv"]}
+  - {"id": "ss-state-fin-wait-1", "args": ["-t", "-n", "state", "fin-wait-1"]}
+  - {"id": "ss-state-fin-wait-2", "args": ["-t", "-n", "state", "fin-wait-2"]}
+  - {"id": "ss-state-last-ack", "args": ["-t", "-n", "state", "last-ack"]}
+  - {"id": "ss-state-closing", "args": ["-t", "-n", "state", "closing"]}
+  - {"id": "ss-state-time-wait", "args": ["-t", "-n", "state", "time-wait"]}
+  - {"id": "ss-exclude", "args": ["-t", "-n", "exclude", "established"]}
+  - {"id": "ss-exclude-listen", "args": ["-t", "-a", "-n", "exclude", "listen"]}
+  - {"id": "ss-dport=", "args": ["-t", "-a", "-n", "dport", "=", ":2222"]}
+  - {"id": "ss-sport=", "args": ["-t", "-a", "-n", "sport", "=", ":2222"]}
+  - {"id": "ss-dport==", "args": ["-t", "-a", "-n", "dport", "==", ":2222"]}
+  - {"id": "ss-sport==", "args": ["-t", "-a", "-n", "sport", "==", ":2222"]}
+  - {"id": "ss-dport!=", "args": ["-t", "-a", "-n", "dport", "!=", ":2222"]}
+  - {"id": "ss-sport!=", "args": ["-t", "-a", "-n", "sport", "!=", ":2222"]}
+  - {"id": "ss-dport<", "args": ["-t", "-a", "-n", "dport", "<", ":2222"]}
+  - {"id": "ss-sport<", "args": ["-t", "-a", "-n", "sport", "<", ":2222"]}
+  - {"id": "ss-dport>", "args": ["-t", "-a", "-n", "dport", ">", ":2222"]}
+  - {"id": "ss-sport>", "args": ["-t", "-a", "-n", "sport", ">", ":2222"]}
+  - {"id": "ss-dport<=", "args": ["-t", "-a", "-n", "dport", "<=", ":2222"]}
+  - {"id": "ss-sport<=", "args": ["-t", "-a", "-n", "sport", "<=", ":2222"]}
+  - {"id": "ss-dport>=", "args": ["-t", "-a", "-n", "dport", ">=", ":2222"]}
+  - {"id": "ss-sport>=", "args": ["-t", "-a", "-n", "sport", ">=", ":2222"]}
+  - {"id": "ss-dporteq", "args": ["-t", "-a", "-n", "dport", "eq", ":2222"]}
+  - {"id": "ss-sporteq", "args": ["-t", "-a", "-n", "sport", "eq", ":2222"]}
+  - {"id": "ss-dportne", "args": ["-t", "-a", "-n", "dport", "ne", ":2222"]}
+  - {"id": "ss-sportne", "args": ["-t", "-a", "-n", "sport", "ne", ":2222"]}
+  - {"id": "ss-dportlt", "args": ["-t", "-a", "-n", "dport", "lt", ":2222"]}
+  - {"id": "ss-sportlt", "args": ["-t", "-a", "-n", "sport", "lt", ":2222"]}
+  - {"id": "ss-dportgt", "args": ["-t", "-a", "-n", "dport", "gt", ":2222"]}
+  - {"id": "ss-sportgt", "args": ["-t", "-a", "-n", "sport", "gt", ":2222"]}
+  - {"id": "ss-dportle", "args": ["-t", "-a", "-n", "dport", "le", ":2222"]}
+  - {"id": "ss-sportle", "args": ["-t", "-a", "-n", "sport", "le", ":2222"]}
+  - {"id": "ss-dportge", "args": ["-t", "-a", "-n", "dport", "ge", ":2222"]}
+  - {"id": "ss-sportge", "args": ["-t", "-a", "-n", "sport", "ge", ":2222"]}
+  - {"id": "ss-dport-named", "args": ["-t", "-a", "-n", "dport", "=", ":ubtest"]}
+  - {"id": "ss-dport-bare", "args": ["-t", "-a", "-n", "dport", "=", "2222"]}
+  - {"id": "ss-dport-number", "args": ["-t", "-a", "-n", "dport", ">", "2000"]}
+  - {"id": "ss-sport-lt", "args": ["-t", "-a", "-n", "sport", "<", "3000"]}
+  - {"id": "ss-both-ports", "args": ["-t", "-a", "-n", "sport", "=", ":2222", "dport", "=", ":2222"]}
+  - {"id": "ss-or", "args": ["-t", "-a", "-n", "sport", "=", ":2222", "or", "dport", "=", ":2222"]}
+  - {"id": "ss-and", "args": ["-t", "-a", "-n", "sport", "=", ":2222", "and", "state", "established"]}
+  - {"id": "ss-not", "args": ["-t", "-a", "-n", "not", "dport", "=", ":2222"]}
+  - {"id": "ss-parens", "args": ["-t", "-a", "-n", "(", "sport", "=", ":2222", "or", "dport", "=", ":2223", ")"]}
+  - {"id": "ss-paren-and", "args": ["-t", "-a", "-n", "(", "sport", "=", ":2222", ")", "and", "state", "listen"]}
+  - {"id": "ss-dual-paren", "args": ["-t", "-a", "-n", "(", "sport", "=", ":2222", ")", "or", "(", "dport", "=", ":2223", ")"]}
+  - {"id": "ss-src-loopback", "args": ["-t", "-a", "-n", "src", "=", "127.0.0.1"]}
+  - {"id": "ss-dst-loopback", "args": ["-t", "-a", "-n", "dst", "=", "127.0.0.1"]}
+  - {"id": "ss-src-any", "args": ["-t", "-a", "-n", "src", "=", "0.0.0.0"]}
+  - {"id": "ss-src-prefix", "args": ["-t", "-a", "-n", "src", "127.0.0.0/8"]}
+  - {"id": "ss-src-colon-port", "args": ["-t", "-a", "-n", "src", "=", ":2222"]}
+  - {"id": "ss-dst-colon-port", "args": ["-t", "-a", "-n", "dst", "=", ":2222"]}
+  - {"id": "ss-state-and-port", "args": ["-t", "-a", "-n", "state", "established", "sport", "=", ":2222"]}
+  - {"id": "ss-x-path", "args": ["-x", "-a", "-n", "src", "=", "/tmp/u.sock"]}
+  - {"id": "ss-x-path-dst", "args": ["-x", "-a", "-n", "dst", "=", "/tmp/u.sock"]}
+  - {"id": "ss-x-path-ne", "args": ["-x", "-a", "-n", "dst", "!=", "/tmp/u.sock"]}

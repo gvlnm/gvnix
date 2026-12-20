@@ -1,0 +1,167 @@
+# ip's network differential (docs/03 C56.5, card §9): iproute2 6.1.0 and gvnix on the fixture
+# network of xtask/src/netdiff.rs (SETUP). Counters change between two runs only for links
+# with traffic; the fixture's links are idle, so nothing is masked.
+# A route's expiry counts down between iproute2's run and gvnix's: compared by shape everywhere.
+mask: ['expires [0-9]+sec', '"expires": ?[0-9]+']
+cases:
+  # each object, plain and by prefix
+  - { id: ip-link, args: [link] }
+  - { id: ip-l, args: [l] }
+  - { id: ip-link-show, args: [link, show] }
+  - { id: ip-link-list, args: [link, list] }
+  - { id: ip-addr, args: [addr] }
+  - { id: ip-a, args: [a] }
+  - { id: ip-a-s, args: [a, s] }
+  - { id: ip-address-show, args: [address, show] }
+  - { id: ip-route, args: [route] }
+  - { id: ip-r-s, args: [r, s] }
+  - { id: ip-ro-l, args: [ro, l] }
+  - { id: ip-neigh, args: [neigh] }
+  - { id: ip-n, args: [n] }
+  - { id: ip-neighbour, args: [neighbour, show] }
+  # families
+  - { id: ip-4-addr, args: [-4, addr] }
+  - { id: ip-6-addr, args: [-6, addr] }
+  - { id: ip-0-addr, args: [-0, addr] }
+  - { id: ip-f-inet6-a, args: [-f, inet6, a] }
+  - { id: ip-family-link-a, args: [-family, link, a] }
+  - { id: ip-6-route, args: [-6, route] }
+  - { id: ip-4-route-all, args: [-4, route, show, table, all] }
+  - { id: ip-6-route-all, args: [-6, route, show, table, all] }
+  - { id: ip-6-neigh, args: [-6, neigh] }
+  - { id: ip-4-neigh, args: [-4, neigh] }
+  # brief, oneline, stats, details
+  - { id: ip-br-addr, args: [-br, addr] }
+  - { id: ip-br-4-addr, args: [-br, -4, addr] }
+  - { id: ip-br-6-addr, args: [-br, -6, addr] }
+  - { id: ip-br-link, args: [-br, link] }
+  - { id: ip-brief-link, args: [-brief, link] }
+  - { id: ip-br-neigh, args: [-br, neigh] }
+  - { id: ip-br-route, args: [-br, route] }
+  - { id: ip-o-addr, args: [-o, addr] }
+  - { id: ip-o-link, args: [-o, link] }
+  - { id: ip-o-route, args: [-o, route] }
+  - { id: ip-o-neigh, args: [-o, neigh] }
+  - { id: ip-o-4-addr, args: [-o, -4, addr] }
+  - { id: ip-s-link, args: [-s, link] }
+  - { id: ip-s-s-link, args: [-s, -s, link] }
+  - { id: ip-s-addr, args: [-s, addr] }
+  - { id: ip-s-addr-lo, args: [-s, addr, show, lo] }
+  - { id: ip-o-s-link, args: [-o, -s, link, show, lo] }
+  - { id: ip-s-neigh, args: [-s, neigh], mask: ['used [0-9]+/[0-9]+/[0-9]+'] }
+  - { id: ip-d-link, args: [-d, link] }
+  - { id: ip-d-addr, args: [-d, addr] }
+  - { id: ip-d-route, args: [-d, route] }
+  - { id: ip-d-s-link, args: [-d, -s, link] }
+  - { id: ip-br-d-link, args: [-br, -d, link] }
+  # JSON
+  - { id: ip-j-link, args: [-j, link] }
+  - { id: ip-j-addr, args: [-j, addr] }
+  - { id: ip-j-route, args: [-j, route] }
+  - { id: ip-j-route-all, args: [-j, route, show, table, all] }
+  - { id: ip-j-6-route, args: [-j, -6, route] }
+  - { id: ip-j-neigh, args: [-j, neigh] }
+  - { id: ip-j-p-link, args: [-j, -p, link] }
+  - { id: ip-j-p-addr, args: [-j, -p, addr] }
+  - { id: ip-j-p-route, args: [-j, -p, route] }
+  - { id: ip-j-s-link, args: [-j, -s, link] }
+  - { id: ip-j-s-s-link, args: [-j, -s, -s, link] }
+  - { id: ip-j-d-link, args: [-j, -d, link] }
+  - { id: ip-j-br-addr, args: [-j, -br, addr] }
+  - { id: ip-j-br-link, args: [-j, -br, link] }
+  - { id: ip-j-o-addr, args: [-j, -o, addr] }
+  - { id: ip-j-4-addr, args: [-j, -4, addr] }
+  - { id: ip-j-s-addr, args: [-j, -s, addr] }
+  - { id: ip-j-empty, args: [-j, neigh, show, nud, failed] }
+  # link selectors
+  - { id: ip-link-dev, args: [link, show, dev, d0] }
+  - { id: ip-link-name, args: [link, show, v0] }
+  - { id: ip-link-up, args: [link, show, up] }
+  - { id: ip-link-type-veth, args: [link, show, type, veth] }
+  - { id: ip-link-type-dummy, args: [link, show, type, dummy] }
+  - { id: ip-link-group, args: [link, show, group, default] }
+  - { id: ip-link-group-0, args: [link, show, group, "0"] }
+  # addr selectors
+  - { id: ip-addr-dev, args: [addr, show, dev, d0] }
+  - { id: ip-addr-name, args: [addr, show, v1] }
+  - { id: ip-addr-up, args: [addr, show, up] }
+  - { id: ip-addr-scope-link, args: [addr, show, scope, link] }
+  - { id: ip-addr-scope-host, args: [addr, show, scope, host] }
+  - { id: ip-addr-scope-global, args: [addr, show, scope, global] }
+  - { id: ip-addr-scope-all, args: [addr, show, scope, all] }
+  - { id: ip-addr-label, args: [addr, show, label, "d0:sec"] }
+  - { id: ip-addr-label-glob, args: [addr, show, label, "d0*"] }
+  - { id: ip-addr-secondary, args: [addr, show, secondary] }
+  - { id: ip-addr-primary, args: [addr, show, primary] }
+  - { id: ip-addr-nodad, args: [addr, show, nodad] }
+  - { id: ip-addr-dynamic, args: [addr, show, dynamic] }
+  - { id: ip-addr-permanent, args: [addr, show, permanent] }
+  - { id: ip-addr-to, args: [addr, show, to, 10.9.0.2] }
+  - { id: ip-addr-type-dummy, args: [addr, show, type, dummy] }
+  - { id: ip-br-addr-dev, args: [-br, addr, show, d0] }
+  - { id: ip-o-addr-dev, args: [-o, addr, show, dev, v0] }
+  # route selectors
+  - { id: ip-route-all, args: [route, show, table, all] }
+  - { id: ip-route-table-100, args: [route, show, table, "100"] }
+  - { id: ip-route-table-local, args: [route, show, table, local] }
+  - { id: ip-route-table-main, args: [route, show, table, main] }
+  - { id: ip-6-route-local, args: [-6, route, show, table, local] }
+  - { id: ip-route-dev, args: [route, show, dev, d0] }
+  - { id: ip-route-oif, args: [route, show, oif, v0] }
+  - { id: ip-route-proto, args: [route, show, proto, kernel] }
+  - { id: ip-route-proto-all, args: [route, show, proto, all] }
+  - { id: ip-route-scope, args: [route, show, scope, link] }
+  - { id: ip-route-type-local, args: [route, show, table, all, type, local] }
+  - { id: ip-route-type-bh, args: [route, show, type, blackhole] }
+  - { id: ip-route-all-dev, args: [route, show, table, all, dev, lo] }
+  # neigh selectors
+  - { id: ip-neigh-dev, args: [neigh, show, dev, d0] }
+  - { id: ip-neigh-nud, args: [neigh, show, nud, stale] }
+  - { id: ip-neigh-nud-perm, args: [neigh, show, nud, permanent] }
+  - { id: ip-neigh-nud-all, args: [neigh, show, nud, all] }
+  - { id: ip-neigh-nud-noarp, args: [neigh, show, nud, noarp] }
+  - { id: ip-neigh-to, args: [neigh, show, to, 10.9.0.7] }
+  - { id: ip-neigh-addr, args: [neigh, show, 10.9.0.8] }
+  # errors
+  - { id: ip-none, args: [] }
+  - { id: ip-help, args: [help] }
+  - { id: ip-dash-help, args: [-help] }
+  - { id: ip-link-help, args: [link, help] }
+  - { id: ip-addr-help, args: [addr, help] }
+  - { id: ip-route-help, args: [route, help] }
+  - { id: ip-neigh-help, args: [neigh, help] }
+  - { id: ip-unknown-object, args: [foo] }
+  - { id: ip-unknown-command, args: [link, bogus] }
+  - { id: ip-unknown-command-addr, args: [addr, bogus] }
+  - { id: ip-unknown-command-route, args: [route, bogus] }
+  - { id: ip-unknown-command-neigh, args: [neigh, bogus] }
+  - { id: ip-unknown-option, args: [-Z, link] }
+  - { id: ip-bad-family, args: [-f, xyz, a] }
+  - { id: ip-no-family, args: [-f] }
+  - { id: ip-unknown-dev-link, args: [link, show, nosuch] }
+  - { id: ip-unknown-dev-addr, args: [addr, show, dev, nosuch] }
+  - { id: ip-unknown-dev-route, args: [route, show, dev, nosuch] }
+  - { id: ip-unknown-dev-neigh, args: [neigh, show, dev, nosuch] }
+  - { id: ip-bad-table, args: [route, show, table, nosuch] }
+  - { id: ip-bad-scope, args: [addr, show, scope, bogus] }
+  - { id: ip-bad-proto, args: [route, show, proto, bogus] }
+  - { id: ip-bad-type, args: [route, show, type, bogus] }
+  - { id: ip-bad-nud, args: [neigh, show, nud, bogus] }
+  - { id: ip-incomplete, args: [route, show, table] }
+  - { id: ip-dup-dev, args: [link, show, d0, d1] }
+  # the text is the core's (08 §2, api-0.137): status and stderr compare, not the words
+  - { id: ip-version, args: [-V], version: true }
+  - { id: ip-Version, args: [-Version], version: true }
+  # metrics, cache info and next hops (0.1.1): an expiry counts down, so it compares by shape
+  - { id: ip-route-metrics, args: [route] }
+  - { id: ip-6-route-expires, args: [-6, route], mask: ['expires [0-9]+sec'] }
+  - { id: ip-j-route-metrics, args: [-j, route, show, table, all], mask: ['"expires":[0-9]+'] }
+  - { id: ip-j-p-6-route, args: [-j, -p, -6, route], mask: ['"expires": [0-9]+'] }
+  - { id: ip-o-route-nexthops, args: [-o, route] }
+  - { id: ip-d-6-route, args: [-d, -6, route], mask: ['expires [0-9]+sec'] }
+  # the structured oracle (01 M5.6): gvnix's rows = ip -j's objects, field for field
+  - { id: oracle-link, oracle: [link] }
+  - { id: oracle-addr, oracle: [addr] }
+  - { id: oracle-route, oracle: [route, show, table, all] }
+  - { id: oracle-route-main, oracle: [route] }
+  - { id: oracle-neigh, oracle: [neigh] }

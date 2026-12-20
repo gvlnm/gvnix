@@ -1,0 +1,21 @@
+version: 1
+id: files.biggest
+title: Biggest files
+category: files
+help: The largest files under a folder.
+command: find {path} -type f --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime,owner
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: min
+    label: Larger than
+    type: size
+    default: 10M
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

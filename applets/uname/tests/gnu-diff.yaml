@@ -1,0 +1,53 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin, in the GNU reference container; stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one input, as for the other source applets (`sleep`): `uname` reads
+# no input and takes no operand — every operand is the `extra operand ‘x’` error, which is
+# tested once, as a row, not multiplied across the corpora.
+#
+# Every row prints the same thing on both sides because the reference container now has a
+# fixed hostname, `gvnix-ref` (api-0.12), so `-n` and `-a` are comparable here.
+applet: uname
+operand: false
+inputs: [empty]
+matrix:
+  # spec card §9: each flag alone, and -a
+  - []
+  - ["-a"]
+  - ["--all"]
+  - ["-s"]
+  - ["--kernel-name"]
+  - ["--sysname"]  # obsolescent alias in GNU's long_options table
+  - ["-n"]
+  - ["--nodename"]
+  - ["-r"]
+  - ["--kernel-release"]
+  - ["--release"]  # obsolescent alias
+  - ["-v"]
+  - ["--kernel-version"]
+  - ["-m"]
+  - ["--machine"]
+  - ["-p"]
+  - ["--processor"]
+  - ["-i"]
+  - ["--hardware-platform"]
+  - ["-o"]
+  - ["--operating-system"]
+  # combinations: the fixed print order whatever the flag order (spec card §7 pitfall 1),
+  # and `-a` with an explicit -p/-i/-n after it
+  - ["-an", "-p"]
+  - ["-a", "-i"]
+  - ["-n", "-a"]
+  - ["-snrvmpio"]
+  # the usage paths, so the error text and exit code are compared too
+  - ["-x"]
+  - ["-h"]
+  - ["-A"]  # uutils-only option; GNU rejects it
+  - ["--definitely-invalid"]
+  - ["--k"]  # ambiguous: GNU's list, in long_options order
+  - ["--h"]
+  - ["--i"]  # matches nothing: `hardware-platform` does not start with i
+  - ["--kernel-name=x"]
+  - ["x"]
+  - ["-a", "x"]

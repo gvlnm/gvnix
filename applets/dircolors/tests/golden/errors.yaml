@@ -1,0 +1,46 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned GNU with
+# `cargo xtask golden dircolors --record-from-gnu <id>` — none of them is written by hand.
+#
+# The four shapes the spec card §7 measures: the unknown keyword inside an applying
+# section (pitfall 5), `-p` with a file operand (pitfall 6), a line without its second
+# token, and the missing `$SHELL` with no `-b`/`-c` (pitfall 1).
+applet: dircolors
+suite: errors
+cases:
+  - id: dircolors-bad-keyword  # pitfall 5: after a matching `TERM`, an unknown keyword is
+    args: ["-b", "-"]  # reported with its line number, and nothing more is printed
+    stdin: "TERM *\nBOGUS 01\n"
+    env: { TERM: "xterm-256color" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -:2: unrecognized keyword BOGUS
+      code: 1
+
+  - id: dircolors-p-with-file  # pitfall 6: `-p` with a file operand: the two-line error,
+    args: ["-p", "f"]  # then the Try line, exit 1
+    files: { f: "DIR 01;34\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘f’
+        file operands cannot be combined with --print-database (-p)
+        Try 'dircolors --help' for more information.
+      code: 1
+
+  - id: dircolors-missing-token  # a line with only a keyword: "invalid line;  missing
+    args: ["-b", "-"]  # second token" (two spaces), reported with its line number
+    stdin: "DIR 01;34\nDIR\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -:2: invalid line;  missing second token
+      code: 1
+
+  - id: dircolors-shell-missing  # pitfall 1: no `-b`/`-c` and no `$SHELL` (the case
+    args: []  # directory's environment has none): the syntax cannot be guessed
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no SHELL environment variable, and no shell type option given
+      code: 1

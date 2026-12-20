@@ -1,0 +1,66 @@
+# Golden cases, suite `edge` (06 §4): hostile inputs that must never crash, hang or
+# panic. Most of this suite is generated (xtask/src/edge.rs); the cases below are the
+# hand-written ones, recorded from GNU like every other expectation here
+# (`cargo xtask golden factor --record-from-gnu <id>`).
+#
+# The shapes are the ones a named-number hand test would not type: stdin that holds no
+# tokens at all, a lone NUL, CR as a token byte (pitfall 6), a `+` that is not a number,
+# and a perfect square long enough that only the big-integer path finishes it.
+applet: factor
+suite: edge
+cases:
+  - id: factor-edge-empty-stdin  # no tokens at all: no rows, exit 0
+    args: []
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: factor-edge-blank-stdin  # blank lines and runs of blanks are skipped (pitfall 6)
+    args: []
+    stdin: "  \n\t \n\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: factor-edge-nul-only  # a lone NUL: the empty string before it is a token (pitfall 6)
+    args: []
+    stdin: { bytes_hex: "00" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘’ is not a valid positive integer
+      code: 1
+  - id: factor-edge-nul-first-line  # NUL ends the token and drops the rest of it
+    args: []
+    stdin: { bytes_hex: "00313220350a" }  # "\x0012 5\n"
+    expect:
+      stdout: |
+        5: 5
+      stderr: |
+        <prog>: ‘’ is not a valid positive integer
+      code: 1
+  - id: factor-edge-crlf  # \r is a token byte, not a separator (pitfall 6)
+    args: []
+    stdin: "12\r\n13\r\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘12\r’ is not a valid positive integer
+        <prog>: ‘13\r’ is not a valid positive integer
+      code: 1
+  - id: factor-edge-plus-alone  # one `+` is not a number (pitfall 4)
+    args: []
+    stdin: "+"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘+’ is not a valid positive integer
+      code: 1
+  - id: factor-edge-square-89-digits  # a perfect square past every fast path
+    args: ["46740554995558766102374358857835391853405615951803539521536000000000000000000000000000000"]
+    expect:
+      stdout: |
+        46740554995558766102374358857835391853405615951803539521536000000000000000000000000000000: 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
+      stderr: ''
+      code: 0

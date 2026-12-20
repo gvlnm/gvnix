@@ -1,0 +1,59 @@
+# Golden cases, suite `pipeline` (G7, 06 §4.2). A case without `expect` is compared live
+# with the same pipeline run by `sh` and the GNU tools in the reference container, each in
+# its own copy of the `files:`.
+#
+# `link` reads no port (card: Input = none): as a middle stage it *drops* its input and
+# the stage behind it sees an empty stream — exactly what a shell does with
+# `cat F | link a l | cat`, which is why those cases are compared live with the reference.
+# G7.3 asks for 1 GiB streamed *through* the applet; a stage that reads nothing cannot
+# stream it — the case keeps the shape (a 1 GiB upstream edge that is never read must not
+# turn into a buffer) and checks the observable contract: right exit, no hang, flat RSS.
+# Cancellation (G7.5): the single `link(2)` is far too fast to interrupt, so the case
+# keeps the pipeline alive with a later `sleep 30` and sends SIGINT 300 ms in.
+applet: link
+suite: pipeline
+cases:
+  - id: link-middle-stage  # the input is dropped; the next stage sees nothing
+    pipeline: 'cat a.txt | link a.txt l | cat'
+    files:
+      a.txt: "A\nB\n"
+  - id: link-early-close  # the downstream stops after the first line: Flow::Stop
+    pipeline: 'cat a.txt | link a.txt l | head -n 1'
+    files:
+      a.txt: "A\nB\n"
+  - id: link-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | link a.txt l | cat > out.txt'
+    files:
+      a.txt: "A\n"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: link-pipefail  # a failing link in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | link nope l | cat'
+    files:
+      a.txt: "A\n"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot create link 'l' to 'nope': No such file or directory\n"
+      code: 1
+  - id: link-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | link nope l | cat'
+    files:
+      a.txt: "A\n"
+  - id: link-cancel  # SIGINT while the pipeline is still alive: the run stops at once
+    pipeline: 'link a.txt l | sleep 30 | cat'
+    files:
+      a.txt: "A\n"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: link-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'cat a.txt | link a.txt l | cat'
+    files:
+      a.txt: "A\nB\n"
+    env: { GVNIX_TEST_PANIC: link }
+    skip_gnu: true
+    expect: { code: 70 }

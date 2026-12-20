@@ -1,0 +1,152 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. G6 is `SKIP (core not ready)` in M2 — this build reports the
+# capabilities `run actions auth describe help` (`gvnix --gvnix-capabilities`), so the
+# `--emit`/`--sql`/`--select`/`--out_` cases are skipped by the runner until M3 (SQL) and
+# M4 (routing). The `describe:` cases are written for what `gvnix-dev describe uname` prints
+# today, which is what they were checked against.
+#
+# What is specific to `uname` is the **field-activation mask** (spec card §4.1): a plain
+# `uname` has one present field, each flag adds its own, `-a` has all eight, a field a query
+# names is present too (projection pushdown, §4.3) without changing the text, and fields that
+# are not present must never appear in a row. `GVNIX_TEST_UNAME` (spec card §7 pitfall 3)
+# pins the values so the rows are exact; `describe` cases read no values, so they do not
+# set it.
+applet: uname
+suite: structured
+cases:
+  - id: uname-jsonl  # the default call: one row, only kernel_name present
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows: [{ kernel_name: "Linux" }]
+      absent:
+        [nodename, kernel_release, kernel_version, machine, processor, hardware_platform, operating_system]
+      code: 0
+  - id: uname-jsonl-flags  # `-m -n`: exactly those two fields, in schema order
+    args: ["-m", "-n", "--emit", "jsonl"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows: [{ nodename: "40f08a73d9b1", machine: "x86_64" }]
+      absent:
+        [kernel_name, kernel_release, kernel_version, processor, hardware_platform, operating_system]
+      code: 0
+  - id: uname-jsonl-all  # `-a`: all eight fields, with the pinned values
+    args: ["-a", "--emit", "jsonl"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows:
+        - kernel_name: "Linux"
+          nodename: "40f08a73d9b1"
+          kernel_release: "6.8.0-147-generic"
+          kernel_version: "#147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026"
+          machine: "x86_64"
+          processor: "x86_64"
+          hardware_platform: "x86_64"
+          operating_system: "GNU/Linux"
+      code: 0
+
+  # G6.2: the mask `describe` announces, for each row of spec card §4.1
+  - id: uname-describe  # no flags: kernel_name only
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [kernel_name]
+  - id: uname-describe-flags  # a cluster: those three fields, in schema order
+    describe: ["-mrs"]
+    skip_gnu: true
+    expect:
+      present: [kernel_name, kernel_release, machine]
+  - id: uname-describe-a  # `-a`: all eight
+    describe: ["-a"]
+    skip_gnu: true
+    expect:
+      present:
+        [kernel_name, nodename, kernel_release, kernel_version, machine, processor, hardware_platform, operating_system]
+  - id: uname-describe-pi  # `-p`/`-i` alone activate only their own two fields
+    describe: ["-p", "-i"]
+    skip_gnu: true
+    expect:
+      present: [processor, hardware_platform]
+
+  # G6.3: `--sql WHERE` over two fields of the schema (spec card §4)
+  - id: uname-sql-1  # a predicate that matches: the row comes through
+    args: ["-s", "--emit", "jsonl", "--sql", "WHERE kernel_name = 'Linux'"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows: [{ kernel_name: "Linux" }]
+      code: 0
+  - id: uname-sql-2  # a predicate on a second field that does not match: no row
+    args: ["-a", "--emit", "jsonl", "--sql", "WHERE machine = 'aarch64'"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+  - id: uname-select  # `--select` over a `-a` row: only the named field comes back
+    args: ["-a", "--emit", "jsonl", "--select", "kernel_name,machine"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows: [{ kernel_name: "Linux", machine: "x86_64" }]
+      code: 0
+  - id: uname-route  # G6.5: the matching row goes to the named port, stdout stays empty
+    args:
+      [
+        "-s",
+        "--emit",
+        "jsonl",
+        "--out_Mine=kernel_name = 'Linux'",
+        "--port",
+        "Mine=file:mine.jsonl",
+      ]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        mine.jsonl: |
+          {"kernel_name":"Linux"}
+      code: 0
+  # ---- projection pushdown (spec card §4.3, api-0.36): a field named by `--select`,
+  # `--sql`, a route or an `fmt:` template is computed without its flag. The **text** stays
+  # what the flags select (GNU's): only the rows carry the extra fields, and a projection
+  # that writes its own schema renders those, not `uname`'s line.
+  - id: uname-select-pushdown  # no flag asks for `nodename`/`machine`; `--select` does
+    args: ["--select", "nodename,machine"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: "40f08a73d9b1\tx86_64\n"
+      code: 0
+  - id: uname-sql-where-pushdown  # `machine` is computed for the test; the text is plain `uname`'s
+    args: ["--sql", "WHERE machine = 'x86_64'"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: "Linux\n"
+      code: 0
+  - id: uname-route-pushdown  # an `--out_` condition on a field no flag selects
+    args: ["--out_M=machine = 'x86_64'", "--port", "M=file:x.txt"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        x.txt: "Linux\n"
+      code: 0
+  - id: uname-fmt-pushdown  # an `fmt:` template names the fields it prints
+    args: ["--emit", "fmt:{nodename} {machine}"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: "40f08a73d9b1 x86_64\n"
+      code: 0
+
+  - id: uname-unknown-field  # G6.7: a field that is not in the schema at all
+    args: ["-s", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

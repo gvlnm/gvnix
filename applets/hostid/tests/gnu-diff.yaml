@@ -1,0 +1,54 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector, run
+# against every `inputs` corpus item on stdin, in the GNU reference container — and so is
+# gvnix's side: both tools run **inside the same container**, on the same machine, so both
+# compute the same `gethostid` and their stdout is comparable byte for byte (this is the one
+# place the differential sees the real identifier, spec card §7 pitfall 3: the row `[]` below
+# is the shape check — eight hexadecimal digits on both sides).
+#
+# `operand: false` and one input, as for the other source applets (`nproc`, `uname`,
+# `dirname`): `hostid` reads no input and takes no operand, so a stdin corpus item cannot
+# change what it does, and an operand is the `extra operand ‘x’` error — tested as rows, not
+# multiplied across the corpora.
+#
+# **Why there is no `envs:` block.** The identifier GNU prints belongs to the container it
+# runs in, and `GVNIX_TEST_HOSTID` is gvnix-only — GNU ignores it — so pinning the *value* from
+# one side would only make the two sides differ. It is not needed: both sides run in the same
+# container, so the bare rows already compare the real `gethostid` (`/etc/hostid`, else the
+# host name's address, else 0) against GNU's.
+#
+# `--help` and `--version` *as the option acted on* are not rows: the bytes they print are
+# gvnix's own text, not GNU's (`NOTES.md`, "Known differences from GNU"), and G11 checks that
+# the text lists every in-scope option. Their recognition is pinned by the `*-ends-options`
+# and `*-beats-operand` cases of `tests/golden/errors.yaml` instead; `-h`/`-V` — which GNU
+# 9.4's `hostid` has never had — are rows here.
+applet: hostid
+operand: false
+inputs: [empty]
+matrix:
+  # ---- the plain call: the shape case (spec card §7 pitfall 3), same container both sides
+  - []
+  - ["--"]  # `--` alone ends option parsing with nothing left: the plain call
+
+  # ---- spec card §7 pitfall 2: operands, and where option parsing ends ----
+  - ["x"]
+  - ["one", "two"]  # only the first operand is named
+  - ["-"]  # a lone `-` is an operand: hostid has no stdin
+  - ["a b"]
+  - ["é"]
+  - ["--", "x"]
+  - ["--", "--help"]  # after `--` a flag-shaped word is an operand
+  - ["--", "-"]
+  - ["--", "--"]
+
+  # ---- options that do not exist in GNU 9.4 ----
+  - ["--definitely-invalid"]
+  - ["-x"]
+  - ["-h"]  # GNU's hostid has no short options at all
+  - ["-V"]
+  - ["-a", "1"]  # `-a` belongs to no coreutils command's option set; GNU has no `-a`
+  - ["--help=x"]  # a flag never takes a value
+  - ["--version="]
+  - ["--n"]  # not a prefix of anything
+  - ["--definitely-invalid", "--version"]  # the bad option is reported before --version is
+  - ["--definitely-invalid", "--help"]  # ever reached (the reverse order prints gvnix's text)
+  - ["-x", "x"]  # the first bad thing the loop meets is what gets reported

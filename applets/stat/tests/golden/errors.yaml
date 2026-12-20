@@ -1,0 +1,269 @@
+# Golden cases, suite `errors` (G8): GNU stat 9.4's messages and exit codes, recorded with
+# `cargo xtask golden stat --record-from-gnu <id>`; the auth and actions cases are
+# gvnix-only (skip_gnu).
+#
+# stat's usage errors exit 1 (GNU's `usage (EXIT_FAILURE)`, stat.c:1955 and 1948), not 2,
+# and a per-operand failure is a soft error: the message names the operand with `quoteaf`
+# (shell-escape-always, system.h:820) and the run continues.
+applet: stat
+suite: errors
+cases:
+  - id: stat-missing  # the card's required error case
+    args: ["nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot statx 'nope': No such file or directory
+      code: 1
+  - id: stat-err-missing-file  # reported, then the next operand is still printed
+    args: ["-c", "%n|%F", "nope", "f", "also-missing", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: |
+        f|regular file
+        f|regular file
+      stderr: |
+        <prog>: cannot statx 'nope': No such file or directory
+        <prog>: cannot statx 'also-missing': No such file or directory
+      code: 1
+  - id: stat-err-permission  # no search permission on the directory: EACCES, not ENOENT
+    args: ["-c", "%n|%F", "d/x", "d"]
+    files:
+      d: { dir: true, mode: "0000" }
+      d/x: { content: "" }
+    stdin: null
+    expect:
+      stdout: |
+        d|directory
+      stderr: |
+        <prog>: cannot statx 'd/x': Permission denied
+      code: 1
+  - id: stat-err-empty-name  # `stat ''` is ENOENT (api-0.63), as GNU's statx("")
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot statx '': No such file or directory
+      code: 1
+  - id: stat-err-dangling-L  # `-L` follows a dangling link: the link is not stat'able
+    args: ["-L", "l"]
+    files:
+      l: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot statx 'l': No such file or directory
+      code: 1
+  - id: stat-err-usage  # an unknown option: GNU's getopt message, the Try line, exit 1
+    args: ["-x", "f"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'stat --help' for more information.
+      code: 1
+  - id: stat-err-usage-long  # an unknown long option
+    args: ["--bogus", "f"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'stat --help' for more information.
+      code: 1
+  # `-h`/`-V` are not options of GNU's stat; the text and exit code are its. What the
+  # applet's own `--help`/`--version` print is pinned by unit tests instead, as in `uname`
+  # (skip_gnu is not allowed in this suite, xtask/src/golden.rs:172-183).
+  - id: stat-err-help-short  # `-h` is not an option of stat
+    args: ["-h", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'stat --help' for more information.
+      code: 1
+  - id: stat-err-version-short  # nor `-V`
+    args: ["-V", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'stat --help' for more information.
+      code: 1
+  - id: stat-err-usage-no-arg  # `-c` without its value
+    args: ["-c"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'c'
+        Try 'stat --help' for more information.
+      code: 1
+  - id: stat-err-no-operand  # `stat` alone: `missing operand` and the Try line
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'stat --help' for more information.
+      code: 1
+  - id: stat-err-usage-ambiguous  # an ambiguous abbreviation lists the possibilities
+    args: ["--f", "f"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--f' is ambiguous; possibilities: '--file-system' '--format'
+        Try 'stat --help' for more information.
+      code: 1
+  - id: stat-err-cached  # out of scope (card §3): listed in --help, refused here. GNU
+    # accepts `--cached=MODE` and stats the file normally (stat.c:1922-1941), so this is a
+    # gvnix-only expectation — a deviation asked for by the card, recorded in NOTES.md.
+    args: ["--cached=never", "f"]
+    files:
+      f: { content: "" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '--cached' is not supported by gvnix yet\nTry 'stat --help' for more information.\n"
+      code: 1
+  # An option whose value looks like an option still takes it, as glibc's does: GNU's
+  # `stat -c --help f` prints `--help` (the format) and never prints the help, and
+  # `stat --cached --help` reports the value, not the help. Ours differs in the second
+  # message only because `--cached` is refused as out of scope (card §3) — measured: GNU
+  # says `invalid argument ‘--help’ for ‘--cached’` and lists the three valid modes.
+  - id: stat-err-help-as-format-value
+    args: ["-c", "--help", "f"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: |
+        --help
+      stderr: ''
+      code: 0
+  - id: stat-err-cached-help
+    args: ["--cached", "--help"]
+    files:
+      f: { content: "" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '--cached' is not supported by gvnix yet\nTry 'stat --help' for more information.\n"
+      code: 1
+  - id: stat-err-percent-c  # `%C` is out of scope (card §3), so a format that asks for it
+    # is refused. GNU prints `?` and reports the missing security context instead
+    # (`out_file_context`, stat.c:831-849); that difference is the card's, in NOTES.md.
+    args: ["-c", "%C %n", "f"]
+    files:
+      f: { content: "" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '%C' is not supported by gvnix yet\nTry 'stat --help' for more information.\n"
+      code: 1
+  - id: stat-err-bad-directive  # `‘%9’: invalid directive`, exit 1, after the text before it
+    args: ["-c", "a%9", "f", "f"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: a
+      stderr: |
+        <prog>: ‘%9’: invalid directive
+      code: 1
+  - id: stat-err-fs-missing  # `-f` of a name that does not exist
+    args: ["-f", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot read file system information for 'nope': No such file or directory
+      code: 1
+  - id: stat-err-fs-dash  # `-f -`: GNU refuses standard input in file-system mode
+    args: ["-f", "-"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: using '-' to denote standard input does not work in file system mode
+      code: 1
+  - id: stat-err-many-order  # the records come in operand order, with the diagnostic
+    # between the two it belongs between; each stream separately (2>&1 interleaving is
+    # GNU's buffering, not part of the contract)
+    args: ["-c", "%n|%s", "f", "nope", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: |
+        f|3
+        f|3
+      stderr: |
+        <prog>: cannot statx 'nope': No such file or directory
+      code: 1
+  - id: stat-auth-denied
+    args: ["f"]
+    files:
+      f: { content: "" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: stat-actions-1  # actions table row 1: `always` → stat.read, Path(each operand);
+    # `-` is the stage's input, not a path, so it is not a resource (card §5)
+    actions: ["a", "b c", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - {
+            name: stat.read,
+            class: Read,
+            resources: [{ path: a }, { path: "b c" }],
+          }
+  - id: stat-actions-2  # the flags do not change what the applet does to the system
+    actions: ["-L", "-f", "-c", "%n", "a"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: stat.read, class: Read, resources: [{ path: a }] }
+  - id: stat-err-denied-parent  # the policy is asked for the operand's directory too:
+    # reading `d/f` needs the search bit on `d`
+    args: ["d/f"]
+    files:
+      d: { dir: true, mode: "0000" }
+      d/f: { content: "hi\n" }
+    skip_gnu: false
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot statx 'd/f': Permission denied
+      code: 1

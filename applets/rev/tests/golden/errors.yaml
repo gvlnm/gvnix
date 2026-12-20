@@ -1,0 +1,107 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden rev --record-from-gnu <id>`), except the gvnix-only auth and actions
+# cases (`skip_gnu: true`, reviewed by Claude).
+applet: rev
+suite: errors
+cases:
+  - id: rev-err-missing-file
+    args: ["a.txt", "nope", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: |
+        A
+        B
+      stderr: |
+        <prog>: cannot open nope: No such file or directory
+      code: 1
+  - id: rev-err-permission
+    args: ["locked", "a.txt"]
+    files:
+      a.txt: "A\n"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: cannot open locked: Permission denied
+      code: 1
+  - id: rev-err-usage
+    args: ["-x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'rev --help' for more information.
+      code: 1
+  - id: rev-err-usage-long
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'rev --help' for more information.
+      code: 1
+  - id: rev-err-flag-does-not-take-a-value  # `-0` is a flag: util-linux says so, in words
+    args: ["--zero=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--zero' doesn't allow an argument
+        Try 'rev --help' for more information.
+      code: 1
+  - id: rev-err-dash-operand  # `-` is an ordinary operand here, not stdin
+    args: ["-"]
+    stdin: "from stdin\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open -: No such file or directory
+      code: 1
+  - id: rev-err-name-needs-no-quoting  # util-linux prints the operand raw
+    args: ["a b", "it's"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open a b: No such file or directory
+        <prog>: cannot open it's: No such file or directory
+      code: 1
+  - id: rev-err-two-missing-in-order
+    args: ["nope1", "nope2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open nope1: No such file or directory
+        <prog>: cannot open nope2: No such file or directory
+      code: 1
+  - id: rev-err-stdin-and-operand  # an operand means stdin is not read at all
+    args: ["nope"]
+    stdin: "not read\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open nope: No such file or directory
+      code: 1
+  - id: rev-auth-denied
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: rev-actions-1  # actions table row 1: always rev.read, Path(each operand)
+    actions: ["-0", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rev.read
+          class: Read
+          resources:
+            - { path: "a.txt" }
+            - { path: "-" }
+            - { path: "b c" }
+  - id: rev-actions-stdin-only  # no operands: the read of the stage input needs no resource
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "rev.read", class: "Read", resources: [] }

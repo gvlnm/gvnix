@@ -1,0 +1,18 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Card §10 asks for "1000 runs of `mknod NAME p` (one name per run: mknod takes one
+# NAME)". The harness runs every row with hyperfine (3 warm-up + 10 timed runs, one
+# invocation per run — the row count is fixed by 06 §9, a Bench has no run-count field),
+# so the row is one invocation `mknod NAME p` measured the card's way: `writable: true`,
+# so the {corpus:...} copy under /work is restored (rm -rf + cp -a) before every timed run
+# and before the RSS run — every run creates the FIFO anew, the same creation work GNU
+# does, measured the same way (as mkfifo's 1000-operands row). The copy itself is not
+# timed. The name is `{corpus:tree-10k}/fifo-b1` in the copy's root: the source item is
+# `tree-10k`, not `tree`, for the reason mkfifo's header records (job 207: `tree`'s
+# mode-000 file breaks the restore's `cp -a`).
+benches:
+  - id: mknod-1000-runs
+    args: ["{corpus:tree-10k}/fifo-b1", "p"]
+    writable: true

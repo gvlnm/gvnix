@@ -1,0 +1,107 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container, each in its own
+# copy of the `files:`. `skip_gnu` cases test gvnix-only behaviour; their bytes are
+# `<prog>`-normalized, as the runner writes them.
+#
+# `groups` reads no port and writes one line per operand (or one for the process), so as a
+# middle stage it *drops* its input — exactly what a shell does with `cat F | groups | cat`.
+#
+# Unlike `id`'s live cases, which use its numeric forms (`-u`/`-g`) to be equal on the host
+# and in the container, `groups` has **no** form that prints a number: it always prints the
+# databases' names, and the host's and the container's users differ. So every case here is
+# `skip_gnu` and pins the names with the fakes (docs/04 §0 row 0.46): the container's own
+# databases (the fixtures), its own ids.
+#
+# G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+# stream it, so the case keeps the shape (a 1 GiB upstream edge that is never read must not
+# turn into a buffer in the runner) and checks the observable contract: right bytes, no
+# hang, flat RSS.
+applet: groups
+suite: pipeline
+cases:
+  - id: groups-middle-stage  # the input is dropped; the current process's line reaches the next stage
+    pipeline: 'cat a.txt | groups | cat'
+    files:
+      a.txt: "A\nB\n"
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"
+      code: 0
+
+  - id: groups-first-stage  # as the first stage it feeds the next stage's stdin, which
+    # `cat a.txt` does not read: its own output is dropped, exactly as `groups | cat F | cat`
+    # drops it in a shell
+    pipeline: 'groups | cat a.txt | cat'
+    files:
+      a.txt: "A\nB\n"
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    skip_gnu: true
+    expect:
+      stdout: "A\nB\n"
+      code: 0
+
+  # The failing group is a *middle* stage: the pipeline's status is the last stage's (`sh`,
+  # POSIX), so `cat`'s 0 stands and the message is all that shows. `groups-pipefail` below
+  # is the propagation with `GVNIX_PIPEFAIL`.
+  - id: groups-unknown-user-in-pipeline  # the reference's message, through a stage
+    pipeline: 'groups nouser-xyz | cat'
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: ‘nouser-xyz’: no such user\n"
+      code: 0
+
+  - id: groups-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | groups | cat > out.txt'
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "ubuntu\n"
+
+  - id: groups-pipefail  # a failing groups in the middle: its status is the pipeline's
+    pipeline: 'groups nouser-abc | cat'
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    env: { GVNIX_PIPEFAIL: "1", GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: ‘nouser-abc’: no such user\n"
+      code: 1
+
+  - id: groups-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'groups | sleep 30 | cat'
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: groups-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'groups | cat | head -n 1'
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    env: { GVNIX_TEST_PANIC: groups, GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

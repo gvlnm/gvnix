@@ -1,0 +1,116 @@
+# GNU differential matrix (G5, card §9). Every in-scope flag of card §2, alone and in
+# the combinations the reference's option loop allows, run against every corpus input:
+# the `tree` directory item (files, names with a space and a newline, a leading dash,
+# invalid UTF-8, a symlink, a dangling symlink, a FIFO, a mode-000 file, two levels of
+# directories — copied with its modes and times, api-0.67 keeps both sides' mtimes equal)
+# and a plain file, always as the last operand (`touch … input`).
+#
+# `stdin: false`: `touch` reads no port (card: Input = none). What a row can make
+# observable is which files are named and diagnosed, with what, and the exit status: a
+# successful run is silent, so the *times* themselves are asserted by the ported upstream
+# tests, not here. `--help`/`--version` are not rows: that text is gvnix's, not GNU's
+# (NOTES.md).
+applet: touch
+operand: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  # no options at all, and each single-letter flag alone
+  - []
+  - ["-a"]
+  - ["-m"]
+  - ["-a", "-m"]
+  - ["-c"]
+  - ["--no-create"]
+  - ["-h"]
+  - ["--no-dereference"]
+  - ["-f"]
+  # `-t STAMP`: the 8-, 10- and 12-digit forms, the two-digit year rule (card §7 pitfall 2),
+  # and `.ss` including the leap second `posixtime` allows (`lib/posixtm.c:196-205`)
+  - ["-t", "01021530"]
+  - ["-t", "202001021530"]
+  - ["-t", "2001021530.45"]
+  - ["-t", "202001021530.45"]
+  - ["-t", "6801010000"]
+  - ["-t", "6901010000"]
+  - ["-t", "197001010000.60"]
+  - ["-t", "196912312359.60"]
+  # ...and the refusals: `invalid date format`, no "Try" line, exit 1 (`touch.c:312-314`)
+  - ["-t", "bad"]
+  - ["-t", ""]
+  - ["-t", "202001021530.61"]
+  - ["-t", "202602300000"]
+  - ["-t", "13010100"]
+  - ["-t", "202001021530.45x"]
+  - ["-t", "-5"]
+  # `-d STRING`: the pilot forms of the core's parser (04 §Helpers), and its refusals
+  - ["-d", "@0"]
+  - ["-d", "@-1"]
+  - ["-d", "@1234567890"]
+  - ["-d", "2020-01-01T12:00:00"]
+  - ["-d", "2020-01-01 12:00 +0000"]
+  - ["-d", "now"]
+  - ["-d", "yesterday"]
+  - ["-d", "+5 minutes"]
+  - ["-d", "1 day ago"]
+  - ["-d", ""]
+  - ["-d", "2005-43-21"]
+  # `--time=WORD`: GNU's `argmatch` table (`touch.c:95-104`), abbreviations included
+  - ["--time=atime"]
+  - ["--time=access"]
+  - ["--time=use"]
+  - ["--time=mtime"]
+  - ["--time=modify"]
+  - ["--time=a"]
+  - ["--time=atim"]
+  - ["--time=m"]
+  - ["--time=mo"]
+  - ["--time=x"]
+  - ["--time="]
+  - ["--time"]
+  # the two time-selection paths together: `-a`/`-m`/`--time` OR as `change_times` does
+  - ["-a", "--time=modify"]
+  - ["--time=atime", "-m"]
+  - ["--time=atime", "-t", "202001011200"]
+  - ["-m", "-d", "@0"]
+  - ["-a", "-c"]
+  - ["-m", "-c", "-h"]
+  # `-r FILE`: the reference here is the operand itself (`touch.c:445-452`), and with `-h`
+  # the link's own times, and `-d` read against the reference's times (`touch.c:455-463`)
+  - ["-r", "input"]
+  - ["-r", "input", "-a"]
+  - ["-r", "input", "-m"]
+  - ["-h", "-r", "input"]
+  - ["-r", "input", "-d", "+5 days"]
+  - ["-r", "nosuch"]
+  - ["-h", "-r", "nosuch"]
+  # the conflict, and the value checks in the order the option loop reaches them
+  # (`OPTIONS_IN_ORDER`, api-0.80)
+  - ["-t", "202001011200", "-r", "input"]
+  - ["-t", "202001011200", "-d", "@0"]
+  - ["-t", "bad", "-Q"]
+  - ["-Q", "-t", "bad"]
+  - ["-t", "bad", "--time=x"]
+  - ["--time=x", "-t", "bad"]
+  - ["-d", "bad", "-Q"]
+  - ["--time=x", "-t", "202001011200", "-r", "input"]
+  # operands that are not there, in a directory that is not there, and the `-` operand:
+  # the file associated with standard output (`touch.c:127-128`), a pipe in this harness
+  - ["nope"]
+  - ["-c", "nope"]
+  - ["sub/nope"]
+  - ["-c", "sub/nope"]
+  - ["-h", "nope"]
+  - ["-"]
+  - ["-c", "-"]
+  - ["-h", "-"]
+  - ["sub/", "input"]
+  - ["input", "nope2"]
+  # an option after an operand (no `+` in the optstring: glibc permutes)
+  - ["input", "-c"]
+  - ["input", "-a", "-t", "202001011200"]
+  # a cluster of short flags, and the value attached to the cluster
+  - ["-amc", "input"]
+  - ["-t202001011200"]
+  - ["-d@0"]
+  - ["-c", "-c", "input"]

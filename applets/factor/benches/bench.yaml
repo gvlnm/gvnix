@@ -1,0 +1,30 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: seq 1000000000000 1000000099999 | factor. A pipeline, so the
+  # `*_stages` rows: as plain `args`, the `|` was quoted into one command line
+  # (`factor A B '|' factor`, deep stage round 2, job 274), the trailing factor got
+  # factor's own output on stdin, exited 1, and hyperfine refused the row.
+  - id: factor-1
+    gvnix_stages: ["seq 1000000000000 1000000099999", "factor"]
+    gnu_stages: ["seq 1000000000000 1000000099999", "factor"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: seq 2 100001 | factor
+  - id: factor-2
+    gvnix_stages: ["seq 2 100001", "factor"]
+    gnu_stages: ["seq 2 100001", "factor"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: seq 18446744073709550616 18446744073709551615 | factor
+  - id: factor-3
+    gvnix_stages: ["seq 18446744073709550616 18446744073709551615", "factor"]
+    gnu_stages: ["seq 18446744073709550616 18446744073709551615", "factor"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: factor 170141183460469231731687303715884105727 1000000016000000063 340282366920938463463374607431768211457
+  - id: factor-4
+    args: ["170141183460469231731687303715884105727", "1000000016000000063", "340282366920938463463374607431768211457"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

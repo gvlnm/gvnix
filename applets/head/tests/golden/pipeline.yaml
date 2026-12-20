@@ -1,0 +1,125 @@
+# Golden cases, suite `pipeline` (05 §G7). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+applet: head
+suite: pipeline
+cases:
+  - id: head-middle-stage
+    pipeline: "cat a.txt | head | cat"
+    files:
+      a.txt: |
+        l1
+        l2
+        l3
+        l4
+        l5
+        l6
+        l7
+        l8
+        l9
+        l10
+        l11
+        l12
+  - id: head-middle-stage-flags
+    pipeline: "cat a.txt | head -n 2 | head -c 4 | cat"
+    files:
+      a.txt: |
+        abcdefgh
+        ijklmnop
+        qrstuvwx
+  - id: head-middle-stage-bytes
+    pipeline: "cat a.txt | head -c -6 | cat"
+    files: { a.txt: "0123456789abcdefghij" }
+  - id: head-middle-stage-neg-lines
+    pipeline: "cat a.txt | head -n -3 | cat"
+    files:
+      a.txt: |
+        1
+        2
+        3
+        4
+        5
+        6
+        7
+  # api-0.14: what a run leaves on the stage input. `< f.txt` makes it a regular file, which
+  # the core can seek back, so the second `-` operand starts at the byte the first operand
+  # stopped at; the first-N-bytes form must not read past its count and the backwards forms
+  # must give their held-back tail back. Compared live with `sh -c` and GNU (no `expect`).
+  # The same flags over a *pipe* are the other half of the behaviour (read-ahead lost, or
+  # read-ahead never taken): `test_dash_twice_from_a_pipe_*` in tests/uutils.rs, which is a
+  # pipe filled before the command starts, so there is no race.
+  - id: head-n-dash-twice-file
+    pipeline: "head -n 1 - - < f.txt"
+    files:
+      f.txt: |
+        l1
+        l2
+        l3
+  - id: head-c-dash-twice-file
+    pipeline: "head -c 1 - - < f.txt"
+    files:
+      f.txt: abc
+  - id: head-n-neg-dash-twice-file
+    pipeline: "head -n -2 - - < f.txt"
+    files:
+      f.txt: |
+        l1
+        l2
+        l3
+        l4
+        l5
+  - id: head-c-neg-dash-twice-file
+    pipeline: "head -c -3 - - < f.txt"
+    files:
+      f.txt: abcdefghi
+  - id: head-early-close  # `Flow::Stop` from the downstream reader ends the run
+    pipeline: "seq 1 100000000 | head -n 1 | cat"
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 2000 }
+  - id: head-early-close-bytes  # the same through the byte path
+    pipeline: "seq 1 100000000 | head -c 3 | cat"
+    skip_gnu: true
+    expect: { stdout: "1\n2", code: 0, max_ms: 2000 }
+  - id: head-upstream-sees-closed  # spec card §7.4: we stop reading, the producer sees Closed
+    pipeline: "seq 1 100000000 | head -n 2 | cat"
+    skip_gnu: true
+    expect: { stdout: "1\n2\n", code: 0, max_ms: 2000 }
+  - id: head-bounded-mem  # 1 GiB streamed: memory stays with the chunk size
+    pipeline: "cat {corpus:1g-lines} | head -n 1000000000 | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: head-bounded-mem-elide  # the all-but-last path, with one byte held back
+    pipeline: "cat {corpus:1g-lines} | head -c -1 | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: head-pipefail  # the failing stage is in the middle
+    pipeline: "cat a.txt | head - nope | cat"
+    files:
+      a.txt: |
+        A
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      # two operands, so the header is printed for the one that opened (spec card §7.1)
+      stdout: "==> standard input <==\nA\n"
+      stderr: "<prog>: cannot open 'nope' for reading: No such file or directory\n"
+      code: 1
+  - id: head-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | head - nope | cat"
+    files:
+      a.txt: |
+        A
+  - id: head-cancel
+    pipeline: "cat /dev/zero | head -n 1000000000 | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: head-panic-isolation  # a panic in this stage; the other stages stop
+    pipeline: "seq 1 100000000 | head -n 1 | cat"
+    env: { GVNIX_TEST_PANIC: head }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

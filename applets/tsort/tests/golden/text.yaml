@@ -1,0 +1,431 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden tsort --record-from-gnu all`) and never written by hand.
+#
+# The first seven ids are the cases the spec card §8 asks for; the rest pin the ordering
+# rules of GNU 9.4's `tsort.c` (its Algorithm T queue, pitfall 2), its whitespace set
+# (pitfall 1), the byte nature of names, and the operand/stdin rules. Each row was checked
+# against the pinned GNU coreutils 9.4 by the recorder; NOTES.md keeps the `tsort.c` line
+# references for the shapes that a first implementation gets wrong.
+applet: tsort
+suite: text
+cases:
+  # ---- spec card §8 ----
+  - id: tsort-chain  # the card's example: a before b before c
+    args: []
+    stdin: "a b\nb c\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: ''
+      code: 0
+
+  - id: tsort-two-chains  # pitfall 2, first example: the two chains interleave
+    args: []
+    stdin: "x y\nz w\n"
+    expect:
+      stdout: |
+        x
+        z
+        y
+        w
+      stderr: ''
+      code: 0
+
+  - id: tsort-branch  # pitfall 2, second example: a c b d e, not a b e c d
+    args: []
+    stdin: "a b c d\nb e\n"
+    expect:
+      stdout: |
+        a
+        c
+        b
+        d
+        e
+      stderr: ''
+      code: 0
+
+  - id: tsort-whitespace  # pitfall 1: tab and runs of spaces are separators only
+    args: []
+    stdin: "a\tb\n  c   d\n"
+    expect:
+      stdout: |
+        a
+        c
+        b
+        d
+      stderr: ''
+      code: 0
+
+  - id: tsort-self  # pitfall 3: a node related to itself is no loop
+    args: []
+    stdin: "a a\n"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+
+  - id: tsort-loop  # pitfall 4: the nodes print, then the loop goes to stderr, exit 1
+    args: []
+    stdin: "b a\na b\nc c\n"
+    expect:
+      stdout: |
+        c
+        a
+        b
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: a
+        <prog>: b
+      code: 1
+
+  - id: tsort-empty  # empty input: no nodes, no output, success
+    args: []
+    stdin: ''
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- the order GNU's queue produces ----
+  - id: tsort-one-edge  # the smallest graph
+    args: []
+    stdin: "x y"
+    expect:
+      stdout: |
+        x
+        y
+      stderr: ''
+      code: 0
+
+  - id: tsort-queue-order  # pitfall 2 with the pairs swapped: x z w y
+    args: []
+    stdin: "z y\nx w\n"
+    expect:
+      stdout: |
+        x
+        z
+        w
+        y
+      stderr: ''
+      code: 0
+
+  - id: tsort-name-order  # the first queue is in strcmp order, not first-seen order
+    args: []
+    stdin: "b a\nd c\nz h x h r h\n"
+    expect:
+      stdout: |
+        b
+        d
+        r
+        x
+        z
+        a
+        c
+        h
+      stderr: ''
+      code: 0
+
+  - id: tsort-chain-reversed  # the definition given in the other direction
+    args: []
+    stdin: "d c\nc b\nb a\na z\n"
+    expect:
+      stdout: |
+        d
+        c
+        b
+        a
+        z
+      stderr: ''
+      code: 0
+
+  - id: tsort-fan  # three successors of one node, and two nodes sharing them
+    args: []
+    stdin: "r a\nr b\nr c\nq a\nq b\np c\n"
+    expect:
+      stdout: |
+        p
+        q
+        r
+        c
+        b
+        a
+      stderr: ''
+      code: 0
+
+  - id: tsort-posix-example  # the POSIX examples, one pair per line
+    args: []
+    stdin: "a b\nc c\nd e\ng g\nf g\ne f\nh h\n"
+    expect:
+      stdout: |
+        a
+        c
+        d
+        h
+        b
+        e
+        f
+        g
+      stderr: ''
+      code: 0
+
+  - id: tsort-duplicate-edges  # a repeated relation is counted once, not twice
+    args: []
+    stdin: "a b\na b\nb c\nb c\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: ''
+      code: 0
+
+  - id: tsort-self-loops-many  # pitfall 3 over several nodes
+    args: []
+    stdin: "a a\nb b\nc c\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: ''
+      code: 0
+
+  # ---- loops ----
+  - id: tsort-cycle3  # a three-node loop: everything printable first, then the report
+    args: []
+    stdin: "a b\nb c\nc a\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: a
+        <prog>: b
+        <prog>: c
+      code: 1
+
+  - id: tsort-cycle-tail  # a two-node loop behind a chain
+    args: []
+    stdin: "a b\nb c\nc b\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: b
+        <prog>: c
+      code: 1
+
+  - id: tsort-two-loops  # two loops are two reports, in the order T8 finds them
+    args: []
+    stdin: "a b\nb c\nc b\nb d\nd b\n"
+    expect:
+      stdout: |
+        a
+        b
+        d
+        c
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: b
+        <prog>: c
+        <prog>: -: input contains a loop:
+        <prog>: b
+        <prog>: d
+      code: 1
+
+  - id: tsort-upstream-cycle  # the shape of upstream's `call_graph.txt` test
+    args: []
+    stdin: "a b\nb c\nc d\nc b\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+        d
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: b
+        <prog>: c
+      code: 1
+
+  - id: tsort-loop-chain  # a loop reached by a tail: one report, not one per walk
+    args: []
+    stdin: "x a\na b\nb a\n"
+    expect:
+      stdout: |
+        x
+        a
+        b
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: a
+        <prog>: b
+      code: 1
+
+  - id: tsort-loop-with-independent  # a loop and an unrelated chain in one file
+    args: []
+    stdin: "b c\nc b\nx y\n"
+    expect:
+      stdout: |
+        x
+        y
+        b
+        c
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: b
+        <prog>: c
+      code: 1
+
+  - id: tsort-loop-name-prefix  # `a` and `aa`: strcmp order, not length order
+    args: []
+    stdin: "aa a\na aa\n"
+    expect:
+      stdout: |
+        a
+        aa
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: a
+        <prog>: aa
+      code: 1
+
+  # ---- names are bytes, and the separators are exactly space, tab, newline ----
+  - id: tsort-mixed-separators  # runs of spaces and tabs around the names
+    args: []
+    stdin: "  a   b  \n\tc\td\n"
+    expect:
+      stdout: |
+        a
+        c
+        b
+        d
+      stderr: ''
+      code: 0
+
+  - id: tsort-newlines-only  # blank lines carry no tokens
+    args: []
+    stdin: "\n\na\n\nb\n\n\n"
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+
+  - id: tsort-cr-and-vt-are-name-bytes  # pitfall 1: `\r` and `\v` are not separators
+    args: []
+    stdin: { bytes_hex: "610d620a630b640a" }  # "a\rb\nc\vd\n"
+    expect:
+      stdout: "a\rb\nc\vd\n"
+      stderr: ''
+      code: 0
+
+  - id: tsort-crlf  # the CR ends up inside both names
+    args: []
+    stdin: "a b\r\nc d\r\n"
+    expect:
+      stdout: "a\nc\nb\r\nd\r\n"
+      stderr: ''
+      code: 0
+
+  - id: tsort-nul-ends-a-name  # a name stops at its first NUL, as GNU's C string does
+    args: []
+    stdin: { bytes_hex: "610062206100630a" }  # "a\0b a\0c\n"
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+
+  - id: tsort-names-are-not-utf8  # invalid UTF-8 passes through unchanged
+    args: []
+    stdin: { bytes_hex: "fffe2038300a" }  # "\xff\xfe 80\n"
+    expect:
+      stdout:
+        hex: fffe0a38300a
+      stderr: ''
+      code: 0
+
+  - id: tsort-nonascii-names  # multi-byte UTF-8 names, no collation applied
+    args: []
+    stdin: "é à\ný ý\n"
+    expect:
+      stdout: |
+        é
+        ý
+        à
+      stderr: ''
+      code: 0
+
+  - id: tsort-long-names  # names far longer than any chunk boundary
+    args: []
+    stdin: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx y zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz w\n"
+    expect:
+      stdout: |
+        xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+        zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+        y
+        w
+      stderr: ''
+      code: 0
+
+  # ---- operands ----
+  - id: tsort-operand  # one FILE operand instead of the stage input
+    args: ["in1.txt"]
+    files: { in1.txt: "a b\nb c\n" }
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: ''
+      code: 0
+
+  - id: tsort-operand-empty-file  # an empty FILE is an empty graph
+    args: ["empty.txt"]
+    files: { empty.txt: '' }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: tsort-operand-name-with-space  # the operand is opened by its exact name
+    args: ["sp ace.txt"]
+    files: { "sp ace.txt": "a b\n" }
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+
+  - id: tsort-dash-operand  # `-` names the stage input
+    args: ["-"]
+    stdin: "a b\nb c\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: ''
+      code: 0
+
+  - id: tsort-dashdash-operand  # after `--` the operand is data in any case
+    args: ["--", "in1.txt"]
+    files: { in1.txt: "a b\nb c\n" }
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: ''
+      code: 0

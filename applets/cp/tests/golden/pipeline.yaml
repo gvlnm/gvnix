@@ -1,0 +1,95 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; `skip_gnu`
+# cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the runner writes
+# them).
+#
+# `cp` is an Effect stage: it reads no input port and writes only what `-v` reports. As a
+# middle stage it therefore *drops* what comes down the pipe, exactly like `mkdir`; a shell
+# with `cat F | cp -v a b | cat` does the same, so those cases are compared live with GNU.
+applet: cp
+suite: pipeline
+cases:
+  - id: cp-middle-stage  # the input is dropped; the -v line reaches the next stage
+    pipeline: 'cat a.txt | cp -v a.txt b.txt | cat'
+    files: { a.txt: "A\nB\n" }
+
+  - id: cp-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'cp -v a.txt b.txt | cat a.txt'
+    files: { a.txt: "A\nB\n" }
+
+  - id: cp-three-stages  # the -v rows of a recursive copy through two `cat`s
+    pipeline: 'cp -rv s d | cat | cat'
+    files:
+      s/one.txt: "1\n"
+      s/sub: { dir: true }
+      s/sub/two.txt: "2\n"
+
+  - id: cp-flags-after-a-pipe  # one flag on this stage, a tool on the next
+    pipeline: 'cat a.txt | cp -av s d | cat -n | cat'
+    files:
+      a.txt: "ignored\n"
+      s/f.txt: "f\n"
+
+  - id: cp-two-copies-in-a-pipeline  # both stages write: the rows of each, in stage order
+    pipeline: 'cp -v a.txt b.txt | cat | cp -v c.txt d.txt | cat'
+    files: { a.txt: "A\n", c.txt: "C\n" }
+
+  - id: cp-early-close  # the downstream stops after the first row: the copy stage stops
+    # writing there too (GNU dies of SIGPIPE at the same point). What each side leaves on
+    # disk is the applet's own side effect, not its output, so it is not compared.
+    pipeline: 'cp -rv big d | head -n 1'
+    files:
+      big/f01.txt: "1\n"
+      big/f02.txt: "2\n"
+      big/f03.txt: "3\n"
+      big/f04.txt: "4\n"
+      big/f05.txt: "5\n"
+      big/f06.txt: "6\n"
+      big/f07.txt: "7\n"
+      big/f08.txt: "8\n"
+      big/f09.txt: "9\n"
+      big/f10.txt: "10\n"
+      big/f11.txt: "11\n"
+      big/f12.txt: "12\n"
+
+  - id: cp-bounded-mem  # G7.3: 1 GiB offered to a stage that reads nothing must not turn
+    # into a buffer in the runner. `cp` moves its own data in 64 KiB chunks; a 1 GiB file
+    # copied *through* the applet is the same case with the read on the operand instead.
+    pipeline: 'cat {corpus:1g-lines} | cp -v big.txt out.txt | cat > out.log'
+    files: { big.txt: "x\n" }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.log: "'big.txt' -> 'out.txt'\n"
+
+  - id: cp-pipefail  # a failing cp in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | cp nope.txt out.txt | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot stat 'nope.txt': No such file or directory\n"
+      code: 1
+
+  - id: cp-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | cp nope2.txt out2.txt | cat'
+    files: { a.txt: "A\n" }
+
+  - id: cp-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'cp -v a.txt b.txt | sleep 30 | cat'
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: cp-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'cp -v a.txt b.txt | cat | head -n 1'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_PANIC: cp }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

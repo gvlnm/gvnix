@@ -1,0 +1,211 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# Every row carries `--random-source`: without it the two sides draw from their own
+# sources (GNU from `getrandom`, gvnix from `ctx.rng()`), so a row that permutes more
+# than one line differs by chance and pins nothing (spec card §7.1: exact output is
+# pinned only with `--random-source` or a seed).
+applet: shuf
+# Which FILE, and why that one. `files:` (api-0.96: `xtask/src/diff.rs`' `Matrix::files`,
+# what `CONTRACT_REQUEST.md` §1 asked for) writes this applet's own random-source fixture
+# into every case directory, on the GNU side and on the gvnix side, so a row can name a
+# file of its own. The harness still writes the corpus item as `input`, and nothing else of
+# the repository is mounted in the container. What is the same on both sides is:
+#
+#   rs.bin         `tests/fixtures/shuf/rs.bin`, put in every case directory by the
+#                  `files:` key below: 1024 fixed bytes with varying bits, so a draw is a
+#                  number other than its range's first value and the row compares a real
+#                  permutation, not a swap that always lands on index 0 (measured with
+#                  `cargo xtask gnu-run/gvnix-run shuf -- --random-source=rs.bin -i 1-10`,
+#                  `9 10 4 7 3 6 5 8 2 1` where `/dev/zero` gives `1 … 10`). It is finite:
+#                  a row that draws more than 1024 bytes runs it out and both sides answer
+#                  `‘rs.bin’: end of file` (lib/randread.c) at the same draw — which is
+#                  itself a comparison of the byte consumer, and is what the `random-1mib`
+#                  rows do (31124 lines: the reservoir exhausts the source mid-read, so
+#                  both sides print nothing and exit 1).
+#   /dev/zero      an endless run of 0x00 bytes: every draw is 0, which is the *most*
+#                  visible draw order (the permutation's swap always lands on the first
+#                  free index, and `case 1` of `randperm_new` takes 0). A row is
+#                  identical on both sides only if the draws were taken in the same
+#                  order from the same count, so it pins the order of the draws just as
+#                  hard as a file of noise does — and it never runs out mid-row.
+#   input          the case's own copy of the corpus item: bytes that are *not* constant
+#                  (the corpus files are committed and both sides read the same one).
+#                  Only the FILE-operand variant has it — the reference `freopen`s the
+#                  operand onto `stdin`, so `--random-source=input` reads the operand's
+#                  bytes (measured; `--random-source=/dev/stdin` names *those* bytes
+#                  there too, since the `freopen` has moved the operand onto `stdin`, so it
+#                  adds nothing and is deliberately not used) — while the stdin variant has no
+#                  such file and answers the reference's open error. Those rows are
+#                  marked below.
+#   /dev/null      a source with no bytes at all: the first draw ends the run with
+#                  `end of file` (lib/randread.c:105-111).
+#   /no-such       a source that cannot be opened (`shuf.c:543-548`).
+#
+# Every shape the matrix ran with `/dev/zero` runs with `rs.bin` too: the `/dev/zero` row
+# above an `rs.bin` one is its constant-bytes twin. A few pairs answer the same either
+# way, because the source is never read or the input is one line (`-n 0`, `-i 0-0`, `-i
+# 5-4`, an option error, `-z` on a corpus item with no NUL): the pair is kept anyway, so
+# the shape is covered by both sources without anyone re-deriving which pairs "count".
+# The same comparison at small `n`, printed in full per shape, stays pinned in
+# `tests/golden/text.yaml` (whose cases record GNU's own output for the same fixture); the
+# rows below cover the argument matrix.
+#
+# Spec card §9 asks for each flag alone, `-n 1`, `-n 5`, `-n 0` with FILE, `-e` and `-i`,
+# `-r -n 20` with FILE, `-e` and `-i`, and `-z` with FILE and `-e`: every one of those
+# rows is here. The rest answer what else `shuf.c` and its option loop produce: the long
+# spellings, the option-order rules of spec card §7.2, the `-i` grammar, the `-o` and
+# `--random-source` diagnostics, and the usage errors.
+#
+# No row here is endless, so no `timeout_ms`/`endless` pair is set. `shuf -r` without `-n`
+# would be: it prints until it is stopped (both sides by the row timeout, which the harness
+# counts as *not compared*), and with an empty input it is the `no lines to repeat` error
+# instead — the two answers are in one row only for the empty corpus item, so that shape
+# is pinned as a golden instead (`shuf-early-close-endless` and `shuf-cancel` in
+# `pipeline.yaml`, where a closing reader or a signal ends it, and
+# `repeat_draws_the_count`/`repeat_with_no_input_names_it` in `run.rs`). Where `-r`
+# appears below it either has `-n`, or has a source that ends it.
+operand: true
+inputs:
+  - empty
+  - one-line
+  - no-trailing-nl
+  - crlf
+  - utf8-multibyte
+  - invalid-utf8
+  - nul-bytes
+  - csv-sample
+  - jsonl-sample
+  - random-1mib
+# The fixture, in every case directory on both sides, under the name the rows use.
+# `{file: …}` is relative to this file's directory, `applets/shuf/tests/` (docs/06 §4).
+files:
+  rs.bin: { file: "fixtures/shuf/rs.bin" }
+matrix:
+  # --- the default: permute the input (spec card §9 "each flag alone") ---------
+  - ["--random-source=/dev/zero"]
+  - ["--random-source=rs.bin"]  # the same row, drawn from the fixture's varied bytes
+  - ["--random-source=/dev/null"]  # no random bytes: the first draw ends the run
+  - ["--random-source=/no-such"]  # … and a source that cannot be opened
+  - ["-z", "--random-source=/dev/zero"]
+  - ["-z", "--random-source=rs.bin"]
+  - ["--zero-terminated", "--random-source=/dev/zero"]
+  - ["--zero-terminated", "--random-source=rs.bin"]
+  # --- -n (spec card §9: -n 1, -n 5, -n 0 with FILE, -e and -i) ---------------
+  - ["-n", "1", "--random-source=/dev/zero"]
+  - ["-n", "1", "--random-source=rs.bin"]
+  - ["-n", "5", "--random-source=/dev/zero"]
+  - ["-n", "5", "--random-source=rs.bin"]
+  - ["-n", "0", "--random-source=/dev/zero"]
+  - ["-n", "0", "--random-source=rs.bin"]
+  - ["--head-count=0", "--random-source=/dev/zero"]
+  - ["--head-count=0", "--random-source=rs.bin"]
+  - ["-n", "1", "-z", "--random-source=/dev/zero"]
+  - ["-n", "1", "-z", "--random-source=rs.bin"]
+  - ["-n", "5", "-z", "--random-source=/dev/zero"]
+  - ["-n", "5", "-z", "--random-source=rs.bin"]
+  # --- -e and -i (spec card §9) ------------------------------------------------
+  - ["-e", "--random-source=/dev/zero"]  # `-e` with no arguments: no input, no output
+  - ["-e", "--random-source=rs.bin"]
+  - ["-e", "a", "b", "c", "--random-source=/dev/zero"]
+  - ["-e", "a", "b", "c", "--random-source=rs.bin"]
+  - ["--echo=a", "--echo=b", "--random-source=/dev/zero"]
+  - ["--echo=a", "--echo=b", "--random-source=rs.bin"]
+  - ["-i", "1-20", "--random-source=/dev/zero"]
+  - ["-i", "1-20", "--random-source=rs.bin"]
+  - ["--input-range=1-20", "--random-source=/dev/zero"]
+  - ["--input-range=1-20", "--random-source=rs.bin"]
+  - ["-i", "1-20", "-n", "5", "--random-source=/dev/zero"]
+  - ["-i", "1-20", "-n", "5", "--random-source=rs.bin"]
+  # `hi - lo + 1` is 0, which is exactly what `lo <= hi` says: an empty input, exit 0
+  - ["-i", "5-4", "--random-source=/dev/zero"]
+  - ["-i", "5-4", "--random-source=rs.bin"]
+  - ["-i", "0-0", "--random-source=/dev/zero"]  # one value: `case 1`, which needs no byte
+  - ["-i", "0-0", "--random-source=rs.bin"]
+  - ["-i", "18446744073709551615-18446744073709551615", "--random-source=/dev/zero"]
+  - ["-i", "18446744073709551615-18446744073709551615", "--random-source=rs.bin"]
+  # --- -r (spec card §9: -r -n 20 with FILE, -e and -i) -----------------------
+  # `-r` with no `-n` and two arguments: the first draw needs a byte and `/dev/null`
+  # has none, so the row ends at the source instead of running forever. (With exactly one
+  # line no byte is needed at all — `randint_choose (s, 1)` answers 0 from an empty buffer
+  # — and the row would print forever on both sides; that is the shape the note at the top
+  # points at a golden for, which is why `-e` names two arguments here.)
+  - ["-r", "--random-source=/dev/null", "-e", "a", "b"]
+  - ["-r", "-n", "20", "--random-source=/dev/zero"]
+  - ["-r", "-n", "20", "--random-source=rs.bin"]
+  - ["-r", "-n", "20", "-e", "a", "b", "--random-source=/dev/zero"]
+  - ["-r", "-n", "20", "-e", "a", "b", "--random-source=rs.bin"]
+  - ["-r", "-n", "20", "-i", "1-9", "--random-source=/dev/zero"]
+  - ["-r", "-n", "20", "-i", "1-9", "--random-source=rs.bin"]
+  - ["-r", "-n", "20", "-z", "--random-source=/dev/zero"]
+  - ["-r", "-n", "20", "-z", "--random-source=rs.bin"]
+  - ["--repeat", "--head-count=20", "--random-source=/dev/zero"]
+  - ["--repeat", "--head-count=20", "--random-source=rs.bin"]
+  # --- -o ---------------------------------------------------------------------
+  - ["-o", "out.txt", "--random-source=/dev/zero"]
+  - ["-o", "out.txt", "--random-source=rs.bin"]
+  - ["--output=out.txt", "-n", "2", "--random-source=/dev/zero"]
+  - ["--output=out.txt", "-n", "2", "--random-source=rs.bin"]
+  - ["-o", "", "--random-source=/dev/zero"]
+  - ["-o", "", "--random-source=rs.bin"]
+  - ["-o", "/no/such/dir/out.txt", "--random-source=/dev/zero"]
+  - ["-o", "/no/such/dir/out.txt", "--random-source=rs.bin"]
+  # --- combined and long spellings, and `--` ------------------------------------
+  - ["-n2", "--random-source=/dev/zero"]
+  - ["-n2", "--random-source=rs.bin"]
+  - ["-zn", "3", "--random-source=/dev/zero"]
+  - ["-zn", "3", "--random-source=rs.bin"]
+  # `--` ends the options, so what follows it is an operand (a file name), not a flag
+  - ["-n", "3", "--", "--random-source=/dev/zero"]
+  - ["-n", "3", "--", "--random-source=rs.bin"]
+  # --- the option-order rules of spec card §7.2 ---------------------------------
+  - ["-i", "1-9", "-e"]
+  - ["-e", "-i", "1-9"]
+  - ["-i", "1-9", "-n", "2", "-e", "a"]
+  # `-n` takes no suffixes (`xstrtoumax` with an empty suffix set, shuf.c:446-454), and
+  # that is answered inside the option loop, before the unknown `-x` after it (`-x` is not
+  # a shuf option in the reference: its `long_opts` has no `xsi` entry, shuf.c:98-110)
+  - ["-n", "1K", "-x", "--random-source=/dev/zero"]
+  - ["-n", "1K", "-x", "--random-source=rs.bin"]
+  # `9-5`: `hi - lo + 1` is 18446744073709551613, not 0 (shuf.c:437), so the test at
+  # shuf.c:439 refuses it — unlike `-i 5-4` above
+  - ["-i", "9-5", "--random-source=/dev/zero"]
+  - ["-i", "9-5", "--random-source=rs.bin"]
+  - ["-i", "1-", "--random-source=/dev/zero"]
+  - ["-i", "1-", "--random-source=rs.bin"]
+  - ["-i", "-1-9", "--random-source=/dev/zero"]
+  - ["-i", "-1-9", "--random-source=rs.bin"]
+  - ["-i", "1-2-3", "--random-source=/dev/zero"]
+  - ["-i", "1-2-3", "--random-source=rs.bin"]
+  - ["-i", "1-1K", "--random-source=/dev/zero"]
+  - ["-i", "1-1K", "--random-source=rs.bin"]
+  # missing option arguments and an ambiguous abbreviation come from getopt
+  - ["-i"]
+  - ["-n"]
+  - ["--output"]
+  - ["--random-source"]
+  - ["-x"]
+  - ["--r"]
+  # two different sources: shuf.c:465-467 refuses, it does not take the last one
+  - ["--random-source=", "--random-source=/dev/zero"]
+  - ["--random-source=", "--random-source=rs.bin"]
+  - ["-o", "a.txt", "-o", "b.txt", "--random-source=/dev/zero"]
+  - ["-o", "a.txt", "-o", "b.txt", "--random-source=rs.bin"]
+  - ["-o", "a.txt", "-o", "a.txt", "--random-source=/dev/zero"]  # the same name twice is not a second file
+  - ["-o", "a.txt", "-o", "a.txt", "--random-source=rs.bin"]
+  - ["-e", "a", "-o", "out.txt", "--random-source=/dev/zero"]
+  - ["-e", "a", "-o", "out.txt", "--random-source=rs.bin"]
+  # --- the operand's own bytes as the source: not a constant stream -------------
+  # These rows are the matrix's varied-byte comparison, with the bytes of the case's
+  # `input` (see the note at the top). The FILE-operand variant reads the operand's
+  # bytes and so compares a real permutation of them; the stdin variant has no such
+  # file and compares the reference's open error instead. Both are the same run for
+  # both sides; `--random-source=/dev/stdin` would name the operand's bytes too, because the
+  # reference's `freopen` (`shuf.c:518-522`) has moved it onto `stdin`, so it is not used.
+  - ["--random-source=input"]
+  - ["-n", "2", "--random-source=input"]
+  - ["-n", "5", "--random-source=input"]
+  - ["-z", "--random-source=input"]
+  - ["-r", "-n", "20", "--random-source=input"]

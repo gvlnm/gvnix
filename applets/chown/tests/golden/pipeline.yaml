@@ -1,0 +1,101 @@
+# Golden cases, suite `pipeline` (G7, 06 §4.2). A case without `expect` is compared live
+# with the same pipeline run by `sh` and the GNU tools in the reference container, each in
+# its own copy of the `files:` (so an ownership changed by one side is not seen by the
+# other). `skip_gnu` cases test gvnix-only behaviour (their bytes are `<prog>`-normalized,
+# as the runner writes them).
+#
+# `chown` reads no port and writes only what `-v`/`-c` report, so as a middle stage it
+# *drops* its input and the stage behind it sees just those lines — exactly what a shell
+# does with `cat F | chown -v : f | cat`, which is why those cases are compared live.
+#
+# The cases that are compared live use the spec `:`, which asks for nothing: it is the one
+# request whose `-v` line names no user or group, so both sides print the same bytes
+# without pinning the databases (see `text.yaml` for why that is needed elsewhere).
+applet: chown
+suite: pipeline
+cases:
+  - id: chown-middle-stage  # the input is dropped; the report line reaches the next stage
+    pipeline: 'cat a.txt | chown -v : f | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "keep", mode: "0644" }
+  - id: chown-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'chown -v : f | cat a.txt'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "keep", mode: "0644" }
+  - id: chown-three-stages  # the walk's lines, through two `cat`s
+    pipeline: 'chown -Rv : d | cat | cat'
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+      d/s: { dir: true }
+      d/s/g: { content: "", mode: "0644" }
+  - id: chown-flags-after-a-pipe  # one flag on this stage, one on the next
+    pipeline: 'cat a.txt | chown -Rv -h : d | cat -n | cat'
+    files:
+      a.txt: "ignored\n"
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+  - id: chown-early-close  # the downstream stops after the first line: Flow::Stop
+    pipeline: 'chown -Rv : d | head -n 1'
+    files:
+      d: { dir: true }
+      d/a1: { dir: true }
+      d/a2: { dir: true }
+      d/a3: { dir: true }
+      d/a4: { dir: true }
+      d/a5: { dir: true }
+      d/f1: { content: "", mode: "0644" }
+      d/f2: { content: "", mode: "0644" }
+      d/f3: { content: "", mode: "0644" }
+      d/f4: { content: "", mode: "0644" }
+      d/f5: { content: "", mode: "0644" }
+  - id: chown-bounded-mem  # G7.3 asks for 1 GiB streamed *through* the applet; a stage
+    # that reads nothing cannot stream it, so the case keeps the shape (a 1 GiB upstream
+    # edge that is never read must not turn into a buffer in the runner) and checks the
+    # observable contract: right bytes, no hang, flat RSS.
+    pipeline: 'cat {corpus:1g-lines} | chown -Rv : d | cat > out.txt'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+  - id: chown-pipefail  # a failing chown in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | chown 1000:1000 nope | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot access 'nope': No such file or directory\n"
+      code: 1
+  - id: chown-pipefail-usage  # a usage error in the middle is a status 1 as well, and it
+    # never runs
+    pipeline: 'cat a.txt | chown 1000 | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+  - id: chown-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | chown 1000:1000 nope2 | cat'
+    files: { a.txt: "A\n" }
+  - id: chown-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'chown -Rv : d | sleep 30 | cat'
+    files:
+      d: { dir: true }
+      d/f: { content: "keep", mode: "0644" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: chown-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'chown -Rv : d | cat | head -n 1'
+    files:
+      d: { dir: true }
+      d/f: { content: "keep", mode: "0644" }
+    env: { GVNIX_TEST_PANIC: chown }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

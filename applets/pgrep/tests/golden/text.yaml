@@ -1,0 +1,175 @@
+# Golden cases, suite `text` (06 §4). procps cannot read a fixture tree, so these are
+# written from gvnix's output over tests/fixtures/proc and reviewed by Claude: the GNU
+# comparison of a process applet is its namespace differential (docs/03 C55.5,
+# applets/pgrep/tests/procdiff.yaml). The fixture is the one `ps` documents — its values come from
+# tests/tools/make_fixture.py — and its `self` link is pid 50, which is why 50 is never
+# listed: pgrep excludes itself (pgrep.c:692-693).
+applet: pgrep
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pgrep-name  # a name pattern: the kernel name, not the command line
+    args: ["sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80
+        81
+      stderr: ''
+      code: 0
+  - id: pgrep-full  # `-f`
+    args: ["-f", "sleep 600"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80
+      stderr: ''
+      code: 0
+  - id: pgrep-exact  # `-x`
+    args: ["-x", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80
+        81
+      stderr: ''
+      code: 0
+  - id: pgrep-list-name  # `-l`
+    args: ["-l", "slee"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80 sleep
+        81 sleep
+      stderr: ''
+      code: 0
+  - id: pgrep-list-full  # `-a`
+    args: ["-a", "worker"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        90 /usr/lib/worker --threads 4
+      stderr: ''
+      code: 0
+  - id: pgrep-list-name-full  # `-l -a`: procps keeps the two flags apart but picks the
+    # printed string with `if (opt_longlong)` alone (pgrep.c:745-749), so the command line
+    # wins and the name `-l` asks for is not printed (review 0.1.1, finding 2; measured
+    # against procps by the differential cases `list-name-full` and `list-full-name`)
+    args: ["-l", "-a", "slee"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80 sleep 600
+        81 [sleep] <defunct>
+      stderr: ''
+      code: 0
+  - id: pgrep-list-full-name  # the same flags in the other order: the same text
+    args: ["-a", "-l", "slee"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80 sleep 600
+        81 [sleep] <defunct>
+      stderr: ''
+      code: 0
+  - id: pgrep-count  # `-c`
+    args: ["-c", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+  - id: pgrep-delim  # `-d,`
+    args: ["-d,", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80,81
+      stderr: ''
+      code: 0
+  - id: pgrep-newest  # `-n`
+    args: ["-n", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        81
+      stderr: ''
+      code: 0
+  - id: pgrep-user  # `-u NAME`
+    args: ["-u", "root"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1
+        2
+        90
+      stderr: ''
+      code: 0
+  - id: pgrep-parent  # `-P PID`
+    args: ["-P", "50"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80
+        81
+        95
+      stderr: ''
+      code: 0
+  - id: pgrep-inverse  # `-v`
+    args: ["-v", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1
+        2
+        90
+        95
+        120
+      stderr: ''
+      code: 0
+  - id: pgrep-none  # no match: exit 1, no output
+    args: ["nosuchprocess"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1

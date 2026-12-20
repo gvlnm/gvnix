@@ -1,0 +1,63 @@
+[package]
+name = "gvnix-applet-api"
+description = "The gvnix linkage contract: AppletImpl, RunCtx, StageIo, registry, prelude (docs/04)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-formats.workspace = true
+flate2.workspace = true
+gvnix-core.workspace = true
+gvnix-ports.workspace = true
+gvnix-sys.workspace = true
+gvnix-auth.workspace = true
+gvnix-secrets.workspace = true
+# IANA 2026f (the release vendor/tzdata pins), compiled in: the zones when the host has no
+# /usr/share/zoneinfo (a scratch image; owner 2026-12-05)
+jiff-tzdb.workspace = true
+gvnix-macros.workspace = true
+gvnix-plan.workspace = true
+# time text in the default row rendering (api-0.121), as CAST(t AS TEXT)
+gvnix-sql.workspace = true
+gvnix-store.workspace = true
+bytes.workspace = true
+clap.workspace = true
+bstr.workspace = true
+memchr.workspace = true
+regex.workspace = true
+regex-automata.workspace = true
+icu_collator.workspace = true
+icu_locale_core.workspace = true
+icu_properties.workspace = true
+time.workspace = true
+inventory.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# the checksum module (api-0.110)
+sha2.workspace = true
+md-5.workspace = true
+sha1.workspace = true
+blake2.workspace = true
+sm3.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc.workspace = true
+
+[features]
+mac = ["dep:zstd", "gvnix-store/mac"]
+
+[lints]
+workspace = true
+
+# zstd builds C (zstd-sys): Linux only, as in gvnix-store; elsewhere Compress::Zstd is refused
+[target.'cfg(target_os = "linux")'.dependencies]
+zstd.workspace = true
+# macOS: behind `mac` (cargo zigbuild), as gvnix-store
+[target.'cfg(target_os = "macos")'.dependencies]
+zstd = { workspace = true, optional = true }

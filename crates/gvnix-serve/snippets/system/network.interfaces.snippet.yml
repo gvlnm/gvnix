@@ -1,0 +1,7 @@
+version: 1
+id: network.interfaces
+title: Network adapters
+category: network
+platforms: [linux]
+help: The network adapters of this computer, with their state and hardware address.
+command: ip -br link

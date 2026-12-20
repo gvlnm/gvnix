@@ -1,0 +1,93 @@
+# Golden cases, suite `errors` (06 §4). curl is not in the reference image, so every case is
+# `skip_gnu`; the expectations are curl 8.5.0's on the host (2026-12-07), except where gvnix
+# differs on purpose (the inline-secret refusal, the policy message, "in gvnix 0.1").
+# None of these reaches a server: the cases that need one are tests/server.rs.
+applet: curl
+suite: errors
+cases:
+  - id: curl-no-url  # pitfall 9
+    args: []
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: try 'curl --help' or 'curl --manual' for more information\n"
+      code: 2
+  - id: curl-bad-number  # pitfall 9
+    args: ["-sS", "--max-redirs", "-2", "http://x/"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option --max-redirs: expected a proper numerical parameter\n<prog>: try 'curl --help' or 'curl --manual' for more information\n"
+      code: 2
+  - id: curl-bad-url  # pitfall 3
+    args: ["-sS", "http://exa mple/"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: (3) URL rejected: Malformed input to a URL function\n"
+      code: 3
+  - id: curl-no-host  # pitfall 3
+    args: ["-sS", "http://"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: (3) URL rejected: No host part in the URL\n"
+      code: 3
+  - id: curl-unsupported-scheme  # pitfall 3
+    args: ["-sS", "ftp2://x/"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: (1) Protocol \"ftp2\" not supported in gvnix 0.1\n"
+      code: 1
+  - id: curl-unresolved  # pitfall 1: the test resolver knows only `known`
+    args: ["-sS", "http://nosuch.invalid/"]
+    env: { GVNIX_TEST_RESOLVE: "known=127.0.0.1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: (6) Could not resolve host: nosuch.invalid\n"
+      code: 6
+  - id: curl-unresolved-silent  # pitfall 1: -s alone prints nothing
+    args: ["-s", "http://nosuch.invalid/"]
+    env: { GVNIX_TEST_RESOLVE: "known=127.0.0.1" }
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 6 }
+  - id: curl-refused  # pitfall 2: nothing listens on port 1
+    args: ["-sS", "-w", "%{http_code} %{exitcode}\\n", "http://127.0.0.1:1/"]
+    skip_gnu: true
+    expect:
+      stdout: "000 7\n"
+      stderr_contains: "<prog>: (7) Failed to connect to 127.0.0.1 port 1 after "
+      code: 7
+  - id: curl-inline-secret  # pitfall 11: refused before connecting; the value never shown
+    args: ["-sS", "-u", "bob:hunter2", "http://127.0.0.1:1/"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: (2) a password on the command line is refused: store it as a credential and use @cred:NAME (docs/13-curl.md §5); to allow it, add --allow-inline-secrets to this command, or `secrets: {allow_inline: true}` to ~/.gvnix/config.yml for every command\n"
+      code: 2
+  - id: curl-inline-secret-in-url  # pitfall 11
+    args: ["-s", "-S", "http://bob:hunter2@127.0.0.1:1/"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr_contains: "a user name and password in the URL on the command line is refused"
+      stderr_absent: "hunter2"
+      code: 2
+  - id: curl-inline-header  # pitfall 11: a literal Authorization header
+    args: ["-sS", "-H", "Authorization: Bearer s3cr3t", "http://127.0.0.1:1/"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr_contains: "a literal Authorization header on the command line is refused"
+      stderr_absent: "s3cr3t"
+      code: 2
+  - id: curl-policy-denied  # the core's net.connect refuses a loopback address
+    args: ["-sS", "http://127.0.0.1:1/"]
+    env: { GVNIX_TEST_POLICY: "deny-net:loopback" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr_contains: "<prog>: (7) connection refused by policy: http 127.0.0.1 (127.0.0.1:1, loopback)"
+      code: 7

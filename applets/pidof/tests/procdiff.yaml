@@ -1,0 +1,133 @@
+# `pidof`'s namespace differential (docs/03 C55.5), the matrix docs/applets/pidof.md §9 asks
+# for: sysvinit-utils 3.08's `/usr/bin/pidof` and `gvnix pidof` run on the *same* processes in
+# one container (`xtask/src/procdiff.rs`'s SETUP), each side `exec -a pidof`, so the only
+# difference that can show up is in the code. `cargo xtask procdiff pidof` must report
+# `0 different`; `--self-check` runs the reference on both sides and proves the harness itself
+# is neutral.
+
+# Line numbers in these comments are sysvinit 3.08's vanilla `src/killall5.c` (the source of
+# the `sysvinit-utils=3.08-6ubuntu3` the reference container pins, per
+# tests/gnu-ref/Dockerfile); the quoted code is what to grep for.
+#
+# This is `pidof`'s GNU comparison. Its golden suites read `tests/fixtures/proc`, which the
+# reference cannot (06 §4), so they are `skip_gnu`; what a fixture cannot show — a real
+# `/proc/<pid>/exe` link, a process renamed by `exec -a`, the newest-first order of live pids
+# — is here.
+#
+# The two flags spec card §3 puts out of scope are not cases: `-c` would run the reference's
+# root-directory check (killall5.c:1013-1027) against a refusal from us, and `-m` is not even
+# `pidof`'s option (it belongs to `killall`, the other name of the same binary). Both are in
+# `tests/golden/errors.yaml` instead.
+#
+# The other deliberate differences, each of them a case that would only ever report a known
+# deviation (NOTES.md says why, and CONTRACT_REQUEST.md asks for the API room behind the third):
+#   - `--help` prints the usage and exits 0, where killall5 has no long option and answers it
+#     with its invalid-options exit;
+#   - a *bad* option after `-h` (`-h -Q`, `-h --version`): killall5 leaves its loop at `-h`, so it
+#     prints the usage with status 0, while gvnix's core checks the whole line first and answers
+#     `pidof: invalid option -- 'Q'` with status 1. An option the table does know after `-h` is
+#     covered below and matches.
+cases:
+  # --- a name, and what a name is not
+  - { id: name, args: ["sleep"] }
+  - { id: name-second, args: ["sh"] }
+  - { id: renamed, args: ["worker-one"] } # `exec -a worker-one sleep`: found by that name
+  - { id: not-the-program, args: ["sleep-worker"] } # and not by the program behind it
+  - { id: long-comm, args: ["a-very-long-program-name-that-goes-past-the-comm-limit"] }
+  - { id: long-comm-15, args: ["a-very-long-pro"] } # the `/proc/<pid>/stat` name is 15 bytes
+  - { id: prefix, args: ["slee"] } # pidof has no pattern matching, only names
+  - { id: case, args: ["SLEEP"] }
+  - { id: empty, args: [""] }
+  - { id: root-only, args: ["/"] } # the basename of `/` is empty: killall5.c:754-755 gives up
+  - { id: numeric-name, args: ["1"] } # a name that is a number is still only a name
+  - { id: long-operand, args: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] } # no length limit on an operand, and no pattern
+  - { id: space-in-name, args: ["my worker"] }
+  - { id: kernel-thread, args: ["kthreadd"] } # a kernel thread: `comm` only, and neither
+    # argv[0] nor an exe to match a path against (the fixture case is `pidof-kernel-thread`)
+  - { id: none, args: ["nosuchprocess"] }
+  - { id: lists-itself, args: ["pidof"] } # spec card §7.3 says pidof never lists itself; it
+    # does: `main_pidof` compares nothing against its own pid, and the reference answers
+    # `/usr/bin/pidof pidof` with its own (measured above). Both sides here are `exec -a
+    # pidof`, and `normalize` drops the lister's line, which is what makes the pair equal
+    # (NOTES.md, and applets/pidof/tests/uutils.rs's own-rule case)
+  # --- several operands: the order is the command line's, the pids within one are newest first
+  - { id: two-operands, args: ["sleep", "worker-one"] }
+  - { id: two-operands-swapped, args: ["worker-one", "sleep"] }
+  - { id: three-with-a-none, args: ["nosuchprocess", "sleep", "sh"] }
+  - { id: same-twice, args: ["sleep", "sleep"] }
+  # --- a path operand, which is compared against `/proc/<pid>/exe` (killall5.c:761-775, 791-815)
+  - { id: path, args: ["/usr/bin/sleep"] }
+  - { id: path-slashes, args: ["/usr/bin//sleep"] } # `realpath` normalises it
+  - { id: path-dot, args: ["/usr/bin/./sleep"] }
+  - { id: path-relative, args: ["usr/bin/sleep"] } # `prog[0] != '/'`: a name, not a path
+  - { id: path-missing, args: ["/usr/bin/nosuchprogram"] }
+  - { id: path-renamed, args: ["/usr/bin/sh"] }
+  # --- `-s`: one pid, per operand (killall5.c:1033 declares `spid` per operand, 1049-1053 keeps the first)
+  - { id: single, args: ["-s", "sleep"] }
+  - { id: single-after, args: ["sleep", "-s"] } # glibc permutes: the option is still read
+  - { id: single-two-operands, args: ["-s", "sleep", "worker-one"] }
+  - { id: single-path, args: ["-s", "/usr/bin/sleep"] }
+  # --- `-q`: no output, and the status still says whether anything matched
+  - { id: quiet, args: ["-q", "sleep"] }
+  - { id: quiet-none, args: ["-q", "nosuchprocess"] }
+  - { id: quiet-single, args: ["-q", "-s", "sleep"] }
+  # --- `-d`: the first byte of the value, and the empty value's NUL
+  - { id: delim, args: ["-d", ",", "sleep"] }
+  - { id: delim-attached, args: ["-d,", "sleep"] }
+  - { id: delim-two-chars, args: ["-d", ",;", "sleep"] } # only `optarg[0]` is the separator
+  - { id: delim-empty, args: ["-d", "", "sleep"] }
+  - { id: delim-space, args: ["-d", " ", "sleep"] }
+  - { id: delim-dash, args: ["-d", "-", "sleep"] } # a value that looks like an option
+  - { id: delim-long-word, args: ["-d", "--", "sleep"] }
+  - { id: delim-twice, args: ["sleep", "-d_", "-d:"] } # the loop assigns `sep` again
+  - { id: delim-single, args: ["-s", "-d,", "sleep"] }
+  - { id: delim-missing-value, args: ["-d"] }
+  # --- `-o`: the omit list, its separators, and its two special spellings
+  - { id: omit, args: ["-o", "%PPID", "sleep"] } # the parent of the `exec -a pidof` shell
+  - { id: omit-zero, args: ["-o", "0", "sleep"] } # `opid < 1`: a warning, and dropped
+  - { id: omit-illegal, args: ["-o", "abc", "sleep"] }
+  - { id: omit-negative, args: ["-o", "-3", "sleep"] }
+  - { id: omit-list, args: ["-o", "1,2;3:4", "sleep"] }
+  - { id: omit-empty-tokens, args: ["-o", "5,,6", "sleep"] }
+  - { id: omit-digits-and-garbage, args: ["-o", "19abc", "sleep"] }
+  - { id: omit-twice, args: ["-o", "1", "-o", "2", "sleep"] }
+  - { id: omit-lowercase-ppid, args: ["-o", "%ppid", "sleep"] } # `strcmp("%PPID", …)`
+  - { id: omit-everything, args: ["-o", "%PPID", "-o", "1", "pidof"] }
+  - { id: omit-missing-value, args: ["-o"] }
+  # --- `-x`: shells running a script with a matching name (killall5.c:841-850)
+  - { id: scripts, args: ["-x", "sleep"] }
+  - { id: scripts-sh, args: ["-x", "sh"] }
+  - { id: scripts-path, args: ["-x", "/bin/sh"] }
+  - { id: scripts-cluster, args: ["-xs", "sleep"] }
+  # --- `-z`: zombies and I/O-waiting processes are otherwise skipped (killall5.c:594-596)
+  - { id: zombies, args: ["-z", "sleep"] }
+  - { id: zombies-sh, args: ["-z", "sh"] }
+  # --- `-n`: accepted, and the network-filesystem list it would consult is not visible here
+  - { id: netfs, args: ["-n", "sleep"] }
+  - { id: netfs-cluster, args: ["-ns", "sleep"] }
+  # --- the option loop's shape
+  - { id: cluster, args: ["-sqx", "sleep"] }
+  - { id: cluster-delim, args: ["-zsd,", "sleep"] }
+  - { id: options-between, args: ["-s", "sleep", "-q"] }
+  - { id: dash-dash, args: ["--", "sleep"] }
+  - { id: dash-dash-flag, args: ["--", "-q"] } # an operand called `-q`
+  - { id: dash-dash-twice, args: ["--", "--", "sleep"] }
+  - { id: help, args: ["-h"] } # killall5's own usage text, byte for byte
+  - { id: help-then-operands, args: ["-h", "sleep"] } # `-h` exits inside the loop
+  - { id: help-then-unsupported, args: ["-h", "-c"] } # -h leaves killall5's loop; we short-circuit
+  - { id: unsupported-then-help, args: ["-c", "-h"] } # chroot_check is set, then -h prints the usage
+  - { id: illegal-omit-then-help, args: ["-o", "x", "-h"] } # that warning never reaches stdout
+  - { id: help-cluster, args: ["-sh", "sleep"] }
+  # --- errors: exit 1, nothing on stdout, nothing on stderr without a terminal (§7.1)
+  - { id: err-option, args: ["-Q"] }
+  - { id: err-option-operand, args: ["-Q", "sleep"] }
+  - { id: err-option-after, args: ["sleep", "-Q"] }
+  - { id: err-version-flag, args: ["-V", "sleep"] }
+  - { id: err-long, args: ["--version", "sleep"] }
+  - { id: err-long-abbrev, args: ["--single", "sleep"] } # no long option to abbreviate
+  - { id: err-bad-then-help, args: ["-Q", "-h"] } # the '?' exit comes before -h is read
+  - { id: err-dash-only, args: ["-", "sleep"] } # `-` alone is an operand for glibc (§7.1)
+  - { id: err-cluster-bad, args: ["-sQ", "sleep"] }
+  - { id: err-dash-dash-only, args: ["--"] } # `--` is not an operand, so there are none
+  - { id: err-no-operand, args: [] } # 1, silently: `pidof` has no usage check of its own
+  - { id: err-only-flags, args: ["-s"] }

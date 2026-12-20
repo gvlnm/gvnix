@@ -1,0 +1,7 @@
+version: 1
+id: system.memory
+title: Memory use
+category: system
+platforms: [linux]
+help: How much memory and swap is used and free.
+command: free --select kind,total,used,free,available

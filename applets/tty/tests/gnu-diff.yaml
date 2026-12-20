@@ -1,0 +1,58 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin, in the GNU reference container; stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one input, as for the other source applets (`whoami`, `uname`):
+# `tty` reads no input and takes no operand — every operand is the `extra operand ‘x’`
+# error (status 2, GNU's `TTY_FAILURE`), which is tested as rows, not multiplied across the
+# corpora. Every row answers the same `not a tty` question on both sides: the reference
+# run has no terminal (spec card §8), and gvnix's stage reads the corpus pipe, so
+# `ParseCtx::stdin_tty` is false there exactly as GNU's `isatty (STDIN_FILENO)` is false
+# here (spec card §7 pitfall 5, the pipeline side of it). The `GVNIX_TEST_TTY` hook is
+# deliberately *not* set: GNU ignores it, so a row that set it would compare GNU's answer
+# about no terminal against gvnix's answer about the hook's name — two different questions
+# (as in `applets/whoami`'s matrix). The hook path is what the golden suites pin, on the
+# host, including the terminal side the container cannot be given at all
+# (`tty-terminal`, `tty-silent-terminal`).
+#
+# Rows left out, with the reason (the review of the other applets asks for this list):
+#   * `["--help"]`, `["--version"]` and anything abbreviating them (`--vers`, `--v`): the
+#     text they print is gvnix's, not GNU's (as in the other applets' matrices), whatever
+#     the arguments around it: `tty x --help` prints the help on both sides, but only
+#     GNU can print GNU's text.
+applet: tty
+operand: false
+inputs: [empty]
+matrix:
+  # ---- the success path: no operand, and `--` with nothing behind it ----
+  - []
+  - ["--"]
+  # ---- the in-scope flag, every spelling (card §2), and repeated ----
+  - ["-s"]
+  - ["--silent"]
+  - ["--quiet"]
+  - ["--sil"]  # glibc's abbreviation of the one long form starting `sil`
+  - ["-s", "-s"]
+  # ---- the operand refusals (spec card §7 pitfall 4), the first operand always named,
+  #      status 2 (GNU's TTY_FAILURE) ----
+  - ["x"]
+  - ["x", "y"]
+  - ["--", "x"]
+  - ["--", "x", "y"]
+  - ["-"]
+  - [""]
+  - ["a b"]
+  - ["/dev/pts/0"]
+  - ["-s", "x"]  # the flag does not excuse the operand
+  # ---- the option refusals (the core's glibc model answers them as GNU's does), all 2 ----
+  - ["-x"]
+  - ["-h"]  # GNU's optstring is "s": no short help, as measured
+  - ["-V"]  # and no short version
+  - ["-1"]
+  - ["-x", "y"]  # the option error comes before the operand check, as GNU's loop has it
+  - ["--definitely-invalid"]
+  - ["--help=x"]  # a boolean flag never takes a value
+  - ["--version=x"]
+  - ["--silent=x"]
+  # ---- `--` before an unknown option: the option wins or ends, as glibc's model has it ----
+  - ["--definitely-invalid", "x"]

@@ -1,0 +1,797 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` was recorded from GNU 9.4 with
+# `cargo xtask golden sha384sum --record-from-gnu <id>`; nothing here was typed by hand.
+#
+# The digests the `-c` lists hold are the real ones for the fixtures of this file
+# (`printf abc` = ba7816bf…15ad, `printf 'x\ny\n'` = 09834d48…54e4, an empty file =
+# e3b0c442…b855), so each list is a file GNU itself would have written.
+#
+# The shapes these cases pin, all measured against the reference:
+#
+#   * a digest line is `<hex> <marker><name>`, the marker `' '` or `*`, and `--tag` writes
+#     `SHA384 (<name>) = <hex>`;
+#   * `-z` ends the line with NUL and disables the name escaping;
+#   * a name with `\`, `\n` or `\r` is escaped and the line starts with `\`;
+#   * `-c` accepts the GNU form (two spaces or `*`), the one-space form, a tab-separated
+#     form, the `--tag` form with and without the space before `(`, an escaped name, CRLF
+#     line ends, a last line with no terminator, and comments and blank lines;
+#   * `-c` reports `OK`/`FAILED`/`FAILED open or read` on stdout and its `WARNING:` lines
+#     and `no properly formatted checksum lines found` on stderr, with `--quiet`,
+#     `--status`, `-w` and `--strict` changing which of each appear.
+applet: sha384sum
+suite: text
+cases:
+  # ---- digests ----
+  - id: sha384sum-basic-stdin  # spec card §8: reads stdin
+    args: []
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  -
+      stderr: ''
+      code: 0
+  - id: sha384sum-stdin  # the same, naming the stage input `-`
+    args: ["-"]
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  -
+      stderr: ''
+      code: 0
+  - id: sha384sum-basic  # one file
+    args: ["a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-multi  # two files
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt
+        183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  b.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-multi-operand  # three operands, one named twice, in operand order
+    args: ["b.txt", "a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  b.txt
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt
+        183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  b.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-empty-operand  # an empty file is still a file
+    args: ["e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |
+        38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b  e.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-binary  # -b: the marker only, the digest is the same
+    args: ["-b", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 *a.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-text  # -t: the default marker
+    args: ["-t", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-cluster-bt  # -bt: the last of the cluster writes the marker
+    args: ["-bt", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-cluster-tb  # -tb: the other way round
+    args: ["-tb", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 *a.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-tag  # --tag: the BSD form
+    args: ["--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+      stderr: ''
+      code: 0
+  - id: sha384sum-tag-multi  # --tag with two operands and the stage input
+    args: ["--tag", "a.txt", "-"]
+    files: { a.txt: "abc" }
+    stdin: "x\ny\n"
+    expect:
+      stdout: |
+        SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+        SHA384 (-) = 183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2
+      stderr: ''
+      code: 0
+  - id: sha384sum-tag-after-text  # --text then --tag: --tag writes the mode last
+    args: ["--text", "--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+      stderr: ''
+      code: 0
+  - id: sha384sum-crlf-input  # the digest is of the bytes, CRLF included
+    args: ["c.txt"]
+    files: { c.txt: { hex: "0d0a 6162 630d 0a" } }
+    expect:
+      stdout: |
+        86d57416567473c2f313e88343c861085a962fca24205156c790eef0875ad3c7f8c14dcb098d34ef0d10069e8ef2373e  c.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-nul-input  # NUL bytes in the input
+    args: ["n.bin"]
+    files: { n.bin: { hex: "00 01 02 00 ff" } }
+    expect:
+      stdout: |
+        ca33f0e6f2712ae986a95ca46bd9883bfde632f3f2aef9a7d30bb9fb8f305a8b7a685740da3cd12fe2e184658a143612  n.bin
+      stderr: ''
+      code: 0
+  - id: sha384sum-invalid-utf8-input  # bytes that are not a character at all
+    args: ["u.bin"]
+    files: { u.bin: { hex: "666f 80ff 0ac0" } }
+    expect:
+      stdout: |
+        9dfc72cd278b0fa7ed53498a5920ddd170083a9ffa097ef082a5906609f0829b5cc673de42ca68a9ead34a1775ae88f4  u.bin
+      stderr: ''
+      code: 0
+  - id: sha384sum-name-space  # a name with a space is not quoted
+    args: ["a b.txt"]
+    files: { "a b.txt": "abc" }
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a b.txt
+      stderr: ''
+      code: 0
+  - id: sha384sum-escaped-name  # §7 pitfall 1: a name with a newline
+    args: ["a\nb"]
+    files: { "a\nb": "abc" }
+    expect:
+      stdout: |
+        \cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\nb
+      stderr: ''
+      code: 0
+  - id: sha384sum-escaped-name-cr  # a name with a carriage return
+    args: ["a\rb"]
+    files: { "a\rb": "abc" }
+    expect:
+      stdout: |
+        \cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\rb
+      stderr: ''
+      code: 0
+  - id: sha384sum-escaped-name-backslash  # a name with a backslash
+    args: ["a\\b"]
+    files: { "a\\b": "abc" }
+    expect:
+      stdout: |
+        \cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\\b
+      stderr: ''
+      code: 0
+  - id: sha384sum-escaped-name-tag  # the same, in the BSD form
+    args: ["--tag", "a\nb"]
+    files: { "a\nb": "abc" }
+    expect:
+      stdout: |
+        \SHA384 (a\nb) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+      stderr: ''
+      code: 0
+  - id: sha384sum-z  # §8: -z, NUL line ends and no escaping
+    args: ["-z", "a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\0183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  b.txt\0"
+      stderr: ''
+      code: 0
+  - id: sha384sum-z-escaped-name  # -z disables the escaping
+    args: ["-z", "a\nb"]
+    files: { "a\nb": "abc" }
+    expect:
+      stdout: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\nb\0"
+      stderr: ''
+      code: 0
+  - id: sha384sum-z-tag  # -z with --tag
+    args: ["-z", "--tag", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: "SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\0"
+      stderr: ''
+      code: 0
+  - id: sha384sum-dash-dash  # `--` keeps a later `-` an operand
+    args: ["--", "-"]
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  -
+      stderr: ''
+      code: 0
+  # ---- -c: a list that checks out ----
+  - id: sha384sum-c-ok  # §8: `-c` all OK
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  b.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-fail  # §8: `-c` mismatch
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: sha384sum-c-binary-marker  # a `*` marker in the list
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 *a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-one-space  # one space: the reversed form, name after the separator
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-three-spaces  # three spaces: the name keeps one of them
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7   a.txt\n"
+    expect:
+      stdout: |2
+         a.txt: FAILED open or read
+      stderr: |
+        <prog>: ' a.txt': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: sha384sum-c-tab-sep  # a tab after the digest is the separator byte
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\ta.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-leading-blanks  # blanks before the digest are skipped
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "  \tcb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-upper  # hex digits of either case compare equal
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "DDAF35A193617ABACC417349AE20413112E6FA4E89A97EA20A9EEEE64B55D39A2192992A274FC1A836BA3C23A3FEEBBD454D4423643CE80E2A9AC94FA54CA49F  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-tag-form  # §7 pitfall 3: a BSD (--tag) list
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  # spec card §8 `sha384sum-c-bsd`: the list `--tag` itself writes, checked back. A BSD
+  # list names the algorithm, so GNU reads it in `bsd_reversed` style and the mode marker
+  # is gone — the line is `SHA384 (FILE) = HASH` and the file it names is taken verbatim
+  # (`src/digest.c:1041-1079`). The second line is the one that will not match.
+  - id: sha384sum-c-bsd
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\nSHA384 (b.txt) = 38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: sha384sum-c-openssl-form  # no space before the parenthesis, none after `)`
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "SHA384(a.txt)= cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-tag-equals-both-spaces  # spaces either side of `=` are allowed
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "SHA384 (a.txt) =cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-other-algo  # a tag this program does not know is not a checksum line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "MD5 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  # A sibling of the same family: `SHA384` is a tag GNU knows, and the 96 hex digits after it
+  # are that file's real SHA-384. `sha384sum` takes its own algorithm from its `Program`, so
+  # the line names another one and is not a checksum line here at all
+  # (`checksum::line::algorithm_from_tag`, `line.rs:61`, which compares the tag exactly).
+  - id: sha384sum-c-sibling-tag
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  # The same tag in lower case. `--tag` writes `SHA384`, and the comparison is exact, so this
+  # is not this program's BSD form either — measured over both sides.
+  - id: sha384sum-c-tag-case
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "sha384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  # A list whose lines end CRLF: the reader strips the CR with the NL (`checksum/run.rs:667-676`,
+  # GNU's `digest.c:1184-1195`), so the line names `a.txt`, not `a.txt\r`, and the file is found.
+  - id: sha384sum-c-list-crlf
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\r\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  # CRLF and LF in one list, the second line failing: the CR is dropped per line, the
+  # per-list form state and the tally are unaffected by which ending a line carried.
+  - id: sha384sum-c-list-crlf-then-lf
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\r\n38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b  b.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: sha384sum-c-escaped-name  # §7 pitfall 1, in a list: the `\` line names a\nb
+    args: ["-c", "sums.txt"]
+    files:
+      "a\nb": "abc"
+      sums.txt: "\\cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\\nb\n"
+    expect:
+      stdout: |
+        \a\nb: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-escaped-bad  # a backslash before anything but `\`, `n`, `r` is no line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "\\cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\\qb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-unescaped-backslash  # without the leading `\` the backslash is literal
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\\nb\n"
+    expect:
+      stdout: |
+        \a\\nb: FAILED open or read
+      stderr: |
+        <prog>: 'a\nb': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: sha384sum-c-crlf  # a CRLF list checks out (the CR goes with the NL)
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: { hex: "6464 6166 3335 6131 3933 3631 3761 6261 6363 3431 3733 3439 6165 3230 3431 3331 3132 6536 6661 3465 3839 6139 3765 6132 3061 3965 6565 6536 3462 3535 6433 3961 3231 3932 3939 3261 3237 3466 6331 6138 3336 6261 3363 3233 6133 6665 6562 6264 3435 3464 3434 3233 3634 3363 6538 3065 3261 3961 6339 3466 6135 3463 6134 3966 2020 612e 7478 740d 0a" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-no-trailing-newline  # a last line with no terminator
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-comments  # comments and blank lines are not checksum lines
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "# a comment\n\n  \tcb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-short-digest  # too short a field, and a too short line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "ba7816bf  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-long-digest  # 256 hex digits is not a SHA-384 either
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-base64  # a base64 field is `cksum`'s, not this program's
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-mixed-forms  # §7 pitfall 3: a list of both forms, one bad line
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "SHA384 (a.txt) = cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\n183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  b.txt\nnot a checksum line at all, but long enough to try\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: OK
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 0
+  - id: sha384sum-c-reversed-then-standard  # one format per list (GNU's bsd_reversed)
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 a.txt\ncb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+         a.txt: FAILED open or read
+      stderr: |
+        <prog>: ' a.txt': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: sha384sum-c-standard-then-reversed  # … and the other way round
+    args: ["-c", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\ncb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\ta.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 0
+  - id: sha384sum-c-two-lists  # two list operands, each reported in turn
+    args: ["-c", "s1.txt", "s2.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      s1.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n"
+      s2.txt: "183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  b.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        b.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-stdin-list  # the list on the stage input
+    args: ["-c"]
+    files: { a.txt: "abc" }
+    stdin: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-stdin-dash  # a list on the stage input may not name `-`
+    args: ["-c", "-"]
+    files: {}
+    stdin: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  -\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'standard input': no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-dash-name  # a list in a file may name `-`: that is the stage input
+    args: ["-c", "sums.txt"]
+    files:
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  -\n"
+    stdin: "abc"
+    expect:
+      stdout: |
+        -: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-empty-list  # nothing to check is a failure of its own
+    args: ["-c", "sums.txt"]
+    files: { sums.txt: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-c-missing  # §8: `--ignore-missing`
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  gone.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-missing-none  # `--ignore-missing` with nothing to verify
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      sums.txt: "183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  gone.txt\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.txt: no file was verified
+      code: 1
+  - id: sha384sum-c-status  # §8: `--status`
+    args: ["-c", "--status", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b  a.txt\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: sha384sum-c-quiet  # --quiet: no OK lines
+    args: ["-c", "--quiet", "sums.txt"]
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: FAILED
+      stderr: |
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: sha384sum-c-warn  # -w: the line number of each bad line
+    args: ["-c", "-w", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\nnonsense\n# comment\n183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+        a.txt: FAILED
+      stderr: |
+        <prog>: sums.txt: 2: improperly formatted SHA384 checksum line
+        <prog>: WARNING: 1 line is improperly formatted
+        <prog>: WARNING: 1 computed checksum did NOT match
+      code: 1
+  - id: sha384sum-c-strict  # --strict: a bad line fails the run
+    args: ["-c", "--strict", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\nnonsense\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 1
+  - id: sha384sum-c-warn-strict  # the two together
+    args: ["-c", "-w", "--strict", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "nonsense\ncb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\n"
+    expect:
+      stdout: |
+        a.txt: OK
+      stderr: |
+        <prog>: sums.txt: 1: improperly formatted SHA384 checksum line
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 1
+  - id: sha384sum-c-status-quiet  # the last of the reporting trio wins
+    args: ["-c", "--status", "--quiet", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\nnonsense\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: WARNING: 1 line is improperly formatted
+      code: 0
+  - id: sha384sum-c-quiet-status  # … in the other order
+    args: ["-c", "--quiet", "--status", "sums.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt\nnonsense\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sha384sum-c-missing-status  # --ignore-missing --status
+    args: ["-c", "--ignore-missing", "--status", "sums.txt"]
+    files:
+      sums.txt: "183ba45b4ef2b770aee7925d7293023ab882abc5c6d0a794244d18d2b2f1de224a873589bb2bc7c2938d212fb01bc7f2  gone.txt\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: sha384sum-c-missing-open  # --ignore-missing does not cover a file it cannot read
+    args: ["-c", "--ignore-missing", "sums.txt"]
+    files:
+      dir: { dir: true }
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  dir\n"
+    expect:
+      stdout: |
+        dir: FAILED open or read
+      stderr: |
+        <prog>: dir: Is a directory
+        <prog>: WARNING: 1 listed file could not be read
+        <prog>: sums.txt: no file was verified
+      code: 1
+  - id: sha384sum-c-escaped-missing  # an escaped name that is not there
+    args: ["-c", "-w", "sums.txt"]
+    files:
+      sums.txt: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a\\nb\n"
+    expect:
+      stdout: |
+        \a\\nb: FAILED open or read
+      stderr: |
+        <prog>: 'a\nb': No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: sha384sum-c-dev-null  # /dev/null as a list: no lines
+    args: ["-c", "/dev/null"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /dev/null: no properly formatted checksum lines found
+      code: 1
+  - id: sha384sum-dir  # a directory operand
+    args: ["dir"]
+    files: { dir: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dir: Is a directory
+      code: 1
+  - id: sha384sum-dir-then-file  # GNU carries on with the next operand
+    args: ["dir", "a.txt"]
+    files:
+      dir: { dir: true }
+      a.txt: "abc"
+    expect:
+      stdout: |
+        cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7  a.txt
+      stderr: |
+        <prog>: dir: Is a directory
+      code: 1
+  - id: sha384sum-help  # every in-scope option, in GNU's wording
+    args: ["--help"]
+    files: {}
+    expect:
+      stdout: |
+        Usage: sha384sum [OPTION]... [FILE]...
+        Print or check SHA384 (384-bit) checksums.
+      
+        With no FILE, or when FILE is -, read standard input.
+          -b, --binary          read in binary mode
+          -c, --check           read checksums from the FILEs and check them
+              --tag             create a BSD-style checksum
+          -t, --text            read in text mode (default)
+          -z, --zero            end each output line with NUL, not newline,
+                                  and disable file name escaping
+      
+        The following five options are useful only when verifying checksums:
+              --ignore-missing  don't fail or report status for missing files
+              --quiet           don't print OK for each successfully verified file
+              --status          don't output anything, status code shows success
+              --strict          exit non-zero for improperly formatted checksum lines
+          -w, --warn            warn about improperly formatted checksum lines
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        The sums are computed as described in FIPS-180-2.
+        When checking, the input should be a former output of this program.
+        The default mode is to print a line with: checksum, a space,
+        a character indicating input mode ('*' for binary, ' ' for text
+        or where binary is insignificant), and name for each FILE.
+      
+        Note: There is no difference between binary mode and text mode on GNU systems.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/sha384sum>
+        or available locally via: info '(coreutils) sha2 utilities'
+      stderr: ''
+      code: 0

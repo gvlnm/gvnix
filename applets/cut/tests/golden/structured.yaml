@@ -1,0 +1,119 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. Cases that need `--emit`/`--sql`/`--select`/routing are skipped
+# by the harness until the core supports them (M3/M4) — they are written for the behaviour
+# the spec card asks for (§4.1, §4.2, §4.3, §7.5), so that they fail when M3 lands if the
+# projection is wrong.
+#
+# A structured edge is M3. `describe` now knows what the edge carries (`PlanCtx::
+# input_rows`, api-0.18, asked for in CONTRACT_REQUEST.md §2), and for an `Either`
+# consumer like cut the runner says *bytes* in this build: `seq 3 | cut -f value` plans no
+# projection and answers the reference's `invalid field value` (pinned as
+# `cut-name-value-after-seq` in the pipeline suite). The projection below is therefore
+# written for the build where an `Either` consumer is given rows; until then these cases
+# are skipped by the capability check. The plan side is unit-tested both ways in
+# src/plan.rs (`d_rows` / `e_rows`).
+#
+# Text input: `cut`'s rows are the text schema, `line` being the line it prints and
+# `lineno` counting the lines it prints — the same two fields every text applet has
+# (spec card §4). Structured input plus `-f names`: the named fields only, in the order
+# they were asked for (§4.1), which is the projection itself (§4.3).
+applet: cut
+suite: structured
+cases:
+  - id: cut-jsonl
+    args: ["-b", "1-3", "--emit", "jsonl", "a.txt"]
+    files:
+      a.txt: |
+        name,size
+        alpha,1
+        beta,2
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "nam", lineno: 1 }
+        - { line: "alp", lineno: 2 }
+        - { line: "bet", lineno: 3 }
+  - id: cut-describe
+    describe: ["-f", "1,3", "-d,", "--complement", "-s", "-z"]
+    expect:
+      present: [line, lineno]
+  - id: cut-describe-fields  # every other mode: still the text schema (§4.1)
+    describe: ["-b", "2-", "a.txt", "b.txt"]
+    expect:
+      present: [line, lineno]
+  - id: cut-sql-1
+    # no TAB in these lines, so GNU `cut -f 1` prints each line whole (cut.c: a line
+    # without the delimiter is printed unless -s); the rows are those lines
+    args: ["-f", "1", "a.txt", "--sql", "WHERE lineno > 2"]
+    files:
+      a.txt: |
+        apple,1
+        banana,2
+        cherry,3
+        durian,4
+    skip_gnu: true
+    expect: { stdout: "cherry,3\ndurian,4\n", code: 0 }
+  - id: cut-sql-2
+    # the predicate sees the *cut* line, not the input line: no input line is equal to
+    # `banana`, so a filter that runs before the cut would print nothing.
+    args: ["-f", "1", "-d,", "a.txt", "--sql", "WHERE line = 'banana'"]
+    files:
+      a.txt: |
+        apple,1
+        banana,2
+        cherry,3
+    skip_gnu: true
+    expect: { stdout: "banana\n", code: 0 }
+  - id: cut-select
+    args: ["-b1-3", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files:
+      a.txt: |
+        abcdef
+        ghijkl
+    skip_gnu: true
+    expect:
+      rows: [ { line: "abc" }, { line: "ghi" } ]
+      absent: [lineno]
+  - id: cut-route
+    args: ["-f", "1", "-d,", "a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files:
+      a.txt: |
+        apple,1
+        banana,2
+        cherry,3
+    skip_gnu: true
+    expect:
+      stdout: "apple\ncherry\n"
+      files: { two.txt: "banana\n" }
+      code: 0
+  - id: cut-unknown-field  # spec card §7.5: a plan-time error, not a runtime one
+    args: ["-f", "nope", "--emit", "jsonl", "a.txt"]
+    files:
+      a.txt: "A\n"
+    skip_gnu: true
+    expect:
+      # over a text operand the list was never a projection: the reference's own message
+      stderr: "<prog>: invalid field value ‘nope’\nTry 'cut --help' for more information.\n"
+      code: 1
+  - id: cut-structured-input
+    # the gvnix extension: over a structured upstream, `-f` names fields and the result is
+    # the projection (spec card §1, §4.1). `seq` is the only producer of a non-text
+    # schema in this tree (its fields are `n` and `line`).
+    pipeline: "seq 1 3 | cut -f n --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [ { n: 1 }, { n: 2 }, { n: 3 } ]
+      code: 0
+  - id: cut-projection-order
+    # the fields come out in the order they were asked for, not the upstream's
+    pipeline: "seq 1 2 | cut -f line,n --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [ { line: "1", n: 1 }, { line: "2", n: 2 } ]
+      code: 0
+  - id: cut-projection-unknown-field  # §7.5 over a structured upstream
+    pipeline: "seq 1 2 | cut -f nope --emit jsonl"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1

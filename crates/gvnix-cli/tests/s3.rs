@@ -1,0 +1,282 @@
+//! s3 ports (02 §7.1, a preview in release 0.1) end to end: the gvnix binary against the
+//! in-process fake S3, which checks every request's signature. The secret key is a canary
+//! that must never appear in any output.
+#![cfg(target_os = "linux")]
+
+use gvnix_s3::fake::{self, FakeS3};
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
+
+const GVNIX: &str = env!("CARGO_BIN_EXE_gvnix");
+
+struct T {
+    d: tempfile::TempDir,
+    s3: FakeS3,
+}
+
+impl T {
+    fn new() -> T {
+        let d = tempfile::tempdir().unwrap();
+        let creds = d.path().join("home/creds");
+        std::fs::create_dir_all(&creds).unwrap();
+        std::fs::set_permissions(&creds, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let t = T {
+            d,
+            s3: FakeS3::start().unwrap(),
+        };
+        t.cred("s3t", fake::SECRET_KEY, None);
+        t
+    }
+
+    fn cred(&self, name: &str, secret: &str, hosts: Option<&str>) {
+        let f = self.d.path().join("home/creds").join(format!("{name}.yml"));
+        let mut y = format!(
+            "access_key_id: {}\nsecret_access_key: \"{secret}\"\n",
+            fake::ACCESS_KEY
+        );
+        if let Some(h) = hosts {
+            y.push_str(&format!("hosts: [{h}]\n"));
+        }
+        std::fs::write(&f, y).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    /// `s3://BUCKET/KEY` on the fake, with the test credential.
+    fn uri(&self, bucket_key: &str) -> String {
+        format!("s3://{bucket_key}?endpoint={}&cred=s3t", self.s3.endpoint())
+    }
+
+    fn run(&self, args: &[&str]) -> (String, String, i32) {
+        let o = Command::new(GVNIX)
+            .args(args)
+            .current_dir(self.d.path())
+            .env("GVNIX_HOME", self.d.path().join("home"))
+            .env_remove("GVNIX_PROFILE")
+            .output()
+            .unwrap();
+        let (out, err) = (
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        );
+        assert!(
+            !out.contains(fake::SECRET_KEY) && !err.contains(fake::SECRET_KEY),
+            "the secret leaked: {out}{err}"
+        );
+        (out, err, o.status.code().unwrap_or(-1))
+    }
+}
+
+#[test]
+fn a_stage_writes_an_object_through_out() {
+    let t = T::new();
+    let (out, err, code) = t.run(&[
+        "seq",
+        "3",
+        "--port",
+        &format!("out={}", t.uri("bkt/d/n.txt")),
+    ]);
+    assert_eq!((out.as_str(), err.as_str(), code), ("", "", 0));
+    assert_eq!(t.s3.object("bkt", "d/n.txt").unwrap(), b"1\n2\n3\n");
+}
+
+#[test]
+fn a_stage_reads_an_object_through_in() {
+    let t = T::new();
+    t.s3.put_object("bkt", "words", b"pear\napple\n");
+    let (out, err, code) = t.run(&["sort", "--port", &format!("in={}", t.uri("bkt/words"))]);
+    assert_eq!((out.as_str(), err.as_str(), code), ("apple\npear\n", "", 0));
+}
+
+#[test]
+fn csv_in_s3_becomes_jsonl_in_s3() {
+    let t = T::new();
+    t.s3.put_object("bkt", "in.csv", b"name,size\na,1\nb,22\n");
+    let (out, err, code) = t.run(&[
+        "from",
+        "csv",
+        "--port",
+        &format!("in={}", t.uri("bkt/in.csv")),
+        "--sql",
+        "WHERE name = 'b'",
+        "--emit",
+        "jsonl",
+        "--port",
+        &format!("out={}", t.uri("bkt/out.jsonl")),
+    ]);
+    assert_eq!((out.as_str(), err.as_str(), code), ("", "", 0));
+    assert_eq!(
+        String::from_utf8(t.s3.object("bkt", "out.jsonl").unwrap()).unwrap(),
+        "{\"name\":\"b\",\"size\":\"22\"}\n"
+    );
+}
+
+#[test]
+fn a_large_output_is_a_multipart_upload() {
+    let t = T::new();
+    let (_, err, code) = t.run(&[
+        "seq",
+        "1500000",
+        "--port",
+        &format!("out={}", t.uri("bkt/big")),
+    ]);
+    assert_eq!((err.as_str(), code), ("", 0));
+    let got = t.s3.object("bkt", "big").unwrap();
+    assert_eq!(got.len(), 10_888_896);
+    assert!(got.ends_with(b"1499999\n1500000\n"));
+    let log = t.s3.with(|s| s.log.clone());
+    assert!(log.iter().any(|l| l.contains("?uploads")), "{log:?}");
+}
+
+#[test]
+fn a_missing_object_is_reported_and_nothing_runs() {
+    let t = T::new();
+    let (out, err, code) = t.run(&["sort", "--port", &format!("in={}", t.uri("bkt/nope"))]);
+    assert_eq!(out, "");
+    assert_eq!(err, "sort: s3://bkt/nope: NoSuchKey: fake: NoSuchKey\n");
+    assert_eq!(code, 1);
+}
+
+#[test]
+fn a_wrong_secret_is_refused_by_the_store_and_never_printed() {
+    let t = T::new();
+    t.cred("s3t", "c4n4ry-wrong-secret-77", None);
+    let (_, err, code) = t.run(&["seq", "1", "--port", &format!("out={}", t.uri("bkt/x"))]);
+    assert!(err.contains("SignatureDoesNotMatch"), "{err}");
+    assert!(!err.contains("c4n4ry"), "{err}");
+    assert_eq!(code, 1);
+    assert_eq!(t.s3.object("bkt", "x"), None);
+}
+
+#[test]
+fn a_secret_bound_to_another_host_is_not_sent() {
+    let t = T::new();
+    t.cred("s3t", fake::SECRET_KEY, Some("s3.example.com"));
+    let (_, err, code) = t.run(&["seq", "1", "--port", &format!("out={}", t.uri("bkt/x"))]);
+    assert!(
+        err.contains("bound to s3.example.com; not sent to 127.0.0.1"),
+        "{err}"
+    );
+    assert_ne!(code, 0);
+    assert!(t.s3.with(|s| s.log.is_empty()), "nothing reached the store");
+}
+
+#[test]
+fn a_profile_names_the_store_and_the_key_comes_from_the_command_line() {
+    let t = T::new();
+    let dir = t.d.path().join("home/ports/s3");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("arch.yml"),
+        format!(
+            "kind: s3\nversion: 1\nbucket: arch-ive\nendpoint: {}\ncredential: \"@cred:s3t\"\n\
+             options: {{ format: jsonl }}\n",
+            t.s3.endpoint()
+        ),
+    )
+    .unwrap();
+    let (out, err, code) = t.run(&[
+        "seq",
+        "2",
+        "--sql",
+        "SELECT line",
+        "--port",
+        "out=@s3/arch?key=daily/1.jsonl",
+    ]);
+    assert_eq!((out.as_str(), err.as_str(), code), ("", "", 0));
+    assert_eq!(
+        String::from_utf8(t.s3.object("arch-ive", "daily/1.jsonl").unwrap()).unwrap(),
+        "{\"line\":\"1\"}\n{\"line\":\"2\"}\n"
+    );
+    // keys inside a profile are refused, pointing to @cred
+    std::fs::write(
+        dir.join("bad.yml"),
+        "kind: s3\nversion: 1\nbucket: b-1\nsecret_access_key: x\n",
+    )
+    .unwrap();
+    let (_, err, code) = t.run(&["seq", "1", "--port", "out=@s3/bad?key=k"]);
+    assert!(err.contains("does not belong in a port profile"), "{err}");
+    assert_eq!(code, 2);
+}
+
+#[test]
+fn explain_shows_the_object_actions() {
+    let t = T::new();
+    let line = format!(
+        "sort --port 'in={}' --port 'out={}'",
+        t.uri("bkt/a"),
+        t.uri("bkt/b")
+    );
+    let (out, _, code) = t.run(&["explain", &line]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("s3.get (Read) host s3://bkt/a"), "{out}");
+    assert!(out.contains("s3.put (Write) host s3://bkt/b"), "{out}");
+}
+
+#[test]
+fn an_interrupted_upload_is_aborted_not_committed() {
+    let t = T::new();
+    let mut child = Command::new(GVNIX)
+        .args(["yes", "--port", &format!("out={}", t.uri("bkt/cut"))])
+        .current_dir(t.d.path())
+        .env("GVNIX_HOME", t.d.path().join("home"))
+        .spawn()
+        .unwrap();
+    // wait until a multipart upload exists (the fake logs a request before it answers:
+    // an interrupt while the client waits for the upload id is a different case), then
+    // interrupt as a terminal would
+    let started = std::time::Instant::now();
+    while t.s3.with(|s| s.uploads.is_empty()) {
+        assert!(started.elapsed().as_secs() < 30, "no upload started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let ok = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let st = child.wait().unwrap();
+    assert_eq!(st.code(), Some(130));
+    assert_eq!(
+        t.s3.object("bkt", "cut"),
+        None,
+        "a cut-short object was committed"
+    );
+    t.s3.with(|s| {
+        assert!(
+            s.uploads.is_empty(),
+            "an upload was left open: {:#?}",
+            s.log
+        );
+        assert_eq!(s.aborted.len(), 1, "{:#?}", s.log);
+    });
+}
+
+#[test]
+fn a_private_ca_given_per_endpoint_is_trusted() {
+    let t = T::new();
+    let tls = FakeS3::start_tls().unwrap();
+    std::fs::write(t.d.path().join("ca.pem"), fake::TEST_CA).unwrap();
+    let uri = |k: &str, ca: bool| {
+        format!(
+            "s3://bkt/{k}?endpoint={}&cred=s3t{}",
+            tls.https_endpoint(),
+            if ca { "&ca=ca.pem" } else { "" }
+        )
+    };
+    let (out, err, code) = t.run(&["seq", "2", "--port", &format!("out={}", uri("n", true))]);
+    assert_eq!((out.as_str(), err.as_str(), code), ("", "", 0));
+    assert_eq!(tls.object("bkt", "n").unwrap(), b"1\n2\n");
+    let (out, err, code) = t.run(&["cat", "--port", &format!("in={}", uri("n", true))]);
+    assert_eq!((out.as_str(), err.as_str(), code), ("1\n2\n", "", 0));
+    // without it, the system's roots do not know the CA
+    let (_, err, code) = t.run(&["cat", "--port", &format!("in={}", uri("n", false))]);
+    assert!(
+        err.starts_with("cat: s3://bkt/n: invalid peer certificate: UnknownIssuer"),
+        "{err}"
+    );
+    assert_eq!(code, 1);
+    // the file is read under policy, as explain shows
+    let (out, _, _) = t.run(&["explain", &format!("cat --port 'in={}'", uri("n", true))]);
+    let want = format!("s3.ca.read (Read) {}", t.d.path().join("ca.pem").display());
+    assert!(out.contains(&want), "{out}");
+}

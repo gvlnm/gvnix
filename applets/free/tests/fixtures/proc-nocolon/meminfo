@@ -1,0 +1,16 @@
+MemTotal:       16303452 kB
+MemFree:         1234567 kB
+MemAvailable:    9876543 kB
+garbage line
+Buffers:          345678 kB
+Cached:          6543210 kB
+SwapCached:         1234 kB
+Active:          5000000 kB
+Inactive:        4000000 kB
+SwapTotal:       4194300 kB
+SwapFree:        4000000 kB
+Shmem:            456789 kB
+SReclaimable:     543210 kB
+SUnreclaim:       123456 kB
+CommitLimit:    12345678 kB
+Committed_AS:    9876543 kB

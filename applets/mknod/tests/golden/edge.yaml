@@ -1,0 +1,63 @@
+# Golden cases, suite `edge` (06 §4), in addition to the ones `xtask` generates itself
+# (empty / no-trailing-newline / 64 MiB line / invalid UTF-8 / NUL on stdin and as a FILE
+# operand, hostile file names, `/dev/null`, a FIFO, the read-only target, and the
+# `edge-huge …` argument rows). The generated rows only require "no crash, no hang, no
+# panic"; the ones below pin what the applet actually does with hostile *operands*, which
+# for `mknod` is the whole interface (card: Input = none).
+applet: mknod
+suite: edge
+cases:
+  - id: mknod-edge-non-ascii-name  # UTF-8 in a name is bytes, not text
+    args: ["ünï-nöde", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-edge-control-chars  # a tab and a newline in one name: bytes all the way
+    args: ["tab\there", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-edge-name-only-dots  # `...` is an ordinary name; `.` and `..` exist
+    args: ["...", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-edge-dot-dot  # `..` exists: EEXIST
+    args: ["..", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ..: File exists
+      code: 1
+  - id: mknod-edge-deep-missing-parent  # 50 components: the last one fails on the first
+    skip_gnu: true  # missing parent; mknod has no -p, so nothing is created
+    args:
+      [
+        "e1/e2/e3/e4/e5/e6/e7/e8/e9/e10/e11/e12/e13/e14/e15/e16/e17/e18/e19/e20/e21/e22/e23/e24/e25/e26/e27/e28/e29/e30/e31/e32/e33/e34/e35/e36/e37/e38/e39/e40/e41/e42/e43/e44/e45/e46/e47/e48/e49/e50/x",
+        "p",
+      ]
+    files: {}
+    stdin: null
+    expect:
+      code: 1
+      max_rss_growth_mib: 64
+  - id: mknod-edge-device-name  # a name that is not a device number parses as a number
+    args: ["f", "c", "07777777777", "1"]  # 5+ digits in base 8: over the 32-bit bound
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: Invalid argument
+      code: 1

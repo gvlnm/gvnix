@@ -1,0 +1,76 @@
+# Golden cases, suite `pipeline` (06 §4).
+applet: sed
+suite: pipeline
+cases:
+  - id: sed-middle-stage
+    pipeline: 'cat a.txt | sed s/A/B/ | cat'
+    files: { a.txt: "A\nAA\n" }
+    expect:
+      stdout: |
+        B
+        BA
+      stderr: ''
+      code: 0
+  - id: sed-first-stage
+    pipeline: 'sed -n "2,3p" a.txt | cat -n'
+    files: { a.txt: "1\n2\n3\n4\n" }
+    expect:
+      stdout: "     1\t2\n     2\t3\n"
+      stderr: ''
+      code: 0
+  - id: sed-w-and-pipe  # w /dev/stdout lines take their place in the stream
+    pipeline: 'sed "w /dev/stdout" a.txt | cat'
+    files: { a.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        x
+        x
+        y
+        y
+      stderr: ''
+      code: 0
+  - id: sed-early-close  # head stops after one line: sed must stop reading at once
+    pipeline: 'sed p {corpus:1g-lines} | head -n 1'
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "info\n", code: 0, max_ms: 5000 }
+  - id: sed-bounded-mem  # a long input through sed: memory bounded by a line
+    pipeline: 'sed s/a/b/g {corpus:random-1mib-x100} | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: sed-pipefail
+    pipeline: 'sed p nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: can't read nope: No such file or directory\n"
+      code: 2
+  - id: sed-no-pipefail
+    pipeline: 'sed p nope | cat'
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: can't read nope: No such file or directory
+      code: 0
+  - id: sed-cancel
+    pipeline: 'sed s/a/b/ {corpus:1g-lines} | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sed-panic-isolation
+    pipeline: 'sed p a.txt | cat | head -n 1'
+    files: { a.txt: "x\n" }
+    env: { GVNIX_TEST_PANIC: sed }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+  - id: sed-unsupported-e  # spec card §3: e is refused, never half done
+    pipeline: 'sed "e ls" a.txt'
+    files: { a.txt: "x\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option 'e' is not supported by gvnix yet\n"
+      code: 1

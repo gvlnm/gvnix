@@ -1,0 +1,1699 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden grep --record-from-gnu <id>`. Never write them by hand.
+# The one exception is `grep-backref-reject`, which the spec card §3 puts out of scope
+# (GNU accepts a back-reference; gvnix refuses it) — see NOTES.md.
+applet: grep
+suite: text
+cases:
+  - id: grep-basic-stdin  # reads stdin
+    args: ["ab"]
+    stdin: "abc\nxyz\nabd\n"
+    expect:
+      stdout: |
+        abc
+        abd
+      stderr: ''
+      code: 0
+
+  - id: grep-multi-operand  # more than one operand
+    args: ["ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n", b.txt: "ab1\nno\n" }
+    expect:
+      stdout: |
+        a.txt:abc
+        a.txt:abd
+        b.txt:ab1
+      stderr: ''
+      code: 0
+
+  - id: grep-basic  # simple match
+    args: ["ab", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        abc
+        abd
+      stderr: ''
+      code: 0
+
+  - id: grep-i  # `-i`
+    args: ["-i", "AB", "a.txt"]
+    files: { a.txt: "abc\nABD\nxyz\n" }
+    expect:
+      stdout: |
+        abc
+        ABD
+      stderr: ''
+      code: 0
+
+  - id: grep-i-no-ignore-case  # `--no-ignore-case` after `-i`
+    args: ["-i", "--no-ignore-case", "AB", "a.txt"]
+    files: { a.txt: "abc\nABD\nxyz\n" }
+    expect:
+      stdout: |
+        ABD
+      stderr: ''
+      code: 0
+
+  # `-y` is `-i` (REVIEW.md finding 11): `grep.c`'s usage line prints "-i, -y", and USAGE.md
+  # has listed both. A clap `short_alias` never reaches the core's option walk, so it is an
+  # option of its own; it takes part in the same last-wins order as `-i`.
+  - id: grep-y  # `-y` folds case like `-i`
+    args: ["-y", "AB", "a.txt"]
+    files: { a.txt: "abc\nABD\nxyz\n" }
+    expect:
+      stdout: |
+        abc
+        ABD
+      stderr: ''
+      code: 0
+
+  - id: grep-y-cluster  # and inside a cluster: one option after the other, as glibc reads it
+    args: ["-yw", "ab", "w.txt"]
+    files: { w.txt: "AB\nab\nabc\n" }
+    expect:
+      stdout: |
+        AB
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-y-no-ignore-case  # `--no-ignore-case` after `-y` wins, as after `-i`
+    args: ["-y", "--no-ignore-case", "AB", "a.txt"]
+    files: { a.txt: "abc\nABD\nxyz\n" }
+    expect:
+      stdout: |
+        ABD
+      stderr: ''
+      code: 0
+
+  # `-NUM` is `--context=NUM` (REVIEW.md finding 11): `get_nondigit_option` joins the
+  # digits of one argument into one number and 2905-2907 applies it where `-A`/`-B` left
+  # the choice. Leading zeros are not counted, and a later number replaces an earlier one.
+  - id: grep-num-context  # `-1` prints one line around the match
+    args: ["-1", "b1", "c.txt"]
+    files: { c.txt: "a1\nb1\nc1\nd1\n" }
+    expect:
+      stdout: |
+        a1
+        b1
+        c1
+      stderr: ''
+      code: 0
+
+  - id: grep-num-context-last-wins  # the last number stands, as the reference's assignment
+    args: ["-1", "-2", "b1", "c.txt"]
+    files: { c.txt: "a1\nb1\nc1\nd1\ne1\n" }
+    expect:
+      stdout: |
+        a1
+        b1
+        c1
+        d1
+      stderr: ''
+      code: 0
+
+  - id: grep-num-context-cluster  # and a digit inside a cluster is still the number
+    args: ["-v1", "b", "c.txt"]
+    files: { c.txt: "a1\nb1\nc1\n" }
+    expect:
+      stdout: |
+        a1
+        b1
+        c1
+      stderr: ''
+      code: 0
+
+  - id: grep-num-context-zeros  # leading zeros are dropped, not counted as digits
+    args: ["-00000000000000000000001", "b1", "c.txt"]
+    files: { c.txt: "a1\nb1\nc1\nd1\n" }
+    expect:
+      stdout: |
+        a1
+        b1
+        c1
+      stderr: ''
+      code: 0
+
+  - id: grep-v  # `-v`
+    args: ["-v", "ab", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        xyz
+      stderr: ''
+      code: 0
+
+  - id: grep-w  # `-w`
+    args: ["-w", "ab", "w.txt"]
+    files: { w.txt: "ab\nab_\nxab\na-b\nab1\n" }
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-x  # `-x`
+    args: ["-x", "ab", "w.txt"]
+    files: { w.txt: "ab\nab_\nxab\na-b\n" }
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-c  # `-c` multi-file
+    args: ["-c", "ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n", b.txt: "ab1\nno\n" }
+    expect:
+      stdout: |
+        a.txt:2
+        b.txt:1
+      stderr: ''
+      code: 0
+
+  - id: grep-c-v  # `-c -v`
+    args: ["-c", "-v", "ab", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+
+  - id: grep-l  # `-l`
+    args: ["-l", "ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\n", b.txt: "no\n" }
+    expect:
+      stdout: |
+        a.txt
+      stderr: ''
+      code: 0
+
+  - id: grep-L  # `-L`
+    args: ["-L", "ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\n", b.txt: "no\n" }
+    expect:
+      stdout: |
+        b.txt
+      stderr: ''
+      code: 0
+
+  - id: grep-n-H  # `-nH`
+    args: ["-nH", "ab", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        a.txt:1:abc
+        a.txt:3:abd
+      stderr: ''
+      code: 0
+
+  - id: grep-b  # `-b`
+    args: ["-b", "ab", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        0:abc
+        8:abd
+      stderr: ''
+      code: 0
+
+  - id: grep-h  # `-h` with two operands
+    args: ["-h", "ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\n", b.txt: "abd\n" }
+    expect:
+      stdout: |
+        abc
+        abd
+      stderr: ''
+      code: 0
+
+  - id: grep-o  # `-o`
+    args: ["-o", "a.", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        ab
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-onb  # `-o -n -b`
+    args: ["-onb", "a.", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        1:0:ab
+        3:8:ab
+      stderr: ''
+      code: 0
+
+  # --- review round 1, finding 3: `-o` with several patterns keeps the longest match at
+  # the leftmost start (`/* Best exact match:  leftmost, then longest. */`,
+  # dfasearch.c:578-580), and the next part is searched for after the text printed.
+  - id: grep-o-two-patterns  # `-e a -e ab`: `ab`, not `a`
+    args: ["-o", "-e", "a", "-e", "ab"]
+    stdin: "ab\naab\n"
+    expect:
+      stdout: |
+        ab
+        a
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-o-empty-and-anchor  # the empty pattern does not take the start from `^c`
+    args: ["-o", "-e", "", "-e", "^c"]
+    stdin: "c\nab\nc\n"
+    expect:
+      stdout: |
+        c
+        c
+      stderr: ''
+      code: 0
+
+  # --- review round 1, finding 6: `-m NUM` reaches `outleft` as it stands
+  # (`grep.c:2680-2689`, 1525). `prtext` prints a rejected run under `n < outleft`
+  # (1409-1419) and a matched line without that bound (1421-1430), so a negative limit
+  # selects nothing under `-v` and everything without it.
+  - id: grep-v-m-negative  # `-v -m -1`: no line, exit 1
+    args: ["-v", "-m", "-1", "Q", "m.txt"]
+    files: { m.txt: "Q1\nab\nQQ\nzz\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-c-v-m-negative  # the count is the number of lines printed, so `0`
+    args: ["-c", "-v", "-m", "-1", "Q", "m.txt"]
+    files: { m.txt: "Q1\nab\nQQ\nzz\n" }
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+
+  - id: grep-m-negative-plain  # without `-v` every match is still printed
+    args: ["-m", "-1", "Q", "m.txt"]
+    files: { m.txt: "Q1\nab\nQQ\nzz\n" }
+    expect:
+      stdout: |
+        Q1
+        QQ
+      stderr: ''
+      code: 0
+
+  - id: grep-m2  # `-m 2`
+    args: ["-m", "2", ".", "n.txt"]
+    files: { n.txt: "1\n2\n3\n4\n" }
+    expect:
+      stdout: |
+        1
+        2
+      stderr: ''
+      code: 0
+
+  - id: grep-m0  # `-m 0` fails without reading the input
+    args: ["-m", "0", ".", "n.txt"]
+    files: { n.txt: "1\n2\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-m-negative  # a negative `-m` is no limit
+    args: ["-m", "-1", ".", "n.txt"]
+    files: { n.txt: "1\n2\n3\n" }
+    expect:
+      stdout: |
+        1
+        2
+        3
+      stderr: ''
+      code: 0
+
+  - id: grep-A1  # `-A 1`
+    args: ["-A", "1", "m1", "ctx.txt"]
+    files: { ctx.txt: "a\nm1\nb\nc\n" }
+    expect:
+      stdout: |
+        m1
+        b
+      stderr: ''
+      code: 0
+
+  - id: grep-B1  # `-B 1`
+    args: ["-B", "1", "m1", "ctx.txt"]
+    files: { ctx.txt: "a\nb\nm1\nc\n" }
+    expect:
+      stdout: |
+        b
+        m1
+      stderr: ''
+      code: 0
+
+  - id: grep-C1-merge  # `-C 1` overlapping
+    args: ["-C", "1", "-e", "m1", "-e", "m2", "ctx.txt"]
+    files: { ctx.txt: "a\nm1\nb\nm2\nc\n" }
+    expect:
+      stdout: |
+        a
+        m1
+        b
+        m2
+        c
+      stderr: ''
+      code: 0
+
+  - id: grep-C1-sep  # `-C 1` with a gap: the group separator (pitfall 3)
+    args: ["-C", "1", "-e", "m1", "-e", "m2", "ctx.txt"]
+    files: { ctx.txt: "a\nm1\nb\nx\ny\nm2\nc\n" }
+    expect:
+      stdout: |
+        a
+        m1
+        b
+        --
+        y
+        m2
+        c
+      stderr: ''
+      code: 0
+
+  - id: grep-C1-sep-custom  # `--group-separator`
+    args: ["-C", "1", "--group-separator=XX", "-e", "m1", "-e", "m2", "ctx.txt"]
+    files: { ctx.txt: "a\nm1\nb\nx\ny\nm2\nc\n" }
+    expect:
+      stdout: |
+        a
+        m1
+        b
+        XX
+        y
+        m2
+        c
+      stderr: ''
+      code: 0
+
+  - id: grep-C1-no-sep  # `--no-group-separator`
+    args: ["-C", "1", "--no-group-separator", "-e", "m1", "-e", "m2", "ctx.txt"]
+    files: { ctx.txt: "a\nm1\nb\nx\ny\nm2\nc\n" }
+    expect:
+      stdout: |
+        a
+        m1
+        b
+        y
+        m2
+        c
+      stderr: ''
+      code: 0
+
+  - id: grep-n-context  # `-n` with context: `:` for a match, `-` for context
+    args: ["-n", "-C", "1", "m1", "ctx.txt"]
+    files: { ctx.txt: "a\nm1\nb\n" }
+    expect:
+      stdout: |
+        1-a
+        2:m1
+        3-b
+      stderr: ''
+      code: 0
+
+  - id: grep-v-context  # `-v` with context
+    args: ["-v", "-C", "1", "-n", "m1", "ctx.txt"]
+    files: { ctx.txt: "a\nm1\nb\nc\n" }
+    expect:
+      stdout: |
+        1:a
+        2-m1
+        3:b
+        4:c
+      stderr: ''
+      code: 0
+
+  - id: grep-E-alt  # `-E 'a|b'`
+    args: ["-E", "a|b", "a.txt"]
+    files: { a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        abc
+        abd
+      stderr: ''
+      code: 0
+
+  - id: grep-F  # `-F 'a.b'`
+    args: ["-F", "a.b", "f.txt"]
+    files: { f.txt: "a.b\naxb\n" }
+    expect:
+      stdout: |
+        a.b
+      stderr: ''
+      code: 0
+
+  - id: grep-F-multi  # `-F` with two `-e` patterns
+    args: ["-F", "-e", "a.b", "-e", "xy", "f.txt", "a.txt"]
+    files: { f.txt: "a.b\naxb\n", a.txt: "abc\nxyz\n" }
+    expect:
+      stdout: |
+        f.txt:a.b
+        a.txt:xyz
+      stderr: ''
+      code: 0
+
+  - id: grep-bre-ext  # BRE `\(a\)\{2\}`
+    args: ["\\(a\\)\\{2\\}", "two.txt"]
+    files: { two.txt: "aa\na\nabab\n" }
+    expect:
+      stdout: |
+        aa
+      stderr: ''
+      code: 0
+
+  # The walk is in readdir order, as GNU's fts is: which of two sibling entries is read
+  # first is a property of the file system and the directory, not of grep. So a golden case
+  # prints at most ONE entry per directory (du's goldens do the same, one entry per level);
+  # the order of siblings is compared where it can be: the `-r`/`-R` rows of gnu-diff.yaml,
+  # which run GNU and gvnix over two copies of one tree, and `grep-jsonl-recursive`
+  # (structured.yaml), whose rows are compared without order.
+  - id: grep-r  # `-r` tree: a nested match is found, its path is prefixed
+    args: ["-r", "ab", "t"]
+    files:
+      t/a.txt: "no\n"
+      t/skip.bak: "no\n"
+      t/sub/b.txt: "ab\nno\n"
+    expect:
+      stdout: |
+        t/sub/b.txt:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-r-names  # `-r` prints every name it walks (no default ignores), operand order
+    args: ["-r", "ab", "t1", "t2"]
+    files:
+      t1/a.txt: "ab\n"
+      t2/skip.bak: "ab\n"
+    expect:
+      stdout: |
+        t1/a.txt:ab
+        t2/skip.bak:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-include  # `-r --include='*.txt'`: a name that does not match is not read
+    args: ["-r", "--include=*.txt", "ab", "t1", "t2"]
+    files:
+      t1/a.txt: "ab\nno\n"
+      t1/skip.bak: "ab\n"
+      t2/sub/b.txt: "ab\n"
+      t2/sub/c.bak: "ab\n"
+    expect:
+      stdout: |
+        t1/a.txt:ab
+        t2/sub/b.txt:ab
+      stderr: ''
+      code: 0
+
+  # `--include` and `--exclude` fill ONE gnulib list (`exclude.c:493-505`): the last group
+  # whose pattern matches decides, and a name matching none takes the kind of the FIRST
+  # option given. So the order of the two options changes what is read (measured; the two
+  # roots keep one printing entry per directory).
+  - id: grep-exclude-then-include  # `--exclude` first: a name in neither list is kept
+    args: ["-r", "--exclude=zzz", "--include=zzz", "ab", "t1", "t2"]
+    files:
+      t1/a.txt: "ab\n"
+      t2/skip.bak: "ab\n"
+    expect:
+      stdout: |
+        t1/a.txt:ab
+        t2/skip.bak:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-include-then-exclude  # `--include` first: a name in neither list is skipped
+    args: ["-r", "--include=zzz", "--exclude=zzz", "ab", "t1", "t2"]
+    files:
+      t1/a.txt: "ab\n"
+      t2/skip.bak: "ab\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-include-exclude-same-name  # a name both lists match: the later option decides
+    args: ["-r", "--exclude=*.bak", "--include=*.bak", "ab", "t"]
+    files:
+      t/skip.bak: "ab\n"
+    expect:
+      stdout: |
+        t/skip.bak:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-exclude-last-same-name  # the same name, the options swapped: not read
+    args: ["-r", "--include=*.bak", "--exclude=*.bak", "ab", "t"]
+    files:
+      t/skip.bak: "ab\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-exclude  # `-r --exclude` and `--exclude-dir`
+    args: ["-r", "--exclude=*.bak", "--exclude-dir=sub", "ab", "t"]
+    files:
+      t/a.txt: "ab\nno\n"
+      t/sub/b.txt: "ab\n"
+      t/skip.bak: "ab\n"
+    expect:
+      stdout: |
+        t/a.txt:ab
+      stderr: ''
+      code: 0
+
+  # --- review round 1, finding 7: `skipped_file (ent->fts_name, false, …)` runs before
+  # the entry is opened or stat-ed (grep.c:1662-1668), and the type decides which list is
+  # consulted (lib/exclude.c:479-491) — an entry whose type cannot be had is FTS_NS, not a
+  # directory, and its error is printed only for an entry that passed (1692-1695). A name
+  # the globs skip is never stat-ed.
+  - id: grep-R-include-skips-dangling  # `-R --include=a*`: the links are not even stat-ed
+    args: ["-R", "--include=a*", "ab", "T"]
+    files:
+      T/a.txt: "ab\n"
+      T/s/lnk.txt: { symlink: ../nowhere }
+      T/s/lnk.log: { symlink: ../nowhere }
+    expect:
+      stdout: |
+        T/a.txt:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-R-exclude-skips-dangling  # `--exclude=*.txt` skips one link, not the other
+    args: ["-R", "--exclude=*.txt", "ab", "T"]
+    files:
+      T/a.txt: "ab\n"
+      T/s/lnk.txt: { symlink: ../nowhere }
+      T/s/lnk.log: { symlink: ../nowhere }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: T/s/lnk.log: No such file or directory
+      code: 2
+
+  # --- review round 1, finding 8: a directory whose (st_dev, st_ino) is one of the
+  # directories being walked is a loop. `fts` compares the entry against the chain it is
+  # inside (fts.c:623-637, seeded with the operand at find.c:204-206) and answers FTS_DC;
+  # grep.c:1684-1687 prints the warning and does not enter it. `error (0, 0, …)` does not
+  # set `errseen`, so the status is 0; `-s` hides the warning. No gnu-diff row: the shared
+  # `tree` corpus has no loop, and adding one would change the other applets' goldens.
+  - id: grep-R-dir-loop  # `loop -> ..`: one warning, one line, exit 0
+    args: ["-R", "ab", "d"]
+    files:
+      d/e/f: "ab\n"
+      d/e/loop: { symlink: .. }
+    expect:
+      stdout: |
+        d/e/f:ab
+      stderr: |
+        <prog>: d/e/loop: warning: recursive directory loop
+      code: 0
+
+  - id: grep-R-dir-loop-self  # `self -> .` loops on the operand itself
+    args: ["-R", "ab", "d"]
+    files:
+      d/f: "ab\n"
+      d/self: { symlink: . }
+    expect:
+      stdout: |
+        d/f:ab
+      stderr: |
+        <prog>: d/self: warning: recursive directory loop
+      code: 0
+
+  - id: grep-R-dir-loop-suppressed  # `-s` hides the warning, and it never changes the status
+    args: ["-R", "-s", "ab", "d"]
+    files:
+      d/e/f: "ab\n"
+      d/e/loop: { symlink: .. }
+    expect:
+      stdout: |
+        d/e/f:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-binary  # binary file match (pitfall 4)
+    args: ["ab", "bin.txt"]
+    files: { bin.txt: "ab\nx\x00y\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: bin.txt: binary file matches
+      code: 0
+
+  - id: grep-binary-nul-line  # a NUL inside the matching line
+    args: ["ab", "bin2.txt"]
+    files: { bin2.txt: "ab\x00c\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: bin2.txt: binary file matches
+      code: 0
+
+  - id: grep-binary-a  # `-a` reads it as text
+    args: ["-a", "ab", "bin.txt"]
+    files: { bin.txt: "ab\nx\x00y\n" }
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-binary-I  # `-I` skips the file
+    args: ["-I", "ab", "bin2.txt"]
+    files: { bin2.txt: "ab\x00c\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-binary-without-match  # `--binary-files=without-match`
+    args: ["--binary-files=without-match", "ab", "bin2.txt", "a.txt"]
+    files: { bin2.txt: "ab\x00c\n", a.txt: "abc\n" }
+    expect:
+      stdout: |
+        a.txt:abc
+      stderr: ''
+      code: 0
+
+  - id: grep-binary-count  # `-c` counts a binary file's records
+    args: ["-c", "", "bin.txt"]
+    files: { bin.txt: "ab\nx\x00y\n" }
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+
+  - id: grep-encoding-error  # an invalid UTF-8 line in a UTF-8 locale
+    args: ["a", "bad.txt"]
+    files: { bad.txt: { hex: "61 ff 62 0a 71 0a" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: bad.txt: binary file matches
+      code: 0
+
+  # --- review round 1, finding 10: `used = true` in `prtext` (grep.c:1444) belongs to the
+  # call, not to a line that reached the output: 1438-1440 drops a line the encoding check
+  # refuses (1163-1170) and still ends with `used = true`. So a group made only of
+  # suppressed lines is a group, and the next one starts with the separator.
+  - id: grep-enc-sep-b0  # the separator stands after a suppressed group
+    args: ["-B", "0", "b", "enc.txt"]
+    files: { enc.txt: { hex: "ff6162c3 0a 63314 1616362615f 0a 625f630a" } }
+    expect:
+      stdout: |
+        --
+        c1Aacba_
+        b_c
+      stderr: |
+        <prog>: enc.txt: binary file matches
+      code: 0
+
+  - id: grep-enc-sep-c1  # with context on both sides, the same
+    args: ["-C", "1", "b", "enc.txt"]
+    files: { enc.txt: { hex: "ff6162c3 0a 63314 1616362615f 0a 625f630a" } }
+    expect:
+      stdout: |
+        c1Aacba_
+        b_c
+      stderr: |
+        <prog>: enc.txt: binary file matches
+      code: 0
+
+  - id: grep-enc-sep-a1  # trailing context only: the refused line is still a group
+    args: ["-A", "1", "b", "enc.txt"]
+    files: { enc.txt: { hex: "ff6162c3 0a 63314 1616362615f 0a 625f630a" } }
+    expect:
+      stdout: |
+        --
+        c1Aacba_
+        b_c
+      stderr: |
+        <prog>: enc.txt: binary file matches
+      code: 0
+
+  - id: grep-enc-pending-retry  # the whole trailing context can be spent on one refused line
+    args: ["-A", "2", "ab", "enc.txt"]
+    files: { enc.txt: { hex: "ff6162c3 0a 63314 1616362615f 0a 625f0a 630a" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: enc.txt: binary file matches
+      code: 0
+
+  # review round 1, finding 11 (through `-v1`): a run of `-v` output is one group, because
+  # `grepbuf` hands `prtext` the whole run of non-matching lines at once (grep.c:1484-1486).
+  # The two lines the encoding check refuses reach neither the output nor a separator.
+  - id: grep-v-context-run-one-group
+    args: ["-v1", "a", "iu.txt"]
+    files:
+      iu.txt: { hex: "76616c69640afffe2062726f6b656e20c328207365710a8081820a656e640a" }
+    expect:
+      stdout: |
+        valid
+        end
+      stderr: |
+        <prog>: iu.txt: binary file matches
+      code: 0
+
+  - id: grep-enc-sep-two  # `used` is a `static`: it spans files, `lastout` does not
+    args: ["-B", "0", "b", "enc.txt", "two.txt"]
+    files:
+      enc.txt: { hex: "ff6162c3 0a 63314 1616362615f 0a 625f630a" }
+      two.txt: { hex: "62 0a 63 0a 62 0a" }
+    expect:
+      stdout: |
+        --
+        enc.txt:c1Aacba_
+        enc.txt:b_c
+        --
+        two.txt:b
+        --
+        two.txt:b
+      stderr: |
+        <prog>: enc.txt: binary file matches
+      code: 0
+
+  - id: grep-q  # `-q` exit code
+    args: ["-q", "ab", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: grep-q-nomatch  # `-q` with no match
+    args: ["-q", "zz", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-exit2-with-match  # missing file + match (pitfall 1)
+    args: ["ab", "a.txt", "missing.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: |
+        a.txt:abc
+      stderr: |
+        <prog>: missing.txt: No such file or directory
+      code: 2
+
+  - id: grep-z  # `-z`
+    args: ["-z", "a", "nul.txt"]
+    files: { nul.txt: "a\x00b\x00c\x00" }
+    expect:
+      stdout: "a\0"
+      stderr: ''
+      code: 0
+
+  - id: grep-z-count  # `-z -c`
+    args: ["-z", "-c", ".", "nul.txt"]
+    files: { nul.txt: "a\x00b\x00c\x00" }
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+
+  - id: grep-Z-names  # `-Z` puts a NUL where the separator would be
+    args: ["-Zl", "ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\n", b.txt: "no\n" }
+    expect:
+      stdout: "a.txt\0"
+      stderr: ''
+      code: 0
+
+  - id: grep-Z-count  # `-Z -c` with two operands
+    args: ["-Zc", "ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\n", b.txt: "no\n" }
+    expect:
+      stdout: "a.txt\01\nb.txt\00\n"
+      stderr: ''
+      code: 0
+
+  - id: grep-label  # `--label` names the stage input
+    args: ["-H", "--label=QQ", "ab"]
+    stdin: "abc\nabd\n"
+    expect:
+      stdout: |
+        QQ:abc
+        QQ:abd
+      stderr: ''
+      code: 0
+
+  - id: grep-stdin-default-name  # the stage input's default name
+    args: ["-H", "ab"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        (standard input):abc
+      stderr: ''
+      code: 0
+
+  - id: grep-e-multi  # two `-e` patterns, one with a newline
+    args: ["-e", "x1\nx2", "-e", "y", "m.txt"]
+    files: { m.txt: "x1\nx2\ny\nz\n" }
+    expect:
+      stdout: |
+        x1
+        x2
+        y
+      stderr: ''
+      code: 0
+
+  - id: grep-f-file  # `-f FILE`
+    args: ["-f", "pat.txt", "a.txt"]
+    files: { pat.txt: "abc\nxy\n", a.txt: "abc\nxyz\nabd\n" }
+    expect:
+      stdout: |
+        abc
+        xyz
+      stderr: ''
+      code: 0
+
+  - id: grep-f-empty  # `-f /dev/null` matches nothing
+    args: ["-f", "/dev/null", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-f-bad-pattern  # a pattern file with a bad pattern, named with its line
+    args: ["-E", "-f", "pat.txt", "a.txt"]
+    files: { pat.txt: "ok\n[bc\n", a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: pat.txt:2: Unmatched [, [^, [:, [., or [=
+      code: 2
+
+  - id: grep-bad-pattern  # a bad pattern from the operand
+    args: ["-E", "(", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Unmatched ( or \(
+      code: 2
+
+  - id: grep-bad-bracket  # an unterminated bracket, and a trailing backslash
+    args: ["-E", "[bc", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Unmatched [, [^, [:, [., or [=
+      code: 2
+
+  - id: grep-bad-trailing-bs  # a trailing backslash
+    args: ["a\\", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Trailing backslash
+      code: 2
+
+  # --- review round 1, finding 2: with `-w`/`-x` the reference compiles every pattern
+  # bare, in pattern order, and reports its error (`dfasearch.c:236-280`); the wrapper of
+  # 301-322 is built only after that. Compiling the wrapped text alone lets its groups
+  # absorb the pattern's broken syntax, and the run prints output instead of failing.
+  # The review's case is `-w '['`, but a lone `[` in BRE is the wording difference
+  # NOTES.md's table records (GNU: `Invalid regular expression`, the core's `regcomp`:
+  # `Unmatched […`), which REVIEW.md hands to the core. `[bc` is the same bug with a
+  # message both sides agree on — measured identical in BRE and in ERE.
+  - id: grep-w-bad-bracket  # `-w '[bc'`: the pattern's own error, not a wrapping that parses
+    args: ["-w", "[bc", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Unmatched [, [^, [:, [., or [=
+      code: 2
+
+  - id: grep-x-unbalanced  # `-x` over a pattern with an unbalanced `\)`
+    args: ["-x", "a\\)\\|\\(b", "a.txt"]
+    files: { a.txt: "ab\nzzb\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Unmatched ) or \)
+      code: 2
+
+  - id: grep-E-w-trailing-backslash  # `-E -w`: a trailing backslash, ERE wording
+    args: ["-E", "-w", "\\", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Trailing backslash
+      code: 2
+
+  - id: grep-backref-reject  # back-reference rejected (card §3, skip_gnu)
+    args: ["\\(a\\)\\1", "a.txt"]
+    files: { a.txt: "aa\nab\n" }
+    # Not recorded from GNU: the card §3 puts back-references out of scope and asks for a
+    # clear refusal, while GNU 3.11 compiles `\(a\)\1` and matches nothing (measured:
+    # `grep '\\(a\\)\\1' f` prints nothing, exit 1). The expectation is ours; NOTES.md
+    # records the difference. `skip_gnu` is not allowed in the `text` suite.
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: back-references are not supported by gvnix
+      code: 2
+
+  - id: grep-no-trailing-newline  # the last line has no terminator
+    args: ["-n", ".", "noeol.txt"]
+    files: { noeol.txt: "l1\nl2" }
+    expect:
+      stdout: |
+        1:l1
+        2:l2
+      stderr: ''
+      code: 0
+
+  - id: grep-empty-file  # an empty file
+    args: ["-c", ".", "empty.txt"]
+    files: { empty.txt: "" }
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+
+  - id: grep-crlf  # CR is part of the line
+    args: ["a", "crlf.txt"]
+    files: { crlf.txt: "a\r\nb\r\n" }
+    expect:
+      stdout: "a\r\n"
+      stderr: ''
+      code: 0
+
+  - id: grep-o-word  # `-o -w -b`
+    args: ["-owb", "ab", "w.txt"]
+    files: { w.txt: "zz ab\nabcd\n" }
+    expect:
+      stdout: |
+        3:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-x-o  # `-x -o`
+    args: ["-x", "-o", "ab", "w.txt"]
+    files: { w.txt: "ab\nabc\n" }
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-quiet-list  # `-q` overrides `-l` (grep.c:2953-2956)
+    args: ["-q", "-l", "ab", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: grep-list-count  # `-l` overrides `-c`
+    args: ["-l", "-c", "ab", "a.txt", "b.txt"]
+    files: { a.txt: "abc\n", b.txt: "abd\n" }
+    expect:
+      stdout: |
+        a.txt
+        b.txt
+      stderr: ''
+      code: 0
+
+  - id: grep-s-suppresses  # `-s` hides the message but not the status
+    args: ["-s", "ab", "missing.txt"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 2
+
+  - id: grep-dir-operand  # a directory operand without `-r`
+    args: ["ab", "d"]
+    files:
+      d: { dir: true }
+      d/a.txt: "ab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 2
+
+  - id: grep-dash-operand  # `-` is the stage input
+    args: ["ab", "-", "a.txt"]
+    files: { a.txt: "abd\n" }
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        (standard input):abc
+        a.txt:abd
+      stderr: ''
+      code: 0
+
+  - id: grep-hyphen-pattern  # `--` ends the options
+    args: ["--", "-a", "a.txt"]
+    files: { a.txt: "-a\nb\n" }
+    expect:
+      stdout: |
+        -a
+      stderr: ''
+      code: 0
+
+  - id: grep-R-symlinks  # `-R` follows a link to a file: it prints by the link's name, and
+                         # the real file by its own (one printing entry per directory)
+    args: ["-R", "ab", "s", "data/real.txt"]
+    files:
+      data/real.txt: "ab\n"
+      s/plain.txt: "no\n"
+      s/link.txt: { symlink: "../data/real.txt" }
+    expect:
+      stdout: |
+        s/link.txt:ab
+        data/real.txt:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-r-symlinks  # `-r` does not follow that link (compare grep-R-symlinks)
+    args: ["-r", "ab", "s", "data/real.txt"]
+    files:
+      data/real.txt: "ab\n"
+      s/plain.txt: "no\n"
+      s/link.txt: { symlink: "../data/real.txt" }
+    expect:
+      stdout: |
+        data/real.txt:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-R-dirlink  # `-R` walks into a linked directory; the link's path is prefixed
+    args: ["-R", "ab", "t"]
+    files:
+      out/deep.txt: "ab\n"
+      t/link: { symlink: "../out" }
+    expect:
+      stdout: |
+        t/link/deep.txt:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-r-dirlink  # `-r` does not walk into a linked directory (pitfall 7)
+    args: ["-r", "ab", "t"]
+    files:
+      out/deep.txt: "ab\n"
+      t/link: { symlink: "../out" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-r-no-operand  # `-r` with no operand searches `.` (pitfall 7): the name is
+                           # printed as walked, without a `./` prefix
+    args: ["-r", "ab"]
+    files:
+      top.txt: "ab\n"
+      sub/other.txt: "no\n"
+    expect:
+      stdout: |
+        top.txt:ab
+      stderr: ''
+      code: 0
+
+  - id: grep-line-buffered  # `--line-buffered` is accepted
+    args: ["--line-buffered", "-n", "ab", "a.txt"]
+    files: { a.txt: "abc\nabd\n" }
+    expect:
+      stdout: |
+        1:abc
+        2:abd
+      stderr: ''
+      code: 0
+
+  - id: grep-color-never  # `--color=never` is accepted
+    args: ["--color=never", "ab", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0
+
+  - id: grep-context-value-error  # a bad `-A` value, in the option loop (api-0.80)
+    args: ["-A", "x", "-Q", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid context length argument
+      code: 2
+
+  - id: grep-max-count-value-error  # a bad `-m` value
+    args: ["-m", "x", "ab", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid max count
+      code: 2
+
+  # --- review round 1, finding 1: a match of no characters at the end of a line.
+  # `end` in `Scan::verdict` is the position of the line's terminator, so a candidate
+  # there belongs to this line (REVIEW.md finding 1). None of the cases above has a
+  # match only at a line's end, which is why the bug passed every gate.
+  - id: grep-dollar  # `$` selects every line, the last one with no terminator too
+    args: ["$", "d.txt"]
+    files: { d.txt: "ab\nc\nd" }
+    expect:
+      stdout: |
+        ab
+        c
+        d
+      stderr: ''
+      code: 0
+
+  - id: grep-dollar-stdin  # the same over the stage input
+    args: ["$"]
+    stdin: "ab\nxx"
+    expect:
+      stdout: |
+        ab
+        xx
+      stderr: ''
+      code: 0
+
+  - id: grep-c-dollar  # `-c '$'` counts every line
+    args: ["-c", "$", "d.txt"]
+    files: { d.txt: "ab\nc\nd\n" }
+    expect:
+      stdout: |
+        3
+      stderr: ''
+      code: 0
+
+  - id: grep-v-dollar  # `-v '$'` selects none of them
+    args: ["-v", "$", "d.txt"]
+    files: { d.txt: "ab\nc\nd" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-word-end  # `\>` matches at the end of the line, where the newline stands
+    args: ["-n", "\\>", "w.txt"]
+    files: { w.txt: "ab\na-\n__\n..\n\n" }
+    expect:
+      stdout: |
+        1:ab
+        2:a-
+        3:__
+      stderr: ''
+      code: 0
+
+  - id: grep-word-end-ere  # an alternation whose only branch matching is `\>`
+    args: ["-E", "b|\\>", "w.txt"]
+    files: { w.txt: "a.b\ncd\n..\n\n" }
+    expect:
+      stdout: |
+        a.b
+        cd
+      stderr: ''
+      code: 0
+
+  - id: grep-empty-at-end  # `x*$`: the empty match at the line end is still a match
+    args: ["x*$", "d.txt"]
+    files: { d.txt: "ab\na-\n__\n..\n\n" }
+    expect:
+      stdout: |+
+        ab
+        a-
+        __
+        ..
+      
+      stderr: ''
+      code: 0
+
+  # --- review round 1, finding 9: `-w` beside an invalid UTF-8 byte. The reference does not
+  # trust its own `-w` wrapper there: after a match it re-asks the boundary byte-wise, and a
+  # byte that begins no character ends the run of word constituents, so it is a boundary
+  # (dfasearch.c:528-549 through searchutils.c:163-183, 198-218). Our wrapper's bracket has
+  # no character to answer for such a byte and misses the match outright. A line that is not
+  # a valid encoding is therefore answered by the unwrapped pattern plus that word test, as
+  # the reference's Regex path does (dfasearch.c:331-339 keeps the bare pattern; 528-549 and
+  # kwsearch.c:169-180 run the word test on its match).
+  - id: grep-w-invalid-utf8  # `printf '\377ab\303\n' | grep -a -w ab` selects the line
+    args: ["-a", "-w", "ab", "w.bin"]
+    files: { w.bin: { hex: "ff6162c3 0a" } }
+    expect:
+      stdout:
+        hex: ff6162c30a
+      stderr: ''
+      code: 0
+
+  - id: grep-w-invalid-utf8-o  # `-o` prints the pattern's own match, not the byte before it
+    args: ["-a", "-o", "-w", "ab", "w.bin"]
+    files: { w.bin: { hex: "ff6162c3 0a" } }
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+
+  - id: grep-w-invalid-utf8-noa  # without `-a` the file is reported binary, and matched
+    args: ["-w", "ab", "w.bin"]
+    files: { w.bin: { hex: "ff6162c3 0a" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: w.bin: binary file matches
+      code: 0
+
+  - id: grep-w-continuation-byte  # a lone continuation byte begins no character either
+    args: ["-a", "-w", "b", "w.bin"]
+    files: { w.bin: { hex: "61 80 62 0a" } }
+    expect:
+      stdout:
+        hex: 6180620a
+      stderr: ''
+      code: 0
+
+  # --- review round 2, finding 4: patterns compile with grep's dfa rules
+  # (`PosixRegex::new_dfa`), and what the dfa reports comes with them: an operator it
+  # drops at the start of an expression becomes `grep: warning: <text>` on stderr
+  # (dfawarn, dfasearch.c:57-60, one per distinct pattern before any file is read;
+  # grep.c:157-190 drops a repeated pattern before the parse), `Invalid` speaks GNU's
+  # words, and the dfa's own readings — a literal `{`, a quantified word-start
+  # anchor — are what the applet shows.
+  - id: grep-warn-ere-star  # `-E '*a'`: the leading `*` is dropped, and said
+    args: ["-E", "*a", "wa.txt"]
+    files: { wa.txt: "*a\nab\n" }
+    expect:
+      stdout: |
+        *a
+        ab
+      stderr: |
+        <prog>: warning: * at start of expression
+      code: 0
+
+  - id: grep-warn-ere-interval  # `-E 'a|{1}b'`: `{1}` at the start of a branch
+    args: ["-E", "a|{1}b", "wb.txt"]
+    files: { wb.txt: "{1}b\nlb\n" }
+    expect:
+      stdout: |
+        {1}b
+        lb
+      stderr: |
+        <prog>: warning: {...} at start of expression
+      code: 0
+
+  - id: grep-warn-order  # one warning per pattern, in the order the patterns are given
+    args: ["-E", "-e", "+p", "-e", "*a", "wa.txt"]
+    files: { wa.txt: "*a\nab\n" }
+    expect:
+      stdout: |
+        *a
+        ab
+      stderr: |
+        <prog>: warning: + at start of expression
+        <prog>: warning: * at start of expression
+      code: 0
+
+  - id: grep-warn-dup-once  # a repeated pattern is removed before the parse: one warning
+    args: ["-E", "-e", "*a", "-e", "*a", "wa.txt"]
+    files: { wa.txt: "*a\nab\n" }
+    expect:
+      stdout: |
+        *a
+        ab
+      stderr: |
+        <prog>: warning: * at start of expression
+      code: 0
+
+  - id: grep-warn-file-order  # patterns from `-f` warn the same way
+    args: ["-E", "-f", "pf.txt", "wf.txt"]
+    files: { pf.txt: "*x\n+y\n", wf.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        x
+        y
+      stderr: |
+        <prog>: warning: * at start of expression
+        <prog>: warning: + at start of expression
+      code: 0
+
+  - id: grep-warn-after-bad-pattern  # a refused compile ends the run before any warning
+    args: ["-E", "-e", "*a", "-e", "(", "wa.txt"]
+    files: { wa.txt: "*a\nab\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Unmatched ( or \(
+      code: 2
+
+  - id: grep-invalid-bracket-only  # a lone `[` says `Invalid regular expression`
+    args: ["[", "br.txt"]
+    files: { br.txt: "[\nabc\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid regular expression
+      code: 2
+
+  - id: grep-ere-open-interval  # ERE `a{1`: an incomplete interval stands as a literal
+    args: ["-E", "a{1", "oi.txt"]
+    files: { oi.txt: "a{1\na{11\nab\n" }
+    expect:
+      stdout: |
+        a{1
+        a{11
+      stderr: ''
+      code: 0
+
+  - id: grep-quantified-start-anchor  # `-E '^*a'`: a quantified line anchor is dropped,
+    # with the dfa's warning, and the pattern stands as plain `a`
+    args: ["-E", "^*a", "aa.txt"]
+    files: { aa.txt: "ba\nb a\nb-a\nb\na\n_ba\nba_\n\nxxba\n" }
+    expect:
+      stdout: |
+        ba
+        b a
+        b-a
+        a
+        _ba
+        ba_
+        xxba
+      stderr: |
+        <prog>: warning: * at start of expression
+      code: 0
+
+  # --- review round 2, finding 1: the file reported as `binary file matches` marks a
+  # group used — grep.c:1560 sets `out_quiet` on the first NUL and the first selected
+  # line still reaches `prtext`, which sets `used` (1431) — so any `-A/-B/-C` opens
+  # the *next* file's group with `--`.
+  - id: grep-bin-group-separator  # the note, then `--`, then the next file's group
+    args: ["-A", "1", "ab", "bin.f", "txt.f"]
+    files: { bin.f: { hex: "616200 0a7878 0a6162 0a" }, txt.f: "ab\nq\n" }
+    expect:
+      stdout: |
+        --
+        txt.f:ab
+        txt.f-q
+      stderr: |
+        <prog>: bin.f: binary file matches
+      code: 0
+
+  - id: grep-bin-group-separator-stdin  # the same with stdin as the second file
+    args: ["-A", "1", "ab", "bin.f", "-"]
+    stdin: "ab\nq\n"
+    files: { bin.f: { hex: "616200 0a7878 0a6162 0a" } }
+    expect:
+      stdout: |
+        --
+        (standard input):ab
+        (standard input)-q
+      stderr: |
+        <prog>: bin.f: binary file matches
+      code: 0
+
+  # --- review round 2, finding 2: under `-v` a context line is a matching line to
+  # `prline` (grep.c:1312), and `-o` sends it through `print_line_middle` (1208-1247):
+  # its matched parts, each with the line's own `-` separator.
+  - id: grep-o-v-context  # the parts of the context lines, plain
+    args: ["-o", "-v", "-C", "1", "a", "ov.txt"]
+    files: { ov.txt: "a\nb\na\nb\nb\nb\nb\nza\n" }
+    expect:
+      stdout: |
+        a
+        a
+        a
+      stderr: ''
+      code: 0
+
+  - id: grep-o-v-context-bytes  # `-b`: each part at its own offset
+    args: ["-o", "-v", "-b", "-A", "1", "a", "ov.txt"]
+    files: { ov.txt: "a\nb\na\nb\nb\nb\nb\nza\n" }
+    expect:
+      stdout: |
+        4-a
+        15-a
+      stderr: ''
+      code: 0
+
+  - id: grep-o-v-context-lines  # `-n`: each part at its line, separator `-`
+    args: ["-o", "-v", "-n", "-B", "1", "a", "ov.txt"]
+    files: { ov.txt: "a\nb\na\nb\nb\nb\nb\nza\n" }
+    expect:
+      stdout: |
+        1-a
+        3-a
+      stderr: ''
+      code: 0
+
+  # --- review round 2, finding 3: `-q` sets `done_on_match` with `exit_on_match`
+  # (grep.c:2897-2900); the first rejected run of `-v` still reaches `prtext`
+  # (1482-1485) whatever a negative `-m` left, and 1487-1490 exits the run with
+  # success before any count is weighed.
+  - id: grep-q-v-m-negative  # one rejected line: exit 0, no output
+    args: ["-q", "-v", "-m", "-1", "Q", "qf.txt"]
+    files: { qf.txt: "x\ny\nQ\nz\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: grep-q-v-m-negative-context  # `-C 2` changes nothing
+    args: ["-q", "-v", "-m", "-1", "-C", "2", "Q", "qf.txt"]
+    files: { qf.txt: "x\ny\nQ\nz\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: grep-q-v-m-all-match  # a file whose every line matches: exit 1
+    args: ["-q", "-v", "-m", "-1", "Q", "qa.txt"]
+    files: { qa.txt: "Q\nQ\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  # Review round 2, follow-up 5: `-v` with a negative `-m` and a context option. A negative
+  # `-m` hides the lines `-v` selects, not the run they are in: the run still reaches
+  # `prtext`, which pays the previous run's context, prints the separator, and sets
+  # `pending`/`used` (grep.c:1369-1431, 1482-1485); PR.md "Review round 2, follow-up 5"
+  # walks the lines. Expectations recorded from GNU, as everywhere in this file.
+  - id: grep-neg-m-ctx-a  # `-A 1`: each rejected run prints the line after it
+    args: ["-v", "-m", "-1", "-A", "1", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        x
+        --
+        Q
+        --
+        y
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-b  # `-B 1`: the line before each rejected run
+    args: ["-v", "-m", "-1", "-B", "1", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        --
+        Q
+        --
+        Q
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-c  # `-C 1` over this file prints every line
+    args: ["-v", "-m", "-1", "-C", "1", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        x
+        Q
+        y
+        Q
+        z
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-a2  # `-A 2` with no later run left to pay: no separators
+    args: ["-v", "-m", "-1", "-A", "2", "-n", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        1-x
+        2-Q
+        3-y
+        4-Q
+        5-z
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-m2  # `-m -2` is the same as `-m -1`
+    args: ["-v", "-m", "-2", "-A", "1", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        x
+        --
+        Q
+        --
+        y
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-count  # the count sees no selected line: 0, exit 1
+    args: ["-v", "-m", "-1", "-c", "-A", "1", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-list  # `-l` has no selected line to answer with
+    args: ["-v", "-m", "-1", "-l", "-A", "1", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-all-match  # every line matches: no run, no output
+    args: ["-v", "-m", "-1", "-C", "2", "Q", "nmall.txt"]
+    files: { nmall.txt: "Qa\nQb\nQc\nQd\nQe\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-b2  # `-B` walks back over hidden and context-only lines
+    args: ["-v", "-m", "-1", "-B", "2", "-n", "Q", "nmqq.txt"]
+    files: { nmqq.txt: "x\nQ\nQ\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        --
+        3-Q
+        4-Q
+        5-y
+        6-Q
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-c1  # `-C 1` over the same file
+    args: ["-v", "-m", "-1", "-C", "1", "-n", "Q", "nmqq.txt"]
+    files: { nmqq.txt: "x\nQ\nQ\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        1-x
+        --
+        4-Q
+        5-y
+        6-Q
+        7-z
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-only  # `-o` prints the matched part of the context lines
+    args: ["-v", "-m", "-1", "-o", "-B", "1", "-n", "Q", "nmqq.txt"]
+    files: { nmqq.txt: "x\nQ\nQ\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        --
+        4-Q
+        --
+        6-Q
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-adjacent  # one buffer, one run: one group, no separator
+    args: ["-v", "-m", "-1", "-C", "1", "-n", "Q", "nms1.txt"]
+    files: { nms1.txt: "a\nQ\nb\n" }
+    expect:
+      stdout: |
+        1-a
+        2-Q
+        3-b
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-sep-fixed  # `--group-separator` is printed as set
+    args: ["-v", "-m", "-1", "-C", "1", "--group-separator=ZZ", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        x
+        Q
+        y
+        Q
+        z
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-sep-none  # `--no-group-separator` prints none
+    args: ["-v", "-m", "-1", "-C", "1", "--no-group-separator", "Q", "nmf.txt"]
+    files: { nmf.txt: "x\nQ\ny\nQ\nz\n" }
+    expect:
+      stdout: |
+        x
+        Q
+        y
+        Q
+        z
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-no-final-nl  # the last line is a scan pass of its own
+    args: ["-v", "-m", "-1", "-A", "1", "-n", "Q", "nmnt.txt"]
+    files: { nmnt.txt: "x\nQ\ny" }
+    expect:
+      stdout: |
+        1-x
+        --
+        3-y
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-no-final-nl-c  # `-C 1` there prints over the boundary
+    args: ["-v", "-m", "-1", "-C", "1", "-n", "Q", "nmnt8.txt"]
+    files: { nmnt8.txt: "x\nQ\nz\ny" }
+    expect:
+      stdout: |
+        1-x
+        2-Q
+        3-z
+        4-y
+      stderr: ''
+      code: 1
+
+  - id: grep-neg-m-ctx-stdin  # the same over the input, not a named file
+    args: ["-v", "-m", "-1", "-A", "1", "Q"]
+    stdin: "x\nQ\ny\nQ\nz\n"
+    expect:
+      stdout: |
+        x
+        --
+        Q
+        --
+        y
+      stderr: ''
+      code: 1

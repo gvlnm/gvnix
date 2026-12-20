@@ -1,0 +1,51 @@
+# `pmap`'s namespace differential (docs/03 C55.5, spec card §9): procps-ng 4.0.4's
+# `/usr/bin/pmap` and `gvnix pmap` run on the *same* processes in one container
+# (`xtask/src/procdiff.rs`'s SETUP), each side `exec -a pmap`, so the only difference that
+# can show up is in the code. `cargo xtask procdiff pmap` must report `0 different`.
+#
+# WHY THERE ARE NO DATA CASES HERE (a deliberate limitation, not an omission):
+#   pmap selects processes by PID (positional operands). Unlike ps (`-C sleep`) and pidof
+#   (process names), pmap has no name-based selection — its `-C` is `--read-rc-from`, which
+#   is out of scope (card §3) — so it cannot target the SETUP's `sleep 10000..10008`
+#   fixtures, whose pids are assigned at run time and cannot appear in a case's static
+#   `args`. The one pid that is statically knowable, 1, is the container's own shell running
+#   this very script: its `/proc/1/cmdline` is the whole multi-line harness, and its mapping
+#   set moves while the script runs, so it is not a usable data target either.
+#   The format data (the default, `-x`, `-d`, `-q` and `-A` output) is therefore compared by
+#   the fixture goldens (`tests/golden/text.yaml`, `tests/golden/structured.yaml`), which are
+#   written byte-for-byte from procps's formulas in the vendored `uu/pmap/src/pmap.rs` and
+#   re-checked by `cargo xtask golden pmap`. The `-X`/`-XX`/`-qX`/`-qXX` goldens are the
+#   exception: they are captured from `/usr/bin/pmap` itself over a stopped `sleep 600`
+#   (fixture `tests/fixtures/pmap/proc-live/31337`; review round 2, job 316 item 1), so the
+#   extended-format columns are pinned to procps's own bytes, not to a reading of its
+#   formulas. The error paths below are what the live
+#   differential can settle: they read no `/proc`, so both sides must agree byte for byte.
+#
+# The four rc-file options (card §3, out of scope) are not cases: procps would read or write
+# an rc file where gvnix refuses, so a case would only ever report a known deviation. They
+# are in `tests/golden/errors.yaml` instead.
+cases:
+  - { id: usage, args: [] }
+  - { id: argument-missing, args: ["-q"] }
+  - { id: mutual, args: ["-x", "-d", "1"] }
+  - { id: bad-range, args: ["-A", "zz", "1"] }
+  # -V/--version print the core's text (08 §2, api-0.137): status and stderr compare
+  - { id: version, args: ["-V"], version: true }
+  - { id: version-long, args: ["--version"], version: true }
+  - { id: version-wins, args: ["-x", "-V", "1"], version: true }
+  # --- review round 1 (job 293), items 1 and 2: the operand grammar on the live system.
+  # `0x1` and `01` are the decimal `1` in hex and octal (strtoul base 0), `/proc/1` is
+  # the same pid with the prefix stripped — with `-A 0,0` the range holds no mapping,
+  # so no live data is compared: only the header line, the ` total  0K` trailer and the
+  # exit status. `999999999 999999998` has no procps pid on either side: 42, nothing.
+  - { id: pid-hex, args: ["-A", "0,0", "0x1"] }
+  - { id: pid-octal, args: ["-A", "0,0", "01"] }
+  - { id: pid-proc-prefix, args: ["-A", "0,0", "/proc/1"] }
+  - { id: pid-gone, args: ["999999999", "999999998"] }
+  # The exit status is the OR of 42 and 1: the missing pid, plus pid 1 whose maps may
+  # or may not be readable (the same on both sides); `-A 0,0` keeps the data out.
+  - { id: pid-gone-or, args: ["-A", "0,0", "999999999", "1"] }
+  # Item 5: `-d` reads the maps before its column header — with a readable maps the
+  # column header comes, with `-A 0,0` no rows follow it (the unreadable case is the
+  # `pmap-device-nomaps` golden; procps cannot be made to fail its fopen here)
+  - { id: device-empty-range, args: ["-A", "0,0", "-d", "1"] }

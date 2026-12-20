@@ -1,0 +1,66 @@
+# GNU differential matrix (G5, spec card §9). pkill reads the process table, not its input,
+# and the two sides of this gate do not share a table — procps runs in the reference container,
+# gvnix on the host — so a case whose exit code is "did anything match" would compare two
+# different sets of processes. The live table is compared by the namespace differential
+# (tests/procdiff.yaml, `cargo xtask procdiff pkill`, which G5 runs after this matrix).
+#
+# What is here is what the table cannot change: the command line, in each of its grammars —
+# the obsolete `-[signal]` form, the glibc option loop and its abbreviations, the values
+# `--signal` accepts and refuses, and the conflicts. Each pattern is a name no process has, so
+# the runs that get past the command line end 1 on both sides without signalling anything.
+applet: pkill
+operand: false
+inputs: [empty]
+matrix:
+  # the display options, which print and exit inside the option loop
+  - ["-h"]
+  - ["--help"]
+  # -V/--version: the text is the core's (08 §2, api-0.137), so they are procdiff
+  # `version: true` cases (status and stderr compare), and G11 checks the text
+  - ["-?"]
+  - ["--"]
+  - ["-"]
+  # words the option loop has no answer for
+  - ["-Q"]
+  - ["--bogus"]
+  - ["--l"]
+  - ["--e", "nosuchproc"]
+  - ["--c", "nosuchproc"]
+  - ["-95", "nosuchproc"]
+  - ["-w", "nosuchproc"]
+  # an option with nothing after it, and an empty value, in both spellings. glibc faults
+  # before procps looks at what the option does, which is why `-q` is here at all: out of
+  # scope for gvnix (spec card §3), but refused by glibc first, and identically.
+  - ["-g"]
+  - ["--pgroup"]
+  - ["--pg"]
+  - ["-q"]
+  - ["-g", "", "nosuchproc"]
+  # the obsolete `-[signal]` is read out of argv before the loop; the second such word is an
+  # option, and 9 is not one of pkill's
+  - ["-KILL", "nosuchproc"]
+  - ["-term", "nosuchproc"]
+  - ["-TERM", "-0", "nosuchproc"]
+  - ["-94", "nosuchproc"]
+  # --signal's value: the name table, then atoi for anything starting with a digit
+  - ["--signal", "foo", "nosuchproc"]
+  - ["--signal=-1", "nosuchproc"]
+  - ["--signal", "RTMAX", "nosuchproc"]
+  - ["--signal", "94", "nosuchproc"]
+  - ["--signal", "0x10", "nosuchproc"]
+  - ["--signal", "CLD", "nosuchproc"]
+  # the values procps parses itself
+  - ["-P", "x", "nosuchproc"]
+  - ["-G", "x", "nosuchproc"]
+  - ["-s", "x", "nosuchproc"]
+  - ["-u", "nosuchuserzz"]
+  - ["-U", "nosuchuserzz"]
+  - ["-t", "-", "nosuchproc"]
+  # the shape of the command line: two patterns, no criteria, a conflict
+  - ["sleep", "worker"]
+  - ["-c"]
+  - ["-n", "--inverse", "nosuchproc"]
+  - ["-i", "-i", "nosuchproc"]
+  # a whole command line that matches nothing on either side
+  - ["-0", "-x", "nosuchproc"]
+  - ["nosuchproc"]

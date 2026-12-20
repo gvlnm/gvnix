@@ -1,0 +1,37 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector, run
+# against every `inputs` corpus item on stdin and, because `operand: true`, again with the
+# item as the FILE operand named `input`; stdout, normalized stderr and the exit code must be
+# identical (06 §3).
+#
+# `sum` has only two algorithms and no mode markers, so the matrix is small: the default and
+# the two algorithms over the whole corpus, the `-r`/`-s` cluster in both orders (the last one
+# wins, spec card §7 pitfall 3), the `-` operand, the end-of-options `--`, `--help` (GNU's own
+# text, which gvnix reproduces byte for byte) and the option problems (glibc's wording).
+#
+# One option is deliberately not in this matrix: `--version` names gvnix rather than GNU
+# coreutils (a deliberate deviation, pinned as the `skip_gnu` golden case `sum-version` and
+# stated in NOTES.md, "Deliberate deviations"), so a differential row would only record that.
+applet: sum
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes,
+         random-1mib]
+matrix:
+  # ---- the default (BSD) and the two algorithms ----
+  - []
+  - ["-r"]
+  - ["-s"]
+  - ["--sysv"]
+  # ---- the last of `-r`/`-s` wins, in both orders and a repeated cluster ----
+  - ["-sr"]
+  - ["-rs"]
+  - ["-rsr"]
+  - ["-srr"]
+  # ---- the stage input named on the command line, and the end of options ----
+  - ["-"]
+  - ["--"]
+  - ["--", "-"]
+  # ---- GNU's help text, which gvnix reproduces ----
+  - ["--help"]
+  # ---- option problems, in glibc's wording ----
+  - ["-x"]
+  - ["--bogus"]

@@ -1,0 +1,644 @@
+//! `gvnix serve` (docs/ideas/web-local.md, "The 0.1 playground"): the server started for real
+//! on an ephemeral loopback port, spoken to over plain TCP.
+#![cfg(target_os = "linux")]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+
+const GVNIX: &str = env!("CARGO_BIN_EXE_gvnix");
+
+struct Server {
+    child: Child,
+    port: u16,
+    token: String,
+    _dir: tempfile::TempDir,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn start() -> Server {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("home/docs")).unwrap();
+    std::fs::write(d.path().join("home/docs/a.txt"), "hello TODO\n").unwrap();
+    std::fs::write(d.path().join("home/keep"), "keep\n").unwrap();
+    let mut child = Command::new(GVNIX)
+        .args(["serve", "--address", "127.0.0.1:0"])
+        .env("HOME", d.path().join("home"))
+        .env("GVNIX_HOME", d.path().join("gv"))
+        .env_remove("GVNIX_RESTRICT_POLICY")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    // gvnix serve: open http://127.0.0.1:PORT/#token=HEX
+    let url = line.trim().rsplit(' ').next().unwrap().to_string();
+    let rest = url.strip_prefix("http://127.0.0.1:").expect(&line);
+    let (port, token) = rest.split_once("/#token=").unwrap();
+    Server {
+        child,
+        port: port.parse().unwrap(),
+        token: token.to_string(),
+        _dir: d,
+    }
+}
+
+impl Server {
+    /// One request; (status, body). `auth`: send the token.
+    fn req(&self, method: &str, path: &str, body: &str, auth: bool, extra: &str) -> (u16, String) {
+        let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let a = if auth {
+            format!("Authorization: Bearer {}\r\n", self.token)
+        } else {
+            String::new()
+        };
+        write!(
+            s,
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{a}{extra}Content-Length: {}\r\n\r\n{body}",
+            self.port,
+            body.len()
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        s.read_to_end(&mut out).unwrap();
+        let out = String::from_utf8_lossy(&out).into_owned();
+        let status = out[9..12].parse().unwrap();
+        let body = out
+            .split_once("\r\n\r\n")
+            .map(|x| x.1)
+            .unwrap_or("")
+            .to_string();
+        (status, body)
+    }
+}
+
+/// The body of a chunked response, joined.
+fn dechunk(b: &str) -> String {
+    let mut out = String::new();
+    let mut rest = b;
+    while let Some((len, after)) = rest.split_once("\r\n") {
+        let n = usize::from_str_radix(len.trim(), 16).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        out.push_str(&after[..n]);
+        rest = &after[n + 2..];
+    }
+    out
+}
+
+#[test]
+fn the_playground_serves_read_only_commands_to_the_token_holder() {
+    let s = start();
+    // no token, a wrong one, another site's Host or Origin: refused
+    assert_eq!(s.req("GET", "/api/tree", "", false, "").0, 401);
+    let (code, body) = s.req("GET", "/api/info", "", false, "");
+    assert_eq!((code, body.as_str()), (200, r#"{"mode":"token"}"#));
+    let mut s2 = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    write!(
+        s2,
+        "GET /api/tree HTTP/1.1\r\nHost: evil.example:{}\r\nAuthorization: Bearer {}\r\n\r\n",
+        s.port, s.token
+    )
+    .unwrap();
+    let mut o = String::new();
+    s2.read_to_string(&mut o).unwrap();
+    assert!(o.starts_with("HTTP/1.1 421"), "{o}");
+    assert_eq!(
+        s.req(
+            "POST",
+            "/api/run",
+            "{}",
+            true,
+            "Origin: http://evil.example\r\n"
+        )
+        .0,
+        403
+    );
+
+    // the tree has the built-in snippets
+    let (code, tree) = s.req("GET", "/api/tree", "", true, "");
+    assert_eq!(code, 200, "{tree}");
+    assert!(tree.contains("system:files.biggest"), "{tree}");
+
+    // a snippet runs and streams rows; the values are checked
+    let (code, body) = s.req(
+        "POST",
+        "/api/run",
+        r#"{"key":"system:text.search-in-files","values":{"pattern":"TODO","path":"~/docs"}}"#,
+        true,
+        "",
+    );
+    let events = dechunk(&body);
+    assert_eq!(code, 200, "{body}");
+    assert!(events.contains("hello TODO"), "{events}");
+    assert!(
+        events.contains(r#""type":"end""#) && events.contains(r#""code":0"#),
+        "{events}"
+    );
+    let (code, body) = s.req(
+        "POST",
+        "/api/run",
+        r#"{"key":"system:files.biggest","values":{"limit":"5 OR 1"}}"#,
+        true,
+        "",
+    );
+    assert_eq!(code, 400, "{body}");
+
+    // nothing changes: an Effect applet is refused, a reading applet's writes too
+    let (code, body) = s.req("POST", "/api/run", r#"{"argv":["rm","keep"]}"#, true, "");
+    assert_eq!(code, 400, "{body}");
+    let (_, body) = s.req(
+        "POST",
+        "/api/run",
+        r#"{"argv":["find",".","-name","keep","-delete"]}"#,
+        true,
+        "",
+    );
+    let events = dechunk(&body);
+    assert!(events.contains("permission denied by policy"), "{events}");
+    assert!(s._dir.path().join("home/keep").exists());
+}
+
+#[test]
+fn every_built_in_snippet_loads_and_runs() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("home/docs")).unwrap();
+    std::fs::write(d.path().join("home/docs/a.txt"), "hello TODO\n").unwrap();
+    // what the defaults name (`tail ~/.bashrc`, `locate report`) and an index of this home
+    // only: since 2026-12-13 a run that ends 1 with no rows and a message fails the check
+    std::fs::write(d.path().join("home/.bashrc"), "export EDITOR=vi\n").unwrap();
+    std::fs::write(d.path().join("home/docs/report-2026.txt"), "Q4\n").unwrap();
+    let st = Command::new(GVNIX)
+        .arg("updatedb")
+        .arg("-U")
+        .arg(d.path().join("home"))
+        .env("HOME", d.path().join("home"))
+        .env("GVNIX_HOME", d.path().join("gv"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let o = Command::new(GVNIX)
+        .args(["serve", "--check", "--run"])
+        .env("HOME", d.path().join("home"))
+        .env("GVNIX_HOME", d.path().join("gv"))
+        .env_remove("GVNIX_RESTRICT_POLICY")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(out.contains(", 0 problem(s)"), "{out}");
+}
+
+/// `--require-password` on loopback: the password mode of an off-host server, testable here.
+#[test]
+fn a_password_gives_a_session_token_and_wrong_ones_are_limited() {
+    let d = tempfile::tempdir().unwrap();
+    let gv = d.path().join("gv");
+    let mut set = Command::new(GVNIX)
+        .args(["serve", "--set-password"])
+        .env("GVNIX_HOME", &gv)
+        .env("HOME", d.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    set.stdin
+        .take()
+        .unwrap()
+        .write_all(b"long-enough-pw\n")
+        .unwrap();
+    assert!(set.wait().unwrap().success());
+    let cfg = std::fs::read_to_string(gv.join("config.yml")).unwrap();
+    assert!(
+        cfg.contains("password_hash: \"pbkdf2-sha256$") && !cfg.contains("long-enough-pw"),
+        "{cfg}"
+    );
+
+    let mut child = Command::new(GVNIX)
+        .args(["serve", "--address", "127.0.0.1:0", "--require-password"])
+        .env("GVNIX_HOME", &gv)
+        .env("HOME", d.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    // gvnix serve: listening on http://127.0.0.1:PORT/ (sign in with the password)
+    let port: u16 = line
+        .split("127.0.0.1:")
+        .nth(1)
+        .and_then(|r| r.split('/').next())
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"));
+    let mut s = Server {
+        child,
+        port,
+        token: String::new(),
+        _dir: d,
+    };
+    assert_eq!(
+        s.req("GET", "/api/info", "", false, "").1,
+        r#"{"mode":"password"}"#
+    );
+    assert_eq!(
+        s.req("POST", "/api/login", r#"{"password":"nope"}"#, false, "")
+            .0,
+        401
+    );
+    let (code, body) = s.req(
+        "POST",
+        "/api/login",
+        r#"{"password":"long-enough-pw"}"#,
+        false,
+        "",
+    );
+    assert_eq!(code, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    s.token = v["token"].as_str().unwrap().to_string();
+    assert_eq!(s.req("GET", "/api/tree", "", true, "").0, 200);
+    // after the sign-out the token no longer works
+    assert_eq!(s.req("POST", "/api/logout", "", true, "").0, 200);
+    assert_eq!(s.req("GET", "/api/tree", "", true, "").0, 401);
+    // five wrong passwords a minute, then a wait, even for the right one
+    for _ in 0..4 {
+        assert_eq!(
+            s.req("POST", "/api/login", r#"{"password":"x"}"#, false, "")
+                .0,
+            401
+        );
+    }
+    assert_eq!(
+        s.req(
+            "POST",
+            "/api/login",
+            r#"{"password":"long-enough-pw"}"#,
+            false,
+            ""
+        )
+        .0,
+        429
+    );
+}
+
+/// `--https` (and every address off this computer): a self-signed certificate made once in
+/// `$GVNIX_HOME/serve/tls`, its fingerprint printed; a client that trusts it gets the page.
+#[test]
+fn https_with_a_self_signed_certificate() {
+    use rustls::pki_types::pem::PemObject as _;
+    use rustls::pki_types::{CertificateDer, ServerName};
+    let d = tempfile::tempdir().unwrap();
+    let gv = d.path().join("gv");
+    let start = || {
+        let mut child = Command::new(GVNIX)
+            .args(["serve", "--address", "127.0.0.1:0", "--https"])
+            .env("GVNIX_HOME", &gv)
+            .env("HOME", d.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut text = String::new();
+        let mut port = 0u16;
+        for _ in 0..6 {
+            let mut line = String::new();
+            out.read_line(&mut line).unwrap();
+            text.push_str(&line);
+            if let Some(r) = line.split("https://127.0.0.1:").nth(1) {
+                port = r.split('/').next().unwrap().parse().unwrap();
+                break;
+            }
+        }
+        assert!(port != 0, "{text}");
+        (child, port, text)
+    };
+    let (mut child, port, first) = start();
+    assert!(first.contains("made a self-signed certificate"), "{first}");
+    let cert_pem = gv.join("serve/tls/cert.pem");
+    let key_mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(gv.join("serve/tls/key.pem"))
+            .unwrap()
+            .permissions(),
+    );
+    assert_eq!(key_mode & 0o777, 0o600);
+    let cert = CertificateDer::from_pem_file(&cert_pem).unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert).unwrap();
+    #[allow(deprecated)]
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = std::sync::Arc::new(
+        rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    let get = |port: u16| {
+        let conn = rustls::ClientConnection::new(
+            cfg.clone(),
+            ServerName::try_from("127.0.0.1").unwrap().to_owned(),
+        )
+        .unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+        write!(
+            tls,
+            "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut resp = String::new();
+        let _ = tls.read_to_string(&mut resp);
+        resp
+    };
+    let resp = get(port);
+    assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+    assert!(resp.contains(r#"{"mode":"token"}"#), "{resp}");
+    // plain HTTP to the HTTPS port gets nothing useful
+    let mut plain = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let _ = write!(plain, "GET /api/info HTTP/1.1\r\nHost: x\r\n\r\n");
+    let mut junk = Vec::new();
+    let _ = plain.read_to_end(&mut junk);
+    assert!(!String::from_utf8_lossy(&junk).contains("mode"));
+    let _ = child.kill();
+    let _ = child.wait();
+    // the next start keeps the same certificate (the browser's acceptance stays good)
+    let before = std::fs::read(&cert_pem).unwrap();
+    let (mut child, port, second) = start();
+    assert!(!second.contains("made a self-signed"), "{second}");
+    assert_eq!(std::fs::read(&cert_pem).unwrap(), before);
+    assert!(get(port).starts_with("HTTP/1.1 200"));
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The page's edit box: a changed command is checked as you type and runs unsaved, under
+/// the same rules as a saved snippet; the examples of the `help_for` applets.
+#[test]
+fn an_edited_command_is_checked_and_runs_unsaved() {
+    let s = start();
+    let (code, body) = s.req(
+        "GET",
+        "/api/snippet?key=system:text.search-in-files",
+        "",
+        true,
+        "",
+    );
+    assert_eq!(code, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["snippet"]["help_for"], serde_json::json!(["grep"]));
+    let mut sn = v["snippet"].clone();
+    // the edit: -c counts per file instead of listing lines
+    sn["command"] = "grep -rIc -- {pattern} {path}".into();
+    let body = serde_json::json!({"snippet": sn}).to_string();
+    let (code, out) = s.req("POST", "/api/check", &body, true, "");
+    assert_eq!(code, 200, "{out}");
+    assert!(out.contains(r#""-rIc""#), "{out}");
+    let run = serde_json::json!({"snippet": sn, "values": {"pattern": "TODO", "path": "docs"}});
+    let (code, out) = s.req("POST", "/api/run", &run.to_string(), true, "");
+    assert_eq!(code, 200, "{out}");
+    let out = dechunk(&out);
+    assert!(
+        out.contains(r#"{"file":"./docs/a.txt","count":1}"#),
+        "{out}"
+    );
+    assert!(
+        out.contains(r#""fields":{"#),
+        "the start event carries the fields: {out}"
+    );
+    let (code, out) = s.req("GET", "/api/describe?applet=grep", "", true, "");
+    assert_eq!(code, 200);
+    assert!(out.contains(r#""fields""#), "{out}");
+    // what a saved snippet may not do, an edited one may not either
+    for (cmd, why) in [
+        ("rm -rf {path}", "changes things"),
+        ("grep x | sh", "one command only"),
+        ("grep -r {pattern} $HOME", "one command only"),
+        ("grep 'x", "not closed"),
+    ] {
+        sn["command"] = cmd.into();
+        let body = serde_json::json!({"snippet": sn}).to_string();
+        let (code, out) = s.req("POST", "/api/check", &body, true, "");
+        assert_eq!(code, 400, "{cmd}: {out}");
+        assert!(out.contains(why), "{cmd}: {out}");
+        let run = serde_json::json!({"snippet": sn, "values": {"pattern": "TODO"}});
+        assert_eq!(
+            s.req("POST", "/api/run", &run.to_string(), true, "").0,
+            400,
+            "{cmd}"
+        );
+    }
+    let (code, out) = s.req("GET", "/api/examples?applet=grep", "", true, "");
+    assert_eq!(code, 200);
+    assert!(out.contains("gvnix grep"), "{out}");
+    assert_eq!(
+        s.req("GET", "/api/examples?applet=nope", "", true, "").0,
+        404
+    );
+    assert_eq!(
+        s.req("GET", "/api/examples?applet=grep", "", false, "").0,
+        401
+    );
+}
+
+/// Nobody reads the server's output (`gvnix serve | head -1`, a closed terminal): its lines
+/// meet a closed pipe and it serves all the same. CI 7a2c1cc8: println! panicked there, the
+/// server died, and the tests that had read their one line saw "connection reset".
+#[test]
+fn a_closed_stdout_does_not_stop_the_server() {
+    let d = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut child = Command::new(GVNIX)
+        .args(["serve", "--address", &format!("127.0.0.1:{port}")])
+        .env("HOME", d.path())
+        .env("GVNIX_HOME", d.path().join("gv"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // close both before the server writes a word
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    let mut answered = false;
+    for _ in 0..100 {
+        if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
+            let _ = write!(
+                s,
+                "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+            );
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            answered = out.contains(r#"{"mode":"token"}"#);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let alive = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(alive && answered, "alive {alive}, answered {answered}");
+}
+
+/// The children of a process (its gvnix commands), from /proc.
+fn children(pid: u32) -> Vec<u32> {
+    let mut v = Vec::new();
+    if let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) {
+        for t in tasks.flatten() {
+            if let Ok(c) = std::fs::read_to_string(t.path().join("children")) {
+                v.extend(c.split_whitespace().filter_map(|x| x.parse::<u32>().ok()));
+            }
+        }
+    }
+    v
+}
+
+/// A command that prints nothing until its end (`du … ORDER BY size`): when the page goes
+/// away, it is stopped at once, not when it finally writes (owner 2026-12-12: 13 `du` walks
+/// side by side). And at most 4 commands run at once.
+#[test]
+fn a_silent_command_stops_when_the_page_goes_and_four_run_at_most() {
+    let s = start();
+    let server = s.child.id();
+    // tail -n 0 -f: reads only, prints nothing, never ends
+    let body = r#"{"argv":["tail","-n","0","-f","keep"],"output":"text"}"#;
+    let open = || {
+        let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+        write!(
+            c,
+            "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+            s.port,
+            s.token,
+            body.len()
+        )
+        .unwrap();
+        // wait for the start event: the command runs
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !String::from_utf8_lossy(&got).contains("\"start\"") {
+            let n = c.read(&mut buf).unwrap();
+            assert!(n > 0, "{}", String::from_utf8_lossy(&got));
+            got.extend_from_slice(&buf[..n]);
+        }
+        c
+    };
+    let wait_children = |want: usize| {
+        for _ in 0..50 {
+            if children(server).len() == want {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
+    };
+    let first = open();
+    assert!(wait_children(1), "one command: {:?}", children(server));
+    drop(first);
+    assert!(
+        wait_children(0),
+        "the page went; the command still runs: {:?}",
+        children(server)
+    );
+    // four at once, the fifth is refused until one ends
+    let four: Vec<_> = (0..4).map(|_| open()).collect();
+    assert!(wait_children(4), "{:?}", children(server));
+    let (code, out) = s.req("POST", "/api/run", body, true, "");
+    assert_eq!(code, 429, "{out}");
+    assert!(out.contains("running already"), "{out}");
+    drop(four);
+    assert!(wait_children(0), "{:?}", children(server));
+    let again = open();
+    drop(again);
+}
+
+/// Cancel stops a run through `POST /api/cancel`, even while its connection stays open (a
+/// tunnel or a proxy that keeps it): SIGKILL at once, and the end says `cancelled`.
+#[test]
+fn cancel_stops_a_run_whose_connection_stays_open() {
+    let s = start();
+    let server = s.child.id();
+    let body = r#"{"argv":["tail","-n","0","-f","keep"],"output":"text"}"#;
+    let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    write!(
+        c,
+        "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+        s.port,
+        s.token,
+        body.len()
+    )
+    .unwrap();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !String::from_utf8_lossy(&got).contains("\"start\"") {
+        let n = c.read(&mut buf).unwrap();
+        assert!(n > 0);
+        got.extend_from_slice(&buf[..n]);
+    }
+    let text = String::from_utf8_lossy(&got).into_owned();
+    let start: serde_json::Value = text
+        .lines()
+        .find(|l| l.contains(r#""type":"start""#))
+        .and_then(|l| serde_json::from_str(l).ok())
+        .unwrap_or_else(|| panic!("no start event: {text}"));
+    let id = start["id"].as_str().expect("the run's id").to_string();
+    // the start event goes out just before the child starts
+    for _ in 0..50 {
+        if children(server).len() == 1 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(children(server).len(), 1);
+    let t0 = std::time::Instant::now();
+    let (code, out) = s.req(
+        "POST",
+        "/api/cancel",
+        &format!(r#"{{"id":"{id}"}}"#),
+        true,
+        "",
+    );
+    assert_eq!(code, 200, "{out}");
+    // the connection is still open, and the run has ended: its end event says why
+    let mut rest = String::new();
+    c.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let _ = c.read_to_string(&mut rest);
+    assert!(rest.contains(r#""stopped":"cancelled""#), "{rest}");
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        t0.elapsed()
+    );
+    assert!(children(server).is_empty(), "{:?}", children(server));
+    // an ended or unknown run: 404; without the token: 401
+    assert_eq!(
+        s.req(
+            "POST",
+            "/api/cancel",
+            &format!(r#"{{"id":"{id}"}}"#),
+            true,
+            ""
+        )
+        .0,
+        404
+    );
+    assert_eq!(
+        s.req("POST", "/api/cancel", r#"{"id":"x"}"#, false, "").0,
+        401
+    );
+}

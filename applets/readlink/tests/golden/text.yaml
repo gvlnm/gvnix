@@ -1,0 +1,635 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden readlink --record-from-gnu <id>` — never written by hand.
+#
+# The first ten ids are the cases spec card §8 requires. Every case runs in its own
+# directory, which is the stage's working directory on both sides, so a relative operand
+# resolves under it (spec card §2.2: "resolves relative to ctx.cwd()").
+#
+# The default mode prints what `readlink(2)` stored, so its answer is the operand's own
+# text and never contains the case directory — those cases state their bytes exactly.
+# Only `-f`, `-e` and `-m` answer with an absolute path, and the two sides run in different
+# temporary directories — the GNU reference container in `/work/cN`, the gvnix side in
+# `target/xtask/tmp/…/cN` — so such a case pins the tail after the case directory with
+# `stdout_regex` (06 §4), the same device realpath's suite uses. The separator `[^\n]` keeps
+# a line anchored: one row per operand, in order. Cases that do not need the fixtures
+# (absolute operands, errors) state their bytes exactly.
+applet: readlink
+suite: text
+cases:
+  # ---- spec card §8: the required cases -------------------------------------------
+  - id: readlink-link  # spec card §8: a link's target
+    args: ["l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+  - id: readlink-relative-target  # spec card §8: a relative target, unresolved
+    args: ["chain"]
+    files:
+      f: "x"
+      l: { symlink: f }
+      chain: { symlink: l }
+    stdin: null
+    expect:
+      stdout: |
+        l
+      stderr: ''
+      code: 0
+  - id: readlink-not-link  # spec card §8 / pitfall 1: a plain file is not a link
+    args: ["f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-verbose  # spec card §8 / pitfall 2: `-v` says why each operand failed
+    args: ["-v", "f", "nope"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: Invalid argument
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: readlink-f  # spec card §8: `-f` canonicalizes everything that exists
+    args: ["-f", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/f\n'
+  - id: readlink-e-missing  # spec card §8: `-e` needs every component to exist
+    args: ["-e", "nope/x/y"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-m  # spec card §8 / pitfall 3: `-m` needs nothing to exist
+    args: ["-m", "/tmp/gvnix-a/../b/./c"]
+    stdin: null
+    expect:
+      stdout: |
+        /tmp/b/c
+      stderr: ''
+      code: 0
+  - id: readlink-n  # spec card §8: `-n` prints no terminator
+    args: ["-n", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: f
+      stderr: ''
+      code: 0
+  - id: readlink-z  # spec card §8: `-z` separates the names with NUL
+    args: ["-z", "l", "chain"]
+    files:
+      f: "x"
+      l: { symlink: f }
+      chain: { symlink: l }
+    stdin: null
+    expect:
+      stdout: "f\0l\0"
+      stderr: ''
+      code: 0
+  - id: readlink-multi  # spec card §8: several operands, one line each, in order
+    args: ["l", "f", "chain"]
+    files:
+      f: "x"
+      l: { symlink: f }
+      chain: { symlink: l }
+    stdin: null
+    expect:
+      stdout: |
+        f
+        l
+      stderr: ''
+      code: 1
+
+  # ---- the default mode: `readlink(2)` on the operand itself, nothing resolved -----
+  - id: readlink-absolute-target  # an absolute target is printed as stored
+    args: ["abs"]
+    files:
+      abs: { symlink: /usr/bin }
+    stdin: null
+    expect:
+      stdout: |
+        /usr/bin
+      stderr: ''
+      code: 0
+  - id: readlink-dangling  # a dangling link: the answer is its target, missing or not
+    args: ["dang"]
+    files:
+      dang: { symlink: missing }
+    stdin: null
+    expect:
+      stdout: |
+        missing
+      stderr: ''
+      code: 0
+  - id: readlink-link-to-dir  # a link to a directory: still just the stored target
+    args: ["dl"]
+    files:
+      d/e: "x"
+      dl: { symlink: d/e }
+    stdin: null
+    expect:
+      stdout: |
+        d/e
+      stderr: ''
+      code: 0
+  - id: readlink-target-with-space  # the stored bytes go out unchanged
+    args: ["sp"]
+    files:
+      sp: { symlink: "a b/c" }
+    stdin: null
+    expect:
+      stdout: |
+        a b/c
+      stderr: ''
+      code: 0
+  - id: readlink-loop-default  # a cycle is no problem: the target is read, not followed
+    args: ["loop1", "loop2"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    stdin: null
+    expect:
+      stdout: |
+        loop2
+        loop1
+      stderr: ''
+      code: 0
+  - id: readlink-hardlink  # a hard link is not a symbolic link
+    args: ["f", "hl"]
+    files:
+      f: "x"
+      hl: { hardlink: f }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-dir  # a directory is not a link (spec card §7.2)
+    args: ["d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-dot  # `.` is a directory
+    args: ["."]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-missing  # nothing to say about a name that does not exist
+    args: ["nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-empty-operand  # the empty name: `""` has no entry
+    args: [""]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-dash-operand  # `-` is an ordinary name for readlink (spec card §2.2)
+    args: ["-"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-double-dash  # everything after `--` is an operand
+    args: ["--", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+  - id: readlink-double-dash-flag-name  # `--` also rescues a name that looks like a flag
+    args: ["-v", "--", "-z"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -z: No such file or directory
+      code: 1
+  - id: readlink-options-after-operand  # optstring "efmnqsvz" has no `+`: options are read
+    args: ["l", "-n"]  # anywhere
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: f
+      stderr: ''
+      code: 0
+
+  # ---- `-v` names each failing operand, with the OS's own reason -------------------
+  - id: readlink-v-default  # `EINVAL` on a plain file, `ENOENT` on a missing name
+    args: ["-v", "l", "f", "nope", "d"]
+    files:
+      f: "x"
+      l: { symlink: f }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        f
+      stderr: |
+        <prog>: f: Invalid argument
+        <prog>: nope: No such file or directory
+        <prog>: d: Invalid argument
+      code: 1
+  - id: readlink-v-empty-operand  # GNU's `quotef` quotes the empty name
+    args: ["-v", ""]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: readlink-v-e-missing  # `-e` reports the `ENOENT` of the component that is missing
+    args: ["-v", "-e", "nope/x/y"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope/x/y: No such file or directory
+      code: 1
+  - id: readlink-v-f-missing  # `-f` needs all but the last component, so the missing name
+    args: ["-v", "-f", "d/nope"]  # is printed as it stands: nothing to complain about
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/d/nope\n'
+  - id: readlink-v-e-dangling  # `-e` will not answer for a dangling link
+    args: ["-v", "-e", "dang"]
+    files:
+      dang: { symlink: missing }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dang: No such file or directory
+      code: 1
+  - id: readlink-v-e-through-file  # a `ENOENT`/`ENOTDIR` decision on a trailing slash
+    args: ["-v", "-e", "f/"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f/: Not a directory
+      code: 1
+  - id: readlink-v-loop  # `-f` walks the cycle until the OS stops it
+    args: ["-v", "-f", "loop1"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: loop1: Too many levels of symbolic links
+      code: 1
+  - id: readlink-v-quiet-last  # `-q` after `-v` is the last word: silence, but exit 1
+    args: ["-v", "-q", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-v-quiet-first  # `-v` after `-q` wins: the reason is printed
+    args: ["-q", "-v", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: Invalid argument
+      code: 1
+  - id: readlink-quiet-silent-cluster  # in one cluster the last of `qsv` wins (readlink.c:133-139)
+    args: ["-vs", "f", "-sv", "f"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: Invalid argument
+        <prog>: f: Invalid argument
+      code: 1
+  - id: readlink-silent  # `-s` is `-q`
+    args: ["-s", "nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-verbose-twice  # repeating `-v` changes nothing
+    args: ["-vv", "nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+
+  # ---- the three canonicalize modes -----------------------------------------------
+  - id: readlink-f-dangling  # `-f` resolves a dangling link's target
+    args: ["-f", "dang"]
+    files:
+      dang: { symlink: missing }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/missing\n'
+  - id: readlink-f-chain  # `-f` follows the whole chain
+    args: ["-f", "chain"]
+    files:
+      f: "x"
+      l: { symlink: f }
+      chain: { symlink: l }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/f\n'
+  - id: readlink-e-link-to-dir  # `-e` answers for a link, and for a directory
+    args: ["-e", "dl", "d", "d/"]
+    files:
+      d/e: "x"
+      dl: { symlink: d/e }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/d/e\n[^\n]*/c[0-9]+/d\n[^\n]*/c[0-9]+/d\n'
+  - id: readlink-e-trailing-slash-of-link  # pitfall 4: `dl/` is the directory behind the link
+    args: ["-e", "dl/"]
+    files:
+      d/e/g: "g"
+      dl: { symlink: d/e }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/d/e\n'
+  - id: readlink-f-trailing-slash  # pitfall 4 with `-f`
+    args: ["-f", "dl/"]
+    files:
+      d/e/g: "g"
+      dl: { symlink: d/e }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/d/e\n'
+  - id: readlink-m-trailing-slash  # `-m` takes the name as written, slash and all
+    args: ["-m", "f/", "d/", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/f\n[^\n]*/c[0-9]+/d\n[^\n]*/c[0-9]+/f\n'
+  - id: readlink-m-dot  # `-m .` is the working directory itself
+    args: ["-m", "."]
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: readlink-m-loop  # `-m` never follows a link, so a cycle is just a name
+    args: ["-m", "loop1"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/loop1\n'
+  - id: readlink-m-dangling  # `-m` walks the link and lets the missing target stand
+    args: ["-m", "dang"]
+    files:
+      dang: { symlink: missing }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/missing\n'
+  - id: readlink-mode-last-wins  # `-f`, `-e`, `-m` are three assignments to one variable
+    args: ["-emf", "l", "-fme", "l", "-me", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: (?:[^\n]*/c[0-9]+/f\n){3}
+  - id: readlink-mode-long-forms  # the three long names assign in the same order
+    args: ["--canonicalize-existing", "--canonicalize-missing", "nope/x"]
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/nope/x\n'
+  - id: readlink-mode-e-then-m  # `-e` then `-m`: the answer needs nothing to exist
+    args: ["-e", "-m", "nope/x"]
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/nope/x\n'
+  - id: readlink-mode-m-then-e  # `-m` then `-e`: the last one is the strict one
+    args: ["-m", "-e", "nope/x"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-f-dot  # `-f .` is the working directory itself
+    args: ["-f", "."]
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+
+  # ---- `-n` and `-z` ---------------------------------------------------------------
+  - id: readlink-n-absolute-target  # `-n` is a property of the printing, not of the mode
+    args: ["-n", "abs"]
+    files:
+      abs: { symlink: /usr/bin }
+    stdin: null
+    expect:
+      stdout: /usr/bin
+      stderr: ''
+      code: 0
+  - id: readlink-n-single-failure  # `-n` on one failing operand: silence and exit 1
+    args: ["-n", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-n-verbose-failure  # `-n` does not hide `-v`'s reason
+    args: ["-v", "-n", "nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: readlink-n-two-operands  # `-n` with two operands: the warning, and newlines
+    args: ["-n", "l", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+        f
+      stderr: |
+        <prog>: ignoring --no-newline with multiple arguments
+      code: 0
+  - id: readlink-n-two-one-fails  # the warning is not what fails the run
+    args: ["-n", "l", "f"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+      stderr: |
+        <prog>: ignoring --no-newline with multiple arguments
+      code: 1
+  - id: readlink-n-cluster  # `-n` inside a cluster is still `-n`, with the same warning
+    args: ["-nz", "l", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: "f\0f\0"
+      stderr: |
+        <prog>: ignoring --no-newline with multiple arguments
+      code: 0
+  - id: readlink-z-one-operand  # `-z` is sticky: one operand, one NUL-terminated name
+    args: ["-z", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: "f\0"
+      stderr: ''
+      code: 0
+  - id: readlink-z-missing  # a failing operand prints nothing, NUL included
+    args: ["-z", "l", "f", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: "f\0f\0"
+      stderr: ''
+      code: 1
+  - id: readlink-z-e-dir  # `-z` and a mode: the NUL follows the resolved name
+    args: ["-z", "-e", "d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/d\x00'
+  - id: readlink-n-z  # `-n` wins over `-z`: the last name has no terminator at all
+    args: ["-z", "-n", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: f
+      stderr: ''
+      code: 0
+  - id: readlink-z-n-cluster  # the same pair in one cluster
+    args: ["-zn", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: f
+      stderr: ''
+      code: 0
+  - id: readlink-two-failures  # two failing operands: one line of reason each, in order
+    args: ["-v", "nope1", "nope2"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+  - id: readlink-failure-between-successes  # a failing operand does not stop the loop
+    args: ["-v", "l", "f", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+        f
+      stderr: |
+        <prog>: f: Invalid argument
+      code: 1

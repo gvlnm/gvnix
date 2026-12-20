@@ -1,0 +1,14 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. hyperfine discards stdout.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 for this applet ("trivial or side-effect only") and asks for
+# one timing in NOTES.md for information instead — the timing is there. The row is here
+# anyway, because the gate tool has no "waived" state: an empty file reports FAIL.
+# Touching one file is the whole measurable surface of this applet: it is a create or an
+# `utimensat` on the operand, and the rest of the run is argument parsing. `writable:
+# true` because the command names the corpus it may change (06 §9).
+benches:
+  - id: touch-1-file
+    args: ["{corpus:random-1mib}"]
+    writable: true

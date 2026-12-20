@@ -1,0 +1,45 @@
+# Golden cases, suite `edge` (06 §4). The expectations are hand-written (`skip_gnu`) and
+# reviewed by Claude: every one pins the login uid with `GVNIX_TEST_LOGINUID`/
+# `GVNIX_TEST_PASSWD`, because the reference container's own loginuid is unset (measured:
+# `cargo xtask gnu-run logname` → `logname: no login name`, exit 1) and GNU cannot be
+# *given* a login uid at all (it ignores the hooks; card §7 note: in the owner's
+# rootless-Podman image the reference prints `root`, a different answer again).
+#
+# The three cases are edges of the identity databases and of the hook itself, not of an
+# input: a login uid whose name is not the container's, a `passwd` the hook names but that
+# is not there, and a malformed `GVNIX_TEST_LOGINUID` (docs/04 §0 row 0.122: a mistyped
+# hook is an error, never the real system).
+applet: logname
+suite: edge
+cases:
+  - id: logname-edge-root  # pitfall 1 for the uid the card's note says the reference
+    args: []  # image prints (rootless Podman maps the host's login uid there): the
+    env: { GVNIX_TEST_LOGINUID: "0", GVNIX_TEST_PASSWD: passwd }  # fixture's uid 0 entry,
+    files:  # in rows; the text suite pins the same rule for uid 1000
+      passwd: { content: { file: "../fixtures/logname/passwd" } }
+    skip_gnu: true
+    expect:
+      stdout: |
+        root
+      stderr: ''
+      code: 0
+
+  - id: logname-edge-passwd-missing  # the database the hook names is not there: no name
+    args: []  # anywhere, GNU's message, status 1 (getlogin answers null for both; the
+    env: { GVNIX_TEST_LOGINUID: "1000", GVNIX_TEST_PASSWD: "passwd-missing" }
+    skip_gnu: true  # container's own answer is the same message with its own unset
+    expect:  # loginuid; the message and status are GNU's rule (spec card §7 pitfall 2)
+      stdout: ''  # applied to an input the reference is not given
+      stderr: |
+        <prog>: no login name
+      code: 1
+
+  - id: logname-edge-malformed-hook  # a malformed GVNIX_TEST_LOGINUID names the call and
+    args: []  # stops (docs/04 §0 row 0.122: never fall back to the real system); the
+    env: { GVNIX_TEST_LOGINUID: "me" }  # unit test in src/run.rs pins the same bytes
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot get login UID: GVNIX_TEST_LOGINUID: want a uid or `unset`
+      code: 1

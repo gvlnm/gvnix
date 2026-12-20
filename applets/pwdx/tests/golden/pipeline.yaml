@@ -1,0 +1,98 @@
+# Golden cases, suite `pipeline` (06 §4). pwdx reads the fixture tree (tests/fixtures/proc);
+# a live run would differ from procps's in pids, so these are written by hand (skip_gnu) and
+# reviewed — the live comparison is tests/procdiff.yaml.
+#
+# What the suite shows for this applet: pwdx reads no input of its own (its whole input is the
+# operand list), so a pipe into it is drained and dropped (the middle-stage and bounded-memory
+# cases), while its own output is one line per found pid that a downstream stage can close
+# early (the early-close case), filter (the sql-stage case), or leave unsent (pipefail, cancel).
+applet: pwdx
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: pwdx-middle-stage  # the file on its stdin is never read: the search is over the named
+    # processes, and the lines pass through `cat` unchanged
+    pipeline: 'cat a.txt | pwdx 77 1 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+        1: /
+      stderr: ''
+      code: 0
+  - id: pwdx-middle-stage-none  # a missing pid in the middle of a pipeline: its line goes to
+    # stderr, the found ones still come out, and the stage's status 1 is what pipefail picks up
+    # below
+    pipeline: 'cat a.txt | pwdx 77 99999 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+      code: 0
+  - id: pwdx-early-close  # the downstream `head` takes one line and closes: the run stops at
+    # the broken pipe (04 §4's Flow::Stop) and the pipeline still ends clean
+    pipeline: 'pwdx 77 1 | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+      code: 0
+  - id: pwdx-sql-stage  # a query inside the applet stage, its surviving rows piped on (§4.2:
+    # pwdx lowers to nothing, the filter runs in the core)
+    pipeline: 'pwdx 77 1 --sql "WHERE pid > 50" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        77: /srv/build
+      code: 0
+  - id: pwdx-bounded-mem  # 1 GiB offered to a stage that reads none of it: the lines are the
+    # processes', so the buffer stays flat (05 §G7's RSS growth bound)
+    pipeline: 'cat {corpus:1g-lines} | pwdx 77 | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: |
+          77: /srv/build
+  - id: pwdx-pipefail  # a missing pid behind a successful last stage (pwdx's status 1)
+    pipeline: 'pwdx 99999 | cat'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1
+  - id: pwdx-no-pipefail  # without pipefail the last stage's status wins, as in a shell
+    pipeline: 'pwdx 99999 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0
+  - id: pwdx-cancel  # SIGINT while the pipeline is still alive, with pwdx's own lines already
+    # written and the stage behind it sleeping: the run stops within the bound and reports 130
+    pipeline: 'pwdx 77 | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }

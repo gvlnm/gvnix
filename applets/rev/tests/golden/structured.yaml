@@ -1,0 +1,63 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude (written 2026-11-10; the merged scaffold had `expect: null`, which kept
+# main's ci-full red). This build reports the capabilities `run actions auth describe help`,
+# so the `--emit`/`--sql`/`--select`/`--out_` cases are skipped by the runner until M3 (SQL)
+# and M4 (routing); the `describe` case runs today.
+#
+# rev's rows are the text schema (spec card §4): `line` is the reversed line, `lineno` the
+# 1-based number of the line printed.
+applet: rev
+suite: structured
+cases:
+  - id: rev-jsonl
+    args: ["--emit", "jsonl", "a.txt"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "cba", lineno: 1 }
+        - { line: "ed", lineno: 2 }
+      code: 0
+  - id: rev-describe
+    describe: ["a.txt", "b.txt"]
+    expect:
+      present: [line, lineno]
+  - id: rev-sql-1
+    args: ["a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "abc\nde\nfg\n" }
+    skip_gnu: true
+    expect: { stdout: "ed\ngf\n", code: 0 }
+  - id: rev-sql-2  # the predicate sees the reversed line: no input line equals 'cba'
+    args: ["a.txt", "--sql", "WHERE line = 'cba'"]
+    files: { a.txt: "abc\nde\n" }
+    skip_gnu: true
+    expect: { stdout: "cba\n", code: 0 }
+  - id: rev-select
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "abc\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "cba" } ]
+      absent: [lineno]
+  - id: rev-route
+    args: ["a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "abc\nde\nfg\n" }
+    skip_gnu: true
+    expect:
+      stdout: "cba\ngf\n"
+      files: { two.txt: "ed\n" }
+      code: 0
+  - id: rev-unknown-field  # spec card §7.5: a plan-time error
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "ab\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: rev-structured-input  # seq's rows reach a text consumer as their text
+    pipeline: "seq 9 11 | rev --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "9", lineno: 1 }
+        - { line: "01", lineno: 2 }
+        - { line: "11", lineno: 3 }
+      code: 0

@@ -1,0 +1,434 @@
+# Golden cases, suite `errors` (G8). Expectations are recorded from GNU
+# (`cargo xtask golden uniq --record-from-gnu <id>`), except the gvnix-only auth and actions
+# cases (`skip_gnu: true`, reviewed by Claude) and the two `--help`/`--version` cases, whose
+# text is ours: their `stdout:` key is dropped on purpose, and what is pinned is the exit
+# code and the absence of an error (as in applets/head/tests/golden/errors.yaml).
+applet: uniq
+suite: errors
+cases:
+  - id: uniq-err-missing-file
+    args: ["nope.txt"]
+    stdin: "a\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: uniq-err-permission
+    args: ["locked"]
+    files:
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: uniq-err-usage
+    args: ["-Q"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-usage-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-ambiguous
+    args: ["--s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--skip-fields' '--skip-chars'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-no-argument
+    args: ["-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'f'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-no-argument-long
+    args: ["--skip-fields"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--skip-fields' requires an argument
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-no-argument-allowed
+    args: ["--count=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--count' doesn't allow an argument
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-bad-number-fields
+    args: ["-f", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of fields to skip
+      code: 1
+  - id: uniq-err-bad-number-chars
+    args: ["-s", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of bytes to skip
+      code: 1
+  - id: uniq-err-bad-number-compare
+    args: ["-w", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of bytes to compare
+      code: 1
+  - id: uniq-err-bad-number-negative
+    args: ["-f", "-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -1: invalid number of fields to skip
+      code: 1
+  - id: uniq-err-bad-number-empty
+    args: ["-w", ""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: : invalid number of bytes to compare
+      code: 1
+  - id: uniq-err-D-takes-no-value
+    args: ["-Dseparate"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: eparate: invalid number of bytes to skip
+      code: 1
+  - id: uniq-err-extra-operand
+    args: ["a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n", c.txt: "C\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘c.txt’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-extra-operand-quoted
+    args: ["a.txt", "b.txt", "it's"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘it's’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-bad-method-all-repeated
+    args: ["--all-repeated=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--all-repeated’
+        Valid arguments are:
+          - ‘none’
+          - ‘prepend’
+          - ‘separate’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-bad-method-group
+    args: ["--group=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--group’
+        Valid arguments are:
+          - ‘prepend’
+          - ‘append’
+          - ‘separate’
+          - ‘both’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-ambiguous-method
+    args: ["--group="]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--group’
+        Valid arguments are:
+          - ‘prepend’
+          - ‘append’
+          - ‘separate’
+          - ‘both’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-conflict-group-repeated
+    args: ["--group", "-d"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --group is mutually exclusive with -c/-d/-D/-u
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-conflict-group-count
+    args: ["--group", "-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --group is mutually exclusive with -c/-d/-D/-u
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-conflict-count-D
+    args: ["-c", "-D"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: printing all duplicated lines and repeat counts is meaningless
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-conflict-count-all-repeated
+    args: ["-c", "--all-repeated"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: printing all duplicated lines and repeat counts is meaningless
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-err-is-a-directory
+    args: ["adir"]
+    files: { adir: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: error reading 'adir': Is a directory
+      code: 1
+  - id: uniq-err-output-cannot-be-opened
+    args: ["a.txt", "nodir/out.txt"]
+    files: { a.txt: "a\na\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nodir/out.txt: No such file or directory
+      code: 1
+  - id: uniq-err-obsolete-plus-is-a-file
+    args: ["+99999999999999999999999"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: +99999999999999999999999: No such file or directory
+      code: 1
+  # --- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) -------------
+  # `uniq.c` checks `-f`/`-s`/`-w` values INSIDE its option loop (`size_opt` at
+  # uniq.c:600-603, 610-612, 620-622) and the two METHOD arguments there too (`XARGMATCH`
+  # at uniq.c:585-587, 591-597), so those messages come before a getopt error the core
+  # finds at a later argument. The three conflict checks sit AFTER the loop
+  # (uniq.c:642-660), so a getopt error comes first there. The list, with the reference's
+  # line numbers, is in NOTES.md.
+  - id: uniq-order-fields-unknown-short
+    args: ["-f", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of fields to skip
+      code: 1
+  - id: uniq-order-chars-unknown-short
+    args: ["-s", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of bytes to skip
+      code: 1
+  - id: uniq-order-compare-unknown-short
+    args: ["-w", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of bytes to compare
+      code: 1
+  - id: uniq-order-method-unknown-short
+    args: ["--all-repeated=x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--all-repeated’
+        Valid arguments are:
+          - ‘none’
+          - ‘prepend’
+          - ‘separate’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-group-unknown-short
+    args: ["--group=x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--group’
+        Valid arguments are:
+          - ‘prepend’
+          - ‘append’
+          - ‘separate’
+          - ‘both’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-fields-unknown-long
+    args: ["-f", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of fields to skip
+      code: 1
+  - id: uniq-order-chars-unknown-long
+    args: ["-s", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of bytes to skip
+      code: 1
+  - id: uniq-order-fields-missing-value
+    args: ["-f", "x", "-s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of fields to skip
+      code: 1
+  - id: uniq-order-chars-missing-value
+    args: ["-s", "x", "-w"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of bytes to skip
+      code: 1
+  - id: uniq-order-group-missing-value
+    args: ["--group=x", "-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--group’
+        Valid arguments are:
+          - ‘prepend’
+          - ‘append’
+          - ‘separate’
+          - ‘both’
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-D-no-value-check
+    # `-D` takes no value (uniq.c:515), so `bogus` is an operand and the only error here
+    # is getopt's: the in-loop / post-loop division is about value checks, not operands.
+    args: ["-D", "bogus", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-getopt-wins-fields
+    args: ["-Q", "-f", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-getopt-wins-group
+    args: ["-Q", "--group=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-post-loop-loses-to-getopt
+    args: ["--group", "-d", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-post-loop-count-and-D-loses
+    args: ["-c", "-D", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'uniq --help' for more information.
+      code: 1
+  # Both mistakes on one line: the reference reports the check it reaches first, in its
+  # own order (uniq.c:642, then :648, then :655).
+  - id: uniq-order-post-loop-group-and-count
+    args: ["--group", "-c", "-D"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --group is mutually exclusive with -c/-d/-D/-u
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-post-loop-group-then-count
+    args: ["-c", "-D", "--group"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --group is mutually exclusive with -c/-d/-D/-u
+        Try 'uniq --help' for more information.
+      code: 1
+  - id: uniq-order-help-ends-options
+    args: ["--help", "--definitely-invalid"]
+    expect:
+    # the help text is ours, not GNU's bytes (G11 asks for the option list, not GNU's
+    # wording), so `stdout:` is dropped on purpose. What this pins is the rest: exit 0
+    # and an empty stderr, where a parser that kept scanning would report
+    # `unrecognized option '--definitely-invalid'` and exit 1.
+      stderr: ''
+      code: 0
+  - id: uniq-order-version-ends-options
+    args: ["--version", "-f", "x"]
+    expect:
+    # same: the version text is gvnix's (AppletMeta.version = the package's version),
+    # so only the absence of an error and the exit code are pinned.
+      stderr: ''
+      code: 0
+  - id: uniq-order-value-before-help
+    args: ["-f", "x", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: invalid number of fields to skip
+      code: 1
+  - id: uniq-auth-denied
+    args: ["a.txt"]
+    files: { a.txt: "a\na\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: uniq-actions-1  # actions table row 1: always uniq.read, Path(INPUT), `-` skipped
+    actions: ["a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "uniq.read", class: "Read", resources: [ { path: "a.txt" } ] }
+  - id: uniq-actions-stdin  # the same action with no path resource: the stage input
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "uniq.read", class: "Read", resources: [] }
+  - id: uniq-actions-2  # actions table row 2: a second operand adds uniq.write
+    actions: ["a.txt", "out.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "uniq.read", class: "Read", resources: [ { path: "a.txt" } ] }
+        - { name: "uniq.write", class: "Write", resources: [ { path: "out.txt" } ] }
+  - id: uniq-actions-none-for-display  # --help/--version read and write nothing
+    actions: ["--help"]
+    skip_gnu: true
+    expect:
+      actions: []

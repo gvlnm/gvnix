@@ -1,0 +1,182 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden paste --record-from-gnu <id>`. Never write them by hand.
+# The required case ids of the spec card §8, plus the shapes the pitfalls and the
+# review lessons name: unterminated last lines, empty inputs, names with spaces
+# and newlines, invalid UTF-8 and NULs in the data, and inputs that cross the
+# 128 KiB chunk boundary.
+applet: paste
+suite: text
+cases:
+  - id: paste-basic-stdin  # reads stdin
+    args: []
+    stdin: |
+      1
+      2
+      3
+      4
+    expect:
+      stdout: |
+        1
+        2
+        3
+        4
+      stderr: ''
+      code: 0
+
+  - id: paste-multi-operand  # more than one operand
+    args: ["a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n", c.txt: "p\nq\nr\n" }
+    expect:
+      stdout: "1\tx\tp\n2\ty\tq\n3\t\tr\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-two-files  # side by side
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+    expect:
+      stdout: "1\tx\n2\ty\n3\t\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-uneven  # different lengths, including the empty operand
+    args: ["a.txt", "e.txt", "b.txt"]
+    files: { a.txt: "1\n2\n3\n", e.txt: "", b.txt: "x\ny\n" }
+    expect:
+      stdout: "1\t\tx\n2\t\ty\n3\t\t\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-d-comma  # `-d,`
+    args: ["-d,", "a.txt", "b.txt"]
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        1,x
+        2,y
+        3,
+      stderr: ''
+      code: 0
+
+  - id: paste-d-cycle  # `-d ',:'` with 3 files
+    args: ["-d", ",:", "a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "1\n2\n3\n4\n", b.txt: "x\ny\n", c.txt: "p\nq\nr\n" }
+    expect:
+      stdout: |
+        1,x:p
+        2,y:q
+        3,:r
+        4,:
+      stderr: ''
+      code: 0
+
+  - id: paste-s  # `-s`
+    args: ["-s", "a.txt", "b.txt"]
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+    expect:
+      stdout: "1\t2\t3\nx\ty\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-dash-dash  # `paste - -` takes alternating lines of stdin (pitfall 2)
+    args: ["-", "-"]
+    stdin: |
+      1
+      2
+      3
+      4
+    expect:
+      stdout: "1\t2\n3\t4\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-z  # `-z`
+    args: ["-z"]
+    stdin: { hex: "310a320a330a" }
+    expect:
+      stdout: "1\n2\n3\n\0"
+      stderr: ''
+      code: 0
+
+  # ---- more of the shape the merge turns on (review lessons) ----
+  - id: paste-no-trailing-newline  # a final line with no terminator (06 §7)
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: { content: "1\n2", mode: "0644" }, b.txt: { content: "x", mode: "0644" } }
+    expect:
+      stdout: "1\tx\n2\t\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-empty-inputs  # empty stdin, and an empty operand in serial mode
+    args: ["-s", "e.txt", "e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |2+
+      
+      
+      stderr: ''
+      code: 0
+
+  - id: paste-dash-mixed  # a file operand and stdin in one merge
+    args: ["-", "a.txt"]
+    files: { a.txt: "A1\nA2\nA3\n" }
+    stdin: { hex: "310a320a" }
+    expect:
+      stdout: "1\tA1\n2\tA2\n\tA3\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-d-zero  # pitfall 3: `\0` in -d is the empty delimiter
+    args: ["-d", "x\\0y", "a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "1\n2\n", b.txt: "x\ny\n", c.txt: "p\nq\n" }
+    expect:
+      stdout: |
+        1xxp
+        2xyq
+      stderr: ''
+      code: 0
+
+  - id: paste-invalid-utf8  # bytes that are not UTF-8 pass through untouched
+    args: ["a.bin", "b.bin"]
+    files: { a.bin: { hex: "c0610aff620a" }, b.bin: { hex: "7800790a" } }
+    expect:
+      stdout:
+        hex: c061097800790aff62090a
+      stderr: ''
+      code: 0
+
+  - id: paste-nul-bytes  # NUL inside a line is data when `-z` is off
+    args: ["a.bin", "b.bin"]
+    files: { a.bin: { hex: "6100620a" }, b.bin: { hex: "780a" } }
+    expect:
+      stdout: "a\0b\tx\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-name-with-space  # operands whose names contain spaces
+    args: ["a b.txt", "c d.txt"]
+    files: { "a b.txt": "1\n2\n", "c d.txt": "x\n" }
+    expect:
+      stdout: "1\tx\n2\t\n"
+      stderr: ''
+      code: 0
+
+  - id: paste-delimiter-hyphen  # `-d -x`: the hyphen-leading word is the value (measured)
+    args: ["-d", "-x", "a.txt", "b.txt"]
+    files: { a.txt: "1\n2\n", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        1-x
+        2-y
+      stderr: ''
+      code: 0
+
+  - id: paste-d-empty  # `-d ''` is the empty delimiter (src/paste.c:473)
+    args: ["-d", "", "a.txt", "b.txt"]
+    files: { a.txt: "1\n2\n", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        1x
+        2y
+      stderr: ''
+      code: 0

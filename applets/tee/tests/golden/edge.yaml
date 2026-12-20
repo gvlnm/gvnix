@@ -1,0 +1,40 @@
+# Golden cases, suite `edge` (06 §4), in addition to the ones `xtask` generates itself
+# (empty / no-trailing-newline / 64 MiB line / invalid UTF-8 / NUL on stdin and as a FILE
+# operand, hostile file names, /dev/null, a FIFO, and the `edge-huge …` argument rows).
+#
+# `skip_gnu: true` here because the point is not what GNU prints for the arguments but that
+# a large copy through two sinks stays whole and bounded; the bytes are the corpus item
+# itself, which is deterministic (06 §6).
+applet: tee
+suite: edge
+cases:
+  - id: tee-long-line-to-two-sinks  # one 64 MiB line: no line is ever held in memory
+    args: ["out1", "out2"]
+    stdin: { corpus: long-line-64mib }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out1: { corpus: long-line-64mib }
+        out2: { corpus: long-line-64mib }
+  - id: tee-many-small-lines-to-sinks  # the other shape: 1e6 short lines
+    args: ["out"]
+    files: { out: "existing content, longer than a line\n" }
+    stdin: { corpus: numbers-1e6 }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out: { corpus: numbers-1e6 }
+  - id: tee-append-creates-a-missing-file  # `-a` never requires the file to exist
+    args: ["-a", "new"]
+    stdin: "made by -a\n"
+    skip_gnu: true
+    expect:
+      code: 0
+      files:
+        new: "made by -a\n"

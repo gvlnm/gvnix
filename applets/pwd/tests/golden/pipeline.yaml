@@ -1,0 +1,41 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# Two notes on this applet:
+#
+# - `pwd` prints the working directory, and the two sides do not share one: the
+#   reference runs in the container's case directory, gvnix in the sandbox's. So every
+#   case here pipes the name into `wc` or `head` and compares what the *chain* makes of
+#   it (a line count, a byte count, an exit status, nothing at all) rather than the
+#   name. The name itself is compared where both sides' directories can be mounted at
+#   the same path, in the `gnu-diff` matrix (xtask/src/diff.rs).
+#
+# - In these pipelines `pwd` is what `sh` resolves, which is the shell's own builtin,
+#   not `/usr/bin/pwd`. That is harmless here and is not the reference for the options:
+#   all four cases ask only what a one-line writer does inside a chain, and the
+#   builtin's answer is the same shape; the option behaviour is in the text suite and
+#   the `gnu-diff` matrix, which do run the reference binary.
+applet: pwd
+suite: pipeline
+cases:
+  - id: pwd-middle-stage  # one line, through two more stages
+    pipeline: 'pwd | cat | cat | wc -l'
+    files: {}
+  - id: pwd-logical-middle-stage  # `-L` with a $PWD both sides are given
+    pipeline: 'pwd -L | cat | wc -l'
+    env: { PWD: /proc/self/cwd }
+    files: {}
+  - id: pwd-operand-warns-offstream  # the operand warning goes to stderr; the line stands
+    pipeline: 'pwd x 2>/dev/null | wc -l'
+    files: {}
+  - id: pwd-early-close  # the downstream reader wants nothing, so nothing is written
+    pipeline: 'pwd | head -n 0'
+    files: {}
+  - id: pwd-failing-stage  # a usage error writes no stdout; without GVNIX_PIPEFAIL the
+    pipeline: 'pwd -q 2>/dev/null | wc -l'  # pipeline exits with the last stage, `wc`
+    files: {}
+  - id: pwd-several-lines-of-one-run  # the same run, counted twice: `pwd` is one line
+    pipeline: 'pwd | tee /dev/null | wc -l'  # of output whatever the mode, so `tee`
+    files: {}  # must see exactly the one line

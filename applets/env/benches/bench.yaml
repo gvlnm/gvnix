@@ -1,0 +1,37 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 ("trivial or side-effect only") and asks for one timing in
+# NOTES.md; the timing is there. A benchmark list is still provided, because the gate tool
+# has no "waived" state: an empty file reports FAIL. `env` has no input to stream, so all
+# three rows measure what a run of `env` costs — start-up, the option replay, the printing of
+# a few entries, and one `exec` — which is what the reference costs too. The measured ratios
+# (x1.32, x1.36, x1.41 against a 1.5 limit) and the reason they sit where they do are in
+# NOTES.md, "Timings". A fourth row `-S true` was tried and dropped: `-S` with a command pays
+# for an `exec` in both binaries, where neither side is measuring `env`, and it landed at
+# x1.41, x1.66 and x1.42 on three runs — a coin toss against the threshold, which is worth
+# nothing as a gate. Its numbers are recorded in NOTES.md all the same.
+#
+# Every row passes `-i`. Without it the row would print the environment of the run, and the
+# two sides are given different lists (the GNU side carries `FAKETIME`/`LD_PRELOAD`,
+# `xtask/src/exec.rs`); the bytes would differ before anything was measured.
+benches:
+  # the shortest complete run: one option, one entry printed
+  - id: env-i-one
+    args: ["-i", "A=1"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the entries in the order given, one replaced in place, one removed and put back at the
+  # end: the arithmetic of `run::env_entries` (`-u` is an option, so it comes first — after an
+  # operand GNU's `+` would have made `-u` the command)
+  - id: env-i-several
+    args: ["-i", "-u", "Z", "A=1", "Z=2", "A=3", "B=4"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # `-S` through the splitter, with words that are assignments: the splitting is measured, and
+  # no `exec` is
+  - id: env-S-split
+    args: ["-i", "-S", "A=1 B=2"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

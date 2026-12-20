@@ -1,0 +1,589 @@
+# Golden cases, suite `errors` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden numfmt --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: numfmt
+suite: errors
+cases:
+  # ---- §8 numfmt-invalid-abort (pitfall 8) ---------------------------------
+  - id: numfmt-invalid-abort
+    # the part of the line before the bad field is already written, no newline
+    stdin: "a    1000   b\nmore\n"
+    args: ["--to=si", "--field=3"]
+    files: {}
+    expect:
+      stdout: 'a    1000 '
+      stderr: |
+        <prog>: invalid number: ‘b’
+      code: 2
+      literal: true
+
+  - id: numfmt-invalid-abort-first
+    stdin: "abc\n1000\n"
+    args: ["--to=si"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘abc’
+      code: 2
+
+  # ---- §8 numfmt-invalid-fail (pitfall 8) ----------------------------------
+  - id: numfmt-invalid-fail
+    stdin: "1000\nabc\n2000\n"
+    args: ["--to=si", "--invalid=fail"]
+    files: {}
+    expect:
+      stdout: |
+        1.0K
+        abc
+        2.0K
+      stderr: |
+        <prog>: invalid number: ‘abc’
+      code: 2
+
+  - id: numfmt-invalid-fail-beyond-fields
+    # a field beyond the line's fields: nothing fails, exit 0
+    stdin: "a 1000\n"
+    args: ["--to=si", "--field=3", "--invalid=fail"]
+    files: {}
+    expect:
+      stdout: |
+        a 1000
+      stderr: ''
+      code: 0
+      literal: true
+
+  # ---- §8 numfmt-bad-suffix (pitfall 3) ------------------------------------
+  - id: numfmt-bad-suffix
+    args: ["1k"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in input: ‘1k’
+      code: 2
+
+  - id: numfmt-bad-suffix-iec
+    args: ["--from=iec", "1Ki"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in input ‘1Ki’: ‘i’
+      code: 2
+
+  - id: numfmt-bad-suffix-iec-i
+    args: ["--from=iec-i", "1K"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing 'i' suffix in input: ‘1K’ (e.g Ki/Mi/Gi)
+      code: 2
+
+  - id: numfmt-bad-suffix-reject
+    # no --from: the suffix is rejected (also with only --to)
+    args: ["--to=si", "1K"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: rejecting suffix in input: ‘1K’ (consider using --from)
+      code: 2
+
+  - id: numfmt-bad-suffix-x
+    args: ["--suffix=B", "1000Bx"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix in input: ‘1000Bx’
+      code: 2
+
+  # ---- §8 numfmt-bad-number (pitfall 4) ------------------------------------
+  - id: numfmt-bad-number
+    # `fail` prints every message and goes on, exit 2
+    stdin: "+5\n5.\n1.\nabc\n-\n--\n"
+    args: ["--to=si", "--invalid=fail"]
+    files: {}
+    expect:
+      stdout: |
+        +5
+        5.
+        1.
+        abc
+        -
+        --
+      stderr: |
+        <prog>: invalid number: ‘+5’
+        <prog>: invalid number: ‘5.’
+        <prog>: invalid number: ‘1.’
+        <prog>: invalid number: ‘abc’
+        <prog>: invalid number: ‘-’
+        <prog>: invalid number: ‘--’
+      code: 2
+
+  - id: numfmt-empty-line
+    stdin: "\n"
+    args: ["--to=si"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘’
+      code: 2
+
+  - id: numfmt-operand-text
+    # operands keep their surrounding text
+    args: ["--to=si", " 1000", "1000 ", "1 000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: " 1.0K\n1.0K \n1 000\n"
+      stderr: ''
+      code: 0
+
+  # ---- §8 numfmt-too-large (pitfall 9) -------------------------------------
+  - id: numfmt-too-large
+    args: ["10000000000000000000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1e+19' (consider using --to)
+      code: 2
+
+  - id: numfmt-too-large-fraction
+    args: ["1.0000000000000000001"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value/precision too large to be printed: '1/19' (consider using --to)
+      code: 2
+
+  - id: numfmt-too-large-from-si
+    args: ["--from=si", "18446744073709551616"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1.84467e+19' (consider using --to)
+      code: 2
+
+  - id: numfmt-too-large-quettah
+    args: ["--from=si", "1Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1e+30' (consider using --to)
+      code: 2
+
+  - id: numfmt-too-large-over-999q
+    # 10^33 - 1: parseable, but past 999Q
+    args: ["--to=si", "999999999999999999999999999999999"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1e+33' (cannot handle values > 999Q)
+      code: 2
+
+  - id: numfmt-too-large-to-convert
+    # 34+ digits: too large to even parse
+    args: ["1000000000000000000000000000000000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be converted: ‘1000000000000000000000000000000000’
+      code: 2
+
+  # ---- §8 numfmt-bad-format (pitfall 7) ------------------------------------
+  - id: numfmt-bad-format
+    args: ["--format=abc", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘abc’ has no % directive
+      code: 1
+
+  - id: numfmt-bad-format-too-many
+    args: ["--format=%f%f", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘%f%f’ has too many % directives
+      code: 1
+
+  - id: numfmt-bad-format-ends
+    args: ["--format=%", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘%’ ends in %
+      code: 1
+
+  - id: numfmt-bad-format-directive
+    args: ["--format=%d", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid format ‘%d’, directive must be %[0]['][-][N][.][N]f
+      code: 1
+
+  - id: numfmt-bad-format-precision
+    args: ["--format=%.1", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid format ‘%.1’, directive must be %[0]['][-][N][.][N]f
+      code: 1
+
+  # ---- §8 numfmt-bad-args --------------------------------------------------
+  - id: numfmt-bad-args
+    args: ["--to=auto"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘auto’ for ‘--to’
+        Valid arguments are:
+          - ‘none’
+          - ‘si’
+          - ‘iec’
+          - ‘iec-i’
+        Try 'numfmt --help' for more information.
+      code: 1
+
+  - id: numfmt-bad-args-round
+    args: ["--round=bogus", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--round’
+        Valid arguments are:
+          - ‘up’
+          - ‘down’
+          - ‘from-zero’
+          - ‘towards-zero’
+          - ‘nearest’
+        Try 'numfmt --help' for more information.
+      code: 1
+
+  - id: numfmt-bad-args-padding
+    args: ["--padding=0", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid padding value ‘0’
+      code: 1
+
+  - id: numfmt-bad-args-field-zero
+    args: ["--field=0", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: fields are numbered from 1
+        Try 'numfmt --help' for more information.
+      code: 1
+
+  - id: numfmt-bad-args-field-range
+    args: ["--field=2-1", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid decreasing range
+        Try 'numfmt --help' for more information.
+      code: 1
+
+  - id: numfmt-bad-args-field-value
+    args: ["--field=a", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field value ‘a’
+        Try 'numfmt --help' for more information.
+      code: 1
+
+  - id: numfmt-bad-args-delimiter
+    args: ["-d", "ab", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the delimiter must be a single character
+      code: 1
+
+  - id: numfmt-bad-args-header
+    stdin: "1000\n"
+    args: ["--header=0"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid header value ‘0’
+      code: 1
+
+  - id: numfmt-bad-args-header-x
+    stdin: "1000\n"
+    args: ["--header=x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid header value ‘x’
+      code: 1
+
+  - id: numfmt-bad-args-from-unit
+    args: ["--from-unit=0", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid unit size: ‘0’
+      code: 1
+
+  - id: numfmt-bad-args-from-unit-x
+    args: ["--from-unit=x", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid unit size: ‘x’
+      code: 1
+
+  - id: numfmt-bad-args-unknown
+    args: ["--unknown", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--unknown'
+        Try 'numfmt --help' for more information.
+      code: 1
+
+  - id: numfmt-bad-args-grouping-format
+    args: ["--grouping", "--format=%f", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --grouping cannot be combined with --format
+      code: 1
+
+  - id: numfmt-bad-args-grouping-to
+    args: ["--grouping", "--to=si", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: grouping cannot be combined with --to
+      code: 1
+
+  # ---- §8 numfmt-debug (pitfall 11) ----------------------------------------
+  - id: numfmt-debug
+    args: ["--debug", "--suffix=B", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1000B
+      stderr: |
+        <prog>: no conversion option specified
+      code: 0
+
+  - id: numfmt-debug-grouping
+    stdin: "1000000\n"
+    args: ["--debug", "--grouping"]
+    files: {}
+    expect:
+      stdout: |
+        1000000
+      stderr: |
+        <prog>: grouping has no effect in this locale
+      code: 0
+
+  - id: numfmt-debug-header
+    args: ["--debug", "--header", "1000"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1000
+      stderr: |
+        <prog>: no conversion option specified
+        <prog>: --header ignored with command-line input
+      code: 0
+      literal: true
+
+  - id: numfmt-debug-precision
+    stdin: "1234567890123456789\n"
+    args: ["--debug"]
+    files: {}
+    expect:
+      stdout: |
+        1234567890123456789
+      stderr: |
+        <prog>: no conversion option specified
+        <prog>: large input value ‘1234567890123456789’: possible precision loss
+      code: 0
+
+  - id: numfmt-debug-precision-ok
+    # 18 digits and long fractions get no warning
+    stdin: "123456789012345678\n1.23456789012345678\n"
+    args: ["--debug"]
+    files: {}
+    expect:
+      stdout: |
+        123456789012345678
+        1.23456789012345678
+      stderr: |
+        <prog>: no conversion option specified
+      code: 0
+
+  # ---- §8 numfmt-negative-option -------------------------------------------
+  - id: numfmt-negative-option
+    args: ["-5"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '5'
+        Try 'numfmt --help' for more information.
+      code: 1
+
+  - id: numfmt-double-dash
+    args: ["--to=si", "--", "-5"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        -5
+      stderr: ''
+      code: 0
+
+  # ---- G12 round 1 ----------------------------------------------------------
+  # A read of the stage input that fails: GNU's error (EXIT_FAILURE, errno,
+  # "error reading input"), not a bare errno text (finding 4).
+  - id: numfmt-err-stdin-is-a-directory
+    pipeline: 'numfmt --to=si < /etc'
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: error reading input: Is a directory
+      code: 1
+
+  # A sign not followed by a digit: glibc strtol leaves endptr at the start, so
+  # the format is refused (finding 1; the directive grammar is %[0]['][-][N][.][N]f).
+  - id: numfmt-format-sign-no-digit
+    args: ["--format=%-f", "12"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid format ‘%-f’, directive must be %[0]['][-][N][.][N]f
+      code: 1
+
+  - id: numfmt-format-plus-sign-no-digit
+    args: ["--format=%+f", "12"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid format ‘%+f’, directive must be %[0]['][-][N][.][N]f
+      code: 1
+
+  - id: numfmt-format-dot-sign-no-digit
+    args: ["--format=%+.2f", "12"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid format ‘%+.2f’, directive must be %[0]['][-][N][.][N]f
+      code: 1
+
+  # The %Lg of "value too large to be printed" expands the exact integer digits
+  # (finding 2).
+  - id: numfmt-too-large-format-q-si
+    args: ["--from=si", "100000000000Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1e+41' (consider using --to)
+      code: 2
+
+  - id: numfmt-too-large-format-qi-iec-i
+    args: ["--from=iec-i", "1000000000000Qi"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1.26765e+42' (consider using --to)
+      code: 2
+
+  - id: numfmt-too-large-format-unit-1e18
+    args: ["--from-unit=1000000000000000000", "--from=si", "999999999999999999Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1e+66' (consider using --to)
+      code: 2
+
+  - id: numfmt-too-large-format-q-to-si
+    args: ["--from=si", "--to=si", "100000000000Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: value too large to be printed: '1e+41' (cannot handle values > 999Q)
+      code: 2

@@ -1,0 +1,95 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the same operand against the pinned GNU 9.4 and against us in the reference container;
+# stdout, normalized stderr and the exit code must be identical.
+#
+# `operand_first: true` and `stdin: false`: `mv` reads no port (card: Input = None), and
+# the corpus item is its **source** — the only way a row can be a real move rather than a
+# usage error. The three inputs are a 0-byte file, a one-line file and the `tree`
+# directory, so the same row is exercised as a file rename, as a rename onto an existing
+# name, and as a directory move (including the into-itself case, which only a directory
+# source reaches).
+#
+# Options the card puts out of scope (`-i`, `-b/--backup`, `-Z`, `--exchange`, and the
+# other GNU flags `-S/--suffix`, `--debug`, `--no-copy`) are deliberately **not** rows:
+# GNU accepts them and we refuse them, so the row would measure the refusal, which the
+# `errors` suite pins exactly (mv-err-*-refused). `--help`/`--version` are not rows either:
+# the text they print is gvnix's (see NOTES.md).
+applet: mv
+operand: true
+operand_first: true
+stdin: false
+inputs: [empty, one-line, tree]
+matrix:
+  # the two-operand move, and its `-v` announcement
+  - ["out"]
+  - ["-v", "out"]
+  - ["--verbose", "out"]
+  - ["-v", "./out"]
+  - ["-v", "out/"]
+  - ["-v", "sub/deeper"]
+  # one operand only
+  - []
+  - ["-v"]
+  # the same name on both sides, and dotted spellings of it
+  - ["-v", "input"]
+  - ["-v", "./input"]
+  - ["-v", "."]
+  - ["-v", ".."]
+  - ["-v", ""]
+  # a name inside the source itself (a directory: pitfall 1)
+  - ["-v", "input/new"]
+  - ["-v", "input/."]
+  # a name under a directory that is not there
+  - ["-v", "nosuch/x"]
+  - ["-v", "nosuch/"]
+  # `-n`: nothing exists at the destination, so the move happens
+  - ["-n", "out"]
+  - ["-n", "-v", "out"]
+  - ["-vn", "out"]
+  - ["-nv", "out"]
+  # `-f` and the last of the overwrite options
+  - ["-f", "-v", "out"]
+  - ["-fn", "-v", "out"]
+  - ["-nf", "-v", "out"]
+  # `-u` and the `--update` parameters
+  - ["-u", "-v", "out"]
+  - ["--update", "-v", "out"]
+  - ["--update=older", "-v", "out"]
+  - ["--update=all", "-v", "out"]
+  - ["--update=none", "-v", "out"]
+  - ["-un", "-v", "out"]
+  - ["-u", "-n", "-v", "out"]
+  - ["--update=bogus", "out"]
+  - ["--update=", "out"]
+  - ["--update=nonsense", "out"]
+  # `-t DIR`: DIR is not there — the target-directory diagnostics (mv.c:455-461)
+  - ["-t", "out"]
+  - ["-vt", "out"]
+  - ["-vt", "out", "x"]
+  - ["-t"]
+  - ["--target-directory"]
+  # `-T`
+  - ["-T", "out"]
+  - ["-vT", "out"]
+  - ["-T"]
+  - ["-T", "out", "extra"]
+  - ["-t", "out", "-T", "a", "b"]
+  - ["-t", "out", "-t", "other", "a"]
+  # `--strip-trailing-slashes`, and the same without it
+  - ["-v", "input/", "out"]
+  - ["--strip-trailing-slashes", "-v", "input/", "out"]
+  - ["--strip-trail", "-v", "input/", "out/"]
+  - ["-v", "input//", "out"]
+  # several operands whose last is not a directory
+  - ["-v", "out", "extra"]
+  - ["-v", "a", "b", "c"]
+  # quoted names
+  - ["-v", "a b"]
+  - ["-v", "we'ird"]
+  - ["-v", "nl\nname"]
+  # usage errors of the option table itself
+  - ["-x"]
+  - ["-h"]
+  - ["--s", "out"]
+  - ["--no-c", "out"]
+  - ["--definitely-invalid", "out"]

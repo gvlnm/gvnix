@@ -1,0 +1,149 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from the pinned GNU
+# (`cargo xtask golden whoami --record-from-gnu <id>`); the identity and actions cases are
+# gvnix-only (`skip_gnu: true`) with hand-written expectations for Claude to review.
+#
+# GNU 9.4 `whoami.c` reports its two complaints through `usage (EXIT_FAILURE)`, so they
+# exit **1**, not 2 — `AppletImpl::USAGE_EXIT` keeps its default of 1 and the cases below
+# pin that code:
+#   * an operand: `error (0, 0, _("extra operand %s"), quote (argv[optind]));
+#     usage (EXIT_FAILURE)` — the FIRST operand is named (spec card §7 pitfall 2, measured);
+#   * an unknown uid: `error (0, 0, _("cannot find name for user ID %lu"), uid); exit (1)`
+#     (spec card §7 pitfall 1, measured in the reference image) — no Try line, and
+#     `GVNIX_TEST_IDS`/`GVNIX_TEST_PASSWD` (docs/04 §0 row 0.46) are how the case reaches an
+#     uid the container's own user is not.
+# The option errors (`invalid option`, `unrecognized option`, `doesn't allow an argument`)
+# are the core's glibc model (04 §2) and the matrix of G5 compares them byte for byte; the
+# rows here are the ones the spec card names.
+applet: whoami
+suite: errors
+cases:
+  - id: whoami-extra-operand  # card §8, §7 pitfall 2: any operand, the first one named
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-unknown  # card §8, §7 pitfall 1: an euid with no passwd entry
+    args: []
+    env:
+      GVNIX_TEST_IDS: "4321 4321 4321 4321"
+      GVNIX_TEST_PASSWD: passwd
+      GVNIX_TEST_POLICY: allow  # the marker for an gvnix-only error case (06 §4, as applets/
+    files:  # mkdir and applets/id use it): GNU has no way to be given an unknown uid —
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }  # it would print the
+    skip_gnu: true  # container's own user — so the expectation is GNU's rule from
+    expect:  # `whoami.c` (measured in the reference image, spec card §7) applied to ids
+      stdout: ''  # the container is not given: the message, exit 1, nothing on stdout
+      stderr: |
+        <prog>: cannot find name for user ID 4321
+      code: 1
+
+  # the option refusals, as GNU's option table and the core's glibc model answer them
+  - id: whoami-err-no-short-help  # GNU has no `-h`: glibc reports an invalid option
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-no-short-version  # GNU has no `-V`
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-usage  # an option GNU has neither short nor long form of
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-unknown-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-flag-with-value  # a boolean flag never takes a value
+    args: ["--help=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-option-beats-operand  # `-x` before an operand: the option error wins,
+    args: ["-x", "y"]  # as GNU's option loop answers it before the operand check
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-operand-dash-dash  # `--` ends option parsing, so `x` is an operand
+    args: ["--", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-first-operand-only  # GNU names the first extra operand and stops
+    args: ["one", "two"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘one’
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-operand-dash  # a lone `-` is an operand for GNU
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'whoami --help' for more information.
+      code: 1
+
+  - id: whoami-err-operand-quoted  # GNU quotes the operand in the locale style
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘a b’
+        Try 'whoami --help' for more information.
+      code: 1
+
+  # G8.5: with the policy DenyAll the applet does nothing (the core refuses the action)
+  - id: whoami-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, the one row of the spec card's Actions table (§5): `always` → `whoami.read`,
+  # Read, no resources — there is no flag or operand that changes it.
+  - id: whoami-actions-1
+    actions: []  # actions table row 1 (spec card §5): always `whoami.read`, class Read,
+    skip_gnu: true  # no resources — `whoami` opens no file and touches no device
+    expect:
+      actions:
+        - { name: "whoami.read", class: "Read", resources: ["none"] }

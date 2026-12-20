@@ -1,0 +1,28 @@
+# Golden cases, suite `errors` (06 §4). `triage` is gvnix-native: no GNU reference, so every
+# case is skip_gnu (card §7 pitfall 4) — the expectations come from the applet's own parse
+# refusals (card §2-§3) and the core's auth and actions behaviour, reviewed by Claude.
+applet: triage
+suite: errors
+cases:
+  - id: triage-err-usage  # triage's own option, its F8 value: refused whole (card §3)
+    args: ["--mode=all"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--mode=all' is not supported by gvnix yet
+        Try 'triage --help' for more information.
+      code: 1
+  - id: triage-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: triage-actions-1  # actions table row 1 (card §5): triage.read on each operand
+    actions: ["a.txt", "b c.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: triage.read, class: Read, resources: [{ path: a.txt }, { path: "b c.txt" }] }

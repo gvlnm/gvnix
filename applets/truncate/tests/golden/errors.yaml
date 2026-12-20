@@ -1,0 +1,465 @@
+# Golden cases, suite `errors` (06 §4). Everything below `# recorded` was recorded from the
+# pinned reference with `cargo xtask golden truncate --suite errors --record-from-gnu all`;
+# the `skip_gnu: true` cases at the end are gvnix-only (actions, auth policy) and their
+# expectations come from the spec card's §5 table and 04 §4, as every other applet's do.
+#
+# What this suite pins about the *shape* of the diagnostics, all measured (NOTES.md):
+#
+# - the four checks after the option loop come in GNU's order, and all four print the
+#   `Try 'truncate --help' for more information.` line;
+# - a `-s SIZE` refused inside the loop (`Invalid number`, `division by zero`) prints no Try
+#   line; `multiple relative modifiers specified` is the one loop check that does;
+# - every diagnostic here exits **1**, not 2 (`usage (EXIT_FAILURE)` in `truncate.c`);
+# - a per-file failure names the file and stops nothing: the other operands are sized.
+applet: truncate
+suite: errors
+cases:
+  # recorded — the four checks after the loop, in the order the reference makes them
+  - id: truncate-no-size  # card §7 pitfall 5: an operand, but neither -s nor -r
+    args: ["f"]
+    files: { f: "12345" }
+    record_files: [f]  # sized by nothing: the run ends before it opens the file
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must specify either ‘--size’ or ‘--reference’
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-usage-no-size  # the same rule asked by an empty command line
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must specify either ‘--size’ or ‘--reference’
+        Try 'truncate --help' for more information.
+      code: 1
+  - id: truncate-usage-missing-file  # pitfall 5: `-s 5` with no operand at all
+    args: ["-s", "5"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'truncate --help' for more information.
+      code: 1
+  - id: truncate-usage-o-alone  # check 1 wins over check 3: `-o f` names size/reference
+    args: ["-o", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must specify either ‘--size’ or ‘--reference’
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-usage-absolute-with-reference  # check 2, before the operand is asked for
+    args: ["-r", "ref", "-s", "5"]
+    files: { ref: "123456789" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must specify a relative ‘--size’ with ‘--reference’
+        Try 'truncate --help' for more information.
+      code: 1
+  - id: truncate-usage-io-blocks-without-size  # check 3, the last one before the operands
+    args: ["-o", "-r", "ref", "f"]
+    files: { ref: "123456789", f: "12345" }
+    record_files: [ref, f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘--io-blocks’ was specified but ‘--size’ was not
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        ref: '123456789'
+        f: '12345'
+  # recorded — glibc's own option errors (the core produces the same words, 04 §2)
+  - id: truncate-usage-invalid-option  # card §7: `-h` and `-?` are no help here either
+    args: ["-Q", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-usage-h-is-no-help  # `-h` is an invalid option in GNU and in gvnix (NOTES.md)
+    args: ["-h", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-usage-unrecognized-long
+    args: ["--nope", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--nope'
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-usage-option-needs-value
+    args: ["-s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 's'
+        Try 'truncate --help' for more information.
+      code: 1
+  - id: truncate-usage-long-needs-value
+    args: ["--size"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--size' requires an argument
+        Try 'truncate --help' for more information.
+      code: 1
+  - id: truncate-usage-flag-with-value
+    args: ["--no-create=1", "-s", "5", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--no-create' doesn't allow an argument
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-usage-error-after-operand  # GNU's getopt permutes: the operand is read
+      # first, the bad option ends the run before any file is sized
+    args: ["-s", "5", "f", "-Q"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  # recorded — a `-s SIZE` the reference refuses while it reads it
+  - id: truncate-bad-number  # card §7 pitfall 6: one line, no Try, exit 1
+    args: ["-s", "abc", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘abc’
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-bad-unit  # `1w` is no unit; the whole argument is quoted back
+    args: ["-s", "1w", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘1w’
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-empty  # an empty SIZE: `Invalid number: ‘’`
+    args: ["-s", "", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘’
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-trailing-space  # xstrtoumax stops at the space and the tail is junk
+    args: ["-s", "1 ", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘1 ’
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-multiple-relative  # two mode letters: the one loop error with a Try line
+    args: ["-s", "<+1", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple relative modifiers specified
+        Try 'truncate --help' for more information.
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-division-by-zero  # `%0` is answered in the loop, before any stat:
+      # even with a `-r` that cannot be stat'ed, this is the only message
+    args: ["-r", "nofile", "-s", "%0", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: division by zero
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-too-large-for-a-word  # above INTMAX_MAX: refused by the parser, so it
+      # is an `Invalid number` with errno's text, not a `File too large`
+    args: ["-s", "9223372036854775808", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid number: ‘9223372036854775808’: Value too large for defined data type
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-overflow  # NOTES.md "Sizes wider than a word": `+MAX` never reaches
+      # ftruncate, and the operand keeps its 5 bytes
+    args: ["-s", "+9223372036854775807", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: overflow extending size of file 'f'
+      code: 1
+      files:
+        f: '12345'
+  - id: truncate-size-file-too-large  # the same magnitude *without* a sign does reach
+      # ftruncate, which answers EFBIG. `live`: how big a file may be is the file system's
+      # answer, not a constant (docs/12 §2 rule 1c).
+    args: ["-s", "9223372036854775807", "f"]
+    files: { f: "12345" }
+    stdin: null
+    live: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to truncate 'f' at 9223372036854775807 bytes: File too large
+      code: 1
+
+  - id: truncate-io-blocks-overflow  # `-o` multiplies the count by st_blksize, and says so
+      # when that overflows — after `newf` was already created (NOTES.md, order of events 4)
+    args: ["-o", "-s", "9223372036854775807", "newf"]
+    files: {}
+    stdin: null
+    live: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: overflow in 9223372036854775807 * 4096 byte blocks for file 'newf'
+      code: 1
+
+  # recorded — the per-file errors, which name a file and let the run go on
+  - id: truncate-reference-missing  # a failed `-r` stat ends the whole run (order of events 3)
+    args: ["-r", "nofile", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'nofile': No such file or directory
+      code: 1
+      files:
+        f: '12345'
+  # No `truncate -r <directory>` case here, on purpose: the reference's own answer is the
+  # file system's, and this project's port does not reproduce it. GNU takes a non-regular
+  # reference's length by `lseek(fd, 0, SEEK_END)` on the opened directory (regular files use
+  # `st_size`), which on ext4 answers `i64::MAX` — so `truncate -r d f` says `failed to
+  # truncate 'f' at 9223372036854775807 bytes: File too large` — on tmpfs `EINVAL`, which GNU
+  # prints as `cannot get the size of 'd': Invalid argument’. The port uses `st_size`
+  # (4096 here) because `gvnix-applet-api` has no seek on a read handle; see NOTES.md "What a
+  # `-r` reference's length is" and applets/truncate/docs/04-api-request.md, which names the
+  # two `live` cases to record when the seek lands. A recording of either GNU answer would be
+  # a recording of the CI disk, and a live case would be a standing red gate.
+  - id: truncate-bad-dir  # card §7 pitfall 6: a missing parent directory
+    args: ["-s", "5", "/nodir/x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open '/nodir/x' for writing: No such file or directory
+      code: 1
+  - id: truncate-one-operand-fails  # the error names one file; the other is sized all the same
+    args: ["-s", "2", "ok", "/nodir/x"]
+    files: { ok: "12345" }
+    record_files: [ok]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open '/nodir/x' for writing: No such file or directory
+      code: 1
+      files:
+        ok: '12'
+  - id: truncate-permission-denied  # 04 §4: the open is refused by the file system's mode
+    args: ["-s", "1", "d/x"]
+    files: { d: { dir: true, mode: "0500" }, "d/x": { content: "12345", mode: "0400" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'd/x' for writing: Permission denied
+      code: 1
+  - id: truncate-directory-operand  # a directory opens for writing and refuses ftruncate
+    args: ["-s", "5", "d"]
+    files: { d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'd' for writing: Is a directory
+      code: 1
+  - id: truncate-special-devnull  # NOTES.md open question 2: EINVAL comes from ftruncate
+    args: ["-s", "5", "/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to truncate '/dev/null' at 5 bytes: Invalid argument
+      code: 1
+  - id: truncate-c-with-bad-dir  # `-c` silences a missing name but not a refused one
+      # (NOTES.md open question 3: the port maps ENOENT to silence, EACCES still speaks)
+    args: ["-c", "-s", "5", "/nodir/x", "d/x"]
+    files: { d: { dir: true, mode: "0500" }, "d/x": { content: "12345", mode: "0400" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'd/x' for writing: Permission denied
+      code: 1
+  # gvnix-only: the card §5 action table, hand-written from it (skip_gnu)
+  - id: truncate-actions-write  # §5 row 1: Write, Path(each operand), attr size
+    actions: ["-s", "5", "a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: truncate.write
+          class: Write
+          resources:
+            - { path: "a" }
+            - { path: "b" }
+          attrs: { size: "5" }
+  - id: truncate-actions-mode-letter  # the attr keeps the mode letter and expands units
+    actions: ["-c", "-s", "<1K", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: truncate.write
+          class: Write
+          resources:
+            - { path: "f" }
+          attrs: { size: "<1024" }
+  - id: truncate-actions-reference  # §5 row 2: `-r` adds a Read on RFILE; the write then has
+      # no size to name, it takes the reference's length
+    actions: ["-r", "ref", "-s", "+1", "a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: truncate.read
+          class: Read
+          resources:
+            - { path: "ref" }
+        - name: truncate.write
+          class: Write
+          resources:
+            - { path: "a" }
+            - { path: "b" }
+          attrs: { size: "+1" }
+  - id: truncate-actions-reference-only  # `-r` without `-s`: still read + write, no size attr
+    actions: ["-r", "ref", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: truncate.read
+          class: Read
+          resources:
+            - { path: "ref" }
+        - name: truncate.write
+          class: Write
+          resources:
+            - { path: "f" }
+  - id: truncate-actions-dash-is-a-file  # a lone `-` is a file called `-`, so it is a path
+      # resource (measured: `truncate -s 5 -` creates it) — `Action::files`, not `::paths`
+    actions: ["-s", "5", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: truncate.write
+          class: Write
+          resources:
+            - { path: "-" }
+          attrs: { size: "5" }
+  - id: truncate-actions-help  # `--help` asks for nothing
+    actions: ["--help"]
+    skip_gnu: true
+    expect:
+      actions: []
+  - id: truncate-actions-refused-size  # a `-s` GNU refuses ends the run inside the option
+      # loop, before a single file is opened (NOTES.md, order of events 1)
+    actions: ["-s", "abc", "f"]
+    skip_gnu: true
+    expect:
+      actions: []
+
+  # gvnix-only: 04 §4 auth — the test policy refuses both actions, nothing is sized
+  - id: truncate-auth-denied
+    args: ["-r", "ref", "-s", "+1", "f", "g"]
+    files: { ref: "123456789", f: "12345", g: "1234567890" }
+    record_files: [f, g, ref]  # the policy refuses the run: all three keep their bytes
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 126

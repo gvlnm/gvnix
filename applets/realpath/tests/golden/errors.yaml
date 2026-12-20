@@ -1,0 +1,337 @@
+# Golden cases, suite `errors` (06 §4). The file and usage cases are recorded from GNU
+# (`cargo xtask golden realpath --record-from-gnu <id>`); the actions and auth cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to review.
+#
+# GNU's `realpath` reports every usage error with exit code **1** (`usage (EXIT_FAILURE)`,
+# realpath.c:229/236), not 2 — `AppletImpl::USAGE_EXIT` keeps its default of 1 and each
+# case below pins that code. An error message quotes the operand **as it was given**
+# (realpath.c:155 `quotef (fname)`), so these stderr blocks contain no directory: the
+# operands are relative. Where a case names a path it cannot avoid (an absolute operand),
+# the text suite covers the same message instead.
+applet: realpath
+suite: errors
+cases:
+  # ---- missing operand (realpath.c:233-237) ---------------------------------------
+  - id: realpath-err-usage  # spec card §8: no operand at all
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-usage-flags-only  # options are not operands
+    args: ["-e"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-usage-only-marker  # `--` leaves nothing
+    args: ["--"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-usage-value-option-only  # a valued option needs its own value
+    args: ["--relative-to"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--relative-to' requires an argument
+        Try 'realpath --help' for more information.
+      code: 1
+
+  # ---- glibc's option errors, at run level ----------------------------------------
+  - id: realpath-err-bad-option  # `-x` is not in `"eLmPqsz"` (realpath.c:189)
+    args: ["-x", "/tmp/gvnix-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-bad-option-after-operand  # no `+` in the optstring, so an
+    args: ["/tmp/gvnix-f", "-x"]  # option-looking word after an operand is an option
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-unknown-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-ambiguous-c  # glibc lists the possibilities in `longopts` order
+    args: ["--c", "/tmp/gvnix-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--c' is ambiguous; possibilities: '--canonicalize-existing' '--canonicalize-missing'
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-ambiguous-relative
+    args: ["--relative", "/tmp/gvnix-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--relative' is ambiguous; possibilities: '--relative-to' '--relative-base'
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-flag-with-argument  # a boolean flag never takes a value
+    args: ["--quiet=x", "/tmp/gvnix-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--quiet' doesn't allow an argument
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-cluster-junk  # the rest of a cluster is options, not a value
+    args: ["-z=1", "/tmp/gvnix-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '='
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-no-short-help  # GNU realpath has no `-h`/`-V`
+    args: ["-h", "/tmp/gvnix-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-no-short-version
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'realpath --help' for more information.
+      code: 1
+  - id: realpath-err-not-an-option-E  # `-E`/`--canonicalize` is uutils', not GNU 9.4's
+    args: ["-E", "/tmp/gvnix-f"]  # (see NOTES.md): glibc rejects it, so do we
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'E'
+        Try 'realpath --help' for more information.
+      code: 1
+
+  # ---- file errors (realpath.c:152-156) -------------------------------------------
+  - id: realpath-e-missing  # spec card §8: the `-e` error
+    args: ["-e", "nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: realpath-err-missing-file  # spec card §8: a missing component, and the run goes on
+    args: ["nope/x", "--relative-to=.", "f"]
+    files:
+      f: "x"
+    expect:
+      stdout: |
+        f
+      stderr: |
+        <prog>: nope/x: No such file or directory
+      code: 1
+  - id: realpath-err-permission  # spec card §8: a directory that cannot be searched
+    args: ["noperm/x"]
+    files:
+      noperm: { dir: true, mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: noperm/x: Permission denied
+      code: 1
+  - id: realpath-err-not-a-directory  # a component in the middle is a file
+    args: ["f/x", "--relative-to=.", "f"]
+    files:
+      f: "x"
+    expect:
+      stdout: |
+        f
+      stderr: |
+        <prog>: f/x: Not a directory
+      code: 1
+  - id: realpath-err-trailing-slash-not-dir  # `f/` asserts that the operand is a directory
+    args: ["f/"]
+    files:
+      f: "x"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f/: Not a directory
+      code: 1
+  - id: realpath-err-dot-of-missing  # `nope/.` is not the "last component" exemption
+    args: ["nope/."]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope/.: No such file or directory
+      code: 1
+  - id: realpath-err-link-loop  # ELOOP, with its own wording
+    args: ["loop1"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: loop1: Too many levels of symbolic links
+      code: 1
+  - id: realpath-err-empty-operand  # the empty operand: ENOENT, and quoted as `''`
+    args: [""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: realpath-err-several-operands  # every failing operand reports, in order
+    args: ["-e", "nope1", "nope2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+
+  # ---- a failing `--relative-to` / `--relative-base` is fatal (realpath.c:243-270) --
+  - id: realpath-err-relative-to-missing  # nothing is printed for the operands
+    args: ["--relative-to=missing/x", "f"]
+    files:
+      f: "x"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing/x: No such file or directory
+      code: 1
+  - id: realpath-err-relative-to-not-dir  # with `-e` the value must be a directory
+    args: ["-e", "--relative-to=f", "f"]
+    files:
+      f: "x"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: Not a directory
+      code: 1
+  - id: realpath-err-relative-base-missing  # the same for `--relative-base`
+    args: ["--relative-base=missing/x", "f"]
+    files:
+      f: "x"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing/x: No such file or directory
+      code: 1
+  - id: realpath-err-relative-to-empty  # an empty value is the empty operand
+    args: ["--relative-to=", "."]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: realpath-err-quiet-relative-to  # `-q` does not silence a fatal error
+    args: ["-q", "--relative-to=missing/x", "f"]
+    files:
+      f: "x"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing/x: No such file or directory
+      code: 1
+
+  # ---- `--help`/`--version` end option processing (04 §2, api-0.4) ----------------
+  - id: realpath-err-help-ends-options
+    args: ["--help", "--definitely-invalid"]
+    # recorded from GNU, then the `stdout:` key dropped on purpose: the help *text* is
+    # gvnix's, not GNU's bytes (see NOTES.md; G11 asks that every in-scope option is
+    # listed, not that the wording matches). What is recordable here, and what this case
+    # pins, is the rest: exit 0 and nothing at all on stderr, where a parser that ignored
+    # glibc's order would report `unrecognized option '--definitely-invalid'` and exit 1.
+    expect:
+      stderr: ''
+      code: 0
+  - id: realpath-err-version-ends-options
+    args: ["--version", "-x"]
+    # same: the version text is gvnix's, so only its absence of error is pinned here
+    expect:
+      stderr: ''
+      code: 0
+  - id: realpath-err-error-before-help  # an option error before `--help` is still an error
+    args: ["--definitely-invalid", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'realpath --help' for more information.
+      code: 1
+
+  # ---- actions (spec card §5) and the auth policy (05 §G8) ------------------------
+  - id: realpath-actions-1  # actions table row 1 (spec card §5): one Read action with
+    actions: ["f"]  # every operand as a path resource
+    skip_gnu: true
+    expect:
+      actions:
+        - name: realpath.read
+          class: Read
+          resources:
+            - path: f
+  - id: realpath-actions-no-flags  # the same with several operands, in order
+    actions: ["a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: realpath.read
+          class: Read
+          resources:
+            - path: a
+            - path: b
+  - id: realpath-actions-flags  # no flag changes the action: every mode reads the paths
+    actions: ["-e", "-L", "-s", "-q", "-z", "--relative-to=d", "--relative-base=b", "x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: realpath.read
+          class: Read
+          resources:
+            - path: x
+            - path: d
+            - path: b
+  - id: realpath-actions-dash  # `-` is a file name for `realpath`, not the stage input
+    actions: ["--", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: realpath.read
+          class: Read
+          resources:
+            - path: "-"
+  - id: realpath-auth-denied  # the test policy denies the single Read action (05 §G8.5)
+    args: ["f"]
+    files:
+      f: "x"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 126
+  - id: realpath-auth-denied-relative  # the same with `--relative-to`: still nothing done
+    args: ["--relative-to=d", "d"]
+    files:
+      d/e: "x"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 126

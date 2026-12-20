@@ -1,0 +1,150 @@
+# GNU differential matrix (G5, spec card §9). Each entry runs with a corpus item as the
+# operand (`operand: true`) in the reference container, on both sides: the `tree` directory
+# (files, a space and a newline in names, a leading dash, invalid UTF-8, a symlink, a
+# dangling symlink, a FIFO, a mode-000 file, two levels of directories — copied with its
+# modes and times by copy_tree) and plain files. `stdin: false`: du reads no port except
+# through --files0-from, and then the list is an operand file, not stdin.
+#
+# What differs between two copies of one tree is left out of the matrix: inode numbers, so
+# the hard-link dedup (`-l`, `--files0-from` of the same name twice) is compared by the
+# ported upstream tests in tests/uutils.rs; birth times, so `btime` is compared there too;
+# and the nanoseconds of a directory copied twice, so `--time-style=full-iso` is left out
+# (the same reason `ls` leaves out `--full-time`).
+#
+# `--help`/`--version` are not rows: the text they print is gvnix's, not GNU's.
+applet: du
+operand: true
+stdin: false
+inputs: [tree, one-line, nul-bytes]
+matrix:
+  # the default, and every flag alone (with its value where one is required)
+  - []
+  - ["-a"]
+  - ["--all"]
+  - ["-s"]
+  - ["--summarize"]
+  - ["-c"]
+  - ["--total"]
+  - ["-h"]
+  - ["--human-readable"]
+  - ["--si"]
+  - ["-k"]
+  - ["-m"]
+  - ["-B", "1K"]
+  - ["-B", "1k"]
+  - ["--block-size=1M"]
+  - ["-B", "512"]
+  - ["-B", "0b10100"]
+  - ["-B", "0b10K"]
+  - ["--block-size=0x10"]
+  - ["-b"]
+  - ["--bytes"]
+  - ["--apparent-size"]
+  - ["-d", "1"]
+  - ["--max-depth=2"]
+  - ["-d", "0"]
+  - ["-x"]
+  - ["--one-file-system"]
+  - ["-L"]
+  - ["-P"]
+  - ["-H"]
+  - ["-D"]
+  - ["--exclude=*.txt"]
+  - ["--exclude=sub"]
+  - ["--exclude=*/deeper/*"]
+  - ["-X", "input"]
+  - ["-t", "1K"]
+  - ["-t", "-1K"]
+  - ["--threshold=0"]
+  - ["--time"]
+  - ["--time=atime"]
+  - ["--time=ctime"]
+  - ["--time", "--time=ctime"]
+  - ["--time", "--time-style=iso"]
+  - ["--time", "--time-style=long-iso"]
+  # the zone's offset and abbreviation spelled out by the format: `%z` and `%Z` are the
+  # zone IN EFFECT at each mtime (0.1.3 reads that zone with `ctx.tz()`, api-0.92). A row
+  # runs with the test environment, whose `TZ` is `UTC` (`xtask/src/exec.rs:136`); a row
+  # carries no environment of its own — `gnu-diff` builds every `Job` with
+  # `env: Vec::new()` (`xtask/src/diff.rs:132`), where the golden runner passes the case's
+  # `env:` (`xtask/src/golden.rs:480`) — so the zone-NAME rows (`TZ=America/…`,
+  # `TZ=Asia/…`, `TZ=Europe/…`) are goldens instead: `du-time-tz-*` and
+  # `du-time-style-tz-*` in tests/golden/text.yaml. `+%N` stays out for the reason in the
+  # header (a directory copied twice does not keep the same nanoseconds).
+  - ["--time", "--time-style=+%F_%T_%z"]
+  - ["--time", "--time-style=+%Y-%m-%d %H:%M:%S %Z"]
+  - ["-a", "--time", "--time-style=+%F_%T_%z"]
+  - ["--time", "--time-style=+%z %Z"]
+  - ["-0"]
+  - ["--null"]
+  - ["--inodes"]
+  - ["-l"]
+  - ["--count-links"]
+  - ["--files0-from=input"]
+  # the card's combinations (§9)
+  - ["-ah"]
+  - ["-sc"]
+  - ["-ad", "1"]
+  - ["-b", "-a"]
+  # the same value twice, and what the last one wins over
+  - ["-a", "-s"]
+  - ["-s", "-a"]
+  - ["-h", "--si"]
+  - ["--si", "-h"]
+  - ["-k", "-m"]
+  - ["-m", "-k"]
+  - ["-b", "-B", "1K"]
+  - ["-B", "1K", "-b"]
+  - ["--apparent-size", "-b"]
+  - ["-L", "-P"]
+  - ["-P", "-L"]
+  - ["-H", "-L"]
+  - ["-L", "-H"]
+  - ["-D", "-H"]
+  - ["--exclude=sub", "--exclude=*.log"]
+  - ["--time", "--apparent-size", "-a"]
+  - ["--inodes", "-h"]
+  - ["--inodes", "-k"]
+  - ["-c", "-s", "-a"]
+  - ["-S"]
+  - ["-S", "-d", "1"]
+  - ["-S", "-c"]
+  - ["-l", "-L"]
+  - ["-l", "-x"]
+  - ["-t", "1K", "-a"]
+  - ["-t", "-1K", "-a"]
+  - ["-d", "2", "-a"]
+  - ["--exclude=a*", "-a"]
+  - ["-0", "-a"]
+  - ["-0", "--files0-from=input"]
+  - ["-h", "-a", "-c", "-s"]
+  - ["-x", "-a", "-L"]
+  # the long names one at a time, including the ones the rows above only reach through a
+  # short flag, and the `requires an argument` message of every valued option
+  - ["--dereference"]
+  - ["--dereference-args"]
+  - ["--no-dereference"]
+  - ["--separate-dirs"]
+  - ["--exclude-from", "input"]
+  - ["--time", "--time-style=+/%Y"]
+  - ["--block-size"]
+  - ["--exclude"]
+  - ["--exclude-from"]
+  - ["--max-depth"]
+  - ["--threshold"]
+  - ["--time-style"]
+  - ["--files0-from"]
+  - ["--"]
+  # An argument's trailing slashes: `fts_open` trims them to one before it stats or prints
+  # anything, keeps `//` as `//`, and leaves interior slashes alone (`lib/fts.c:471-477`,
+  # review round 1 F3). The runner appends the plain `input` operand to every row, so each
+  # row here names the same directory twice: it pins the trimmed spelling and, at the same
+  # time, that a second name for one directory is counted once (`du.c:547`).
+  # `link-to-a//` is the same question for a symlink to a file, where the trailing slash
+  # makes the lookup itself fail.
+  - ["input//"]
+  - ["input/sub//"]
+  - ["input//sub//"]
+  - [".//input"]
+  - ["-a", "input///"]
+  - ["-a", "link-to-a//"]

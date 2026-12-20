@@ -1,0 +1,21 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Card §10 waives G10: "the time is the storage's, not the applet's" — a flush's
+# wall is set by the kernel and the disk, so a gvnix-vs-GNU ratio measures the
+# host, not the code, and the card asks only for one informational timing in
+# NOTES.md (there: `sync` of 1000 small files as operands, ~0.03 s both sides).
+# The harness still requires at least one row, though, so this file carries
+# one absolute-budget row the way locate's card does (xtask/src/tools.rs:
+# `max_wall_ms` — no GNU baseline runs; the row gates on gvnix's wall alone and
+# RSS is recorded, not gated): a loose 5 s budget over `sync FILE` on a small
+# committed corpus file. The row cannot flake on host speed — a flushed
+# 12-byte file measures milliseconds even on a loaded host — but it does catch
+# a regression that turns the open or the flush into a hang or a very slow
+# path, which is the only failure mode the card cares about.
+benches:
+  - id: sync-file
+    args:
+      - "{corpus:one-line}"
+    max_wall_ms: 5000.0

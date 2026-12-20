@@ -1,0 +1,78 @@
+# Golden cases, suite `pipeline` (06 §4). ps reads the fixture tree (tests/fixtures/proc):
+# a live run would differ from procps's in pids and times, so these are written by hand
+# (skip_gnu) and reviewed by Claude.
+applet: ps
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  TZ: UTC
+cases:
+  - id: ps-middle-stage  # ps reads no input: it drops the file and prints its own rows
+    pipeline: 'cat a.txt | ps -o pid,comm -p 1,2 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "    PID COMMAND\n      1 systemd\n      2 kthreadd\n"
+      code: 0
+  - id: ps-early-close  # the downstream stops after the header
+    pipeline: 'ps -e -o pid | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "    PID\n"
+      code: 0
+  - id: ps-sql-stage  # a SQL stage downstream reads ps's rows
+    pipeline: 'ps -e -o pid,comm --sql "WHERE threads > 1" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "    PID COMMAND\n     90 worker\n    120 agent\n"
+      code: 0
+  - id: ps-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | ps -o pid -p 1 | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "    PID\n      1\n"
+  - id: ps-pipefail  # nothing selected (exit 1) behind a successful last stage
+    pipeline: 'ps -p 4000 | cat'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", TZ: UTC, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "    PID TTY          TIME CMD\n"
+      code: 1
+  - id: ps-no-pipefail  # without pipefail the last stage's status wins
+    pipeline: 'ps -p 4000 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "    PID TTY          TIME CMD\n"
+      code: 0
+  - id: ps-cancel  # SIGINT while the pipeline is still alive
+    pipeline: 'ps -o pid -p 1 | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: ps-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'ps -p 1 | cat | head -n 1'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_PANIC: ps }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

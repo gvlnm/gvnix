@@ -1,0 +1,17 @@
+version: 1
+id: disk.by-type
+title: Space by file type
+category: disk
+help: How much space each kind of file (by its extension) takes under a folder.
+command: find {path} -type f --sql "SELECT ext(name) AS type, count(*) AS files, sum(size) AS size GROUP BY ext(name) ORDER BY size DESC LIMIT {limit}"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 30
+    min: 1
+    max: 10000

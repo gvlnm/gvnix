@@ -1,0 +1,11 @@
+# hosts(5) for the `-r` cases: the shapes HostNames::load meets in a real file.
+# The address a socket is bound to is the one the cases below look up.
+127.0.0.1	loop4 alias4
+127.0.0.1	second.name
+!127.0.0.2	negative.query
+::1		loop6
+2001:db8::1	docs.example
+::ffff:127.0.0.3	mapped4
+fe80::2%eth0	scoped.example
+0.0.0.0		unspecified.name
+192.0.2.7

@@ -1,0 +1,108 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# Spec card §9 asks for "each flag alone" plus three combinations. A flag that takes a
+# value is checked twice: bare, which is the usage error (`option requires an argument`),
+# and with a value. The extra rows below cover the behaviours this applet implements
+# specially: the `-d` single-byte rule, `-l` grouping, the three number formats, `-p`,
+# negative `-v`/`-i`, 16 rows for the BRE syntax and glibc error texts the second review
+# round measured, three rows for what follows a repetition (the third round), and two rows
+# for the alternation and empty-iteration rules (the fourth). 80 vectors × 8 inputs ×
+# {stdin, FILE operand} = 1280 comparisons.
+applet: nl
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - []
+  - ["-b"]
+  - ["--body-numbering"]
+  - ["-h"]
+  - ["--header-numbering"]
+  - ["-f"]
+  - ["--footer-numbering"]
+  - ["-d"]
+  - ["--section-delimiter"]
+  - ["-i"]
+  - ["--line-increment"]
+  - ["-l"]
+  - ["--join-blank-lines"]
+  - ["-n"]
+  - ["--number-format"]
+  - ["-p"]
+  - ["--no-renumber"]
+  - ["-s"]
+  - ["--number-separator"]
+  - ["-v"]
+  - ["--starting-line-number"]
+  - ["-w"]
+  - ["--number-width"]
+  # each flag with a value
+  - ["-ba"]
+  - ["--body-numbering=t"]
+  - ["-bn"]
+  - ["-bp^x"]
+  - ["-bp\\(a\\)\\1"]
+  - ["-bpa\\{2,3\\}"]
+  - ["-bp*"]
+  - ["-ha", "-fa", "-ba"]
+  - ["-hn"]
+  - ["-d::"]
+  - ["-d", "a"]
+  - ["-d", ""]
+  - ["-i", "2"]
+  - ["-i", "-1", "-v", "9"]
+  - ["-l", "3", "-ba"]
+  - ["-l", "1"]
+  - ["-n", "ln"]
+  - ["-n", "rn"]
+  - ["-n", "rz"]
+  - ["-p", "-ba"]
+  - ["-s", "|"]
+  - ["-s", ""]
+  - ["-v", "5"]
+  - ["-v", "-1000"]
+  - ["-w", "1"]
+  - ["-w", "12", "-nrz"]
+  # combinations from the spec card
+  - ["-ba", "-nrz"]
+  - ["-bn", "-s:"]
+  - ["-v5", "-i2", "-w2"]
+  # the rest of the option surface, together
+  - ["-ha", "-ba", "-fa", "-d::", "-p", "-nln", "-w3", "-s-", "-v0", "-i0", "-l2"]
+  - ["-bn", "-l5"]
+  - ["-w", "0"]
+  - ["-l", "0"]
+  - ["-n", "zz"]
+  - ["-b", "q"]
+  - ["-bp["]
+  # the BRE syntax the pinned reference compiles (RE_SYNTAX_POSIX_BASIC without
+  # RE_CONTEXT_INVALID_DUP or RE_NO_EMPTY_RANGES) and its error texts: each row is a
+  # behaviour this applet got wrong or did not have, from the review's measurements.
+  - ["-bp^\\(.\\)y\\1$"]
+  - ["-bp^\\(a*\\)b\\1$"]
+  - ["-bpa\\+"]
+  - ["-bpa\\?b"]
+  - ["-bp\\<b\\>"]
+  - ["-bp\\`a"]
+  - ["-bpz\\'"]
+  - ["-bp[z-a]"]
+  - ["-bp[^z-a]"]
+  - ["-bp\\{"]
+  - ["-bpa\\{x\\}"]
+  - ["-bpa\\{32768\\}"]
+  - ["-bp\\)"]
+  - ["-bp[[:alpha:]-z]"]
+  - ["-bp[[.ab.]]"]
+  - ["-bp\\(a\\)\\|\\1"]
+  # what a repetition hands over to what follows it: the regression the third review round
+  # found (a starred or intervalled group lost the rest of the pattern), each row measured
+  # against the reference before and after the fix
+  - ["-bp\\(a\\)*\\1"]
+  - ["-bp\\([ab]\\)\\1*c"]
+  - ["-bp\\(a\\|b\\)\\{2\\}\\1"]
+  # a reference after a closed alternation, and an interval meeting its minimum with empty
+  # iterations: the two rules the fourth review round asked for
+  - ["-bp^\\(\\(a\\)\\|b\\)\\2$"]
+  - ["-bp^\\(b*\\)\\{2\\}\\1$"]

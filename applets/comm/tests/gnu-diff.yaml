@@ -1,0 +1,83 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item in the GNU reference container; stdout, normalized
+# stderr, and the exit code must be identical.
+#
+# `operand: true` writes the corpus item as the file `input` in the case directory and appends
+# it as the last operand, so an entry carries the options and the first operand. Two shapes are
+# used: `input` for the first operand (both sides the same file: every line pairs, and only
+# `--check-order` may then call it unsorted) and `-` for the first operand (the stage input is
+# the null device in this harness, so one side is empty and every line is unique to the other).
+# Every entry is therefore run over the whole corpus with both input shapes.
+#
+# Two *different* non-empty inputs cannot be built by this harness (it gives one corpus file
+# per case), and that is the shape the merge itself turns on — so the `text` suite carries it,
+# recorded from the same pinned GNU: `comm-basic`, `comm-1`, `comm-2`, `comm-13`, `comm-23`,
+# `comm-total`, `comm-both-unsorted`, `comm-unsorted-first-input`, `comm-unsorted-paired-end`,
+# `comm-dup-lines`, `comm-one-empty*`, `comm-same-file*`, and the rest (06 §3 runs both sides
+# of every golden case too).
+#
+# `-` as *both* operands is not in the matrix for a structural reason: `operand: true` appends
+# the corpus file, so a row of `["-", "-"]` would reach the reference as three operands and be
+# answered `extra operand`. And that invocation is the one case whose output is not just the
+# merge: the reference's second `fclose (stdin)` fails with EBADF (`src/comm.c:388-391`), which we
+# reproduce exactly. It is pinned by the `comm-dash-dash-*` cases in `golden/text.yaml` (all
+# recorded from the same container) and by `--err_Closed=errno = 'EBADF'` in structured.yaml.
+applet: comm
+operand: true
+stdin: false
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, csv-sample, random-1mib]
+matrix:
+  # the two input shapes, with no option
+  - ["input"]
+  - ["-"]
+  # each column flag alone, then every combination (spec card §9 names -1,-2,-3,-12,-13,-23)
+  - ["-1", "input"]
+  - ["-2", "input"]
+  - ["-3", "input"]
+  - ["-12", "input"]
+  - ["-13", "input"]
+  - ["-23", "input"]
+  - ["-123", "input"]
+  - ["-21", "input"]
+  - ["-3", "-1", "input"]
+  # the order check, alone and combined with the columns
+  - ["--check-order", "input"]
+  - ["--nocheck-order", "input"]
+  - ["--check-order", "--nocheck-order", "input"]
+  - ["--nocheck-order", "--check-order", "input"]
+  - ["--ch", "input"]
+  - ["--no", "input"]
+  - ["-12", "--check-order", "input"]
+  - ["--check-order", "-123", "input"]
+  - ["--nocheck-order", "--total", "input"]
+  # --output-delimiter: value forms, the empty value, repeats, abbreviations
+  - ["--output-delimiter=;", "input"]
+  - ["--output-delimiter=", "input"]
+  - ["--output-delimiter", "@@", "input"]
+  - ["--output-delimiter", "-1", "input"]
+  - ["--ou=:", "input"]
+  - ["--output-delimiter=a", "--output-delimiter=a", "input"]
+  - ["--output-delimiter=a", "--output-delimiter=b", "input"]
+  - ["--output-delimiter=xy", "-23", "--total", "input"]
+  # --total, alone and with the columns and the delimiter
+  - ["--total", "input"]
+  - ["--total", "-1", "input"]
+  - ["--total", "-12", "input"]
+  - ["--total", "-123", "input"]
+  - ["--total", "--output-delimiter=:", "input"]
+  - ["--total", "--output-delimiter=", "input"]
+  # -z, alone and with the rest
+  - ["-z", "input"]
+  - ["--zero-terminated", "input"]
+  - ["-z", "--total", "input"]
+  - ["-z", "--check-order", "input"]
+  - ["-z", "--nocheck-order", "input"]
+  - ["-z", "-13", "input"]
+  - ["-z", "--output-delimiter=", "input"]
+  - ["-z", "--output-delimiter=:", "--total", "-2", "input"]
+  - ["-z12", "input"]
+  - ["-1", "-z", "--total", "input"]
+  # everything at once
+  - ["-z", "--total", "--output-delimiter=|", "--nocheck-order", "-12", "input"]
+  - ["-z", "--total", "--output-delimiter=|", "--check-order", "-12", "input"]
+  - ["-z123", "--total", "input"]

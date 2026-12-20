@@ -1,0 +1,556 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden tr --record-from-gnu <id>`), except the gvnix-only auth and actions
+# cases (`skip_gnu: true`, reviewed by Claude).
+#
+# The usage errors are exit code 1 with GNU's `Try 'tr --help' for more information.` line —
+# `tr`'s own code, not the core's 2 (`docs/applets/tr.md` §2, `01 §4.1`). The set-language
+# errors are the other half of the reference's behaviour: exit 1, **no** `Try` line, because
+# they come from the applet's run, not from the argument parser.
+applet: tr
+suite: errors
+cases:
+  # ---- operand count (spec card §8: `tr-extra-operand` goes in this suite) ----
+  - id: tr-extra-operand
+    args: ["a-z", "A-Z", "extra"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘extra’
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-missing-operand
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-one-set
+    args: ["abc"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘abc’
+        Two strings must be given when translating.
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-one-set-complement
+    args: ["-c", "abc"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘abc’
+        Two strings must be given when translating.
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-two-sets-delete
+    args: ["-d", "a-z", "A-Z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘A-Z’
+        Only one string may be given when deleting without squeezing repeats.
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-one-set-delete-squeeze
+    args: ["-ds", "a-z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘a-z’
+        Two strings must be given when both deleting and squeezing repeats.
+        Try 'tr --help' for more information.
+      code: 1
+  # ---- option syntax ----
+  - id: tr-err-usage
+    args: ["-x", "a-z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-usage-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-no-short-help  # GNU's tr has no -h: `tr -h` is an invalid option
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-no-short-version
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'tr --help' for more information.
+      code: 1
+  # ---- the set language: a bad SET is a run error, so no `Try` line ----
+  - id: tr-err-backwards-range
+    args: ["z-a", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: range-endpoints of 'z-a' are in reverse collating sequence order
+      code: 1
+  # The endpoints are rendered by `make_printable_char` (tr.c:558-572): a printable one is
+  # the character itself — no escaping, so a backslash appears as one backslash and a quote
+  # closes nothing — and a non-printable one is an octal escape. fuzz.py found the first of
+  # these two against the reference; upstream's `range_endpoint_to_string` escapes both.
+  - id: tr-err-backwards-range-backslash-endpoint
+    args: ['\\-[a]', "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: range-endpoints of '\-[' are in reverse collating sequence order
+      code: 1
+  - id: tr-err-backwards-range-octal-endpoint
+    args: ["\\177-a", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: range-endpoints of '\177-a' are in reverse collating sequence order
+      code: 1
+  - id: tr-err-unknown-class
+    args: ["[:alpah:]", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘alpah’
+      code: 1
+  - id: tr-err-empty-class-name
+    args: ["[::]", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing character class name '[::]'
+      code: 1
+  - id: tr-err-empty-eq-char
+    args: ["[==]", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing equivalence class character '[==]'
+      code: 1
+  - id: tr-err-eq-multi-char
+    args: ["[=ab=]", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ab: equivalence class operand must be a single character
+      code: 1
+  - id: tr-err-star-in-set1
+    args: ["[a*]", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the [c*] repeat construct may not appear in string1
+      code: 1
+  - id: tr-err-two-stars-in-set2
+    args: ["a", "[b*][c*]"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only one [c*] repeat construct may appear in string2
+      code: 1
+  - id: tr-err-star-then-char-in-set2
+    args: ["a", "[b*x]"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid repeat count ‘x’ in [c*n] construct
+      code: 1
+  - id: tr-err-bad-repeat-count
+    args: ["a", "[b*08]"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid repeat count ‘08’ in [c*n] construct
+      code: 1
+  - id: tr-err-misaligned-classes
+    args: ["x[:lower:]", "[:upper:]"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: misaligned [:upper:] and/or [:lower:] construct
+      code: 1
+  - id: tr-err-class-in-set2
+    args: ["[:alpha:]", "[:digit:]"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when translating, the only character classes that may appear in
+        string2 are 'upper' and 'lower'
+      code: 1
+  - id: tr-err-set1-longer-class-end
+    args: ["[:lower:]x", "[:upper:]"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when translating with string1 longer than string2,
+        the latter string must not end with a character class
+      code: 1
+  - id: tr-err-complement-multi
+    args: ["-c", "[:digit:]", "[:lower:]"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when translating with string1 longer than string2,
+        the latter string must not end with a character class
+      code: 1
+  - id: tr-err-empty-set2
+    args: ["abc", ""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when not truncating set1, string2 must be non-empty
+      code: 1
+  # ---- a set's length is `uintmax_t` and is checked while it is built (tr.c:1300-1305):
+  # a set may describe at most `REPEAT_COUNT_MAXIMUM` = 2⁶⁴−2 characters. It is a set error
+  # like the others (exit 1, no `Try` line), and it belongs to the set statistics, so it
+  # runs before the `[c*]`-in-SET1 rule (tr.c:1440 then tr.c:1441) and in `-d` too.
+  - id: tr-err-set-too-long
+    args: ["ab", "[x*18446744073709551614]yz"]
+    stdin: "ab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many characters in set
+      code: 1
+  - id: tr-err-set-too-long-set1
+    args: ["[a*18446744073709551614][b*5]", "x"]
+    stdin: "ab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many characters in set
+      code: 1
+  - id: tr-err-set-too-long-delete
+    args: ["-d", "[a*9223372036854775807][b*9223372036854775807][c*9]"]
+    stdin: "ab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many characters in set
+      code: 1
+  - id: tr-err-complement-not-one-target
+    args: ["-ct", "[:digit:]", "XY"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when translating with complemented character classes,
+        string2 must map all characters in the domain to one
+      code: 1
+  # ---- the two `validate` rules the first version of this applet did not have (Claude's
+  # review, points 1 and 2). `validate`'s order is the whole point of the first five: an
+  # equivalence class in SET2 is refused before the restricted-class rule and before the
+  # case-class walk (tr.c:1455-1458), and "only one [c*]" before the not-translating
+  # branch (tr.c:1449-1451, tr.c:1492-1496).
+  - id: tr-err-equiv-in-set2
+    args: ["ab", "[=a=]"]
+    stdin: "aab\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: [=c=] expressions may not appear in string2 when translating
+      code: 1
+  - id: tr-err-equiv-in-set2-empty-set1
+    args: ["", "[=a=]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: [=c=] expressions may not appear in string2 when translating
+      code: 1
+  - id: tr-err-equiv-in-set2-complement
+    args: ["-c", "a-f", "[=a=]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: [=c=] expressions may not appear in string2 when translating
+      code: 1
+  - id: tr-err-equiv-before-restricted-class
+    args: ["[:alpha:]", "[:alpha:][=a=]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: [=c=] expressions may not appear in string2 when translating
+      code: 1
+  - id: tr-err-equiv-complement-lower-star
+    args: ["-c", "[:alpha:]", "[:lower:][=a=]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: [=c=] expressions may not appear in string2 when translating
+      code: 1
+  - id: tr-err-star-in-set2-not-translating
+    args: ["-ds", "b", "[x*]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the [c*] construct may appear in string2 only when translating
+      code: 1
+  - id: tr-err-star-in-set2-after-text
+    args: ["-ds", "b", "a[x*]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the [c*] construct may appear in string2 only when translating
+      code: 1
+  - id: tr-err-two-stars-before-branch
+    args: ["-ds", "b", "[x*][y*]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only one [c*] repeat construct may appear in string2
+      code: 1
+  # ---- `validate_case_classes` (tr.c:1162-1220) reaches a *misalignment* where the old
+  # position-matching rule reached a length rule
+  - id: tr-err-misaligned-alpha-upper
+    args: ["[:alpha:]", "[:upper:]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: misaligned [:upper:] and/or [:lower:] construct
+      code: 1
+  - id: tr-err-misaligned-alpha-lower
+    args: ["[:alpha:]", "[:lower:]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: misaligned [:upper:] and/or [:lower:] construct
+      code: 1
+  - id: tr-err-misaligned-digit-upper
+    args: ["[:digit:]", "[:upper:]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: misaligned [:upper:] and/or [:lower:] construct
+      code: 1
+  - id: tr-err-case-pair-length-end
+    args: ["[:upper:][:upper:]", "[:upper:]"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: when translating with string1 longer than string2,
+        the latter string must not end with a character class
+      code: 1
+  # ---- follow-up 2: the order of parse and validate, and what the messages quote ----
+  #
+  # `main` parses SET1 completely, then SET2, and only then validates (tr.c:1764-1776), and
+  # `parse_str` is `unquote (s, &es) && build_spec_list (&es, spec_list)` (tr.c:1346-1349).
+  # So every parse error — in either operand — comes before validate's first rule, and an
+  # operand that is never reached produces no warnings either.
+  - id: tr-order-star1-class2
+    args: ["[x*]", "[:foo:]"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘foo’
+      code: 1
+  - id: tr-order-star1-equiv2
+    args: ["[x*]", "[=ab=]"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ab: equivalence class operand must be a single character
+      code: 1
+  - id: tr-order-star1-range2
+    args: ["[x*]", "d-b"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: range-endpoints of 'd-b' are in reverse collating sequence order
+      code: 1
+  - id: tr-order-star1-count2
+    args: ["[x*]", "[a*z]"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid repeat count ‘z’ in [c*n] construct
+      code: 1
+  - id: tr-order-star1-class2-squeeze
+    args: ["-s", "[x*]", "[:foo:]"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘foo’
+      code: 1
+  - id: tr-order-usage-before-set-parse
+    args: ["-d", "[x*]", "[:foo:]"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘[:foo:]’
+        Only one string may be given when deleting without squeezing repeats.
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-order-warnings-set2-unreached
+    args: ["[:foo:]", "a\\"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘foo’
+      code: 1
+  - id: tr-order-warnings-set2-octal-unreached
+    args: ["[:foo:]", "\\400"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘foo’
+      code: 1
+  - id: tr-order-warnings-set1-first
+    args: ["a\\", "[:foo:]"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: an unescaped backslash at end of string is not portable
+        <prog>: invalid character class ‘foo’
+      code: 1
+  - id: tr-order-warnings-set1-octal-first
+    args: ["\\400", "[:foo:]"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: "<prog>: warning: the ambiguous octal escape \\400 is being\n\tinterpreted as the 2-byte sequence \\040, 0\n<prog>: invalid character class ‘foo’\n"
+      code: 1
+  # The class name, the equivalence operand and the repeat count in a message are
+  # `make_printable_str` of the *unquoted* bytes (tr.c:582-635): the first two go through
+  # `quote` (tr.c:900-903, tr.c:805-810), the equivalence operand does not (tr.c:918-922).
+  - id: tr-msg-class-name-unquoted
+    args: ["[:\\101[:space:]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘A[:space’
+      code: 1
+  - id: tr-msg-class-name-nul
+    args: ["[:\\0[:space:]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘\\000[:space’
+      code: 1
+  - id: tr-msg-class-name-escapes
+    args: ["[:a\\nb\\\\c:]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘a\\nb\\c’
+      code: 1
+  - id: tr-msg-class-name-tab
+    args: ["[:a\\tb:]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘a\\tb’
+      code: 1
+  - id: tr-msg-class-name-octal
+    args: ["[:\\377:]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character class ‘\\377’
+      code: 1
+  - id: tr-msg-equiv-operand-unquoted
+    args: ["[=\\101\\102=]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: AB: equivalence class operand must be a single character
+      code: 1
+  - id: tr-msg-equiv-operand-escapes
+    args: ["[=\\t\\n=]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: \t\n: equivalence class operand must be a single character
+      code: 1
+  - id: tr-msg-equiv-operand-backslash
+    args: ["[=\\\\\\\\=]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: \\: equivalence class operand must be a single character
+      code: 1
+  - id: tr-msg-equiv-operand-bracket
+    args: ["[=a\\[=]", "x"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: a[: equivalence class operand must be a single character
+      code: 1
+  # `-A` (tr.c:1699-1703) is accepted; the two rows that do not touch the locale's quoting.
+  - id: tr-err-A-missing-operand
+    args: ["-A"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'tr --help' for more information.
+      code: 1
+  - id: tr-err-A-long-form
+    args: ["--A", "a", "b"]
+    stdin: "abc\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--A'
+        Try 'tr --help' for more information.
+      code: 1
+
+  # ---- gvnix-only: auth (04 §10) and the actions table (04 §7) ----
+  - id: tr-auth-denied
+    args: ["a-z", "A-Z"]
+    stdin: "abc\n"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: tr-actions-1  # actions table row 1: tr.read, no file resources (06 §3)
+    actions: ["a-z", "A-Z"]
+    skip_gnu: true
+    # no `resources`: tr has no file operand, so it touches no file of the user's
+    expect:
+      actions:
+        - name: tr.read
+          class: Read
+          resources: []

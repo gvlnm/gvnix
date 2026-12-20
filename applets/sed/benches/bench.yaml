@@ -1,0 +1,19 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. Output goes to /dev/null.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: sed s/a/b/g {corpus:random-1mib}x100 > /dev/null
+  - id: sed-1
+    args: ["s/a/b/g", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # a regex with alternation and groups (the leftmost-longest path)
+  - id: sed-2
+    args: ["-E", "s/(ab|a)(c|bcd)?/[\\1]/g", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # addresses and printing, no substitution
+  - id: sed-3
+    args: ["-n", "/^[0-9]/p", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

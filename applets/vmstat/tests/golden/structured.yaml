@@ -1,0 +1,59 @@
+# Golden cases, suite `structured` (06 §4): the gvnix-side view of the same one report —
+# the row fields, the mask the flags change, and the schema. The values are the fixture
+# tree's, derived in tests/golden/text.yaml's header comment. skip_gnu throughout: the
+# reference has no structured output (it is the text rows the text suite compares).
+applet: vmstat
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+  GVNIX_TEST_NOW: "2026-01-01T00:00:00Z"
+cases:
+  - id: vmstat-structured  # the card's required case: one row, the default 18 fields, in
+    # the schema's order; `-a`'s inact/active and `-t`'s time are absent from the mask
+    args: ["--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"r\":1,\"b\":1,\"swpd\":50000,\"free\":100000,\"buff\":20000,\"cache\":350000,\"si\":12,\"so\":16,\"bi\":100,\"bo\":200,\"in\":10,\"cs\":5,\"us\":10,\"sy\":4,\"id\":79,\"wa\":4,\"st\":1,\"gu\":2}\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-structured-active  # `-a` swaps which memory pair the row carries — the ids
+    # change, the positions do not (spec card §4.2: the lowering is opaque, the fields are not)
+    args: ["-a", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"r\":1,\"b\":1,\"swpd\":50000,\"free\":100000,\"inact\":200000,\"active\":400000,\"si\":12,\"so\":16,\"bi\":100,\"bo\":200,\"in\":10,\"cs\":5,\"us\":10,\"sy\":4,\"id\":79,\"wa\":4,\"st\":1,\"gu\":2}\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-structured-timestamp  # `-t` adds the one Time field: the report's wall
+    # clock, ns since the epoch, pinned by GVNIX_TEST_NOW
+    args: ["-t", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"r\":1,\"b\":1,\"swpd\":50000,\"free\":100000,\"buff\":20000,\"cache\":350000,\"si\":12,\"so\":16,\"bi\":100,\"bo\":200,\"in\":10,\"cs\":5,\"us\":10,\"sy\":4,\"id\":79,\"wa\":4,\"st\":1,\"gu\":2,\"time\":1767225600000000000}\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-describe  # the default mask: the 18 report fields, `inact`/`active` and
+    # `time` present but off
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [r, b, swpd, free, buff, cache, si, so, bi, bo, in, cs, us, sy, id, wa, st, gu]
+  - id: vmstat-describe-active  # `-a` trades buff/cache for inact/active in the mask
+    describe: ["-a"]
+    skip_gnu: true
+    expect:
+      present: [r, b, swpd, free, inact, active, si, so, bi, bo, in, cs, us, sy, id, wa, st, gu]
+  - id: vmstat-describe-timestamp  # `-t` adds `time`
+    describe: ["-t"]
+    skip_gnu: true
+    expect:
+      present: [r, b, swpd, free, buff, cache, si, so, bi, bo, in, cs, us, sy, id, wa, st, gu, time]

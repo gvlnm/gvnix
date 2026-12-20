@@ -1,0 +1,104 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# `uniq` is a Transform: it reads the stage input, holds ONE line (spec card pitfall 5),
+# and writes text. The cases below are the ones that show that shape — a middle stage in a
+# real pipeline, a downstream reader that stops, a 1 GiB stream, a cancelled run, and a
+# panic in this stage.
+applet: uniq
+suite: pipeline
+cases:
+  - id: uniq-middle-stage
+    pipeline: "cat a.txt | uniq | cat"
+    files:
+      a.txt: |
+        a
+        a
+        b
+        c
+        c
+        c
+        b
+  - id: uniq-middle-stage-count
+    pipeline: "cat a.txt | uniq -c | cat"
+    files:
+      a.txt: |
+        a
+        a
+        b
+        c
+        c
+        c
+  - id: uniq-middle-stage-flags
+    # the combinations the reviewer fuzzes, through a pipe rather than an operand
+    pipeline: "cat a.txt | uniq -f1 -s1 -i | cat"
+    files:
+      a.txt: |
+        k1 A x
+        K1 a y
+        k2 B
+        k2 C
+  - id: uniq-middle-stage-group
+    pipeline: "cat a.txt | uniq --group=both | cat"
+    files:
+      a.txt: |
+        a
+        a
+        b
+  - id: uniq-middle-stage-zero
+    pipeline: "cat a.bin | uniq -z -c | cat"
+    files: { a.bin: { hex: "610061006200" } }
+  - id: uniq-middle-stage-chunk
+    # a 1 MiB corpus: the state (the line held, its key bounds, the match count) is carried
+    # across the 128 KiB stage chunks (06 §5)
+    pipeline: "cat big.txt | uniq -c | cat"
+    files: { big.txt: { corpus: random-1mib } }
+  - id: uniq-early-close  # `Flow::Stop` from the downstream reader ends the run
+    pipeline: "seq 1 100000000 | uniq | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 2000 }
+  - id: uniq-early-close-count  # the same through the -c path
+    pipeline: "seq 1 100000000 | uniq -c | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "      1 1\n", code: 0, max_ms: 2000 }
+  - id: uniq-bounded-mem  # 1 GiB streamed: memory stays with the chunk size
+    pipeline: "cat {corpus:1g-lines} | uniq | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: uniq-bounded-mem-all-duplicates
+    # spec card pitfall 5: `-D` over 1e6 identical lines streams them through, it does not
+    # collect the group
+    pipeline: "seq 1 1000000 | sed 's/[0-9]*/same/' | uniq -D | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: uniq-pipefail  # the failing stage is in the middle
+    pipeline: "cat a.txt | uniq nope | cat"
+    files:
+      a.txt: |
+        A
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope: No such file or directory\n"
+      code: 1
+  - id: uniq-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | uniq nope | cat"
+    files:
+      a.txt: |
+        A
+  - id: uniq-cancel
+    pipeline: "cat {corpus:1g-lines} | uniq | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: uniq-panic-isolation  # a panic in this stage; the other stages stop
+    pipeline: "seq 1 100000000 | uniq | head -n 1"
+    env: { GVNIX_TEST_PANIC: uniq }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

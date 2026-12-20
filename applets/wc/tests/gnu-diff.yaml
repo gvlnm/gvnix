@@ -1,0 +1,83 @@
+# GNU differential matrix (G5, spec card §9).
+#
+# Each `matrix` entry is one argument vector. `xtask` runs it against every `inputs` corpus
+# item twice — with the item on stdin, and, when `operand: true`, written as the file `input`
+# and passed as an operand — in the pinned reference container and here, with the same cwd and
+# environment; stdout, program-name-normalized stderr, and the exit status must be identical.
+# The case count is rows × inputs × 2, and `cargo xtask gnu-diff wc` prints it.
+#
+# Why these rows and not others:
+#
+# - Every in-scope flag alone and in its long form, and the combinations the spec card §9
+#   names (`-lw`, `-lwc`, `-mL`) plus `-lwmcL`, `-cm`, `-wL`: the column order, the widths,
+#   and what each counter does with the corpus bytes (invalid UTF-8, NULs, CRLF, multibyte).
+# - Each `--total=WHEN` on its own, and with a single count: `operand: true` means the same
+#   vector is also run with a FILE, which is the card's "with 1 … files". The card's "3
+#   files" cannot be a matrix row (only one input file is ever written into the case
+#   directory); it is golden instead, and recorded from GNU there: `wc-multi-operand`,
+#   `wc-multi-total`, `wc-total-always-one-input`, `wc-err-all-operands-bad`.
+# - `--files0-from=input` reads the corpus item *as the list of names*, which compares the
+#   list reader: the NUL splitting, the position numbering of a bad name, the quoting of a
+#   name made of arbitrary bytes, and the "extra operand" answer when an operand follows. It
+#   cannot compare counts of listed files, because the corpus has no item holding NUL-separated
+#   names of files that exist in the case directory, and a matrix row may not add one (only
+#   `xtask` can, and the card's corpus is fixed). Counts through `--files0-from` are golden
+#   instead: `wc-files0-from`, `wc-files0-from-stdin`, `wc-files0-from-zero-name`, and the
+#   `wc-err-files0-*` rows.
+# - `--debug` without `-l`. The reference prints one line, `wc: using avx2 hardware support`,
+#   and only on its newline-only path — a fact about the machine's CPU, not about the input —
+#   so `--debug -l` and a bare `--debug` in the newline case cannot be a differential row.
+#   That `--debug` is accepted and changes no count is covered by the other `--debug` rows
+#   here, and the deviation itself is recorded in NOTES ("Known differences from GNU" 2).
+# - Missing values (`--total`, `--files0-from`) and an unknown short option are not matrix
+#   rows: they are usage errors that the errors suite records from GNU byte for byte
+#   (`wc-err-total-needs-value`, `wc-err-files0-needs-value`,
+#   `wc-err-invalid-short-in-cluster`).
+# - The old five- and six-byte forms (`F8`–`FD` leads) are not in any corpus item, and
+#   `xtask`'s corpus cannot be extended from an applet, so they are unit-tested and golden
+#   instead: `wc-old-5byte`, `wc-old-6byte`, `wc-old-overlong`, `wc-old-truncated`,
+#   `wc-old-in-word`, and `tests/classcheck.sh`'s old-form corpus.
+applet: wc
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - []
+  - ["-c"]
+  - ["--bytes"]
+  - ["-m"]
+  - ["--chars"]
+  - ["-l"]
+  - ["--lines"]
+  - ["-w"]
+  - ["--words"]
+  - ["-L"]
+  - ["--max-line-length"]
+  - ["-lw"]
+  - ["-lwc"]
+  - ["-mL"]
+  - ["-cm"]
+  - ["-wL"]
+  - ["-lwmcL"]
+  - ["-lwm"]
+  - ["-cL"]
+  - ["--total=auto"]
+  - ["--total=always"]
+  - ["--total=only"]
+  - ["--total=never"]
+  - ["--total=a"]
+  - ["--total=n"]
+  - ["-l", "--total=always"]
+  - ["-l", "--total=only"]
+  - ["-l", "--total=never"]
+  - ["-c", "--total=always"]
+  - ["-lwm", "--total=only"]
+  - ["--files0-from=input"]
+  - ["-l", "--files0-from=input"]
+  - ["-lwmcL", "--files0-from=input"]
+  - ["--debug"]
+  - ["--debug", "-c"]
+  - ["--debug", "-m"]
+  - ["--debug", "-w"]
+  - ["--debug", "-L"]
+  - ["--debug", "-lwmcL"]
+  - ["--debug", "--total=only"]

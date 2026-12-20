@@ -1,0 +1,22 @@
+[package]
+name = "gvnix-sql"
+description = "gvnix SQL fragments (02 §5): sqlparser front end, Expr AST, binder, row evaluator, functions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-core.workspace = true
+gvnix-sys.workspace = true
+sqlparser.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,107 @@
+# Golden cases, suite `structured` (06 §4). The scaffold's two `ping-describe` entries were
+# duplicates (the harness bails on duplicate ids); they are one case here.
+#
+# Spec card §8: "Goldens cannot ping — the golden runner has no network namespace". So the
+# row cases run under `GVNIX_TEST_PING=answer` (the core's fake, api-0.117: `RunCtx::pinger`
+# returns `Pinger::fake`; NOTES.md deviation 3):
+# every probe is answered instantly from an in-process fake, so the row/SQL/route wiring —
+# what these cases are for — runs on every host, including the ones that refuse unprivileged
+# ICMP (`ping_group_range` `1 0` on the dev host and in CI, where the real loopback died before a
+# single row). What the real socket prints stays netdiff's job (G5), which runs in a
+# namespace that allows it. The cases project the fields that do not vary between runs
+# (`kind`, `seq`, `status`, the counters); the rtt fields vary with scheduling, so no case
+# selects them. GNU has no `--emit jsonl`, so every row case is skip_gnu.
+applet: ping
+suite: structured
+cases:
+  - id: ping-describe  # every field of `net.ping@1`, all present and Free (card §4.1)
+    describe: ["127.0.0.1"]
+    skip_gnu: true
+    expect:
+      present: [kind, seq, host, addr, bytes, ttl, rtt, status, sent, received, loss_pct, rtt_min, rtt_max, rtt_mdev]
+  - id: ping-jsonl  # one object per row: the probe and the summary, non-varying fields only
+    args: ["-c", "1", "127.0.0.1", "--emit", "jsonl", "--select", "kind,seq,status"]
+    env: { GVNIX_TEST_PING: answer }  # no socket (the card: goldens cannot ping)
+    files: {}
+    stdin: null
+    skip_gnu: true  # GNU has no --emit jsonl (see the header)
+    expect:
+      stdout: |
+        {"kind":"probe","seq":1,"status":"ok"}
+        {"kind":"summary","seq":null,"status":"ok"}
+      stderr: ""
+      code: 0
+  - id: ping-sql-1  # --sql sees the rows (card §4.2): the summary row alone
+    args: ["-c", "1", "127.0.0.1", "--emit", "jsonl", "--select", "kind,status,sent,received", "--sql", "WHERE kind = 'summary'"]
+    env: { GVNIX_TEST_PING: answer }
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"summary","status":"ok","sent":1,"received":1}
+      stderr: ""
+      code: 0
+  - id: ping-sql-2  # the probe row alone: the summary fields are null on it
+    args: ["-c", "1", "127.0.0.1", "--emit", "jsonl", "--select", "kind,status,sent,received", "--sql", "WHERE kind = 'probe'"]
+    env: { GVNIX_TEST_PING: answer }
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"probe","status":"ok","sent":null,"received":null}
+      stderr: ""
+      code: 0
+  - id: ping-select  # the default emit with --select: tab-separated, null fields empty
+    args: ["-c", "1", "127.0.0.1", "--select", "kind,seq"]
+    env: { GVNIX_TEST_PING: answer }
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: "probe\t1\nsummary\t\n"
+      stderr: ""
+      code: 0
+  - id: ping-route  # the probe row to a named port's file, the summary to stdout
+    args: ["-c", "1", "127.0.0.1", "--emit", "jsonl", "--select", "kind,seq,status", "--out_K=kind = 'probe'", "--port", "K=file:rows.txt"]
+    env: { GVNIX_TEST_PING: answer }
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"summary","seq":null,"status":"ok"}
+      stderr: ""
+      files:
+        rows.txt: |
+          {"kind":"probe","seq":1,"status":"ok"}
+      code: 0
+  - id: ping-unknown-field  # a field the schema has not: the core's answer, exit 1
+    args: ["127.0.0.1", "--select", "nope"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --select 'nope': column 8: unknown field 'nope' (fields: kind, seq, host, addr, bytes, ttl, rtt, status, sent, received, loss_pct, rtt_min, rtt_max, rtt_mdev)
+      code: 1
+  - id: ping-size-to-big  # `-s 70000`: the payload cannot fit an IP datagram. The core's
+    # `Pinger::send` refuses it with EMSGSIZE before allocating (api-0.117, review round
+    # 1 item 15). Measured against iputils 20240117 on the host: the option is accepted,
+    # the header prints `70000(70028)`, the failed send is swallowed (no `local error`
+    # line, no errors tier) and the probe counts as transmitted and unanswered, exit 1.
+    # The rows below carry exactly that match; the text's `, time {ms}ms` tier varies
+    # with scheduling (text.yaml's header), so the rows pin it instead.
+    args: ["-c", "1", "-W", "1", "-s", "70000", "127.0.0.1", "--emit", "jsonl", "--select", "kind,seq,status,sent,received,loss_pct"]
+    env: { GVNIX_TEST_PING: answer }
+    files: {}
+    stdin: null
+    skip_gnu: true  # the golden runner's host refuses unprivileged ICMP: GNU would exit 2 at its socket open
+    expect:
+      stdout: |
+        {"kind":"probe","seq":1,"status":"timeout","sent":null,"received":null,"loss_pct":null}
+        {"kind":"summary","seq":null,"status":"loss","sent":1,"received":0,"loss_pct":100.0}
+      stderr: ""
+      code: 1

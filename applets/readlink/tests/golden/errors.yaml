@@ -1,0 +1,469 @@
+# Golden cases, suite `errors` (06 §4). The usage and file cases are recorded from GNU
+# (`cargo xtask golden readlink --record-from-gnu <id>`); the actions and auth cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to review.
+#
+# GNU's `readlink` reports every usage error with exit code **1** (`usage (EXIT_FAILURE)`,
+# readlink.c:120/125/130), not 2 — `AppletImpl::USAGE_EXIT` keeps its default of 1 and each
+# case below pins that code. A file error is printed only under `-v`, and it quotes the
+# operand **as it was given** (readlink.c:172 `quotef (fname)`), so these stderr blocks
+# contain no directory: the operands are relative.
+applet: readlink
+suite: errors
+cases:
+  # ---- missing operand (readlink.c:150-154) ---------------------------------------
+  - id: readlink-missing-operand  # spec card §8 / pitfall 5: no operand at all
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-usage-flags-only  # options are not operands
+    args: ["-e"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-usage-verbose-only  # `-v` without an operand says nothing about it
+    args: ["-v"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-usage-only-marker  # `--` leaves nothing
+    args: ["--"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-usage-after-double-dash  # `--` ends the options, not the run
+    args: ["-z", "--"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'readlink --help' for more information.
+      code: 1
+
+  # ---- glibc's option errors, at run level (optstring "efmnqsvz", no `+`) ---------
+  - id: readlink-err-bad-option  # `-x` is not in the optstring
+    args: ["-x", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-bad-option-after-operand  # an option-looking word after an operand
+    args: ["f", "-x"]  # is an option, not a second name
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-no-short-help  # GNU readlink has no `-h`
+    args: ["-h"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-no-short-version
+    args: ["-V"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-unknown-long
+    args: ["--definitely-invalid"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-unknown-long-case  # long names are case-sensitive
+    args: ["--VERBOSE", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--VERBOSE'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-unknown-long-with-value
+    args: ["--strip=x"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--strip=x'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-ambiguous-c  # glibc lists the possibilities in `longopts` order
+    args: ["--c", "f"]  # (readlink.c:41-48): canonicalize, -existing, -missing
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--c' is ambiguous; possibilities: '--canonicalize' '--canonicalize-existing' '--canonicalize-missing'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-ambiguous-canonicalize  # the prefix of all three names
+    args: ["--canonicalize-", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--canonicalize-' is ambiguous; possibilities: '--canonicalize-existing' '--canonicalize-missing'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-ambiguous-v  # `--verbose` and `--version`
+    args: ["--v", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--v' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-flag-with-argument  # no GNU option takes a value
+    args: ["--quiet=x", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--quiet' doesn't allow an argument
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-flag-with-argument-zero
+    args: ["--zero=1", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--zero' doesn't allow an argument
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-cluster-junk  # the rest of a cluster is options, not a value
+    args: ["-z=1", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '='
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-cluster-junk-mid  # a bad letter in a cluster stops the cluster
+    args: ["-efx", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'readlink --help' for more information.
+      code: 1
+  - id: readlink-err-second-bad-option  # the first error exits: only one is reported
+    args: ["-y", "-z", "-x"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'readlink --help' for more information.
+      code: 1
+
+  # ---- file errors: only `-v` speaks (readlink.c:171-173) -------------------------
+  - id: readlink-err-not-a-link  # spec card §7.1 pitfall 1, with the reason
+    args: ["-v", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: Invalid argument
+      code: 1
+  - id: readlink-err-directory  # a directory is not a link either
+    args: ["-v", "d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Invalid argument
+      code: 1
+  - id: readlink-err-missing-file  # `ENOENT` for a name that does not exist
+    args: ["-v", "nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: readlink-err-several-operands  # every failing operand reports, in order
+    args: ["-v", "nope1", "f", "nope2"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: f: Invalid argument
+        <prog>: nope2: No such file or directory
+      code: 1
+  - id: readlink-err-empty-operand  # the empty operand: `ENOENT`, quoted as `''`
+    args: ["-v", ""]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: readlink-err-dash-operand  # `-` is a file name, and there is no such name here
+    args: ["-v", "--", "-"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: No such file or directory
+      code: 1
+  - id: readlink-err-through-file  # `ENOENT`/`ENOTDIR` decided by the trailing slash
+    args: ["-v", "-e", "f/x", "-e", "f/"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f/x: Not a directory
+        <prog>: f/: Not a directory
+      code: 1
+  - id: readlink-err-loop  # `ELOOP` from the kernel, reported as the kernel words it
+    args: ["-v", "-f", "loop1"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: loop1: Too many levels of symbolic links
+      code: 1
+  - id: readlink-err-loop-with-e  # `-e` walks the same cycle
+    args: ["-v", "-e", "loop1"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: loop1: Too many levels of symbolic links
+      code: 1
+  - id: readlink-err-e-missing-component  # `-e` needs every component
+    args: ["-v", "-e", "nope/x/y"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope/x/y: No such file or directory
+      code: 1
+  - id: readlink-err-f-missing-component  # `-f` tolerates the last one only
+    args: ["-v", "-f", "nope/x/y"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope/x/y: No such file or directory
+      code: 1
+  - id: readlink-err-permission  # a directory that cannot be searched
+    args: ["-v", "-e", "noperm/x"]
+    files:
+      noperm: { dir: true, mode: "0000" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: noperm/x: Permission denied
+      code: 1
+  - id: readlink-err-permission-default  # the default mode answers the same way: reading
+    args: ["-v", "noperm/x"]  # the link has to look the name up, and that needs `-x`
+    files:
+      noperm: { dir: true, mode: "0000" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: noperm/x: Permission denied
+      code: 1
+  - id: readlink-err-quiet-hides-nothing-else  # `-q` hides the reason, not the status
+    args: ["-q", "-e", "nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-err-verbose-after-quiet  # the last of `-q`/`-v` wins, in either order
+    args: ["-q", "-v", "-e", "nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: readlink-err-two-verbose-flags  # repeating `-v` reports once per operand
+    args: ["-vv", "nope1", "nope2"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+  - id: readlink-err-newline-warning-and-failure  # the `-n` warning and a failing operand
+    args: ["-n", "-v", "l", "f"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+      stderr: |
+        <prog>: ignoring --no-newline with multiple arguments
+        <prog>: f: Invalid argument
+      code: 1
+
+  # ---- `--help`/`--version` end option processing (04 §2, api-0.4) ----------------
+  - id: readlink-err-help-ends-options
+    args: ["--help", "--definitely-invalid"]
+    # recorded from GNU, then the `stdout:` key dropped on purpose: the help *text* is
+    # gvnix's, not GNU's bytes (see NOTES.md; G11 asks that every in-scope option is
+    # listed, not that the wording matches). What is recordable here, and what this case
+    # pins, is the rest: exit 0 and nothing at all on stderr, where a parser that ignored
+    # glibc's order would report `unrecognized option '--definitely-invalid'` and exit 1.
+    expect:
+      stderr: ''
+      code: 0
+  - id: readlink-err-version-ends-options
+    args: ["--version", "-x"]
+    # same: the version text is gvnix's, so only its absence of error is pinned here
+    expect:
+      stderr: ''
+      code: 0
+  - id: readlink-err-version-beats-later-mode
+    args: ["--version", "-e", "--c"]
+    expect:
+      stderr: ''
+      code: 0
+  - id: readlink-err-error-before-help  # an option error before `--help` is still an error
+    args: ["--definitely-invalid", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'readlink --help' for more information.
+      code: 1
+
+  # ---- actions (spec card §5) and the auth policy (05 §G8) ------------------------
+  - id: readlink-actions-1  # actions table row 1 (spec card §5): one Read action with
+    actions: ["f"]  # every operand as a path resource
+    skip_gnu: true
+    expect:
+      actions:
+        - name: readlink.read
+          class: Read
+          resources:
+            - path: f
+  - id: readlink-actions-several  # several operands, in the order they were given
+    actions: ["a", "b", "c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: readlink.read
+          class: Read
+          resources:
+            - path: a
+            - path: b
+            - path: c
+  - id: readlink-actions-flags  # no flag changes the action: every mode reads the operands
+    actions: ["-f", "-e", "-m", "-n", "-z", "-q", "-s", "-v", "x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: readlink.read
+          class: Read
+          resources:
+            - path: x
+  - id: readlink-actions-dash  # `-` is a file name for `readlink`, not the stage input
+    actions: ["--", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: readlink.read
+          class: Read
+          resources:
+            - path: "-"
+  - id: readlink-auth-denied  # the test policy denies the single Read action (05 §G8.5)
+    args: ["f"]
+    files:
+      f: "x"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 126
+  - id: readlink-auth-denied-mode  # the same with `-e`: still nothing done
+    args: ["-e", "f"]
+    files:
+      f: "x"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 126

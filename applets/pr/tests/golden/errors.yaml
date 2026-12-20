@@ -1,0 +1,101 @@
+# Golden cases, suite `errors` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden pr --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: pr
+suite: errors
+cases:
+  - id: pr-missing-file  # pitfall 7: a missing operand prints `pr: x: No such file or
+    # directory` on stderr and exits 1, yet the other operands are still printed. `-t`
+    # keeps the printed file's (unreproducible) header date out of stdout. `-r` silences
+    # the message (see the gnu-diff rows).
+    args: ["-t", "missing.txt", "f.txt"]
+    files:
+      f.txt: { content: "x\ny\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: |
+        x
+        y
+      stderr: |
+        <prog>: missing.txt: No such file or directory
+      code: 1
+  - id: pr-page-past-end  # pitfall 4: `+99` past the last page prints
+    # `pr: starting page number 99 exceeds page count 1` on stderr and exits 0; no body is
+    # printed.
+    args: ["+99", "f.txt"]
+    files:
+      f.txt: { content: "only\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: starting page number 99 exceeds page count 1
+      code: 0
+  - id: pr-columns-narrow-v  # G9 (job 270): `-v888898889` is `-COLUMN` with 888898889
+    # columns. GNU's init_parameters checks the page width before it builds the column
+    # records, so it prints `page width too narrow` and allocates nothing; gvnix grew one
+    # record per column first (1086 MB, the fuzzer's out-of-memory).
+    args: ["-v888898889"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: page width too narrow
+      code: 1
+  - id: pr-columns-narrow-digits  # the same number as a bare digit run: `-888898889`.
+    args: ["-888898889"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: page width too narrow
+      code: 1
+  - id: pr-columns-overflow  # 2^31 does not fit the `int` columns: getoptnum's
+    # EOVERFLOW, from the option loop, before any width check.
+    args: ["-2147483648"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘2147483648’: Value too large for defined data type
+      code: 1
+  - id: pr-page-width-overflow  # the fuzzer's second input of job 270: a digit run
+    # (-000000000654230816 = 654230816 columns) then `-w2099900650`. A page that wide
+    # cannot be held in an int with the body's line count, so GNU refuses it before it
+    # builds the column records; gvnix used to allocate one record per column (G9 OOM).
+    args: ["-000000000654230816w2099900650"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: integer overflow
+      code: 1
+  - id: pr-merge-wide-page  # round-1 finding 2 (G12 Claude 2026-12-08): `-m` merges a
+    # page of any width. The reference exits 0 on `-m -w 2147483647` (and every width
+    # below it, with or without `-t`, with `-n`, with three files, at `-l10`); the
+    # `integer overflow` refusal is job 270's guard for the COLUMN paths only. Recorded
+    # on two empty operands: with seven-line operands the same widths print a
+    # chars_per_line-wide header (GNU included, ~4 GiB at `-w 1073741824`), which no
+    # recording can hold; the unit test x_merge_wide_pages_never_overflow covers the
+    # exit status of the wide merges, and the merge output itself is byte-identical to
+    # the reference up to `-w 16777216` (md5, host measurement).
+    args: ["-m", "-t", "-w", "2147483647", "e1.txt", "e2.txt"]
+    files:
+      e1.txt: { content: "", mtime: 1766658600 }
+      e2.txt: { content: "", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: pr-merge-wide-page-l10  # the same at `-l10 -w 214748365`, the width job 270's
+    # bound computes for 10 body lines (INT_MAX/10): `-m` does not apply it.
+    args: ["-m", "-l10", "-w", "214748365", "e1.txt", "e2.txt"]
+    files:
+      e1.txt: { content: "", mtime: 1766658600 }
+      e2.txt: { content: "", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

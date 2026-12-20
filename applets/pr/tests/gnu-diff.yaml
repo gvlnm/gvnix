@@ -1,0 +1,42 @@
+# gnu-diff rows for pr (G5). One harness constraint shapes every row here (see the note
+# in tests/golden/text.yaml and ../NOTES.md, "The header date and libfaketime"): GNU pr
+# dates a file operand's header from its `fstat` mtime, and libfaketime shifts that by a
+# host-clock-dependent offset, so a file-operand header date is never reproducible between
+# the GNU reference and gvnix. A header date *is* reproducible when it comes from the clock
+# instead of a file mtime -- standard input and `-m` (parallel) both use it (`GVNIX_TEST_NOW`
+# == faketime's pinned instant) -- and `-t`/`-T` print no header at all. So every row keeps
+# the date reproducible: `-t`/`-T` rows exercise the body with no header, `-m` rows date
+# from the clock, and `-D <literal>` rows pin the date. The default `%Y-%m-%d %H:%M`
+# formatting of a file mtime is covered by the unit tests and the golden pr-default
+# (literal `-D`) instead of here.
+applet: pr
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - ["-t"]
+  - ["-t", "-2"]
+  - ["-t", "-3", "-a"]
+  - ["-t", "-n"]
+  - ["-t", "-b", "-2"]
+  - ["-t", "-J", "-2"]
+  - ["-t", "-w", "40", "-2"]
+  - ["-t", "-e"]
+  - ["-t", "-c"]
+  - ["-t", "-d"]
+  - ["-t", "-o", "4"]
+  - ["-t", "-l", "20"]
+  - ["-T"]
+  - ["-m"]
+  - ["-D", "DATE"]
+  - ["-D", "DATE", "-2"]
+  - ["-D", "DATE", "-h", "HDR"]
+  # Round-1 finding 1 (G12 Claude 2026-12-08): short-last-page column pairs. The
+  # matrix used to have no multi-column rows, and `balance` dropped the tail lines of
+  # every short last page (`seq 20 | pr -3 -t` lost 20). These rows run the pairs the
+  # review measured against every corpus item; `-t` keeps the header date reproducible.
+  - ["-t", "-3"]
+  - ["-t", "-4"]
+  - ["-t", "-9"]
+  - ["-t", "-23"]
+  - ["-t", "-23", "-n"]
+  - ["-t", "-a", "-3"]

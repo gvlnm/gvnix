@@ -1,0 +1,483 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden expand --suite errors --record-from-gnu all`), except the `skip_gnu`
+# cases: `expand-auth-denied` (gvnix-only policy) and `expand-actions-1` (gvnix-only
+# interface).
+#
+# `expand` reports a refused tab list from *inside* its option loop, so those cases come
+# out as one message, exit 1 and no `Try 'expand --help'` line; a getopt error (an unknown
+# option, a flag left without its value) is the core's glibc wording with the Try line. The
+# `expand-order-*` cases pin which of the two wins when a command line has both, in argv
+# order — that is what `OPTIONS_IN_ORDER` is for (04 §2).
+applet: expand
+suite: errors
+cases:
+  # ---- the case ids spec card §8 requires
+  - id: expand-tab-zero  # `-t 0`
+    args: ["-t", "0"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+  - id: expand-not-ascending  # `-t 5,3`
+    args: ["-t", "5,3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: expand-bad-list  # `-t x`
+    args: ["-t", "x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+
+  # ---- the rest of `parse_tab_stops` and `validate_tab_stops`
+  - id: expand-bad-list-in-the-middle  # `-t 1,5x,9`: quoted from the offending byte on
+    args: ["-t", "1,5x,9"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x,9’
+      code: 1
+  - id: expand-bad-list-attached  # `-4x`, the obsolete spelling of the same refusal
+    args: ["-4x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: expand-tab-stop-too-large  # a run of digits past `SIZE_MAX`
+    args: ["-t", "99999999999999999999"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab stop is too large ‘99999999999999999999’
+      code: 1
+  - id: expand-tab-stop-too-large-then-invalid  # two messages from one argument
+    args: ["-t", "99999999999999999999x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab stop is too large ‘99999999999999999999’
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: expand-too-large-in-a-list  # the scan goes on after the too-large run
+    args: ["-t", "2,99999999999999999999,4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab stop is too large ‘99999999999999999999’
+      code: 1
+  - id: expand-slash-not-at-start  # `5/6/7` is refused twice, at `/6/7` and at `/7`
+    args: ["-t", "5/6/7"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier not at start of number: ‘/6/7’
+        <prog>: '/' specifier not at start of number: ‘/7’
+      code: 1
+  - id: expand-plus-not-at-start
+    args: ["-t", "5+3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '+' specifier not at start of number: ‘+3’
+      code: 1
+  - id: expand-slash-only-with-last
+    args: ["-t", "5,/3,10"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier only allowed with the last value
+      code: 1
+  - id: expand-plus-only-with-last
+    args: ["-t", "5,+3,+2"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '+' specifier only allowed with the last value
+      code: 1
+  - id: expand-slash-and-plus  # `'/' specifier is mutually exclusive with '+'`
+    args: ["-t", "1,/2", "-t", "+3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier is mutually exclusive with '+'
+      code: 1
+  - id: expand-not-ascending-across-args  # two `-t` values make one list, which must ascend
+    args: ["-t", "8", "-t", "4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: expand-not-ascending-equal  # equal stops are not ascending either
+    args: ["-t", "4", "-t", "4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: expand-not-ascending-with-obsolete  # the obsolete form feeds the same list
+    args: ["-4", "-t", "4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: expand-tab-zero-in-a-list
+    args: ["-t", "5,0"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+  - id: expand-tab-zero-empty-field  # `-t 5,,0`: an empty field is not a stop, 0 is
+    args: ["-t", "5,,0"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+  - id: expand-not-ascending-empty-field  # `-t 5,,3`: and an empty field breaks the order
+    args: ["-t", "5,,3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: expand-tab-value-is-a-flag  # `-t -4`: glibc hands `-4` to `-t` as its value
+    args: ["-t", "-4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘-4’
+      code: 1
+  - id: expand-tab-value-is-a-long-flag  # `-t --help` is a tab list, not a request for help
+    args: ["-t", "--help"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘--help’
+      code: 1
+  - id: expand-tab-list-before-operand-check  # the list is refused before any file is opened
+    args: ["-t", "0", "nope"]
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+
+  # ---- getopt's own errors, in glibc's words with the Try line
+  - id: expand-err-unknown-short
+    args: ["-x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-unknown-long
+    args: ["--definitely-invalid"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-short-h  # GNU's expand has no short help
+    args: ["-h"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-short-V  # nor a short version
+    args: ["-V"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-no-utf8  # `-U`/`--no-utf8` is upstream's extension, not GNU's (card §3)
+    args: ["-U"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'U'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-no-utf8-long
+    args: ["--no-utf8"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--no-utf8'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-long-flag-with-a-value  # `--initial` takes no value
+    args: ["--initial=1"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--initial' doesn't allow an argument
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-tabs-needs-value  # `-t` as the last argument
+    args: ["-t"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-tabs-needs-value-long
+    args: ["--tabs"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--tabs' requires an argument
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-tabs-needs-value-in-cluster  # `-it`: `-i` first, then `-t` with no value
+    args: ["-it"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-err-tabs-empty-equals  # `--tabs=` is an empty list, which is not an error
+    args: ["--tabs="]
+    stdin: "a\tb\n"
+    expect:
+      stdout: |
+        a       b
+      stderr: ''
+      code: 0
+
+  # ---- which operand errors, and how many
+  - id: expand-err-missing-file
+    args: ["a.txt", "nope", "b.txt"]
+    files: { a.txt: "a\tb\n", b.txt: "\tc\n" }
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: |
+        a       b
+                c
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: expand-err-two-missing-files
+    args: ["nope", "alsonope"]
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+        <prog>: alsonope: No such file or directory
+      code: 1
+  - id: expand-err-missing-then-ok  # the other operands are still written (card §7 pitfall 4)
+    args: ["nope", "a.txt"]
+    files: { a.txt: "\tx\n" }
+    expect:
+      stdout: |2
+                x
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: expand-err-permission
+    args: ["secret.txt"]
+    files: { secret.txt: { content: "hidden\n", mode: "0000" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: secret.txt: Permission denied
+      code: 1
+  - id: expand-err-permission-and-missing
+    args: ["secret.txt", "nope", "a.txt"]
+    files:
+      secret.txt: { content: "s\tt\n", mode: "0000" }
+      a.txt: "a\tb\n"
+    expect:
+      stdout: |
+        a       b
+      stderr: |
+        <prog>: secret.txt: Permission denied
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: expand-err-dev-null  # /dev/null is an empty operand
+    args: ["/dev/null", "a.txt"]
+    files: { a.txt: "\ta\n" }
+    expect:
+      stdout: |2
+                a
+      stderr: ''
+      code: 0
+
+  # ---- the order GNU reports things in
+  - id: expand-order-bad-list-then-unknown-short  # the loop refuses the list first
+    args: ["-t", "x", "-Q"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: expand-order-bad-list-then-unknown-long
+    args: ["-t", "x", "--bogus"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: expand-order-slash-list-then-unknown-long  # the two `/` messages, then `exit (1)`
+    # inside the loop: glibc never reaches `--bogus`, so there is no `unrecognized option`
+    # line and no `Try` line (recorded from the reference, 2026-12-03).
+    args: ["-t", "5/6/7", "--bogus"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier not at start of number: ‘/6/7’
+        <prog>: '/' specifier not at start of number: ‘/7’
+      code: 1
+  - id: expand-order-bad-list-then-missing-value  # `-t x -t`: the second `-t` never gets read
+    args: ["-t", "x", "-t"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: expand-order-bad-list-after-operand  # getopt permutes, the loop order does not change
+    args: ["a.txt", "-t", "5x", "-Q"]
+    files: { a.txt: "\ta\n" }
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: expand-order-getopt-wins  # the check after the loop never runs: getopt failed first
+    args: ["-t", "0", "-Q"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-order-getopt-first  # `-Q` before the list: the list is never looked at
+    args: ["-Q", "-t", "x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-order-post-loop-operand  # an unreadable operand behind a getopt error
+    args: ["-t", "5", "nope", "-Q"]
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'expand --help' for more information.
+      code: 1
+  - id: expand-order-bad-list-then-help  # `--help` is behind the refusal, so no help appears
+    args: ["-t", "x", "--help"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: expand-order-zero-then-bad-list  # only the in-loop refusal: `0` is checked after
+    args: ["-t", "0", "-t", "x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+
+  # No golden for a tab stop at the top of the counter, on purpose. `-t N` is refused only when
+  # the number overflows `uintmax_t` (`expand-common.c:195-204`); `add_tab_stop`'s `SIZE_MAX`
+  # rule for a *gap* between two stops (`:83-88`, `tabs are too far apart`) cannot fire where
+  # SIZE_MAX == UINTMAX_MAX. So `-t 18446744073709551615` is
+  # accepted and then chases the tab towards column 2^64-1: the reference `putchar`s spaces
+  # until the run limit stops it (`cargo xtask gnu-run expand -- -t 18446744073709551615`
+  # had written 1.9 GB when its 10 s timeout killed it, 2026-12-03) and never reaches
+  # `expand.c:143`'s `input line is too long`. The finite shape of the same rule is
+  # measured and honoured: `-t 4294967296` on `a\tb` writes exactly 4 294 967 298 bytes and
+  # exits 0 in the container (25 s, `| wc -c`), which is what our `Expander::spaces` does in
+  # `PART_LIMIT` pieces. The wrapped-stop branch that *does* print `input line is too long`
+  # is pinned at unit level: `a_stop_behind_the_column_is_input_line_is_too_long` and
+  # `a_column_past_the_counter_is_input_line_is_too_long` in `src/upstream/expand.rs`.
+
+  # ---- a write the device refuses (04 §9: a failed write is reported, not swallowed)
+  - id: expand-err-stdout-full  # `> /dev/full`: the reference's words, its exit code
+    pipeline: 'expand a.txt > /dev/full'
+    files: { a.txt: "a\tb\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error: No space left on device
+      code: 1
+
+  # ---- gvnix-only (04 §10, and the spec card's §5 actions table)
+  - id: expand-auth-denied  # the stage may not read its operand
+    args: ["a.txt"]
+    files: { a.txt: "a\tb\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: expand-actions-1  # actions table row 1: expand.read, Path(each operand); `-` is stdin
+    args: ["-t", "4", "a.txt", "-", "b c"]
+    skip_gnu: true
+    actions: ["-t", "4", "a.txt", "-", "b c"]
+    expect:
+      actions:
+        - name: expand.read
+          class: Read
+          resources: [ { path: "a.txt" }, { path: "b c" } ]

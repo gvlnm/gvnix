@@ -1,0 +1,26 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden rm --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: rm
+suite: edge
+cases:
+  # The walk's own memory bound, at the size the spec card §10 names: 10 000 files in 1
+  # 100 directories, every one of them reported. `rm -r` holds the path to the current
+  # directory, the entries of the directories it is inside (its depth, not its width) and
+  # the ancestors marked after a failure — so this must stay flat in the size of the tree.
+  # The limit is the one the other applets' `*-bounded-mem` cases use.
+  #
+  # `skip_gnu: true`: the point is our peak RSS, not a comparison, and the reference's is
+  # 1.8 MiB for the same command (measured in the reference container with a writable copy
+  # of the tree: `/usr/bin/time -f %M rm -r -v /work/tree-10k` → 1828 KiB, exit 0).
+  #
+  # Side effect, for whoever runs this: it removes the *generated* corpus item, so
+  # `target/ubox-corpus/tree-10k` is gone afterwards; the next `cargo xtask corpus` (or any
+  # xtask that asks for the item) builds it again. It is not the committed `tree`.
+  - id: rm-tree-walk-mem
+    args: ["-r", "-v", "{corpus:tree-10k}"]
+    skip_gnu: true
+    timeout_ms: 60000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64

@@ -1,0 +1,28 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. The harness sends stdout to
+# /dev/null itself, so the spec card's `> /dev/null` is not repeated here.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # spec card: base32 {corpus:random-1mib}x100 > /dev/null — 100 MiB of encoding.
+  # The corpus item `random-1mib-x100` is exactly that file (one read of
+  # `random-1mib` concatenated 100 times), so the row is the card's row.
+  - id: base32-encode
+    args: ["{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # spec card: `base32 -d` of the base32 of `random-1mib`x100, "generated in the bench
+  # row's setup". The harness has no setup field, so the row is the two-stage pipeline
+  # that generates it on the fly (`*_stages`): stage one encodes the corpus, stage two
+  # decodes it back. Both sides run the same pipeline, and the encode stage is identical
+  # on both sides, so the ratio still bounds the decode.
+  - id: base32-decode
+    gvnix_stages: ["base32 {corpus:random-1mib-x100}", "base32 -d"]
+    gnu_stages: ["base32 {corpus:random-1mib-x100}", "base32 -d"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the bounded-memory claim of spec card header: the wrap column costs nothing, so a
+  # tiny column must not be slower than the default one
+  - id: base32-encode-wrapped
+    args: ["-w", "10", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,37 @@
+# Golden cases, suite `edge` (06 §4).
+#
+# Names a walk has to carry. `--select name` projects §4's base-name field, so the rows say
+# what the entry was called without the case directory in front of it: those bytes repeat, and
+# they are the ones a `path` column could never give here. `kind` is left out on purpose —
+# §9's locatediff compares the stored `kind` and `target` of a symbolic link against plocate's
+# own database, through each side's `locate`, which is where a vocabulary difference would show.
+#
+# The order is the stored order: plocate sorts a directory's entries by name (`updatedb.cpp`'s
+# `sort(entries…)`, before the descent), which for these five is plain byte order.
+applet: updatedb
+suite: edge
+cases:
+  - id: updatedb-strange-names  # a space, a backslash, a newline inside a name, non-ASCII,
+    # and a symbolic link that points at itself (lstat'd, never followed: §2). `--sql` with an
+    # `ORDER BY`, because the order the walk hands rows over is the order `readdir` returned
+    # them (`walk.rs`) and this fixture is one directory of five entries; the bytes of each
+    # name are what is being pinned, and they survive the round trip through §4's `name` field.
+    args: ["-U", "t", "--sql", "SELECT name ORDER BY name"]
+    skip_gnu: true
+    files:
+      t/loop: { symlink: loop }
+      "t/a b": "1"
+      't/back\slash': "2"
+      "t/x\ny": "3"
+      "t/ünïcode": "4"
+    expect:
+      code: 0
+      stderr: ''
+      stdout: "a b\nback\\slash\nloop\nx\ny\nünïcode\n"
+
+  - id: updatedb-empty-tree  # a root with nothing in it: §7.3's "the root itself is not a
+    # row" taken literally — no lines, no complaint, status 0, and a database is still written
+    args: ["-U", "t", "-v", "-o", "out.db", "-l", "0"]
+    files:
+      t: { dir: true }
+    live: true

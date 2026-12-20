@@ -1,0 +1,85 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container. The `skip_gnu` cases
+# test gvnix-only behaviour; their expectations are hand-written and reviewed by Claude.
+#
+# Three notes on what a `printenv` pipeline case can pin:
+# - A live case has to print bytes that are equal on the host (where the runner runs gvnix) and
+#   in the reference container (where it runs GNU), so it never names a variable the runner
+#   set — `HOME` is the case directory on both sides and the two directories are not the same
+#   path. Every live case here names a variable the case itself pins with `env:`, or starts
+#   from an empty environment with `env -i`.
+# - `printenv` reads no port and writes what the environment holds, so as a middle stage it
+#   *drops* its input. A shell does the same with `cat f | printenv KEY | cat`, which is why
+#   those cases can be compared live at all; the 1 GiB case below keeps G7.3's shape (an
+#   upstream edge that is never read must not turn into a buffer) and checks the observable
+#   contract: right bytes, no hang, flat RSS.
+# - A `printenv` that found nothing exits 1. At the head of a shell pipeline that is invisible
+#   (the status of the last stage wins), so both the plain and the `GVNIX_PIPEFAIL` shape are
+#   here: the first is live, the second gvnix-only.
+applet: printenv
+suite: pipeline
+cases:
+  - id: printenv-middle-stage  # a source in the middle: the file's bytes are dropped, the
+    pipeline: "cat a.txt | printenv KEY | cat"  # value comes through once
+    env: { KEY: "VALUE" }
+    files: { a.txt: "A\nB\n" }
+
+  - id: printenv-first-stage  # as the head it feeds two stages that read what it printed
+    pipeline: "printenv KEY | cat | cat"
+    env: { KEY: "VALUE" }
+
+  - id: printenv-whole-environment  # no operand, from an empty environment: `NAME=value` for
+    pipeline: "env -i ALPHA=1 BRAVO=2 printenv | cat"  # both entries, in the environment's
+    # order (`env` lists them sorted, which is also gvnix's order)
+
+  - id: printenv-whole-environment-null  # the same with `-0`, NUL-separated, through a pipe
+    pipeline: "env -i ALPHA=1 BRAVO=2 printenv -0 | cat"
+
+  - id: printenv-two-named-then-head  # two names, and a downstream that stops after a line
+    pipeline: "printenv ZZ AA | head -n 1"
+    env: { AA: "a", ZZ: "z" }
+
+  - id: printenv-not-found-in-pipeline  # the head fails (exit 1) with no output; the shell
+    pipeline: "printenv NOPE | cat"  # reports the tail's status
+
+  - id: printenv-early-close  # the downstream stops after the first line; the upstream 3M
+    pipeline: "seq 1 3000000 | printenv KEY | head -n 1"  # lines are never read
+    env: { KEY: "VALUE" }
+
+  - id: printenv-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: "cat {corpus:1g-lines} | printenv KEY | cat > out.txt"  # the bytes go to a
+    env: { KEY: "VALUE" }  # file, so the case checks them as well as the memory
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "VALUE\n"
+
+  - id: printenv-pipefail  # with pipefail the head's 1 (an unset name) is the pipeline's
+    pipeline: "printenv NOPE | cat"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      code: 1
+
+  - id: printenv-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: "printenv KEY | sleep 30 | cat"
+    env: { KEY: "VALUE" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: printenv-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "printenv KEY | cat | head -n 1"
+    env: { KEY: "VALUE", GVNIX_TEST_PANIC: printenv }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  - id: printenv-two-sources  # two sources in one pipeline: each drops what it is given, and
+    pipeline: "printenv AA | printenv ZZ | cat"  # the second one's value is what comes out
+    env: { AA: "a", ZZ: "z" }

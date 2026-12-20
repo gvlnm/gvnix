@@ -1,0 +1,150 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from the pinned GNU
+# (`cargo xtask golden tty --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) with hand-written expectations for Claude to review.
+#
+# GNU 9.4 `tty.c` refuses with `usage (TTY_FAILURE)` — status **2**, not the 1 of most
+# coreutils (`AppletImpl::USAGE_EXIT` is 2, spec card §7 pitfall 4, measured):
+#   * an operand: `error (0, 0, _("extra operand %s"), quote (argv[optind]));
+#     usage (TTY_FAILURE)` — the FIRST operand is named (measured);
+#   * an unknown option: the same 2 (measured: `tty -x`).
+# The option errors (`invalid option`, `unrecognized option`, `doesn't allow an argument`)
+# are the core's glibc model (04 §2) and the matrix of G5 compares them byte for byte; the
+# rows here are the ones the spec card names.
+applet: tty
+suite: errors
+cases:
+  - id: tty-extra-operand  # card §8, pitfall 4: any operand, the first one named
+    args: ["x"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-bad-option  # card §8, pitfall 4: an unknown option also exits 2
+    args: ["-x"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-no-short-help  # GNU has no `-h`: glibc reports an invalid option
+    args: ["-h"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-no-short-version  # GNU has no `-V`
+    args: ["-V"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-unknown-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-flag-with-value  # a boolean flag never takes a value
+    args: ["--help=x"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-option-beats-operand  # `-x` before an operand: the option error wins,
+    args: ["-x", "y"]  # as GNU's option loop answers it before the operand check
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-operand-dash-dash  # `--` ends option parsing, so `x` is an operand
+    args: ["--", "x"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-first-operand-only  # GNU names the first extra operand and stops
+    args: ["one", "two"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘one’
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-operand-dash  # a lone `-` is an operand for GNU
+    args: ["-"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-err-operand-quoted  # GNU quotes the operand in the locale style
+    args: ["a b"]
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘a b’
+        Try 'tty --help' for more information.
+      code: 2
+
+  - id: tty-write-error  # the output fails: GNU's `error (0, errno, "write error")`
+    pipeline: "tty > /dev/full"  # and status 3 (measured in the reference image, same
+    env: { GVNIX_TEST_TTY: /dev/pts/0 }  # as upstream's `test_write_error` expects)
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error: No space left on device
+      code: 3
+
+  # G8.5: with the policy DenyAll the applet does nothing (the core refuses the action)
+  - id: tty-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, the one row of the spec card's Actions table (§5): `always` → `tty.read`,
+  # Read, no resources — there is no flag or operand that changes it.
+  - id: tty-actions-1
+    actions: []  # actions table row 1 (spec card §5): always `tty.read`, class Read,
+    skip_gnu: true  # no resources — `tty` opens no file and touches no device
+    expect:
+      actions:
+        - { name: "tty.read", class: "Read", resources: ["none"] }

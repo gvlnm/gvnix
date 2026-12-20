@@ -1,0 +1,126 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. On text, sort's rows are `gvnix.text@1` {line, lineno}; on rows from a
+# structured producer, `-k NAME` sorts by the typed field and keeps the producer's schema.
+applet: sort
+suite: structured
+cases:
+  - id: sort-jsonl  # text lines as rows, in sorted order
+    args: ["a.txt", "--emit", "jsonl"]
+    files: { a.txt: "b\na\nc\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", lineno: 1 }
+        - { line: "b", lineno: 2 }
+        - { line: "c", lineno: 3 }
+      code: 0
+  - id: sort-describe
+    describe: ["-n"]
+    expect:
+      present: [line, lineno]
+  - id: sort-describe-named-key  # without a structured input the text schema stays
+    describe: ["-k", "size"]
+    expect:
+      present: [line, lineno]
+  - id: sort-sql-1  # WHERE on sort's output lines
+    args: ["a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "c\nb\na\n" }
+    skip_gnu: true
+    expect: { stdout: "b\nc\n", code: 0 }
+  - id: sort-sql-2
+    args: ["-n", "a.txt", "--sql", "WHERE line LIKE '1%'"]
+    files: { a.txt: "100\n9\n12\n1\n" }
+    skip_gnu: true
+    expect: { stdout: "1\n12\n100\n", code: 0 }
+  - id: sort-select
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "b\na\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a" }, { line: "b" } ]
+      absent: [lineno]
+  - id: sort-route
+    args: ["a.txt", "--out_First=lineno = 1", "--port", "First=file:first.txt"]
+    files: { a.txt: "c\nb\na\n" }
+    skip_gnu: true
+    expect:
+      stdout: "b\nc\n"
+      files: { first.txt: "a\n" }
+      code: 0
+  - id: sort-unknown-field  # a query on a field sort's rows do not have: a plan-time error
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: sort-unknown-key-field  # -k NAME the rows do not have: sort reads the text, and the
+    # name is GNU's own error for a key that is not a field number (status 2)
+    pipeline: "ls d | sort -k nope"
+    files: { d/a: "x" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: invalid number at field start: invalid count at start of ‘nope’\n"
+      code: 2
+  - id: sort-structured-input  # -k size on ls rows: by the number, the schema kept
+    pipeline: "ls d | sort -k size --emit jsonl"
+    files: { d/a: "xxx", d/bb: "x", d/c: "xx" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { name: "bb", path: "d/bb", dir: "d", size: 1 }
+        - { name: "c", path: "d/c", dir: "d", size: 2 }
+        - { name: "a", path: "d/a", dir: "d", size: 3 }
+      code: 0
+  - id: sort-structured-reverse-select  # -r applies to the field; the selection pushes down
+    pipeline: "ls -l d | sort -r -k size --select name,size --emit jsonl"
+    files: { d/a: "xxx", d/bb: "x", d/c: "xx" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { name: "a", size: 3 }
+        - { name: "c", size: 2 }
+        - { name: "bb", size: 1 }
+      absent: [mode, owner, mtime]
+  - id: sort-structured-two-keys  # equal sizes, then the name (text, byte order)
+    pipeline: "ls d | sort -k size -k name --select name --emit jsonl"
+    files: { d/b: "x", d/a: "x", d/c: "" }
+    skip_gnu: true
+    expect:
+      rows: [ { name: "c" }, { name: "a" }, { name: "b" } ]
+  - id: sort-structured-unique  # -u keeps the first row of each equal size
+    pipeline: "ls d | sort -u -k size --select name --emit jsonl"
+    files: { d/b: "x", d/a: "x", d/c: "" }
+    skip_gnu: true
+    expect:
+      rows: [ { name: "c" }, { name: "a" } ]
+  - id: sort-structured-spill  # rows spilled to runs and merged (tiny buffer forced)
+    pipeline: "ls d | sort -k size --select name --emit jsonl"
+    files: { d/f1: "xxxx", d/f2: "x", d/f3: "xxx", d/f4: "", d/f5: "xx" }
+    env: { GVNIX_TEST_SORT_SPILL: "1" }
+    skip_gnu: true
+    expect:
+      rows: [ { name: "f4" }, { name: "f2" }, { name: "f5" }, { name: "f3" }, { name: "f1" } ]
+  - id: sort-structured-numeric-keydef  # a numeric KEYDEF sorts the rendered text, as GNU
+    pipeline: "ls d | sort -r -k1,1"
+    files: { d/b: "", d/a: "" }
+    skip_gnu: true
+    expect: { stdout: "b\na\n", code: 0 }
+  - id: sort-explain  # a plain sort of whole lines is a Sort node on `line`
+    args: ["a.txt", "--explain"]
+    files: { a.txt: "b\n" }
+    skip_gnu: true
+    expect:
+      stdout: "stage 1: sort a.txt --explain\n  runs: in process\n  input: bytes\n  output: text (gvnix.text {line, lineno})\n  lowering: sort line\nactions:\n  sort.read (Read) a.txt\n  sort.tmp (Write) \n"
+      code: 0
+  - id: sort-rows-keep-producer-text  # ls rows sorted by a field print as ls -l lines (the producer's formatter); ls's side rows (total) are not rows
+    pipeline: "ls -ln d | sort -r -k size"
+    # mode: the expected text is ls's rendering of 0664; without it the files take the
+    # umask of whatever runs xtask, and the case fails on a runner with a different one
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "x", mode: "0664", mtime: 1766658600 }, d/b: { content: "yy", mode: "0664", mtime: 1766658600 }, d/c: { content: "", mode: "0664", mtime: 1766658600 } }
+    skip_gnu: true
+    expect: { stdout: "-rw-rw-r-- 1 {uid} {gid} 2 Dec 25  2025 b\n-rw-rw-r-- 1 {uid} {gid} 1 Dec 25  2025 a\n-rw-rw-r-- 1 {uid} {gid} 0 Dec 25  2025 c\n", code: 0 }
+  - id: sort-rows-keep-producer-text-sql  # the same through sort's own --sql WHERE
+    pipeline: "ls -ln d | sort -k size --sql \"WHERE size > 0\""
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "x", mode: "0664", mtime: 1766658600 }, d/b: { content: "yy", mode: "0664", mtime: 1766658600 }, d/c: { content: "", mode: "0664", mtime: 1766658600 } }
+    skip_gnu: true
+    expect: { stdout: "-rw-rw-r-- 1 {uid} {gid} 1 Dec 25  2025 a\n-rw-rw-r-- 1 {uid} {gid} 2 Dec 25  2025 b\n", code: 0 }

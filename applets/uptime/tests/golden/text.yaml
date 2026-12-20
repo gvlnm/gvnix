@@ -1,0 +1,143 @@
+# Golden cases, suite `text` (06 §4), the five the spec card §8 requires. procps reads the
+# real `/proc` and the real utmp, so the fixture cases are `skip_gnu` and their expectations
+# are written by hand from the vendored source's formulas (library/uptime.c:118-263, quoted
+# per case; every one of them measured against the reference image's procps through the
+# bind-mount harness, logs of 2026-12-08).
+#
+# The fixtures: `tests/fixtures/proc` is one day up (`86400.00` seconds in `uptime`, the
+# fixture's `loadavg` the three averages), `proc-pretty` two days two hours one minute up
+# (`180060.00`), `proc-since` 400 s up; `tests/fixtures/utmp` is one 384-byte record —
+# USER_PROCESS "anna", so the user count is 1 (the old three-record fixture had the wrong
+# `ut_user` offset; review B1 rebuilt it), and `utmp-none` is the empty file a container
+# without utmp reads as 0 (spec card §7 pitfall 4). `utmp2`/`utmp10` and `proc-frac` are
+# the review's user-count and fractional boundary cases (B1/B2b). The clock is pinned by
+# `GVNIX_TEST_NOW` to 2026-01-02T00:00:00Z and `TZ=UTC`, so every expectation below is
+# arithmetic.
+applet: uptime
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  proc-frac: { tree: ../fixtures/proc-frac }
+  proc-pretty: { tree: ../fixtures/proc-pretty }
+  proc-since: { tree: ../fixtures/proc-since }
+  utmp: { file: ../fixtures/utmp }
+  utmp-none: { file: ../fixtures/utmp-none }
+  utmp2: { file: ../fixtures/utmp2 }
+  utmp10: { file: ../fixtures/utmp10 }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_UTMP: utmp
+  GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+  TZ: UTC
+cases:
+  - id: uptime-default  # pitfall 1: the leading space, `HH:MM:SS up `, the day, the two-wide
+    # `0 min`, `%2d ` users with the 4.0.4 singular, and the loads with two decimals.
+    # `sprintf("%d %s, ", updays, updays > 1 ? "days" : "day")` (library/uptime.c:145)
+    args: []
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  1 user,  load average: 0.42, 0.38, 0.30\n"
+      stderr: ''
+      code: 0
+  - id: uptime-pretty  # pitfall 2: `-p`'s wording, days and hours; the leftover 60 s of
+    # 180060 print nothing (the minute clause needs minutes over 60: review B2a, measured
+    # on the reference — log-up.txt `180060.00` `-p` → `up 2 days, 2 hours`)
+    args: ["-p"]
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc-pretty
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "up 2 days, 2 hours\n"
+      stderr: ''
+      code: 0
+  - id: uptime-since  # pitfall 3: `-s` is now minus the uptime, in the local zone:
+    # 2026-01-02T00:00:00Z − 400 s (src/uptime.c:37-62)
+    args: ["-s"]
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc-since
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "2026-01-01 23:53:20\n"
+      stderr: ''
+      code: 0
+  - id: uptime-no-utmp  # pitfall 4: a container without utmp reads the missing file as 0
+    # users, and the line says `0 user` (the reference run shows it)
+    args: []
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc
+      GVNIX_TEST_UTMP: utmp-none
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  0 user,  load average: 0.42, 0.38, 0.30\n"
+      stderr: ''
+      code: 0
+  - id: uptime-users2  # review B1: the user-count goldens the review asked for — 2 users
+    # print ` 2 users` (`%2d ` of library/uptime.c:154), the utmp fixture two real-layout
+    # 384-byte USER_PROCESS records
+    args: []
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc
+      GVNIX_TEST_UTMP: utmp2
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min,  2 users,  load average: 0.42, 0.38, 0.30\n"
+      stderr: ''
+      code: 0
+  - id: uptime-users10  # 10 users fill `%2d ` exactly: `10 users`, two-digit and plural
+    args: []
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc
+      GVNIX_TEST_UTMP: utmp10
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: " 00:00:00 up 1 day, 0 min, 10 users,  load average: 0.42, 0.38, 0.30\n"
+      stderr: ''
+      code: 0
+  - id: uptime-fraction  # review B2b: the minute term follows the fractional value —
+    # 86400.01 is more than a day, so `-p` says the day and stops; the 0.01 s do not
+    # reach a minute (reference measurement, log-up.txt)
+    args: ["-p"]
+    files: *files
+    env:
+      GVNIX_TEST_PROC: proc-frac
+      GVNIX_TEST_UTMP: utmp
+      GVNIX_TEST_NOW: "2026-01-02T00:00:00Z"
+      TZ: UTC
+    skip_gnu: true
+    expect:
+      stdout: "up 1 day, 0 minutes\n"
+      stderr: ''
+      code: 0
+  - id: uptime-version  # `-V`: the core's text (08 §2, api-0.137), procps-ng 4.0.4 in its shape
+    args: ["-V"]
+    expect:
+      stdout: |
+        uptime from gvnix (procps-ng compatible) 4.0.4
+        Tested against procps-ng 4.0.4; gvnix's own version: uptime --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix, from uutils/coreutils.
+      stderr: ''
+      code: 0

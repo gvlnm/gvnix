@@ -1,0 +1,314 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU pr 9.4 in the
+# reference container: `cargo xtask golden pr --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+#
+# One harness constraint shapes these cases (see ../NOTES.md, "The header date and
+# libfaketime"): GNU pr reads a file operand's date through `fstat`, and libfaketime shifts
+# that by a host-clock-dependent offset, so a recorded file date is never reproducible. A
+# header date *is* reproducible when it comes from the clock instead of a file mtime:
+# standard input and `-m` (parallel) both use the clock (`GVNIX_TEST_NOW` == faketime's
+# pinned instant), and `-t`/`-T` print no header at all. Where a file operand must show a
+# header, the date is pinned with a literal `-D`; the mtime -> date formatting itself is
+# covered by the unit tests and the gnu-diff stdin rows.
+applet: pr
+suite: text
+cases:
+  - id: pr-default  # pitfall 1: the default 66-line page -- 5 header lines (2 blank, the
+    # header, 2 blank), the body, and a trailer; the header is DATE + the file name centred
+    # + `Page N` in 72 columns. The short file is padded to the full 66 lines. The literal
+    # `-D` pins the date (faketime shifts a file's fstat mtime; see the note above).
+    args: ["-D", "DATE", "f.txt"]
+    files:
+      f.txt: { content: "line1\nline2\nline3\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: |2+
+      
+      
+        DATE                            f.txt                             Page 1
+      
+      
+        line1
+        line2
+        line3
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      stderr: ''
+      code: 0
+  - id: pr-short-page  # pitfall 2: `-l 10` leaves no room for header and trailer, so they
+    # are omitted (as with `-t`) and the lines come out plain.
+    args: ["-l", "10", "f.txt"]
+    files:
+      f.txt: { content: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: |
+        1
+        2
+        3
+        4
+        5
+        6
+        7
+        8
+        9
+        10
+        11
+        12
+      stderr: ''
+      code: 0
+  - id: pr-columns  # pitfall 3: column layout, `-a` across, tab-padded to the column width.
+    # `-t` keeps the (unreproducible) header date out; the columns are the point.
+    args: ["-2", "-3", "-a", "-t"]
+    files:
+      f.txt: { content: "1\n2\n3\n4\n5\n6\n7\n8\n9\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: pr-merge  # pitfall 5: `-m` merges the files side by side, one column per file.
+    # Parallel printing dates the header from the clock, so no `-D` is needed here.
+    args: ["-m", "f.txt", "g.txt"]
+    files:
+      f.txt: { content: "a\nb\nc\n", mtime: 1766658600 }
+      g.txt: { content: "d\ne\nf\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: "\n\n2026-01-01 00:00                                                  Page 1\n\n\na\t\t\t\t    d\nb\t\t\t\t    e\nc\t\t\t\t    f\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+      stderr: ''
+      code: 0
+  - id: pr-number  # pitfall 6: `-n` prefixes a 5-wide right-aligned number and a TAB
+    # (`    1\t1`). `-t` keeps the header date out.
+    args: ["-n", "-t", "f.txt"]
+    files:
+      f.txt: { content: "one\ntwo\nthree\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: "    1\tone\n    2\ttwo\n    3\tthree\n"
+      stderr: ''
+      code: 0
+  - id: pr-header  # `-h` sets the header text and `-D` the header date; both literals keep
+    # the recorded header reproducible. `-t` is covered by pr-columns/pr-number/pr-pages and
+    # `-T` by the edge case pr-omit-pagination.
+    args: ["-h", "HDR", "-D", "CUSTOM", "f.txt"]
+    files:
+      f.txt: { content: "line1\nline2\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: |2+
+      
+      
+        CUSTOM                            HDR                             Page 1
+      
+      
+        line1
+        line2
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      stderr: ''
+      code: 0
+  - id: pr-pages  # `+FIRST:LAST` prints just that page range (here pages 2 and 3 of a
+    # 45-line file at `-l 20`). `-t` keeps the header date out. Pitfall 4 (`+99` past the
+    # last page) is the errors case pr-page-past-end.
+    args: ["-t", "-l", "20", "+2:3", "f.txt"]
+    files:
+      f.txt: { content: "p1\np2\np3\np4\np5\np6\np7\np8\np9\np10\np11\np12\np13\np14\np15\np16\np17\np18\np19\np20\np21\np22\np23\np24\np25\np26\np27\np28\np29\np30\np31\np32\np33\np34\np35\np36\np37\np38\np39\np40\np41\np42\np43\np44\np45\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: |
+        p21
+        p22
+        p23
+        p24
+        p25
+        p26
+        p27
+        p28
+        p29
+        p30
+        p31
+        p32
+        p33
+        p34
+        p35
+        p36
+        p37
+        p38
+        p39
+        p40
+        p41
+        p42
+        p43
+        p44
+        p45
+      stderr: ''
+      code: 0
+  - id: pr-formfeed  # `-F`/`-f` (identical) separate pages with a form feed instead of
+    # blank lines. `-l 12` keeps a header (2 body lines a page) so the page break shows;
+    # standard input dates that header from the clock, so it is reproducible.
+    args: ["-l", "12", "-f"]
+    files: {}
+    stdin: "l1\nl2\nl3\n"
+    expect:
+      stdout: "\n\n2026-01-01 00:00                                                  Page 1\n\n\nl1\nl2\n\f\n\n2026-01-01 00:00                                                  Page 2\n\n\nl3\n\f"
+      stderr: ''
+      code: 0
+  - id: pr-cols-seq20  # round-1 finding 1 (G12 Claude 2026-12-08): a short last
+    # page. The reference balances 20 lines over 3 columns as 7+7+6; the port used to
+    # print 7+6+6 and drop 20.
+    args: ["-3", "-t"]
+    stdin: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n"
+    expect:
+      stdout: "1\t\t\t8\t\t\t15\n2\t\t\t9\t\t\t16\n3\t\t\t10\t\t\t17\n4\t\t\t11\t\t\t18\n5\t\t\t12\t\t\t19\n6\t\t\t13\t\t\t20\n7\t\t\t14\n"
+      stderr: ''
+      code: 0
+  - id: pr-cols-seq7  # 7 lines over 4 columns: 2+2+2+1 in the reference.
+    args: ["-4", "-t"]
+    stdin: "1\n2\n3\n4\n5\n6\n7\n"
+    expect:
+      stdout: "1\t\t  3\t\t    5\t\t      7\n2\t\t  4\t\t    6\n"
+      stderr: ''
+      code: 0
+  - id: pr-cols-header-seq50  # a file operand keeps its header; `-D DATE` pins it (the
+    # suite convention: mtime-based header dates are not reproducible, see the note above).
+    args: ["-9", "-D", "DATE", "f.txt"]
+    files:
+      f.txt: { content: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n46\n47\n48\n49\n50\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: "\n\nDATE                            f.txt                             Page 1\n\n\n1\t7\t13\t19\t25\t31\t36\t41\t46\n2\t8\t14\t20\t26\t32\t37\t42\t47\n3\t9\t15\t21\t27\t33\t38\t43\t48\n4\t10\t16\t22\t28\t34\t39\t44\t49\n5\t11\t17\t23\t29\t35\t40\t45\t50\n6\t12\t18\t24\t30\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+      stderr: ''
+      code: 0
+  - id: pr-cols-seq100  # 100 lines over 23 columns (the `-2 -3` digit run): 8x5+15x4.
+    args: ["-23", "-t"]
+    stdin: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n46\n47\n48\n49\n50\n51\n52\n53\n54\n55\n56\n57\n58\n59\n60\n61\n62\n63\n64\n65\n66\n67\n68\n69\n70\n71\n72\n73\n74\n75\n76\n77\n78\n79\n80\n81\n82\n83\n84\n85\n86\n87\n88\n89\n90\n91\n92\n93\n94\n95\n96\n97\n98\n99\n100\n"
+    expect:
+      stdout: |
+        1  6  11 16 21 26 31 36 41 45 49 53 57 61 65 69 73 77 81 85 89 93 97
+        2  7  12 17 22 27 32 37 42 46 50 54 58 62 66 70 74 78 82 86 90 94 98
+        3  8  13 18 23 28 33 38 43 47 51 55 59 63 67 71 75 79 83 87 91 95 99
+        4  9  14 19 24 29 34 39 44 48 52 56 60 64 68 72 76 80 84 88 92 96 10
+        5  10 15 20 25 30 35 40
+      stderr: ''
+      code: 0
+  - id: pr-cols-across-seq20  # the `-a` guard: across, the last page was already right.
+    args: ["-a", "-3", "-t"]
+    stdin: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n"
+    expect:
+      stdout: "1\t\t\t2\t\t\t3\n4\t\t\t5\t\t\t6\n7\t\t\t8\t\t\t9\n10\t\t\t11\t\t\t12\n13\t\t\t14\t\t\t15\n16\t\t\t17\t\t\t18\n19\t\t\t20\n"
+      stderr: ''
+      code: 0

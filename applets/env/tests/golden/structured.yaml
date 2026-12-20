@@ -1,0 +1,161 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: the expectations are hand-written
+# and reviewed by Claude. Every case was run against `gvnix-dev` before being written down.
+#
+# What is specific to `env` here is the mask of spec card §4.1 and the two halves of §2:
+# without a COMMAND the stage produces `line` — the `NAME=VALUE` of each entry, `lineno`
+# absent — and with one it produces the command's own bytes, announced as `Bytes`.
+# `-0` is a *text* separator, so the rows are the same with and without it.
+applet: env
+suite: structured
+cases:
+  # G6.1: `--emit jsonl` gives the rows, and a field the mask hides never appears
+  - id: env-jsonl  # the default call with two assignments
+    args: ["-i", "A=1", "B=2", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "A=1" }, { line: "B=2" }]
+      absent: [lineno]
+      code: 0
+  - id: env-jsonl-null  # `-0` changes the text separator, not the rows (spec card §4)
+    args: ["-i", "-0", "A=1", "B=2", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "A=1" }, { line: "B=2" }]
+      absent: [lineno]
+      code: 0
+  - id: env-jsonl-order  # the entries come in the order the operands gave them
+    args: ["-i", "Z=1", "A=2", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "Z=1" }, { line: "A=2" }]
+      code: 0
+  - id: env-jsonl-empty  # `-i` alone: no entry, so no row at all
+    args: ["-i", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+
+  # G6.2: the mask `describe` announces, for each row of spec card §4.1
+  - id: env-describe  # no COMMAND: `line`, and only `line`
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: env-describe-i  # the same with the flags of a typical call
+    describe: ["-i", "-0", "-u", "A", "A=1"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: env-describe-command  # with a COMMAND the stage hands bytes through, so it announces
+    describe: ["-i", "true"]  # `Bytes`; the mask is the whole text schema (§4.1 has no row
+    skip_gnu: true  # for a COMMAND — NOTES.md)
+    expect:
+      present: [line, lineno]
+      output: Bytes
+  - id: env-describe-help  # `--help` prints text, not rows
+    describe: ["--help"]
+    skip_gnu: true
+    expect:
+      output: Bytes
+
+  # G6.3: `--sql WHERE` over the field of the schema, and `LIMIT`/`ORDER BY` over it
+  - id: env-sql-1  # an equality on `line`
+    args: ["-i", "A=1", "B=2", "--emit", "jsonl", "--sql", "WHERE line = 'A=1'"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "A=1" }]
+      code: 0
+  - id: env-sql-2  # a pattern, which is how `env | grep '^A='` becomes a query
+    args: ["-i", "A=1", "AB=2", "B=3", "--sql", "WHERE line LIKE 'A%'"]
+    skip_gnu: true
+    expect:
+      stdout: "A=1\nAB=2\n"
+      code: 0
+  - id: env-sql-order-limit  # the rows of the environment sorted, then cut
+    args: ["-i", "C=1", "A=2", "B=3", "--sql", "ORDER BY line DESC LIMIT 2"]
+    skip_gnu: true
+    expect:
+      stdout: "C=1\nB=3\n"
+      code: 0
+
+  # G6.4: `--select` and `--sql SELECT` are the core's projection; `env` declares no
+  # pushdown (spec card §4.3), so the rows it produces do not change, and a rename is the
+  # query's
+  - id: env-select  # the only field there is
+    args: ["-i", "A=1", "B=2", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "A=1" }, { line: "B=2" }]
+      code: 0
+  - id: env-select-renamed  # `AS` renames in the query stage, above this one
+    args: ["-i", "A=1", "--select", "line AS entry", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ entry: "A=1" }]
+      code: 0
+  - id: env-select-text  # the text of a projected `line` is the entry, byte for byte
+    args: ["-i", "A=1", "B=2", "--select", "line"]
+    skip_gnu: true
+    expect:
+      stdout: "A=1\nB=2\n"
+      code: 0
+
+  # G6.5: routing — content to a named port, the rest to stdout
+  - id: env-route  # `line = 'A=1'` to port X, everything else to stdout
+    args: ["-i", "A=1", "B=2", "--out_X=line = 'A=1'", "--port", "X=file:m.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "B=2\n"
+      files: { m.txt: "A=1\n" }
+      code: 0
+  - id: env-route-pattern  # a pattern routes the whole `A*` family
+    args: ["-i", "A=1", "AB=2", "B=3", "--out_A=line LIKE 'A%'", "--port", "A=file:a.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "B=3\n"
+      files: { a.txt: "A=1\nAB=2\n" }
+      code: 0
+  - id: env-route-err  # an error record carries its errno, so it can be routed (04 §8)
+    args: ["-i", "nosuchcommand-xyz", "--err_E=errno = 'ENOENT'", "--port", "E=file:e.txt"]
+    skip_gnu: true
+    expect:
+      files: { e.txt: "env: ‘nosuchcommand-xyz’: No such file or directory\n" }
+      code: 127
+
+  # G6.7: a field the schema does not have is a plan-time error, reported by the core
+  - id: env-unknown-field  # `nope` is no field of gvnix.text@1
+    args: ["-i", "A=1", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: line, lineno)
+      code: 1
+  - id: env-unknown-field-select  # the same through `--select`
+    args: ["-i", "A=1", "--select", "nope"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  # G6.6: `env` reads no input (spec card §2 `Input: None`), so a structured producer in
+  # front of it is dropped — and a COMMAND reads the stage's input itself
+  - id: env-from-rows  # the rows of `seq` arrive as text and are not read at all
+    pipeline: "seq 1 3 | env -i A=1"
+    skip_gnu: true
+    expect:
+      stdout: "A=1\n"
+      code: 0
+  - id: env-command-reads-rows  # a COMMAND gets the stage's input (04 §4, `run_with`)
+    pipeline: "seq 1 3 | env -i cat"
+    skip_gnu: true
+    expect:
+      stdout: "1\n2\n3\n"
+      code: 0
+  - id: env-command-applet-reads-rows  # in-process too, through `run_applet`
+    pipeline: "seq 1 3 | env -i cat | cat"
+    skip_gnu: true
+    expect:
+      stdout: "1\n2\n3\n"
+      code: 0

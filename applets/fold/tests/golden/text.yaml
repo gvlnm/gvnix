@@ -1,0 +1,514 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden fold --record-from-gnu <id>`. Never write them by hand.
+#
+# Case ids are the spec card's §7 list (docs/applets/fold.md) plus the cases for the
+# behaviour the card does not name: the read-buffer boundary, NUL bytes, a tab that lands
+# exactly on the width, `-s` with a tab as the blank, and the obsolete form combined with
+# `-w`. See NOTES.md for what the reference does in each of them.
+applet: fold
+suite: text
+cases:
+  # ---- the case ids spec card §8 requires (G4 checks them by id)
+  - id: fold-basic-stdin  # reads stdin
+    args: []
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: |
+        one
+        two
+      stderr: ''
+      code: 0
+  - id: fold-w10  # `-w 10`
+    args: ["-w", "10"]
+    stdin: "abcdefghij klmnop\n"
+    expect:
+      stdout: |
+        abcdefghij
+         klmnop
+      stderr: ''
+      code: 0
+  - id: fold-s  # `-s -w 10`
+    args: ["-s", "-w", "10"]
+    stdin: "the quick brown fox jumped\n"
+    expect:
+      stdout: "the quick \nbrown fox \njumped\n"
+      stderr: ''
+      code: 0
+  - id: fold-b  # `-b -w 5` on multibyte: bytes, not characters
+    args: ["-b", "-w", "5"]
+    stdin: "héllo wörld\n"
+    expect:
+      stdout: |
+        héll
+        o wö
+        rld
+      stderr: ''
+      code: 0
+  - id: fold-tabs  # tabs advance to the next stop of 8
+    args: ["-w", "8"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: "a\t\nb\t\nc\n"
+      stderr: ''
+      code: 0
+  - id: fold-obsolete  # `-20`, the obsolete form
+    args: ["-20"]
+    stdin: "abcdefghijklmnopqrstuvwxyz\n"
+    expect:
+      stdout: |
+        abcdefghijklmnopqrst
+        uvwxyz
+      stderr: ''
+      code: 0
+  - id: fold-long-word  # `-s` with nothing to break on
+    args: ["-s", "-w", "4"]
+    stdin: "supercalifragilistic\n"
+    expect:
+      stdout: |
+        supe
+        rcal
+        ifra
+        gili
+        stic
+      stderr: ''
+      code: 0
+
+  # ---- the spec card's Behaviour case
+  - id: fold-default  # no flags: 80 columns, hard wrap
+    args: []
+    stdin: "this is a line that is longer than eighty characters and has to be wrapped somewhere near here\n"
+    expect:
+      stdout: |
+        this is a line that is longer than eighty characters and has to be wrapped somew
+        here near here
+      stderr: ''
+      code: 0
+
+  # ---- the spec card's Arguments cases
+  - id: fold-width  # `-w 4`
+    args: ["-w", "4"]
+    stdin: "abcdefgh ij\n"
+    expect:
+      stdout: |
+        abcd
+        efgh
+         ij
+      stderr: ''
+      code: 0
+  - id: fold-width-short  # `--width=7`, and an abbreviation
+    args: ["--width=7"]
+    stdin: "abcdefghijklm\n"
+    expect:
+      stdout: |
+        abcdefg
+        hijklm
+      stderr: ''
+      code: 0
+  - id: fold-spaces  # `-s`
+    args: ["-s", "-w", "10"]
+    stdin: "the quick brown fox\n"
+    expect:
+      stdout: "the quick \nbrown fox\n"
+      stderr: ''
+      code: 0
+  - id: fold-bytes  # `-b`
+    args: ["-b", "-w", "3"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abc
+        def
+        gh
+      stderr: ''
+      code: 0
+  - id: fold-bytes-spaces  # `-bs`
+    args: ["-b", "-s", "-w", "3"]
+    stdin: "ab cd efghij\n"
+    expect:
+      stdout: "ab \ncd \nefg\nhij\n"
+      stderr: ''
+      code: 0
+  - id: fold-obsoleted-width  # `-20`
+    args: ["-20"]
+    stdin: "abcdefghijklmnopqrstuvwx\n"
+    expect:
+      stdout: |
+        abcdefghijklmnopqrst
+        uvwx
+      stderr: ''
+      code: 0
+  - id: fold-newline-not-added  # a tail is a tail
+    args: ["-w", "2"]
+    stdin: "123"
+    expect:
+      stdout: |-
+        12
+        3
+      stderr: ''
+      code: 0
+  - id: fold-tab-default  # a tab is one column, but the next stop is 8 (adjust_column)
+    args: ["-w", "10"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: "a\tb\n"
+      stderr: ''
+      code: 0
+  - id: fold-tab-width-two  # a tab alone is wider than the width
+    args: ["-w", "2"]
+    stdin: "a\t\t\tb\n"
+    expect:
+      stdout: "a\n\t\n\t\n\t\nb\n"
+      stderr: ''
+      code: 0
+  - id: fold-tab-spaces-width-one  # `-s -w 1` on blanks only
+    args: ["-s", "-w", "1"]
+    stdin: " \t \t\n"
+    expect:
+      stdout: " \n\t\n \n\t\n"
+      stderr: ''
+      code: 0
+  - id: fold-backspace-default  # backspace moves the column back
+    args: ["-w", "5"]
+    stdin: "hello\bworld\n"
+    expect:
+      stdout: "hello\bw\norld\n"
+      stderr: ''
+      code: 0
+  - id: fold-backspace-bytes  # `-b`: a backspace is just a byte
+    args: ["-b", "-w", "5"]
+    stdin: "hello\bworld\n"
+    expect:
+      stdout: "hello\n\bworl\nd\n"
+      stderr: ''
+      code: 0
+  - id: fold-cr-default  # CR resets the column
+    args: ["-w", "5"]
+    stdin: "hello\rworld\n"
+    expect:
+      stdout: "hello\rworld\n"
+      stderr: ''
+      code: 0
+  - id: fold-cr-bytes  # `-b`: CR is just a byte
+    args: ["-b", "-w", "5"]
+    stdin: "hello\rworld\n"
+    expect:
+      stdout: "hello\n\rworl\nd\n"
+      stderr: ''
+      code: 0
+  - id: fold-unicode-default  # one column per byte: the sequence is split
+    args: ["-w", "6"]
+    stdin: "äé❤\n"
+    expect:
+      stdout:
+        hex: c3a4c3a9e29d0aa40a
+      stderr: ''
+      code: 0
+  - id: fold-unicode-bytes  # `-b` on the same bytes: identical
+    args: ["-b", "-w", "6"]
+    stdin: "äé❤\n"
+    expect:
+      stdout:
+        hex: c3a4c3a9e29d0aa40a
+      stderr: ''
+      code: 0
+  - id: fold-non-utf8-default  # bytes, not characters
+    args: ["-w", "3"]
+    stdin: { bytes_hex: "6180e4b88d82 0a" }
+    expect:
+      stdout:
+        hex: 6180e40ab88d820a
+      stderr: ''
+      code: 0
+  - id: fold-no-trailing-newline-at-the-end  # the last piece is not terminated
+    args: ["-w", "5"]
+    stdin: "abcdefgh"
+    expect:
+      stdout: |-
+        abcde
+        fgh
+      stderr: ''
+      code: 0
+  - id: fold-empty-input  # empty input: no output at all
+    args: ["-w", "4"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: fold-empty-line  # empty lines are lines
+    args: ["-w", "4"]
+    stdin: "\n\n\n\n"
+    expect:
+      stdout: |2+
+      
+      
+      
+      
+      stderr: ''
+      code: 0
+  - id: fold-sp-flag-on-non-space  # `-s` with no blank in range: hard wrap
+    args: ["-s", "-w", "4"]
+    stdin: "1234567890\n"
+    expect:
+      stdout: |
+        1234
+        5678
+        90
+      stderr: ''
+      code: 0
+  - id: fold-spaces-split-long-line  # `-s -w 5`
+    args: ["-s", "-w", "5"]
+    stdin: "aaa bbbbbbb cc\n"
+    expect:
+      stdout: "aaa \nbbbbb\nbb cc\n"
+      stderr: ''
+      code: 0
+  - id: fold-leading-spaces  # `-s` keeps the blanks that start a line
+    args: ["-s", "-w", "3"]
+    stdin: "  abcd\n"
+    expect:
+      stdout: "  \nabc\nd\n"
+      stderr: ''
+      code: 0
+  - id: fold-spaces-multiple-spaces  # every blank is a break point
+    args: ["-s", "-w", "2"]
+    stdin: "a b  c   d\n"
+    expect:
+      stdout: "a \nb \n \nc \n  \nd\n"
+      stderr: ''
+      code: 0
+  - id: fold-one-space  # a single space, `-s`
+    args: ["-s", "-w", "2"]
+    stdin: " \n"
+    expect:
+      stdout: " \n"
+      stderr: ''
+      code: 0
+  - id: fold-all-spaces  # only spaces, `-s`
+    args: ["-s", "-w", "2"]
+    stdin: "      \n"
+    expect:
+      stdout: "  \n  \n  \n"
+      stderr: ''
+      code: 0
+  - id: fold-multiple-blank-lines  # `-w 1` on newlines
+    args: ["-w", "1"]
+    stdin: "\n\n\n\n"
+    expect:
+      stdout: |2+
+      
+      
+      
+      
+      stderr: ''
+      code: 0
+  - id: fold-one-huge-word  # nothing to break on
+    args: ["-s", "-w", "20"]
+    stdin: "x"
+    expect:
+      stdout: x
+      stderr: ''
+      code: 0
+  - id: fold-multi-file  # two FILE operands
+    args: ["-w", "5", "a.txt", "b.txt"]
+    files: { a.txt: "abcdef\ngh\n", b.txt: "ijklmnop\n" }
+    expect:
+      stdout: |
+        abcde
+        f
+        gh
+        ijklm
+        nop
+      stderr: ''
+      code: 0
+  - id: fold-stdin-and-file  # `-` is stdin, as in GNU's fold_file
+    args: ["-w", "5", "-", "b.txt"]
+    files: { b.txt: "ijklmnop\n" }
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abcde
+        fgh
+        ijklm
+        nop
+      stderr: ''
+      code: 0
+
+  # ---- the spec card's "Text execution" cases (a byte-exact program: rows and text agree)
+  # `--help`/`--version` are not golden cases: their text is gvnix's (08 §2), like every
+  # other applet's, and `args::tests` checks that they run and list the in-scope flags.
+  - id: fold-no-trailing-newline
+    args: ["-w", "2"]
+    stdin: "12345"
+    expect:
+      stdout: |-
+        12
+        34
+        5
+      stderr: ''
+      code: 0
+  - id: fold-obsoleted-flag-with-number-in-argument  # `fold -2`
+    args: ["-2"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        ab
+        c
+      stderr: ''
+      code: 0
+  - id: fold-non-unicode-chars  # `printf 'ab\xffcd\n' | fold -w 1`
+    args: ["-w", "1"]
+    stdin: { bytes_hex: "6162 ff6364 0a" }
+    expect:
+      stdout:
+        hex: 610a620aff0a630a640a
+      stderr: ''
+      code: 0
+  - id: fold-combining-sequences  # combining marks are bytes like any other (9.4)
+    args: ["-w", "3"]
+    stdin: "e\u0301\u0301 e\u0301\u0301\n"
+    expect:
+      stdout: "é\ń \né\ń\n"
+      stderr: ''
+      code: 0
+  - id: fold-non-spacing-marks  # U+0301 after an ASCII letter
+    args: ["-w", "2"]
+    stdin: "a\u0301b\u0301\n"
+    expect:
+      stdout:
+        hex: 61cc0a81620acc810a
+      stderr: ''
+      code: 0
+
+  # ---- the spec card's Edge cases
+  - id: edge-empty-file  # empty FILE
+    args: ["a.txt"]
+    files: { a.txt: "" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: edge-newline-only  # input is a single newline
+    args: []
+    stdin: "\n"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: edge-binary-data  # NULs and high bytes, default width
+    args: []
+    stdin: { bytes_hex: "0001 0203 0405 0607 0809 0a0b 0c0d 0e0f 1011 80fe ff80 0a" }
+    expect:
+      stdout:
+        hex: 000102030405060708090a0b0c0d0e0f101180feff800a
+      stderr: ''
+      code: 0
+  - id: edge-hex-dump  # `-w 16` over hex-ish text
+    args: ["-w", "16"]
+    stdin: "00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff\n"
+    expect:
+      stdout: |
+        00 11 22 33 44 5
+        5 66 77 88 99 aa
+         bb cc dd ee ff
+      stderr: ''
+      code: 0
+  - id: edge-crlf  # CR LF: in the columns mode CR resets the column
+    args: ["-w", "3"]
+    stdin: "ab\r\ncd\r\nef\r\n"
+    expect:
+      stdout: "ab\r\ncd\r\nef\r\n"
+      stderr: ''
+      code: 0
+
+  # ---- cases the spec card does not name
+  - id: fold-tab-exactly-on-the-stop  # `-w 8`: the tab lands on the stop, the byte after does not fit
+    args: ["-w", "8"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: "a\t\nb\n"
+      stderr: ''
+      code: 0
+  - id: fold-backspace-below-zero  # `\b` cannot take the column below 0
+    args: ["-w", "4"]
+    stdin: "a\b\b\bb\n"
+    expect:
+      stdout: "a\b\b\bb\n"
+      stderr: ''
+      code: 0
+  - id: fold-cr-then-wide-line  # a CR in the middle restarts the count
+    args: ["-w", "6"]
+    stdin: "12345\r123456789abcdef\n"
+    expect:
+      stdout: "12345\r123456\n789abc\ndef\n"
+      stderr: ''
+      code: 0
+  - id: fold-nul-bytes-wrap  # NUL counts as one column (upstream's engine would not wrap)
+    args: []
+    stdin: { bytes_hex: "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" }
+    expect:
+      stdout: "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\n\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+      stderr: ''
+      code: 0
+
+  - id: fold-spaces-tab-is-blank  # isblank: a tab is a break point
+    args: ["-s", "-w", "8"]
+    stdin: "a\tbbb\n"
+    expect:
+      stdout: "a\t\nbbb\n"
+      stderr: ''
+      code: 0
+  - id: fold-spaces-vt-is-not-blank  # VT/FF/NUL are not isblank
+    args: ["-s", "-w", "4"]
+    stdin: { bytes_hex: "610b 620c 6300 640a" }
+    expect:
+      stdout: "a\vb\f\nc\0d\n"
+      stderr: ''
+      code: 0
+  - id: fold-spaces-break-then-hard-wrap  # after a break at a blank, the remainder hard-wraps
+    args: ["-s", "-w", "5"]
+    stdin: "     abcdefgh\n"
+    expect:
+      stdout: "     \nabcde\nfgh\n"
+      stderr: ''
+      code: 0
+  # A line far longer than the 256 KiB read buffer, and 1 MiB of input, are covered in the
+  # pipeline suite (live comparison against the container) and in the G5 matrix: a golden
+  # text case would put a megabyte of expectation in this file.
+  - id: fold-obsoleted-then-width  # the last width on the command line wins, as in GNU
+    args: ["-2", "-w", "5"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abcde
+        fgh
+      stderr: ''
+      code: 0
+  - id: fold-width-then-obsoleted
+    args: ["-w", "5", "-2"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        ab
+        cd
+        ef
+        gh
+      stderr: ''
+      code: 0
+  - id: fold-bytes-then-obsoleted  # `-b20`: the flag and the width in one token
+    args: ["-b20"]
+    stdin: "abcdefghijklmnop\n"
+    expect:
+      stdout: |
+        abcdefghijklmnop
+      stderr: ''
+      code: 0
+  - id: fold-max-width  # SIZE_MAX - TAB_WIDTH - 1 is accepted
+    args: ["-w", "18446744073709551606"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        abc
+      stderr: ''
+      code: 0

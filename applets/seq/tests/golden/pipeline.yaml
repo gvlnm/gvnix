@@ -1,0 +1,55 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# `seq` is a source: it reads no port (spec card §2, `Input: None`), so as a middle stage it
+# drops whatever is in front of it — which is exactly what `sh` does with
+# `cat F | seq 1 5 | cat`, and why those cases can be compared live.
+#
+# What is specific to this applet is volume and stopping: `seq` writes an unbounded stream,
+# so the interesting cases are the ones where something else ends it — a downstream that
+# closes early (`head -n 3`), a signal, or a bounded-memory requirement. The endless
+# sequence (`seq 1 inf`) can only be tested by ending it, which is what `seq-cancel` does.
+applet: seq
+suite: pipeline
+cases:
+  - id: seq-middle-stage  # seq ignores the bytes in front of it; both sides print 1..5
+    pipeline: 'cat a.txt | seq 1 5 | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: seq-first-stage  # the simplest pipeline: a source feeding two text stages
+    pipeline: 'seq 1 5 | cat | cat'
+  - id: seq-early-close  # `head` stops after three lines: seq must stop producing, and
+    pipeline: 'seq 1 3000000 | head -n 3'  # both sides then finish at once
+  - id: seq-bounded-mem  # 20M values through a text stage: a fixed amount of memory
+    pipeline: 'seq 20000000 | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: seq-pipefail  # a failing stage behind a stage that succeeded
+    pipeline: 'seq 3 | cat - nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "1\n2\n3\n"
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: seq-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'seq 3 | cat - nope | cat'
+  - id: seq-cancel  # SIGINT in the middle of an endless sequence (`seq 1 inf`)
+    pipeline: 'seq 1 inf | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: seq-cancel-fast-path  # the same while the integer fast path is running
+    pipeline: 'seq 1 100000000 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: seq-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'seq 5 | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: seq }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

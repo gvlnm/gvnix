@@ -1,0 +1,67 @@
+# Golden cases, suite `pipeline` (06 §4). ping reads no stdin (Input::None), so the
+# middle-stage case pipes into it and the input is dropped. The row cases run under
+# `GVNIX_TEST_PING=answer` (the core's fake, api-0.117; NOTES.md deviation 3; spec card
+# §8: goldens cannot ping): probes are answered in-process, so the pipeline wiring — what
+# these cases are for — runs on every host. GNU has no pipeline of this shape, so all
+# are skip_gnu (card §8).
+applet: ping
+suite: pipeline
+cases:
+  - id: ping-middle-stage  # stdin is dropped (Input::None); the rows still flow
+    pipeline: "cat a.txt | ping -c 1 127.0.0.1 --emit jsonl --select kind,seq,status | cat"
+    env: { GVNIX_TEST_PING: answer }
+    files: { a.txt: "x\n" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"probe","seq":1,"status":"ok"}
+        {"kind":"summary","seq":null,"status":"ok"}
+      code: 0
+  - id: ping-early-close  # head takes one line and closes; ping stops at the next row
+    pipeline: "ping -c 50 -i 0.05 127.0.0.1 --emit jsonl --select kind,seq,status | head -n 1"
+    env: { GVNIX_TEST_PING: answer }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"probe","seq":1,"status":"ok"}
+      code: 0
+      max_ms: 5000
+  - id: ping-bounded-mem  # 200 probes streamed to /dev/null; the applet keeps only stats
+    pipeline: "ping -c 200 -i 0.01 127.0.0.1 --emit jsonl --select kind,seq,status | cat > /dev/null"
+    env: { GVNIX_TEST_PING: answer }
+    skip_gnu: true
+    expect: { code: 0, max_rss_growth_mib: 16 }
+  - id: ping-pipefail  # a failing stage behind a successful one: pipefail makes it win
+    pipeline: "ping -c 1 127.0.0.1 --emit jsonl --select kind,seq,status | cat - nope | cat"
+    env: { GVNIX_PIPEFAIL: "1", GVNIX_TEST_PING: answer }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"probe","seq":1,"status":"ok"}
+        {"kind":"summary","seq":null,"status":"ok"}
+      stderr: "cat: nope: No such file or directory\n"
+      code: 1
+  - id: ping-cancel  # SIGINT mid-run: the applet stops at the next row, prints the
+    # summary and returns 0 (card §7 pitfall 8: iputils exits 0 or 1 after ^C, never 130 —
+    # that is the applet's own status, which the unit tests verify). The pipeline around
+    # it tells the other half: the core overlays an interrupt with 130
+    # (gvnix-runner's `aggregate`: `if interrupted { return Status::cancelled() }`), the
+    # way a shell reports ^C — measured, and the same 130 `basename-cancel` expects. One
+    # probe at -i 1, so the rows before the signal are exactly one.
+    pipeline: "ping -c 100 -i 1 127.0.0.1 --emit jsonl --select kind,seq,status | cat"
+    env: { GVNIX_TEST_PING: answer }
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"probe","seq":1,"status":"ok"}
+        {"kind":"summary","seq":null,"status":"ok"}
+      code: 130
+      max_ms: 5000
+  - id: ping-panic-isolation  # a panic in the applet stage; the other stages stop
+    pipeline: "ping -c 1 127.0.0.1 | cat | head -n 1"
+    env: { GVNIX_TEST_PANIC: ping }
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

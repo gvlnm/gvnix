@@ -1,0 +1,8 @@
+Name:	five
+Umask:	0002
+State:	S
+Tgid:	42
+Ngid:	0
+Pid:	5
+PPid:	1
+TracerPid:	0

@@ -1,0 +1,620 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU findutils 4.9.0 in
+# the reference container: `cargo xtask golden find --record-from-gnu <id>`.
+#
+# find prints entries in `readdir` order, which is the file system's: ext4 returns even a
+# one-block directory in hash order (the hash seed is per file system). Recording and live
+# run materialise the cases under the same target directory, so both see one order; a
+# checkout on another file system re-records (Claude) rather than hand-sorting.
+# Times: the runner's clock is 2026-01-01T00:00:00Z (1767225600); pinned mtimes are epoch
+# seconds.
+applet: find
+suite: text
+cases:
+  - id: find-default  # tree
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d"]
+    files: &tree
+      d: { dir: true, mtime: 1767225000 }
+      d/a.txt: { content: "hello\n", mtime: 1767225590 }
+      d/b.log: { content: "0123456789", mtime: 1767000000 }
+      d/sub: { dir: true, mtime: 1767225000 }
+      d/sub/c.txt: { content: "", mtime: 1766000000 }
+      d/sub/big.bin: { file: data/big.bin, mtime: 1767225000 }
+      d/sub/deep: { dir: true, mtime: 1767225000 }
+      d/sub/deep/x: { content: "x", mtime: 1767225000 }
+      d/empty: { dir: true, mtime: 1767225000 }
+      d/link: { symlink: a.txt, mtime: 1767225000 }
+    expect:
+      stdout: |
+        d
+        d/sub
+        d/sub/deep
+        d/sub/deep/x
+        d/sub/c.txt
+        d/sub/big.bin
+        d/b.log
+        d/link
+        d/a.txt
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-name  # `-name '*.txt'`
+    args: ["d", "-name", "*.txt"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/c.txt
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-type-d  # `-type d`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "d"]
+    files: *tree
+    expect:
+      stdout: |
+        d
+        d/sub
+        d/sub/deep
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-size  # `-size +1k`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-size", "+1k"]
+    files: *tree
+    expect:
+      stdout: |
+        d
+        d/sub
+        d/sub/deep
+        d/sub/big.bin
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-mtime  # `-mtime -1` with pinned now
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-mtime", "-1"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/sub/big.bin
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-maxdepth  # `-maxdepth 1`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-maxdepth", "1"]
+    files: *tree
+    expect:
+      stdout: |
+        d
+        d/sub
+        d/b.log
+        d/link
+        d/a.txt
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-or-not  # `\( -name a -o -name b \) ! -type d`
+    args: ["d", "(", "-name", "a.txt", "-o", "-name", "sub", "-o", "-name", "x", ")", "!", "-type", "d"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-prune  # `-path ./x -prune -o -print`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-path", "d/sub", "-prune", "-o", "-name", "*", "-print"]
+    files: *tree
+    expect:
+      stdout: |
+        d
+        d/b.log
+        d/link
+        d/a.txt
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-print0  # `-print0`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-print0"]
+    files: *tree
+    expect:
+      stdout: "d\0d/sub\0d/sub/deep\0d/sub/deep/x\0d/sub/c.txt\0d/sub/big.bin\0d/b.log\0d/link\0d/a.txt\0d/empty\0"
+      stderr: ''
+      code: 0
+  - id: find-printf  # `-printf '%p %s\n'`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-printf", "%p %s\n"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x 1
+        d/sub/c.txt 0
+        d/sub/big.bin 3000
+        d/b.log 10
+        d/a.txt 6
+      stderr: ''
+      code: 0
+  - id: find-delete  # `-delete`: what is left, then (post-order: -delete implies -depth)
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-name", "*.txt", "-delete", "-o", "-print"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/sub/deep
+        d/sub/big.bin
+        d/sub
+        d/b.log
+        d/link
+        d/empty
+        d
+      stderr: ''
+      code: 0
+  - id: find-exec  # `-exec echo {} \;`
+    args: ["d", "-name", "*.txt", "-exec", "echo", "found", "{}", ";"]
+    files: *tree
+    expect:
+      stdout: |
+        found d/sub/c.txt
+        found d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-exec-plus  # `-exec echo {} +`
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-exec", "echo", "{}", "+"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x d/sub/c.txt d/sub/big.bin d/b.log d/a.txt
+      stderr: ''
+      code: 0
+  # ---- more of §2 ----
+  - id: find-iname-path
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-iname", "A.TXT", "-o", "-path", "d/sub/*", "-type", "f"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/sub/c.txt
+        d/sub/big.bin
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-regex
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-regex", ".*\\.\\(txt\\|log\\)"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/c.txt
+        d/b.log
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-regextype-ere
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-regextype", "posix-extended", "-regex", "d/(sub|empty)", "-o", "-iregex", ".*B\\.LOG"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub
+        d/b.log
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-depth-mindepth
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-depth", "-mindepth", "2"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/sub/deep
+        d/sub/c.txt
+        d/sub/big.bin
+      stderr: ''
+      code: 0
+  - id: find-empty
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-empty"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/c.txt
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-type-list-xtype
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "l,d", "-o", "-xtype", "f", "-name", "link"]
+    files: *tree
+    expect:
+      stdout: |
+        d
+        d/sub
+        d/sub/deep
+        d/link
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-follow-L
+    args: ["-L", "d", "-type", "f", "-name", "link"]
+    files: *tree
+    expect:
+      stdout: |
+        d/link
+      stderr: ''
+      code: 0
+  - id: find-H-start
+    args: ["-H", "d/link", "-type", "f"]
+    files: *tree
+    expect:
+      stdout: |
+        d/link
+      stderr: ''
+      code: 0
+  - id: find-size-units
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "(", "-size", "-1c", "-o", "-size", "6c", "-o", "-size", "+2", "-o", "-size", "1w", ")"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/sub/c.txt
+        d/sub/big.bin
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-times
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "(", "-mmin", "-1", "-o", "-mtime", "+2", "-o", "-newer", "d/b.log", ")"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/sub/c.txt
+        d/sub/big.bin
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-newermt-daystart
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-newermt", "2025-12-31 12:00", "-daystart", "-mtime", "1"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/deep/x
+        d/sub/big.bin
+        d/a.txt
+      stderr: ''
+      code: 0
+  - id: find-perm
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "(", "-perm", "-u=x", "-type", "f", ")", "-o", "-perm", "/4000", "-o", "-perm", "640"]
+    files:
+      d: { dir: true, mtime: 1767225000 }
+      d/run: { content: "", mode: "0755", mtime: 1767225000 }
+      d/suid: { content: "", mode: "4711", mtime: 1767225000 }
+      d/priv: { content: "", mode: "0640", mtime: 1767225000 }
+      d/plain: { content: "", mode: "0644", mtime: 1767225000 }
+    expect:
+      stdout: |
+        d/priv
+        d/suid
+        d/run
+      stderr: ''
+      code: 0
+  - id: find-links-samefile
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-samefile", "d/a.txt", "-o", "-links", "+1", "-type", "d"]
+    files: *tree
+    expect:
+      stdout: |
+        d
+        d/sub
+        d/sub/deep
+        d/a.txt
+        d/empty
+      stderr: ''
+      code: 0
+  - id: find-lname-readable
+    args: ["d", "-lname", "*.txt", "-o", "-readable", "-name", "b.log"]
+    files: *tree
+    expect:
+      stdout: |
+        d/b.log
+        d/link
+      stderr: ''
+      code: 0
+  - id: find-comma-quit
+    args: ["d", "-name", "a.txt", "-print", ",", "-name", "sub", "-quit"]
+    files: *tree
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: find-printf-directives
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-printf", "%y %Y %d %f|%h|%P|%H %m %M %s %k\n"]
+    files: *tree
+    expect:
+      stdout: |
+        d d 0 d|.||d 755 drwxr-xr-x 4096 4
+        d d 1 sub|d|sub|d 755 drwxr-xr-x 4096 4
+        d d 2 deep|d/sub|sub/deep|d 755 drwxr-xr-x 4096 4
+        f f 3 x|d/sub/deep|sub/deep/x|d 644 -rw-r--r-- 1 4
+        f f 2 c.txt|d/sub|sub/c.txt|d 644 -rw-r--r-- 0 0
+        f f 2 big.bin|d/sub|sub/big.bin|d 644 -rw-r--r-- 3000 4
+        f f 1 b.log|d|b.log|d 644 -rw-r--r-- 10 4
+        l f 1 link|d|link|d 777 lrwxrwxrwx 5 0
+        f f 1 a.txt|d|a.txt|d 644 -rw-r--r-- 6 4
+        d d 1 empty|d|empty|d 755 drwxr-xr-x 4096 4
+      stderr: ''
+      code: 0
+  - id: find-printf-flags-times
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-printf", "[%-8f][%5s][%03d][%#m][%.3p] %TY-%Tm-%Td %TH:%TM %T@\n"]
+    files: *tree
+    expect:
+      stdout: |
+        [x       ][    1][003][0644][d/s] 2025-12-31 23:50 1767225000.0000000000
+        [c.txt   ][    0][002][0644][d/s] 2025-12-17 19:33 1766000000.0000000000
+        [big.bin ][ 3000][002][0644][d/s] 2025-12-31 23:50 1767225000.0000000000
+        [b.log   ][   10][001][0644][d/b] 2025-12-29 09:20 1767000000.0000000000
+        [a.txt   ][    6][001][0644][d/a] 2025-12-31 23:59 1767225590.0000000000
+      stderr: ''
+      code: 0
+  - id: find-execdir
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-name", "*.txt", "-execdir", "echo", "in", "{}", ";", "-o", "-name", "x", "-execdir", "echo", "{}", "+"]
+    files: *tree
+    expect:
+      stdout: |
+        ./x
+        in ./c.txt
+        in ./a.txt
+      stderr: ''
+      code: 0
+  - id: find-fprint
+    args: ["d", "-name", "*.txt", "-fprint", "/dev/stdout", "-o", "-name", "sub", "-fprintf", "/dev/stderr", "%f!\n"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/c.txt
+        d/a.txt
+      stderr: |
+        sub!
+      code: 0
+  - id: find-starts
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d/sub/", "d//empty", "./d/a.txt", "-print"]
+    files: *tree
+    expect:
+      stdout: |
+        d/sub/
+        d/sub/deep
+        d/sub/deep/x
+        d/sub/c.txt
+        d/sub/big.bin
+        d//empty
+        ./d/a.txt
+      stderr: ''
+      code: 0
+  # Time zones (0.2.3, api-0.92). `env: { TZ: … }` names a zone for both sides: every run
+  # has TZDIR=vendor/tzdata/2026f, which the container gets at /usr/share/zoneinfo. The
+  # pinned mtimes are 2026-01-15T02:30Z, 2026-07-15T02:30Z and 2026-07-01T14:00Z: the same
+  # instants read differently in each zone, and 14:00Z falls between `-newermt
+  # 2026-07-01 12:00` read as New York (16:00Z) and as UTC (12:00Z).
+  - id: find-printf-tz-new-york  # the zone at each instant: EST in January, EDT in July
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-printf", "%p %TY-%Tm-%Td %TH:%TM:%TS %Tz %TZ\n"]
+    env: { TZ: "America/New_York" }
+    files: &tztree
+      d: { dir: true, mtime: 1767225000 }
+      d/jan-morning: { content: "jan\n", mtime: 1768444200 }
+      d/jul-morning: { content: "jul\n", mtime: 1784082600 }
+      d/jul-noon: { content: "noon\n", mtime: 1782914400 }
+    expect:
+      stdout: |
+        d/jul-noon 2026-07-01 10:00:00.0000000000 -0400 EDT
+        d/jul-morning 2026-07-14 22:30:00.0000000000 -0400 EDT
+        d/jan-morning 2026-01-14 21:30:00.0000000000 -0500 EST
+      stderr: ''
+      code: 0
+  - id: find-printf-tz-kolkata  # +0530 everywhere: no DST, a half-hour offset
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-printf", "%p %TY-%Tm-%Td %TH:%TM:%TS %Tz %TZ\n"]
+    env: { TZ: "Asia/Kolkata" }
+    files: *tztree
+    expect:
+      stdout: |
+        d/jul-noon 2026-07-01 19:30:00.0000000000 +0530 IST
+        d/jul-morning 2026-07-15 08:00:00.0000000000 +0530 IST
+        d/jan-morning 2026-01-15 08:00:00.0000000000 +0530 IST
+      stderr: ''
+      code: 0
+  - id: find-printf-tz-lord-howe  # +1030/+1100: a half-hour DST step of its own
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-printf", "%p %TY-%Tm-%Td %TH:%TM:%TS %Tz %TZ\n"]
+    env: { TZ: "Australia/Lord_Howe" }
+    files: *tztree
+    expect:
+      stdout: |
+        d/jul-noon 2026-07-02 00:30:00.0000000000 +1030 +1030
+        d/jul-morning 2026-07-15 13:00:00.0000000000 +1030 +1030
+        d/jan-morning 2026-01-15 13:30:00.0000000000 +1100 +11
+      stderr: ''
+      code: 0
+  - id: find-printf-time-new-york  # %t is the same local time in GNU's ctime layout
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-printf", "%f %t\n"]
+    env: { TZ: "America/New_York" }
+    files: *tztree
+    expect:
+      stdout: |
+        jul-noon Wed Jul  1 10:00:00.0000000000 2026
+        jul-morning Tue Jul 14 22:30:00.0000000000 2026
+        jan-morning Wed Jan 14 21:30:00.0000000000 2026
+      stderr: ''
+      code: 0
+  - id: find-newermt-tz-new-york  # the run's zone: 2026-07-01 12:00 is 16:00Z here
+    args: ["d", "-type", "f", "-newermt", "2026-07-01 12:00"]
+    env: { TZ: "America/New_York" }
+    files: *tztree
+    expect:
+      stdout: |
+        d/jul-morning
+      stderr: ''
+      code: 0
+  - id: find-newermt-tz-prefix-utc  # the string's own zone wins over the run's
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d", "-type", "f", "-newermt", "TZ=\"UTC\" 2026-07-01 12:00"]
+    env: { TZ: "America/New_York" }
+    files: *tztree
+    expect:
+      stdout: |
+        d/jul-noon
+        d/jul-morning
+      stderr: ''
+      code: 0
+  - id: find-daystart-tz-new-york  # the start of today is New York's, not UTC's
+    args: ["d", "-type", "f", "-daystart", "-mtime", "0"]
+    env: { TZ: "America/New_York" }
+    files:
+      d: { dir: true, mtime: 1767225000 }
+      d/yesterday-ny: { content: "a\n", mtime: 1767160800 } # 2025-12-31T06:00Z: today in NY
+      d/tomorrow-ny: { content: "b\n", mtime: 1767290000 }  # 2026-01-02T02:13Z: not today
+    expect:
+      stdout: |
+        d/yesterday-ny
+      stderr: ''
+      code: 0
+  # The day of a change: this clock is 07:00Z on the day New York fell back (06:00Z).
+  # `mktime` is asked with the DST flag of `now` (standard), so GNU's start of today is
+  # 05:00Z, not the wall-clock midnight at 04:00Z: the 04:20Z file is yesterday, the
+  # 05:50Z one is today. An unread zone (UTC here) would have taken both as today.
+  - id: find-daystart-tz-change
+    args: ["d", "-type", "f", "-daystart", "-mtime", "0"]
+    env: { TZ: "America/New_York", GVNIX_TEST_NOW: "2026-11-01T07:00:00Z" }
+    files:
+      d: { dir: true, mtime: 1793505600 }
+      d/last-hour-dst: { content: "a\n", mtime: 1793506800 } # 2026-11-01T04:20Z
+      d/after-change: { content: "b\n", mtime: 1793509800 }   # 2026-11-01T05:50Z
+    expect:
+      stdout: |
+        d/after-change
+      stderr: ''
+      code: 0
+  # A day that starts inside a gap: Santiago springs forward at 00:00 local on 2026-09-06
+  # (23:59:59 -04 -> 01:00 -03 at 04:00Z), so 00:00 never appears on that day's clock. GNU's
+  # start of today is 03:00Z: the midnight read with the zone `localtime(now)` answers with,
+  # which is also `mktime` taking `now`'s DST flag as its hint. So 00:01Z (20:01 on the 5th)
+  # is yesterday and 04:30Z (01:30 on the 6th) is today; an unread zone put the start of the
+  # day at UTC's midnight and took 00:01Z as today.
+  - id: find-daystart-tz-midnight-gap
+    args: ["d", "-type", "f", "-daystart", "-mtime", "0"]
+    env: { TZ: "America/Santiago", GVNIX_TEST_NOW: "2026-09-06T12:00:00Z" }
+    files:
+      d: { dir: true, mtime: 1788652740 }
+      d/yesterday: { content: "a\n", mtime: 1788652740 }  # 2026-09-05T23:59Z
+      d/before-gap: { content: "c\n", mtime: 1788652860 } # 2026-09-06T00:01Z
+      d/after-gap: { content: "b\n", mtime: 1788669000 }  # 2026-09-06T04:30Z
+    expect:
+      stdout: |
+        d/after-gap
+      stderr: ''
+      code: 0
+  # The nanoseconds of `%TX`/`%AX` (0.2.4 finding 1). findutils' `format_date`
+  # (print.c:641-650) asks for the fraction for `S`, `T`, `X` and `@`, and
+  # `do_time_format` (print.c:512-558) splices `.nnnnnnnnn0` in after the seconds digits
+  # of the `strftime` result; `time_text` had `S`, `T`, `@` and `+`, but not `X`.
+  # `mtime:` can only name whole seconds (`xtask/src/platform.rs:126` passes tv_nsec 0),
+  # so the case sets the files' own times during the run with `-exec touch -d @<sec>.<ns>`:
+  # an absolute time, therefore the same instants on both sides. `%C` is not printed: the
+  # ctime is when the case was materialised, which differs per run.
+  - id: find-printf-times-ns  # `%TX %AX` carry the file's nanoseconds
+    args: ["d", "-type", "f", "(",
+           "-name", "ns-a", "-exec", "touch", "-a", "-d", "@1767224999.987654321", "{}", ";",
+           "-exec", "touch", "-m", "-d", "@1767225000.123456789", "{}", ";",
+           "-o", "-name", "ns-b", "-exec", "touch", "-m", "-d", "@1767225001.5", "{}", ";",
+           ")", "-printf", "%f %TX %AX %T@ %A@ %TS\n"]
+    env: { TZ: "America/New_York" }
+    files:
+      d: { dir: true, mtime: 1767225600 }
+      d/ns-a: { content: "a\n", mtime: 1767225000 } # touched above: .987654321/.123456789
+      d/ns-b: { content: "b\n", mtime: 1767225000 } # mtime .5, atime left at whole seconds
+    expect:
+      stdout_unordered: true   # the two files come in the disk's listing order (docs/12 rule 1b)
+      stdout: |
+        ns-b 18:50:01.5000000000 18:50:00.0000000000 1767225001.5000000000 1767225000.0000000000 01.5000000000
+        ns-a 18:50:00.1234567890 18:49:59.9876543210 1767225000.1234567890 1767224999.9876543210 00.1234567890
+      stderr: ''
+      code: 0
+  # `-ls`'s recent/old cutoff (0.2.4 finding 2): findutils' `listfile.c:352-356` prints
+  # `%b %e %H:%M` for `now - 6*30*86400 <= mtime <= now + 3600` and `%b %e  %Y` outside
+  # it. `printf.rs` used coreutils ls's six months (`31_556_952/2` = 182.6 days) and put
+  # `now` at the top of the range, so `days-181` printed a clock where the reference prints a
+  # year and `half-hour-hence` a year where it prints a clock. The clock is pinned with
+  # `GVNIX_TEST_NOW`, which the reference runs under libfaketime too; the fixtures are
+  # 179/181/183 days back and half an hour/two hours ahead of it.
+  # Of an `-ls` line, one column is not the case's own: the inode number, a fresh
+  # allocation in every run, so each line is pinned inside a `stdout_regex` with ` *\d+`
+  # there (06 §4, as `stat-directives` does): findutils right-aligns the inode in a field
+  # whose width follows the run's largest number, so a host whose inodes are shorter pads
+  # it with spaces (CI's first run: ` 76685414` where this host gives `135662360`). The owner and group names are the
+  # container's accounts, which `pwd`/`grp` give to gvnix through the core's test hooks
+  # (applets/stat's cases do the same); every other byte is what the reference printed:
+  #   135661889      4 -rw-rw-r--   1 ubuntu   ubuntu          2 Jan  1  2026 d/days-181
+  - id: find-ls-recent-cutoff  # 181 days and two hours are the past and future cutoffs
+    # the files as operands, in the recorded order: find's listing order of `d` is the disk's
+    args: ["d/two-hours-hence", "d/half-hour-hence", "d/days-179", "d/days-181", "d/days-183",
+           "-type", "f", "-ls"]
+    env: { TZ: "America/New_York", GVNIX_TEST_NOW: "2026-07-01T12:00:00Z",
+           GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true, mtime: 1782907200 }
+      d/days-179: { content: "a\n", mode: "0664", mtime: 1767441600 }  # now - 179 days: still recent
+      d/days-181: { content: "b\n", mode: "0664", mtime: 1767268800 }  # now - 181 days: past 6*30 days
+      d/days-183: { content: "c\n", mode: "0664", mtime: 1767096000 }  # now - 183 days: old on both rules
+      d/half-hour-hence: { content: "d\n", mode: "0664", mtime: 1782909000 } # now + 30 min: the slop
+      d/two-hours-hence: { content: "e\n", mode: "0664", mtime: 1782914400 } # now + 2 h: past an hour
+    expect:
+      # every byte is the reference's except the inode at the start of each line and the
+      # spaces that right-align it: a new allocation in each run, and a shorter field
+      stdout_regex: ' *\d+      4 -rw-rw-r--   1 ubuntu   ubuntu          2 Jul  1  2026 d/two-hours-hence\n *\d+      4 -rw-rw-r--   1 ubuntu   ubuntu          2 Jul  1 08:30 d/half-hour-hence\n *\d+      4 -rw-rw-r--   1 ubuntu   ubuntu          2 Jan  3 07:00 d/days-179\n *\d+      4 -rw-rw-r--   1 ubuntu   ubuntu          2 Jan  1  2026 d/days-181\n *\d+      4 -rw-rw-r--   1 ubuntu   ubuntu          2 Dec 30  2025 d/days-183\n'
+      stderr: ''
+      code: 0
+  # A `TZ="…"` prefix is read, not refused: the run's zone is UTC (base_env), the string's
+  # own is New York, so the cut is 16:00Z and `jul-noon` (14:00Z) is not newer.
+  - id: find-newermt-tz-prefix-ny
+    args: ["d", "-type", "f", "-newermt", "TZ=\"America/New_York\" 2026-07-01 12:00"]
+    files: *tztree
+    expect:
+      stdout: |
+        d/jul-morning
+      stderr: ''
+      code: 0
+  # A time in the run's zone's DST gap is not a time: GNU's message and exit 1, which the
+  # fixed-offset reader answered with a value (in UTC, 02:30 exists).
+  - id: find-newermt-tz-gap-ny
+    args: ["d", "-type", "f", "-newermt", "TZ=\"America/New_York\" 2026-03-08 02:30"]
+    env: { TZ: "America/New_York" }
+    files: *tztree
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: I cannot figure out how to interpret ‘TZ="America/New_York" 2026-03-08 02:30’ as a date or time
+      code: 1

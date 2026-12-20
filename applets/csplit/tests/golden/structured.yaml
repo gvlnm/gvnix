@@ -1,0 +1,79 @@
+# Golden cases, suite `structured` (06 §4). gvnix-only: every case is `skip_gnu: true` and
+# its expectation is hand-written, since the recorder captures GNU's stdout/stderr only and
+# GNU has no `--emit`/`--sql`/`--port`. `csplit` emits one row per piece it writes —
+# `{ file, bytes }` (spec card §4.1) — so a structured consumer sees the piece name and its
+# size and nothing else; the byte counts on stdout belong to the text rendering
+# (`src/text.rs`), not to the rows.
+applet: csplit
+suite: structured
+cases:
+  - id: csplit-jsonl
+    args: ["--emit", "jsonl", seq10.txt, "4"]
+    files: { seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: xx00, bytes: 6 }
+        - { file: xx01, bytes: 15 }
+      code: 0
+
+  # both fields are always present (spec card §4.1): no flag switches them on or off, so
+  # every argument vector describes the same mask
+  - id: csplit-describe
+    describe: [in.txt, "4"]
+    expect:
+      present: [file, bytes]
+
+  # `bytes` is queryable: only the piece over ten bytes is kept, and the text formatter
+  # renders that one row as its size
+  - id: csplit-sql-bytes
+    args: [seq10.txt, "4", "--sql", "WHERE bytes > 10"]
+    files: { seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    skip_gnu: true
+    expect: { stdout: "15\n", code: 0 }
+
+  - id: csplit-sql-file
+    args: [seq10.txt, "4", "--sql", "WHERE file = 'xx01'"]
+    files: { seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    skip_gnu: true
+    expect: { stdout: "15\n", code: 0 }
+
+  # projection: only `file` is emitted, so `bytes` is absent from every row
+  - id: csplit-select
+    args: ["--select", "file", "--emit", "jsonl", seq10.txt, "4"]
+    files: { seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: xx00 }
+        - { file: xx01 }
+      absent: [bytes]
+      code: 0
+
+  - id: csplit-sql-select
+    args: [seq10.txt, "4", "--sql", "SELECT bytes"]
+    files: { seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    skip_gnu: true
+    expect: { stdout: "6\n15\n", code: 0 }
+
+  # a boolean condition routes rows to another port: the piece over ten bytes goes to
+  # big.txt, the rest stays on stdout
+  - id: csplit-route
+    args: [seq10.txt, "4", "--out_Two=bytes > 10", "--port", "Two=file:big.txt"]
+    files: { seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    skip_gnu: true
+    expect:
+      stdout: "6\n"
+      files: { big.txt: "15\n" }
+      code: 0
+
+  # an unknown field is refused at plan time (04 §2): the field, the known fields and the
+  # position in the fragment are named
+  - id: csplit-unknown-field
+    args: [seq10.txt, "4", "--sql", "WHERE nope = 1"]
+    files: { seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: file, bytes)\n"
+      code: 1

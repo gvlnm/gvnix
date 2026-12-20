@@ -1,0 +1,22 @@
+[package]
+name = "applet-ps"
+version = "0.1.5"
+description = "gvnix applet `ps` (spec card: docs/applets/ps.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

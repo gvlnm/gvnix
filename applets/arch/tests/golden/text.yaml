@@ -1,0 +1,42 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned GNU with
+# `cargo xtask golden arch --record-from-gnu <id>` — none of them is written by hand.
+#
+# `arch` prints the machine hardware name, so every case sets `GVNIX_TEST_UNAME` to the
+# system GNU was run on — five words in `uname -srvm` order — which the core reads in place
+# of `uname(2)` since api-0.12 (spec card §1, §7 pitfall 3; the same pin the `uname`
+# template uses). The expectation is GNU's bytes, recorded from the container; the hook only
+# removes the dependence on which kernel the host happens to run when the case is replayed.
+#
+# `literal: true`: the machine name contains digits (`x86_64`), which the runner would
+# otherwise read as an id of the recording run (docs/12 §2).
+applet: arch
+suite: text
+cases:
+  - id: arch-basic  # pitfall 1: the machine hardware name and a newline, exit 0
+    args: []
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        x86_64
+      stderr: ''
+      code: 0
+      literal: true
+  - id: arch-dashes  # `--` ends option parsing; with no options GNU just prints
+    args: ["--"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        x86_64
+      stderr: ''
+      code: 0
+      literal: true
+  - id: arch-stdin-ignored  # a source applet reads nothing (spec card: `Input: None`)
+    args: []
+    stdin: "A\nB\n"
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        x86_64
+      stderr: ''
+      code: 0
+      literal: true

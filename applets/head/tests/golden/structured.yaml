@@ -1,0 +1,114 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. Cases needing --sql/--select/--emit/routing are skipped until
+# the core supports them (M3/M4).
+#
+# `head`'s rows are the text schema: `line` is one line of the input as it is printed and
+# `lineno` counts the printed lines, exactly as for any text applet (spec card §4). The
+# bytes it writes are its input's bytes, so `--emit jsonl` shows the first N lines.
+applet: head
+suite: structured
+cases:
+  - id: head-jsonl
+    args: ["--emit", "jsonl", "a.txt"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", lineno: 1 }
+        - { line: "b", lineno: 2 }
+        - { line: "c", lineno: 3 }
+      code: 0
+  - id: head-describe
+    describe: ["-n", "2"]
+    expect:
+      present: [line, lineno]
+  - id: head-describe-bytes
+    # the same fields for every other flag combination (§4.1: always both)
+    describe: ["-c", "-3", "-z", "-v", "a.txt", "b.txt"]
+    expect:
+      present: [line, lineno]
+  - id: head-sql-1
+    args: ["a.txt", "--sql", "WHERE lineno > 2"]
+    files: { a.txt: "a\nb\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "c\nd\n", code: 0 }
+  - id: head-sql-2
+    args: ["a.txt", "--sql", "WHERE line LIKE '%x%'"]
+    files: { a.txt: "ax\nb\nxc\n" }
+    skip_gnu: true
+    expect: { stdout: "ax\nxc\n", code: 0 }
+  - id: head-select
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a" } ]
+      absent: [lineno]
+  - id: head-route
+    args: ["a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\nc\n"
+      files: { two.txt: "b\n" }
+      code: 0
+  - id: head-unknown-field
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: head-structured-input
+    pipeline: "cat a.txt | head -n 1 --emit jsonl"
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a", lineno: 1 } ]
+
+  # --err_* routes on the record's fields, so an I/O error must carry its errno (04 §8,
+  # api-0.32). The port holds the text rendering of the record (`<applet>: <message>`),
+  # stderr stays empty, and the status is still GNU's 1: routing moves the record, it does
+  # not forgive it. GNU's words are pinned in errors.yaml; these cases pin the routing.
+  - id: head-err-route-enoent
+    args: ["nope.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "head: cannot open 'nope.txt' for reading: No such file or directory\n"
+      code: 1
+  - id: head-err-eisdir-errno
+    # GNU opens a directory and fails on the read: head.c:811 `error (0, errno, _("error
+    # reading %s"), …)` with EISDIR (head.c:788 for `-c`), so this is the read site's
+    # record, not the open one.
+    args: ["d", "--err_Dir=errno = 'EISDIR'", "--port", "Dir=dir.txt"]
+    files: { d: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        dir.txt: "head: error reading 'd': Is a directory\n"
+      code: 1
+  - id: head-err-route-eacces
+    # an operand `head` could not open: the errno separates it from ENOENT
+    args: ["locked", "--err_Perm=errno = 'EACCES'", "--port", "Perm=perm.txt"]
+    files: { locked: { content: "secret\n", mode: "0000" } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        perm.txt: "head: cannot open 'locked' for reading: Permission denied\n"
+      code: 1
+  - id: head-err-usage-has-no-errno
+    # a usage-like complaint has no I/O error behind it, so it has no errno to match and
+    # an `errno =` rule leaves it on stderr (04 §8)
+    args: ["-c", "x", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+

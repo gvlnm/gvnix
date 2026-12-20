@@ -1,0 +1,331 @@
+# Golden cases, suite `errors` (06 §4). Every usage case here was recorded from the pinned
+# GNU 9.4 (`cargo xtask golden nproc --suite errors --record-from-gnu …`), except the
+# `skip_gnu` auth and actions cases, which are gvnix-only by nature. `<prog>` is the
+# recorder's token for the program name, `nproc` on both sides.
+#
+# `nproc` can complain about four things: an option glibc does not know (exit 1 with the
+# Try line), an `--ignore` value that is not a number (exit 1, **no** Try line — GNU calls
+# `error()` directly there, `nproc.c`), an operand (exit 1 with the Try line, and only the
+# first one is named), and an option that takes a value which was given none. Nothing else
+# can fail: `nproc` opens no file and its counts cannot be refused on Linux.
+#
+# The `--help`/`--version` cases keep what GNU-recordable about them (exit code, empty
+# stderr, and that they end option processing) and drop the `stdout:` key on purpose: the
+# text gvnix prints is its own (`NOTES.md`, "Known differences from GNU"), exactly as
+# `dirname` and `sleep` do. `GVNIX_TEST_CPUS` is not set in this file: every case below fails
+# before a count is read, and the two that do not print nothing but help/version text.
+applet: nproc
+suite: errors
+cases:
+  # ---- spec card §8: `--ignore=x` → `invalid number: ‘x’`, exit 1, no Try line ----
+  - id: nproc-bad-number
+    args: ["--ignore=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘x’
+      code: 1
+
+  # ---- spec card §8: an operand → `extra operand ‘x’` + Try line, exit 1 ----
+  - id: nproc-extra-operand
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-first-operand-only  # GNU names the first operand and stops (nproc.c)
+    args: ["one", "two"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘one’
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-operand-dash  # a lone `-` is an operand, not stdin (GNU has no stdin)
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-operand-quoted  # GNU quotes in the locale style (the core's quoting)
+    args: ["a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘a b’
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-options-end-at-dash-dash  # `--` ends option parsing: `x` is an operand
+    args: ["--", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-operand-with-flag  # a flag does not make an operand acceptable
+    args: ["--all", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘x’
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-number-before-operand  # GNU validates each option in the loop, before it
+    args: ["x", "--ignore=x"]  # looks at the operands at all
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘x’
+      code: 1
+
+  - id: nproc-help-beats-operand  # `--help` answers inside the loop: the operand is never
+    args: ["--help", "x"]  # reported, and the run succeeds
+    # recorded from GNU; its `stdout:` key dropped: the help text is gvnix's, not GNU's bytes
+    expect:
+      # (stdout: GNU's help text, dropped: the text gvnix prints is its own, see NOTES.md)
+      stderr: ''
+      code: 0
+
+  # ---- the `--ignore` number grammar (GNU's xstrtoumax, base 10, no size suffix) ----
+  - id: nproc-err-ignore-empty  # `--ignore=` has no number at all
+    args: ["--ignore="]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘’
+      code: 1
+
+  - id: nproc-err-ignore-trailing-space  # the number must end where the value does
+    args: ["--ignore=1 "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘1 ’
+      code: 1
+
+  - id: nproc-err-ignore-negative  # unsigned: a `-` is not part of the number
+    args: ["--ignore=-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘-1’
+      code: 1
+
+  - id: nproc-err-ignore-space-sign  # whitespace, then a sign, then nothing
+    args: ["--ignore= + 1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘ + 1’
+      code: 1
+
+  - id: nproc-err-ignore-suffix  # no size suffixes here, unlike `du`-style parsers
+    args: ["--ignore=1K"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘1K’
+      code: 1
+
+  - id: nproc-err-ignore-base  # base 10 only: `0x10` is not hexadecimal
+    args: ["--ignore=0x10"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘0x10’
+      code: 1
+
+  - id: nproc-err-ignore-overflow  # ERANGE: the message carries the strerror text
+    args: ["--ignore=99999999999999999999"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘99999999999999999999’: Value too large for defined data type
+      code: 1
+
+  - id: nproc-err-ignore-long  # a value with 40 digits: still `Value too large`
+    args: ["--ignore=9999999999999999999999999999999999999999"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘9999999999999999999999999999999999999999’: Value too large for defined data type
+      code: 1
+
+  - id: nproc-err-ignore-non-ascii  # a digit in another script is not a digit
+    args: ["--ignore=٣"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘٣’
+      code: 1
+
+  - id: nproc-err-ignore-flag-value-attached  # glibc: `--ignore` is the option, `q` its value
+    args: ["--ignoreq"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--ignoreq'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  # ---- options that do not exist ----
+  - id: nproc-err-unknown-long  # upstream's own test argument
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-unknown-short  # glibc reports an invalid option, one character at a time
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-no-short-help  # GNU nproc has no `-h`
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-no-short-version  # GNU nproc has no `-V`
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-no-short-all  # `-a` is uutils' invention, not GNU 9.4's (UPSTREAM.md):
+    args: ["-a", "1"]  # GNU 9.4's nproc has no short options at all
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'a'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-flag-with-value  # a boolean flag never takes a value
+    args: ["--all=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--all' doesn't allow an argument
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-help-with-value
+    args: ["--help=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-version-with-value
+    args: ["--version="]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--version' doesn't allow an argument
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-abbrev-unambiguous-takes-value  # `--ig` is `--ignore`, which needs a value
+    args: ["--ig"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--ignore' requires an argument
+        Try 'nproc --help' for more information.
+      code: 1
+
+  - id: nproc-err-prefix-of-nothing  # `--n` is not a prefix of any option
+    args: ["--n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--n'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  # ---- `--help`/`--version` recognition (the text itself is gvnix's, see NOTES.md) ----
+  - id: nproc-help-ends-options  # `--help` answers where glibc reaches it, so `-x` after it
+    args: ["--help", "-x"]  # is never looked at
+    # recorded from GNU; its `stdout:` key dropped: the help text is gvnix's, not GNU's bytes
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: nproc-version-ends-options  # the same for `--version`
+    args: ["--version", "-x"]
+    # recorded from GNU; `stdout:` dropped for the same reason
+    expect:
+      stderr: ''
+      code: 0
+
+  - id: nproc-help-before-bad-option  # the bad option is what GNU reports first: `--help`
+    args: ["--definitely-invalid", "--help"]  # never answers before the loop reaches it
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'nproc --help' for more information.
+      code: 1
+
+  # ---- G8.5: with the policy DenyAll the applet does nothing (the core refuses the action)
+  - id: nproc-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: nproc-auth-denied-all  # a flag does not make the run any more privileged
+    args: ["--all", "--ignore=1"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # ---- G8.4, one case per row of the spec card's Actions table (§5): `always` →
+  # `nproc.read`, class Read, no resources: no flag changes what the applet does.
+  - id: nproc-actions-1  # actions table row 1 (spec card §5): the default call
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "nproc.read", class: "Read", resources: [] }
+
+  - id: nproc-actions-all  # `--all` reads the same counts: the same action
+    actions: ["--all"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "nproc.read", class: "Read", resources: [] }
+
+  - id: nproc-actions-ignore  # `--ignore=N` chooses which count to print, not what is read
+    actions: ["--ignore=40"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "nproc.read", class: "Read", resources: [] }

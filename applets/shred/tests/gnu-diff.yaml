@@ -1,0 +1,124 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item as a FILE operand in the GNU reference
+# container; stdout, normalized stderr, and the exit code must be identical. shred reads
+# no input (`stdin: false`): the corpus item is only ever the file to shred.
+#
+# Every row that can draw random bytes carries `--random-source`: without it the two
+# sides draw from their own sources (GNU from ISAAC/getrandom, gvnix from `ctx.rng()`),
+# so a `-v` pass name or a written byte differs by chance and pins nothing. With a fixed
+# source both sides draw the same bytes in the same order — the row then compares the
+# whole pass engine (genpattern's draw order, the pattern names, the write sizes), not
+# just the exit code.
+#
+#   rs.bin    `tests/fixtures/shred/rs.bin`: 1024 fixed bytes with varying bits, put in
+#             every case directory by the `files:` key below. Finite: a row that shreds
+#             more than 1024 random bytes runs it out and both sides answer
+#             `‘rs.bin’: end of file` (lib/randread.c) at the same draw — itself a
+#             comparison of the byte consumer, which is what the `random-1mib` rows do.
+#   /dev/zero an endless run of 0x00: every draw is 0, so the pass names are the
+#             constant-bytes ones and the row never runs out.
+#   /dev/null a source with no bytes at all: the first draw ends the run with
+#             `end of file` (measured).
+#   /no-such  a source that cannot be opened (measured: `shred: /no-such: No such file
+#             or directory`).
+#   input     the case's own copy of the corpus item: the FILE operand. shred overwrites
+#             it in place; gnu-diff compares stdout, stderr and the exit code, not the
+#             file's bytes afterwards — the content is pinned by the golden suites'
+#             `record_files` instead.
+#
+# `--version` is deliberately absent: gvnix prints its own version text (NOTES.md), so
+# the row would differ by design.
+applet: shred
+operand: true
+stdin: false
+inputs:
+  - empty
+  - one-line
+  - no-trailing-nl
+  - crlf
+  - utf8-multibyte
+  - invalid-utf8
+  - nul-bytes
+  - random-1mib
+# The fixture, in every case directory on both sides, under the name the rows use.
+# `{file: …}` is relative to this file's directory, `applets/shred/tests/` (docs/06 §4).
+files:
+  rs.bin: { file: "fixtures/shred/rs.bin" }
+matrix:
+  # --- the default: three passes over the operand -------------------------------
+  - ["--random-source=/dev/zero"]
+  - ["--random-source=rs.bin"]
+  - ["--random-source=/dev/null"]  # no random bytes: the first draw ends the run
+  - ["--random-source=/no-such"]  # … and a source that cannot be opened
+  - []  # the built-in source on both sides: silent, exit 0 either way
+  # --- -z: the final zero pass ---------------------------------------------------
+  - ["-z", "--random-source=/dev/zero"]
+  - ["-z", "--random-source=rs.bin"]
+  - ["--zero", "--random-source=rs.bin"]
+  - ["-n", "1", "-z", "--random-source=rs.bin"]
+  # --- -n ------------------------------------------------------------------------
+  - ["-n", "1", "--random-source=/dev/zero"]
+  - ["-n", "1", "--random-source=rs.bin"]
+  - ["-n", "2", "--random-source=/dev/zero"]
+  - ["-n", "2", "--random-source=rs.bin"]
+  - ["-n", "0", "--random-source=/dev/zero"]  # valid: no random pass at all
+  - ["-n", "0", "--random-source=rs.bin"]
+  - ["-n", "0", "-z", "--random-source=/dev/zero"]  # … but -z still adds the zero pass
+  - ["--iterations", "2", "--random-source=rs.bin"]
+  - ["--iterations=2", "--random-source=rs.bin"]
+  - ["-n", "abc", "--random-source=/dev/zero"]  # refused inside the loop, exit 1
+  - ["-n", "1K", "--random-source=/dev/zero"]  # -n takes no suffixes (xdectoumax)
+  - ["-n", "-1", "--random-source=/dev/zero"]  # glibc reads -1 as the value
+  - ["-n", "99999999999999999999999", "--random-source=/dev/zero"]  # overflow
+  - ["-n1z", "--random-source=/dev/zero"]  # `-n1z`: the value is `1z`
+  - ["-n"]  # missing value
+  # --- -s ------------------------------------------------------------------------
+  - ["-s", "4k", "--random-source=/dev/zero"]
+  - ["-s", "2b", "--random-source=rs.bin"]
+  - ["-s", "1M", "--random-source=/dev/zero"]
+  - ["--size=8", "--random-source=/dev/zero"]
+  - ["-x", "-s", "16", "--random-source=/dev/zero"]  # exact: no block rounding
+  - ["-x", "-s", "0", "--random-source=rs.bin"]  # zero bytes: nothing written
+  - ["-s", "abc", "--random-source=/dev/zero"]  # refused inside the loop
+  - ["-s", "-1", "--random-source=/dev/zero"]  # glibc reads -1 as the value
+  - ["-s", "18446744073709551616", "--random-source=/dev/zero"]  # overflow
+  - ["-s"]  # missing value
+  # --- -u / --remove ------------------------------------------------------------
+  - ["-n", "1", "-u", "--random-source=/dev/zero"]
+  - ["-n", "1", "-u", "-v", "--random-source=/dev/zero"]  # the rename sequence
+  - ["-n", "1", "-uv", "--random-source=/dev/zero"]  # `-uv`: two flags
+  - ["--remove=unlink", "-n", "1", "--random-source=rs.bin"]
+  - ["--remove=wipesync", "-n", "1", "--random-source=rs.bin"]
+  - ["--remove", "-n", "1", "--random-source=rs.bin"]  # alone: wipesync
+  - ["--remove=bogus", "-n", "1", "--random-source=rs.bin"]  # XARGMATCH refuses
+  - ["--remove=", "-n", "1", "--random-source=rs.bin"]  # empty: ambiguous
+  - ["--remove=w", "-n", "1", "--random-source=rs.bin"]  # abbreviation: ambiguous
+  # --- -v ------------------------------------------------------------------------
+  - ["-v", "-n", "1", "-z", "--random-source=/dev/zero"]
+  - ["-v", "-n", "2", "--random-source=/dev/zero"]
+  - ["-v", "-n", "3", "--random-source=rs.bin"]  # the drawn pass names
+  - ["-v", "-n", "20", "-s", "4096", "--random-source=rs.bin"]
+  # --- -f ------------------------------------------------------------------------
+  - ["-f", "-n", "1", "--random-source=rs.bin"]  # a writable file: no visible effect
+  - ["--force", "-z", "--random-source=/dev/zero"]
+  # --- combined clusters, long spellings, abbreviations, `--` --------------------
+  - ["-zx", "-s8", "--random-source=/dev/zero"]
+  - ["-n2", "--random-source=rs.bin"]
+  - ["--forc", "-n", "1", "--random-source=/dev/zero"]  # an unambiguous abbreviation
+  - ["-n", "1", "--", "--random-source=/dev/zero"]  # after `--` the flag is an operand
+  # --- `-`: stdout ----------------------------------------------------------------
+  # In the container the stage's stdout is a regular file: GNU overwrites its own fd and
+  # exits 0. The multi-pass `-` row is deliberately absent (as `--version` is): the output
+  # port cannot rewind or truncate, so review round 1 made a `-` on a regular-file stdout
+  # refuse a schedule of more than one pass or `-u` with `cannot overwrite standard
+  # output in place` (NOTES.md; golden `shred-dash-regular-multi-pass-refused`). The
+  # single-pass row stays: both sides pass it, and it pins the shape gvnix keeps. A
+  # non-regular target is refused by both (`invalid file type`, `shred.c:841-846`).
+  - ["-n", "1", "-", "--random-source=/dev/zero"]
+  # --- option errors from glibc's loop -------------------------------------------
+  - ["-q"]
+  - ["--random-source"]  # missing value
+  - ["--random-source=", "--random-source=/dev/zero"]  # a second, different source
+  - ["--r"]  # ambiguous: random-source vs remove, in GNU's long_opts order
+  - ["--zzz"]  # unrecognized
+  - ["--zero=x"]  # a flag that takes no value

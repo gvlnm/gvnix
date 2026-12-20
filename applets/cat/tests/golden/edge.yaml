@@ -1,0 +1,6 @@
+# Golden cases, suite `edge` (06 §4). `xtask` generates the standard edge cases (empty,
+# no trailing newline, 64 MiB line, invalid UTF-8, NUL bytes, weird names, FIFO, read-only
+# target); add fuzz regressions here.
+applet: cat
+suite: edge
+cases: []

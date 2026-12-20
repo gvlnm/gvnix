@@ -1,0 +1,62 @@
+# GNU differential matrix (G5, spec card §9). pmap reads the process table, not its input,
+# and two containers never hold the same processes, so the live listings are compared by the
+# namespace differential (tests/procdiff.yaml, `cargo xtask procdiff pmap`, which G5 runs).
+# This matrix holds what does not depend on the table: the command-line errors. The rc-file
+# options are not here: procps reads or writes an rc file where gvnix refuses (card §3), so a
+# row would only ever report a known deviation; they are in tests/golden/errors.yaml.
+applet: pmap
+operand: false
+inputs: [empty]
+matrix:
+  - []
+  - ["-q"]
+  - ["-x", "-d", "1"]
+  - ["-A", "zz", "1"]
+  # --- review round 1 (job 293), item 1: the operand grammar. procps parses every
+  # operand with strtoul (pmap.c 1168-1185): `abc`, `0`, `+1`, a leading blank, a
+  # trailing junk, a too-big number and `-1` are usage errors; `/proc/1/` (trailing junk
+  # after the strip) too; `/proc/self` and `/proc/` are skipped, and with no pid left
+  # the run fails with the library message. None of these rows reads /proc, so the two
+  # containers compare byte for byte.
+  - ["abc"]
+  - ["0"]
+  - ["+1"]
+  - [" 1"]
+  - ["1abc"]
+  - ["2147483648"]
+  - ["--", "-1"]
+  - [""]
+  - ["1", "abc"]
+  - ["/proc/1/"]
+  - ["/proc/self"]
+  - ["/proc/"]
+  # item 2: a pid that does not exist on either side — 42 and no output, and the OR
+  # with 1 shows in the status (both sides, both pids missing)
+  - ["999999999"]
+  - ["999999999", "999999998"]
+  # item 6: -A parses strtoul base 16 (leading blanks skipped, an overflow saturates);
+  # the pid keeps the row off the live table
+  - ["-A", "", "999999999"]
+  - ["-A", "ff,ff", "999999999"]
+  - ["-A", " 10", "999999999"]
+  - ["-A", "1 0", "999999999"]
+  - ["-A", "1,2,3", "999999999"]
+  # item 7: -r warns on stderr and the run continues
+  - ["-r"]
+  - ["-r", "999999999"]
+  # item 8: an option error is followed by the whole usage text
+  - ["-z", "1"]
+  - ["--bogus", "1"]
+  - ["-A"]
+  # item 9: the reference's earlier checks, before the rc refusal below
+  - ["-n", "-q"]
+  - ["-N", "f", "-p"]
+  - ["-n", "1"]
+  - ["-c"]
+  # --- review round 2 (job 316), item 3: `-h`/`--help` print the usage text on stdout
+  # and exit 0, byte for byte the no-operand usage error's text (measured against
+  # procps-ng 4.0.4). `-hx` is `-h` with trailing junk, as getopt reads it. These rows
+  # compare stdout too (the harness does), which the error rows above never had to.
+  - ["-h"]
+  - ["--help"]
+  - ["-hx"]

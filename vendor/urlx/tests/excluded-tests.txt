@@ -1,0 +1,81 @@
+# Permanently excluded curl tests for urlx
+#
+# Format: type:patterns:reason
+# Types: test (by number), keyword (by keyword), tool (by tool name)
+#
+# These tests verify curl's own source code structure, build system,
+# man pages, and symbol consistency. They are not applicable to urlx
+# since it is a completely different codebase written in Rust.
+
+# curl source code analysis tests — verify internal curl source structure
+test:745:curl source analysis — typecheck-gcc and curl.h sync check
+test:1119:curl source analysis — symbols-in-versions and headers sync
+test:1135:curl source analysis — CURL_EXTERN function order
+test:1165:curl source analysis — CURL_DISABLE values in configure.ac
+test:1167:curl source analysis — curl prefix of public symbols
+test:1177:curl source analysis — CURL_VERSION_* constants sync
+test:1185:curl source analysis — checksrc source code style validation
+test:1222:curl source analysis — deprecation statuses across codebase
+
+# curl-config tests — urlx does not ship curl-config
+test:1013:curl-config not applicable — compares --version with --protocols
+test:1014:curl-config not applicable — compares --version with --features
+test:1022:curl-config not applicable — compares --version with --version
+test:1023:curl-config not applicable — compares --version with --vernum
+
+# curl documentation sync tests — urlx does not have curl's docs directory
+test:971:curl source analysis — options-in-versions and docs/cmdline-opts sync check
+
+# curl documentation/help tests — urlx has its own help text and no embedded manual
+test:1026:urlx does not embed curl manual — --manual flag not applicable
+test:1027:urlx has different help text format — --help output differs
+test:1139:curl documentation — verifies all libcurl options have man pages
+test:1140:curl documentation — verifies nroff formatting of man pages
+test:1173:curl documentation — man page syntax checks
+
+# curl build artifact tests — urlx does not have libcurl.def
+test:1279:curl build artifact — verifies libcurl.def against CURL_EXTERN declarations
+
+# libcurl C API tests — these use <tool>libNNN to compile and run C programs
+# linked against libcurl's C API. Not applicable to urlx CLI testing.
+test:547:libcurl C API test — NTLM proxy auth with POST from read callback (lib547)
+test:548:libcurl C API test — NTLM proxy auth with POST from CURLOPT_POSTFIELDS (lib547)
+test:555:libcurl C API test — NTLM proxy auth with POST via multi interface (lib555)
+test:560:libcurl C API test — HTTPS GET with multi interface (lib560)
+test:590:libcurl C API test — proxy Negotiate+NTLM selection (lib590)
+test:694:libcurl C API test — NTLM twice, CURLINFO_HTTPAUTH_USED (lib694)
+
+# WebSocket libcurl C API tests — run C tool programs (lib2301/lib2302/
+# lib2304/lib2700) against libcurl's curl_ws_send/curl_ws_recv API. urlx
+# implements that API in liburlx-ffi (covered by Rust integration tests in
+# crates/liburlx/tests/ws_e2e.rs and liburlx-ffi tests), but the C tools
+# cannot be run against the urlx CLI. Test 2300 — the only CLI-driven WS
+# test — passes (run with URLX_EXTRA_FEATURES=Debug, see scripts/urlx-as-curl).
+test:2301:libcurl C API test — WebSocket raw mode + curl_ws_send (lib2301)
+test:2302:libcurl C API test — WebSocket frame mode callback + curl_ws_send (lib2302)
+test:2303:libcurl C API test — WebSocket upgrade refused with 200 (lib2302)
+test:2304:libcurl C API test — curl_ws_recv on closed connection (lib2304)
+test:2700:libcurl C API test — ws: Frame types (lib2700)
+test:2701:libcurl C API test — ws: Invalid opcode 0x3 (lib2700)
+test:2702:libcurl C API test — ws: Invalid opcode 0xB (lib2700)
+test:2703:libcurl C API test — ws: Invalid reserved bit RSV1 (lib2700)
+test:2704:libcurl C API test — ws: Invalid reserved bit RSV2 (lib2700)
+test:2705:libcurl C API test — ws: Invalid reserved bit RSV3 (lib2700)
+test:2706:libcurl C API test — ws: Invalid masked server message (lib2700)
+test:2707:libcurl C API test — ws: Peculiar frame sizes (lib2700)
+test:2708:libcurl C API test — ws: Automatic PONG (lib2700)
+test:2709:libcurl C API test — ws: No automatic PONG (lib2700)
+test:2710:libcurl C API test — ws: Unsolicited PONG (lib2700)
+test:2711:libcurl C API test — ws: Empty PING/PONG/CLOSE (lib2700)
+test:2712:libcurl C API test — ws: Max sized PING/PONG/CLOSE (lib2700)
+test:2713:libcurl C API test — ws: Invalid oversized PING (lib2700)
+test:2714:libcurl C API test — ws: Invalid oversized PONG (lib2700)
+test:2715:libcurl C API test — ws: Invalid oversized CLOSE (lib2700)
+test:2716:libcurl C API test — ws: Invalid fragmented PING (lib2700)
+test:2717:libcurl C API test — ws: Invalid fragmented PONG (lib2700)
+test:2718:libcurl C API test — ws: Invalid fragmented CLOSE (lib2700)
+test:2719:libcurl C API test — ws: Fragmented messages (lib2700)
+test:2720:libcurl C API test — ws: Fragmented messages with empty fragments (lib2700)
+test:2721:libcurl C API test — ws: Fragmented messages with interleaved pong (lib2700)
+test:2722:libcurl C API test — ws: Invalid fragmented message without initial frame (lib2700)
+test:2723:libcurl C API test — ws: Invalid fragmented message without final frame (lib2700)

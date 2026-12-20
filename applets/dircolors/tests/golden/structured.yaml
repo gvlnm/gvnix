@@ -1,0 +1,55 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude; every one is `skip_gnu: true` because GNU `dircolors` has no rows, no
+# `--emit`, no `--sql`.
+#
+# What is specific here is the row: three `StrOrBytes` fields — `line` (the whole
+# `key=value`), `key` and `value` — all present in every row of every invocation (spec card
+# §4, §4.1: no argument activates a field, so the mask is constant). `--print-database` and
+# `--print-ls-colors` change what the text looks like, not the mask.
+applet: dircolors
+suite: structured
+cases:
+  - id: dircolors-describe  # the mask is spec card §4.1: `line`, `key`, `value`, always.
+    # An explicit `-b`: `gvnix describe` parses with an empty environment (NOTES.md),
+    # and a bare invocation needs `$SHELL` to answer.
+    describe: ["-b"]
+    skip_gnu: true
+    expect:
+      present: [line, key, value]
+
+  - id: dircolors-describe-db  # `-p` prints bytes, not rows (NOTES.md): the text schema's
+    # mask, `line` and its `lineno`
+    describe: ["-p"]
+    skip_gnu: true
+    expect:
+      present: [line, lineno]
+
+  - id: dircolors-jsonl  # one entry: one row with the three fields
+    args: ["--emit", "jsonl", "-b", "-"]
+    stdin: "DIR 01;34\n"
+    env: { TERM: "xterm-256color" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "di=01;34", key: "di", value: "01;34" }
+      absent: []
+      code: 0
+
+  - id: dircolors-jsonl-section  # a matching TERM section: its entries are rows too, in
+    args: ["--emit", "jsonl", "-c", "-"]  # the order GNU accumulates them
+    stdin: "TERM *\nDIR 01;34\n.c 01;32\n"
+    env: { TERM: "xterm" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "di=01;34", key: "di", value: "01;34" }
+        - { line: "*.c=01;32", key: "*.c", value: "01;32" }
+      code: 0
+
+  - id: dircolors-jsonl-no-match  # a TERM that matches nothing: no rows at all
+    args: ["--emit", "jsonl", "-b", "-"]
+    stdin: "TERM nomatch\nDIR 01;34\n"
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0

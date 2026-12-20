@@ -1,0 +1,33 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `stdin: "{corpus:…}"` names a generated corpus file fed to **both** commands.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Each row is numfmt alone on a generated corpus on stdin, not a pipeline: every extra
+# gvnix stage pays the ~7 MB per-process start-up again (LIMITATIONS §4, F20), which the
+# summed-RSS limit does not allow for (job 242, Claude 2026-12-07; card §10). The inputs
+# are the lines the earlier pipelines produced.
+benches:
+  # from the spec card: numfmt --to=iec < numbers-1e6 (1M lines, `seq 1000000`)
+  - id: numfmt-1
+    args: ["--to=iec"]
+    stdin: "{corpus:numbers-1e6}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: numfmt --to=si --padding=8 < numbers-1e6
+  - id: numfmt-2
+    args: ["--to=si", "--padding=8"]
+    stdin: "{corpus:numbers-1e6}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: numfmt --field=1,3 --to=iec-i < numbers-fields-1e6 (lines `N x 2048`)
+  - id: numfmt-3
+    args: ["--field=1,3", "--to=iec-i"]
+    stdin: "{corpus:numbers-fields-1e6}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: numfmt --from=si < numbers-si-1e6 (lines `NK`)
+  - id: numfmt-4
+    args: ["--from=si"]
+    stdin: "{corpus:numbers-si-1e6}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

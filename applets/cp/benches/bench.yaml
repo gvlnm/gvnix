@@ -1,0 +1,17 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: cp -r {corpus:tree-10k} dst
+  - id: cp-1
+    args: ["-r", "{corpus:tree-10k}", "dst"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: cp {corpus:big-1gb} dst. There is no `big-1gb` corpus item (the
+  # corpus is Claude's to define); `1g-lines` is the same 1 GiB volume, one file, which is
+  # what the row needs — the card's point is a single big file, not its content. cat and
+  # base64 use the same item for their 1 GiB row.
+  - id: cp-2
+    args: ["{corpus:1g-lines}", "dst"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

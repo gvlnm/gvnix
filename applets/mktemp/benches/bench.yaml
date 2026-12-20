@@ -1,0 +1,24 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 for this applet ("trivial or side-effect only") and asks for one
+# timing in NOTES.md — the timings, several runs of each, are there. A benchmark list is
+# provided anyway, because the gate tool has no "waived" state: an empty file reports FAIL
+# (as `sleep` and `echo`, whose cards waive G10 the same way, do).
+#
+# All three rows are startup-dominated for a command this small — the applet's own work is
+# one `mkdir`/`open` and one line of output — so what they measure is the process, not an
+# algorithm. `-p .` keeps the file in the benchmark directory instead of `/tmp`.
+benches:
+  - id: mktemp-file
+    args: ["-p", ".", "fXXXXXXXXXXXXX"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: mktemp-dir
+    args: ["-d", "-p", ".", "dXXXXXXXXXXXXX"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: mktemp-dry-run
+    args: ["-u", "-p", ".", "uXXXXXXXXXXXXX"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

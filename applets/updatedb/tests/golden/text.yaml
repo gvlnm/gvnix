@@ -1,0 +1,175 @@
+# Golden cases, suite `text` (06 §4.1, spec card §8): plocate 1.1.19's `updatedb` text.
+#
+# `-v` is pinned with `stdout_regex`, the way `realpath`'s goldens pin their absolute output,
+# for two reasons. (1) plocate prints the canonicalised root, so every line names the case
+# directory — `<scratch>/c<n>`, which no expectation can spell — and `--record-from-gnu`
+# cannot record it either: the reference sees `/work/t`, the host sees the case directory
+# (`locatediff`, whose two sides really do share a tree, is where `-v` is compared byte for
+# byte, breadth-first in the tree's own order: see tests/locatediff.yaml). (2) plocate prints
+# a directory's entries in readdir's order, from its own read loop (`updatedb.cpp`, before
+# the sort that only the database sees), so an expectation is only repeatable where readdir
+# has one order to answer with: the fixtures below are chains of single-entry directories.
+# `stdout_regex`'s `[^\n]*/c[0-9]+` is the case directory's tail (`docs/12` §2 rule 3).
+#
+# No expectation holds a database's bytes: §4's rows carry `mtime` and `inode`, which are the
+# run's, so nothing recorded from one run reads back the same in the next. The housekeeping
+# cases below are `skip_gnu` — plocate writes one fixed system file and keeps no weeks (§2) —
+# and pin what does repeat: the week files left behind, whose names are `snapshot::week_name`
+# of the clock the harness pins (`GVNIX_TEST_NOW`, 2026-W01), and, for a week this run only
+# moved, the compressed bytes of the text this fixture seeded. That a week which should be
+# gone is gone, and the new week's own contents, are src/run.rs's unit tests (M5.7's
+# `keep_trims_the_week_list`, `the_older_kept_weeks_are_compressed`).
+applet: updatedb
+suite: text
+cases:
+  - id: updatedb-verbose  # §2's -v over §7.1's order; §7.3: the root itself is not a row
+    args: ["-U", "t", "-v", "-o", "out.db"]
+    files:
+      t/alpha/beta/leaf: "x"
+    expect:
+      code: 0
+      stderr: ''
+      stdout_regex: '[^\n]*/c[0-9]+/t/alpha\n[^\n]*/c[0-9]+/t/alpha/beta\n[^\n]*/c[0-9]+/t/alpha/beta/leaf\n'
+
+  - id: updatedb-prunenames  # §2's `-n`: a bare name matches at any depth (plocate compares
+    # the basename, `updatedb.cpp:693`) and takes the whole subtree with it — while the
+    # directory's own line stays, because plocate adds every entry it read to the file
+    # (`:757-760`) and the name list only decides whether to open and descend (`:684-698`).
+    # So: `skip` printed, `under` never seen.
+    args: ["-U", "t", "-v", "-o", "out.db", "-n", "skip"]
+    files:
+      t/keep/skip/under: "y"
+    expect:
+      code: 0
+      stderr: ''
+      stdout_regex: '[^\n]*/c[0-9]+/t/keep\n[^\n]*/c[0-9]+/t/keep/skip\n'
+
+  - id: updatedb-prunepaths  # §2's `-e` and `--add-single-prunepath`: plocate compares these
+    # against the absolute directory it is standing in (`string_list_contains_dir_path`), so a
+    # relative entry matches nothing and the whole chain is still printed. locatediff's
+    # `prune-paths`, `prune-path-rel`, `prune-path-slash` and `add-single-prunepath` cases
+    # compare both spellings against plocate over absolute paths.
+    args: ["-U", "t", "-v", "-o", "out.db", "-e", "t/alpha", "--add-single-prunepath", "t/alpha/beta"]
+    files:
+      t/alpha/beta/leaf: "x"
+    expect:
+      code: 0
+      stderr: ''
+      stdout_regex: '[^\n]*/c[0-9]+/t/alpha\n[^\n]*/c[0-9]+/t/alpha/beta\n[^\n]*/c[0-9]+/t/alpha/beta/leaf\n'
+
+  - id: updatedb-conf  # §2's `/etc/updatedb.conf` read as plocate reads it: the four keys,
+    # `KEY="value"` quoting and a leading comment all accepted, named here by
+    # `GVNIX_UPDATEDB_CONF`, which plocate has no way to say (so: gvnix's own case; suite
+    # `errors` adds the two ways §7.4 says a conf file can go wrong). A `PRUNENAMES` entry is a
+    # basename and bites at depth; a `PRUNEPATHS` entry is compared against the absolute
+    # directory plocate stands in, so this relative one matches nothing; `PRUNEFS` names a
+    # filesystem this tree is not on; and `PRUNE_BIND_MOUNTS` is asked for `no`, because
+    # whether the harness's own mount counts as a bind mount is not something an expectation
+    # that has to repeat can carry — that is §9's locatediff's affair.
+    args: ["-U", "t", "-v", "-o", "out.db"]
+    env: { GVNIX_UPDATEDB_CONF: "updatedb.conf" }
+    skip_gnu: true
+    files:
+      updatedb.conf: |
+        # every key §2 lists, in plocate's own shape
+        PRUNE_BIND_MOUNTS="no"
+        PRUNENAMES="skip other"
+        PRUNEPATHS="t/alpha"
+        PRUNEFS="nosuchfs"
+      t/keep/skip/under: "y"
+    expect:
+      code: 0
+      stderr: ''
+      stdout_regex: '[^\n]*/c[0-9]+/t/keep\n[^\n]*/c[0-9]+/t/keep/skip\n'
+
+  - id: updatedb-weekly  # §2: with no `-o` the database is this week's file in the user's
+    # place, named from the pinned clock; plocate's own default is /var/lib/plocate/plocate.db,
+    # which no user may write (measured: `/var/lib/plocate/: Permission denied`), so the
+    # comparison side of the default output is §9's locatediff, where `-o` is always given.
+    # That the file lands at `<place>/locate/2026-W01.sqlite` is src/run.rs's
+    # `with_no_output_the_database_is_this_week_s_in_the_user_s_place`; here: the walk ran,
+    # nothing was said, and the week the run left alone is untouched.
+    args: ["-U", "t", "-v"]
+    skip_gnu: true
+    files:
+      t/alpha/beta/leaf: "x"
+      .gvnix-home/locate/2025-W52.sqlite: "w\n"
+    expect:
+      code: 0
+      stderr: ''
+      stdout_regex: '[^\n]*/c[0-9]+/t/alpha\n[^\n]*/c[0-9]+/t/alpha/beta\n[^\n]*/c[0-9]+/t/alpha/beta/leaf\n'
+      files:
+        .gvnix-home/locate/2025-W52.sqlite: "w\n"
+
+  - id: updatedb-keep  # §2: `--keep 2` over four old weeks leaves two — the new one and the
+    # newest old, both inside `--plain`'s 2, so plain and byte for byte what was seeded. The
+    # three older weeks are deleted, which a `files:` read cannot say (src/run.rs's
+    # `keep_trims_the_week_list` says it).
+    args: ["-U", "t", "--keep", "2"]
+    skip_gnu: true
+    files:
+      t/alpha/beta/leaf: "x"
+      .gvnix-home/locate/2025-W49.sqlite: "a\n"
+      .gvnix-home/locate/2025-W50.sqlite: "b\n"
+      .gvnix-home/locate/2025-W51.sqlite: "c\n"
+      .gvnix-home/locate/2025-W52.sqlite: "d\n"
+    expect:
+      code: 0
+      stdout: ''
+      stderr: ''
+      files:
+        .gvnix-home/locate/2025-W52.sqlite: "d\n"
+
+  - id: updatedb-compress  # §2's defaults over three old weeks: the new week and the newest
+    # old one stay plain sqlite, the two older are zstd'd (their bytes, for text this fixture
+    # seeded), and the plain copies are gone (src/run.rs's
+    # `the_older_kept_weeks_are_compressed`).
+    args: ["-U", "t"]
+    skip_gnu: true
+    files:
+      t/alpha/beta/leaf: "x"
+      .gvnix-home/locate/2025-W50.sqlite: "b\n"
+      .gvnix-home/locate/2025-W51.sqlite: "c\n"
+      .gvnix-home/locate/2025-W52.sqlite: "d\n"
+    expect:
+      code: 0
+      stdout: ''
+      stderr: ''
+      files:
+        .gvnix-home/locate/2025-W52.sqlite: "d\n"
+        .gvnix-home/locate/2025-W51.sqlite.zst: { hex: "28b52ffd0068110000630a" }
+        .gvnix-home/locate/2025-W50.sqlite.zst: { hex: "28b52ffd0068110000620a" }
+
+  - id: updatedb-plain  # §2: `--plain 0` leaves nothing plain — every old week compressed
+    # (and the new one with it: src/run.rs's `plain_moves_the_line_between_plain_and_compressed`)
+    args: ["-U", "t", "--plain", "0"]
+    skip_gnu: true
+    files:
+      t/alpha/beta/leaf: "x"
+      .gvnix-home/locate/2025-W51.sqlite: "c\n"
+      .gvnix-home/locate/2025-W52.sqlite: "d\n"
+    expect:
+      code: 0
+      stdout: ''
+      stderr: ''
+      files:
+        .gvnix-home/locate/2025-W51.sqlite.zst: { hex: "28b52ffd0068110000630a" }
+        .gvnix-home/locate/2025-W52.sqlite.zst: { hex: "28b52ffd0068110000640a" }
+
+  - id: updatedb-plain-all  # §2: a `--plain` above `--keep` keeps `--keep` weeks, all plain —
+    # here three of four, the two oldest deleted
+    args: ["-U", "t", "--plain", "5", "--keep", "3"]
+    skip_gnu: true
+    files:
+      t/alpha/beta/leaf: "x"
+      .gvnix-home/locate/2025-W49.sqlite: "a\n"
+      .gvnix-home/locate/2025-W50.sqlite: "b\n"
+      .gvnix-home/locate/2025-W51.sqlite: "c\n"
+      .gvnix-home/locate/2025-W52.sqlite: "d\n"
+    expect:
+      code: 0
+      stdout: ''
+      stderr: ''
+      files:
+        .gvnix-home/locate/2025-W51.sqlite: "c\n"
+        .gvnix-home/locate/2025-W52.sqlite: "d\n"

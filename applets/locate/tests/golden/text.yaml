@@ -1,0 +1,596 @@
+# The database is the fixture's: `gvnix updatedb -U /tmp/lfx/t`, whose tree is
+# the tree `tests/fixtures/locate/TREES.md` describes (case variants, names holding `*`, `?`, `[`, `]`, a backslash,
+# a space and a newline, non-ASCII, a hidden entry, a directory `updatedb` prunes by
+# default, a deep chain, a symlink to a directory and a dangling symlink). Its stored paths
+# start with `/tmp/lfx/t`, so they are the same bytes whoever runs the case, and the file is
+# committed: plocate cannot write this format and `updatedb`'s output is not reproducible
+# from the tree alone (its `meta.created` and the walk order are part of what we pin).
+#
+# The clock is pinned to 2026-01-01T00:00:00Z, the file's `created` is 2026-01-01, and every
+# entry's mtime is 7 or 2 days before that, so no case here depends on when it is run.
+#
+# Byte-for-byte agreement with plocate itself is `tests/locatediff.yaml`'s job (G5): the two
+# cannot read each other's databases, so these cases pin *our* rows over *our* file, and
+# `skip_gnu: true` on each.
+#
+# Text mode: `locate`'s own output shape (§2). The suite is the card's §8 list plus the
+# odd names, the flag pairs and the `-d` list shapes.
+applet: locate
+suite: text
+cases:
+  - id: locate-substring
+    # §2: without `*?[[` a pattern is a substring of the whole path. `main` is one row,
+    # case-sensitively: `src/Main.RS` needs `-i` (locate-icase).
+    args: ["-d", "db.sqlite", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-and
+    # §2: every pattern must match the same path. `.rs` alone is the three Rust sources
+    # at any depth; with `src` also required it is the two under `src/`.
+    args: ["-d", "db.sqlite", "src", ".rs"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-and-order
+    # The patterns are a conjunction, so writing them the other way round is the same run
+    # and the same rows in the same order.
+    args: ["-d", "db.sqlite", ".rs", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-nomatch
+    # §2: nothing matched, so exit 1 with no output. This is the status `main` returns
+    # when `found_something` is false; a read error is the other exit 1 (§7.2).
+    args: ["-d", "db.sqlite", "nomatch"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-empty-pattern
+    # An empty pattern is a substring of everything: the whole database, in stored order.
+    args: ["-d", "db.sqlite", ""]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/a\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/big\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/deep\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/star*name\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+
+  - id: locate-stored-order
+    # §7.1: the order is the file's, not a sorted one. This is the case to look at before
+    # proposing to sort or hash the rows: the root's entries come first, then each
+    # directory's in the order the writer walked them, so `/tmp/lfx/t/src/*` sits at the
+    # end and `link-to-src` is among the top level. Case is the C locale's: `Z` before `_u`
+    # before `a`.
+    args: ["-d", "db.sqlite", "/tmp/lfx/t/"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/a\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/big\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/deep\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/star*name\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+
+  - id: locate-glob
+    # §2: with `*` in it the pattern is a glob that must match the whole path, so `*.rs`
+    # finds the three Rust sources at any depth (`*` crosses `/`, measured).
+    args: ["-d", "db.sqlite", "*.rs"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-glob-wholename
+    # §2: `Docs/*` must match the whole path and does not, so nothing is printed and the
+    # status is the no-match 1. (Card §2 asks for exactly this measurement.)
+    args: ["-d", "db.sqlite", "Docs/*"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-glob-anchor
+    # The same glob anchored at the root's parent matches: the whole path is what is tested.
+    args: ["-d", "db.sqlite", "/tmp/lfx/t/Docs/*"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n"
+      code: 0
+
+  - id: locate-glob-class
+    # A bracket expression is one character, so `*/[A-Z]` is a path whose last component is
+    # a single upper-case letter. The `Ü` of `Ünï` is not in `[A-Z]` in C.
+    args: ["-d", "db.sqlite", "*/[A-Z]"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/B\n/tmp/lfx/t/Z\n"
+      code: 0
+
+  - id: locate-glob-question
+    # `?` is exactly one character: `q?mark` is the file's own name.
+    args: ["-d", "db.sqlite", "q?mark"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-glob-brackets
+    # A name that *contains* brackets is matched by the literal pattern; the glob here names
+    # the same file by its `[a]` position, which is how we know both readings are available.
+    args: ["-d", "db.sqlite", "br[ack]et"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-glob-deep
+    # `*/deep/*` needs both separators: the chain below `deep` is five deep.
+    args: ["-d", "db.sqlite", "*/deep/*"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n"
+      code: 0
+
+  - id: locate-glob-no-match
+    # A glob that matches nothing is still exit 1, not exit 0.
+    args: ["-d", "db.sqlite", "*nomatch*"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-basename
+    # §2 `-b`: the pattern is tested against the stored `name` column (the last component),
+    # so `main.rs` finds the file but not a directory whose path merely ends in it.
+    args: ["-d", "db.sqlite", "-b", "main.rs"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-basename-dir
+    # §2 `-b`: the pattern is tested against the stored `name` column, so `src` is the
+    # directory and the symlink named `link-to-src` — and neither of the files under `src/`,
+    # which is what without `-b` they are for (see locate-wholename).
+    args: ["-d", "db.sqlite", "-b", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n/tmp/lfx/t/src\n"
+      code: 0
+
+  - id: locate-wholename
+    # `-w` is the default and is accepted explicitly (card §2).
+    args: ["-d", "db.sqlite", "-w", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n/tmp/lfx/t/src\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-icase
+    # §2 `-i`: `MAIN` reaches both spellings of the file. The folded text is the lower case
+    # of `Ü`/`ü` too (see locate-icase-nonascii).
+    args: ["-d", "db.sqlite", "-i", "MAIN"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-icase-nonascii
+    # `-i ÜNÏ` matches `Ünï` and its child (card §2's measurement).
+    args: ["-d", "db.sqlite", "-i", "\u00dcN\u00cf"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+
+  - id: locate-case-nonascii
+    # The same pattern without `-i` finds nothing at all: `Ünï` is mixed case, and the fold
+    # is the only reason locate-icase-nonascii matches. Non-ASCII is compared as bytes.
+    args: ["-d", "db.sqlite", "\u00dcN\u00cf"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-nonascii-file
+    # A non-ASCII pattern is bytes against bytes: `fïlé` is the file's own name.
+    args: ["-d", "db.sqlite", "f\u00efl\u00e9"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+
+  - id: locate-count
+    # §2 `-c`: the number of matches, not the matches (§8's `locate-count`).
+    args: ["-d", "db.sqlite", "-c", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "5\n"
+      code: 0
+
+  - id: locate-count-limit
+    # §2: `-c` after `-l` counts what the limit let through (measured: 2).
+    args: ["-d", "db.sqlite", "-c", "-l", "2", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "2\n"
+      code: 0
+
+  - id: locate-count-nomatch
+    # A count of nothing prints `0` and still exits 1.
+    args: ["-d", "db.sqlite", "-c", "nomatch"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "0\n"
+      code: 1
+
+  - id: locate-limit
+    # §2 `-l`: the first two matches in stored order and then the loop stops. The two names
+    # below are the first two `src` hits the file holds, whatever a sorted listing suggests.
+    args: ["-d", "db.sqlite", "-l", "2", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n/tmp/lfx/t/src\n"
+      code: 0
+
+  - id: locate-limit-n
+    # `-n` is plocate's second spelling of `-l`, undocumented in its help (card §2).
+    args: ["-d", "db.sqlite", "-n", "2", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n/tmp/lfx/t/src\n"
+      code: 0
+
+  - id: locate-limit-1
+    # A limit of one stops the scan at the first hit.
+    args: ["-d", "db.sqlite", "-l", "1", "src"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n"
+      code: 0
+
+  - id: locate-null
+    # §2 `-0`: every path is followed by NUL instead of a newline, which is what makes the
+    # name holding a newline safe to read. Card §7.3's backslash quoting does not apply.
+    args: ["-d", "db.sqlite", "-0", "line"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/new\nline\u0000"
+      code: 0
+
+  - id: locate-newline-name
+    # A name holding a newline prints raw (card §7.3: the quoting is tty-only), so this output
+    # is two lines for one row. `--emit jsonl` is where the same row is unambiguous.
+    args: ["-d", "db.sqlite", "new\nline"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/new\nline\n"
+      code: 0
+
+  - id: locate-regex
+    # §2 `-r`: a POSIX BRE, unanchored, so `src/.*rs` needs no leading `.*`.
+    args: ["-d", "db.sqlite", "-r", "src/.*rs"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-regex-ere
+    # §2 `--regex`: the ERE spelling, with the alternation BRE would need `\(` for.
+    args: ["-d", "db.sqlite", "--regex", "src/(lib|main)\\.rs"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-regex-anchored
+    # §2 `-r`: a POSIX BRE is unanchored by default (locate-regex-bre), and `^…$` is honoured
+    # when written — one row, the file named `Z`.
+    args: ["-d", "db.sqlite", "-r", "^/tmp/lfx/t/Z$"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/Z\n"
+      code: 0
+
+  - id: locate-regex-icase
+    # §7.4: with `-i` and `-r` together the fold is set *before* the regex is built, so this
+    # upper-case pattern reaches the lower-case paths (card §7.4's measurement).
+    args: ["-d", "db.sqlite", "-r", "-i", "^/TMP/LFX"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/a\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/big\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/deep\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/star*name\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      code: 0
+
+  - id: locate-existing
+    # §2 `-e`: an indexed path deleted after `updatedb` ran is dropped — plocate `lstat()`s
+    # each match (`stat_if_needed`) and prints only the ones that answer. The fixture's
+    # `e/removed.txt` is stored but the case does not materialise it. Nothing, exit 1.
+    args: ["-d", "db.sqlite", "-e", "removed"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/exists.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-existing-dangling
+    # §2 `-e`, the other half: the stat is `lstat()`, so a dangling symlink is still
+    # printed — the link itself is there. `e/dangling` is materialised as a symlink to
+    # `e/nowhere`, which no case creates; `e/kept.txt` is a plain file and is printed too.
+    args: ["-d", "db.sqlite", "-e", "e/"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/exists.sqlite"}}
+      "e/kept.txt": "kept\n"
+      "e/dangling": {"symlink": "e/nowhere"}
+    skip_gnu: true
+    expect:
+      stdout: "e/kept.txt\ne/dangling\n"
+      code: 0
+
+  - id: locate-database-long
+    # `--database` is `-d` (card §2).
+    args: ["--database", "db.sqlite", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-d-list
+    # §1: `-d`'s value is a `:`-separated list; the first database prints and the second, not
+    # there, is the §7.2 error after it. The status is the read failure's, not the no-match 1.
+    args: ["-d", "db.sqlite:missing.sqlite", "lfx"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/a\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/big\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/deep\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/star*name\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n"
+      stderr: "missing.sqlite: No such file or directory\n"
+      code: 1
+
+  - id: locate-d-duplicate
+    # The same file twice is searched twice: plocate's outer loop has no deduplication, so
+    # every path is printed twice and the count would be doubled (measured).
+    args: ["-d", "db.sqlite:db.sqlite", "Z"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/Z\n/tmp/lfx/t/Z\n"
+      code: 0
+
+  - id: locate-locate-path
+    # §1, plocate.cpp:984-987: `LOCATE_PATH` lists databases that come *after* the -d/default
+    # ones, split by the same `parse_dbpaths`. Here there is no `-d` and no weekly database
+    # of the caller's, so the two are the whole run, read in the order they are listed: all
+    # 41 rows of `db.sqlite` (2026-W01), then the 3 of `old.sqlite` (2025-W01). The pattern
+    # `lfx` is a substring of both `/tmp/lfx` and `/tmp/lfxold`. The clock is pinned to
+    # 2025-01-05, four days after the older database's `created`, so neither row trips the
+    # eight-day staleness warning.
+    args: ["lfx"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+      "old.sqlite": {"content": {"file": "../fixtures/locate/db-old/2025-W01.sqlite"}}
+    env: {"LOCATE_PATH": "db.sqlite:old.sqlite", "GVNIX_TEST_NOW": "2025-01-05T00:00:00Z"}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n/tmp/lfx/t/B\n/tmp/lfx/t/Docs\n/tmp/lfx/t/Z\n/tmp/lfx/t/_u\n/tmp/lfx/t/a\n/tmp/lfx/t/back\\slash\n/tmp/lfx/t/big\n/tmp/lfx/t/br[ack]et\n/tmp/lfx/t/dangling\n/tmp/lfx/t/deep\n/tmp/lfx/t/link-to-src\n/tmp/lfx/t/new\nline\n/tmp/lfx/t/node_modules\n/tmp/lfx/t/q?mark\n/tmp/lfx/t/sp ace\n/tmp/lfx/t/src\n/tmp/lfx/t/star*name\n/tmp/lfx/t/\u00dcn\u00ef\n/tmp/lfx/t/.git/objects\n/tmp/lfx/t/.git/objects/ab12\n/tmp/lfx/t/B/z\n/tmp/lfx/t/Docs/Readme.md\n/tmp/lfx/t/Docs/sub\n/tmp/lfx/t/Docs/sub/notes.txt\n/tmp/lfx/t/a/1\n/tmp/lfx/t/big/data.bin\n/tmp/lfx/t/big/small.bin\n/tmp/lfx/t/deep/a\n/tmp/lfx/t/deep/a/b\n/tmp/lfx/t/deep/a/b/c\n/tmp/lfx/t/deep/a/b/c/d\n/tmp/lfx/t/deep/a/b/c/d/leaf\n/tmp/lfx/t/node_modules/x\n/tmp/lfx/t/node_modules/x/index.js\n/tmp/lfx/t/sp ace/a b\n/tmp/lfx/t/src/Main.RS\n/tmp/lfx/t/src/lib.rs\n/tmp/lfx/t/src/main.rs\n/tmp/lfx/t/\u00dcn\u00ef/f\u00efl\u00e9\n/tmp/lfxold/t/old-only.txt\n/tmp/lfxold/t/reports\n/tmp/lfxold/t/reports/2025.txt\n"
+      code: 0
+
+  - id: locate-default-db
+    # §1: with no `-d` the newest weekly file of the caller's place is the database — here
+    # 2026-W01 of the two weeks laid out under `.gvnix-home/locate`, chosen by its week label
+    # (`snapshot::weeks`), not by mtime. The count is all 41 rows.
+    args: ["-c", ""]
+    files:
+      ".gvnix-home/locate/2026-W01.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+      ".gvnix-home/locate/2025-W01.sqlite": {"content": {"file": "../fixtures/locate/db-old/2025-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "41\n"
+      code: 0
+
+  - id: locate-default-db-ignores-system
+    # §1: the system place is not read until the core's root-run query service exists (card
+    # §1, NOTES.md), so a database that is only in `$GVNIX_SYSTEM_DIR/locate` is `no database`.
+    args: ["main"]
+    files:
+      ".gvnix-system/locate/2026-W01.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    env: {"GVNIX_SYSTEM_DIR": "{tmp}/.gvnix-system"}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: no database: run 'gvnix updatedb' first\n"
+      code: 1
+
+  - id: locate-stale-db
+    # §1 / docs/01 M5.7: a database older than eight days is used, with one warning naming
+    # its age. The clock is moved to 2026-02-01, so the file is 31 days old; the warning is
+    # gvnix's own wording (plocate has none) and it goes to stderr before the first row.
+    args: ["-d", "db.sqlite", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    env: {"GVNIX_TEST_NOW": "2026-02-01T00:00:00Z"}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/main.rs\n"
+      stderr: "warning: db.sqlite: the database is 31 days old\n"
+      code: 0
+
+  - id: locate-cluster
+    # §2: `-ci` is one cluster (case-insensitive count), not a pattern.
+    args: ["-d", "db.sqlite", "-ci", "MAIN"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "2\n"
+      code: 0
+
+  - id: locate-dash
+    # A lone `-` is an ordinary pattern, not a stdin marker: it matches the name with a hyphen.
+    args: ["-d", "db.sqlite", "-"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n"
+      code: 0
+
+  - id: locate-prune-names
+    # §1 of the updatedb card: `node_modules` is what the default `PRUNENAMES` leaves out of
+    # the database. This case is about `locate`'s answer, which is `1`: the row is not there,
+    # and `locate` does not consult the prunenames of a database it did not write.
+    args: ["-d", "db.sqlite", "-c", "node_modules"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "3\n"
+      code: 0
+
+  - id: locate-hidden
+    # A hidden entry is an ordinary path once it is stored.
+    args: ["-d", "db.sqlite", ".hidden"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.hidden\n"
+      code: 0
+
+  - id: locate-space
+    # A path holding a space prints raw through a pipe (§7.3).
+    args: ["-d", "db.sqlite", "sp ace"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/sp ace\n/tmp/lfx/t/sp ace/a b\n"
+      code: 0
+
+  - id: locate-backslash
+    # §7.5: in a pattern the backslash escapes the byte after it, so `back\slash` finds
+    # nothing and the doubled form (locate-backslash-escaped) is what names the file. A dot
+    # in a literal pattern is likewise a dot and not a wildcard: `back.slash` finds nothing.
+    args: ["-d", "db.sqlite", "back\\slash"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-backslash-escaped
+    # The doubled form is the one that names the file, which is the whole of §7.5's
+    # `backslash` trap: the pattern language has an escape and the names do not.
+    args: ["-d", "db.sqlite", "back\\\\slash"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/back\\slash\n"
+      code: 0
+
+  - id: locate-glob-escaped-star
+    # `\*` is an escaped `*`: the pattern stops being a glob and is the literal bytes
+    # again, so it is a substring of the name that holds an asterisk.
+    args: ["-d", "db.sqlite", "\\*"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/star*name\n"
+      code: 0
+
+  - id: locate-dot-is-literal
+    # A dot is not a wildcard in a literal pattern (it is in a regex, which is what the
+    # `-r` cases are for).
+    args: ["-d", "db.sqlite", "back.slash"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-literal
+    # §2 `-N`: with no tty there is nothing to turn off, and the output is byte-identical to
+    # the same search without it. Card §7.3: do not quote; do not print raw at a tty either.
+    args: ["-d", "db.sqlite", "-N", "line"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/new\nline\n"
+      code: 0

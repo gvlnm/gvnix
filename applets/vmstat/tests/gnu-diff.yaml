@@ -1,0 +1,58 @@
+# GNU differential matrix (G5, spec card §9): every argument vector here runs against the
+# pinned GNU tool and against gvnix inside the reference container; stdout, normalized
+# stderr and the exit code must match.
+#
+# vmstat reads no input and takes no operand but the two numbers, so `operand: false` and
+# one empty corpus item (the schema's minimum), as for the other source applets (`uname`,
+# `sleep`).
+#
+# What the two sides can print identically in the container is everything decided before
+# the first /proc read: the option loop's refusals (glibc getopt's own faults, procps's
+# `xerrx` messages and its `usage (EXIT_FAILURE)` shapes), the operand checks of
+# vmstat.c:1046-1061, the unit check of vmstat.c:1004-1024, and `--help` (procps's text, which
+# gvnix reproduces byte for byte — the `vmstat-help` golden records it). `-m` belongs here
+# too: /proc/slabinfo is root-only in the container exactly as on every host, so both
+# sides print the same refusal.
+#
+# What cannot: every row that prints a number read from /proc (the default report, `-s`,
+# `-f`, `-d`, `-D`, `-p`, `-t`, `-y`) moves between the GNU run and the gvnix run — the
+# two processes read the counters at different instants — so those rows are checked by the
+# fixture goldens (tests/golden/*.yaml, derived by hand from procps's formulas), by the
+# unit tests, and by procdiff for the code-fixed shapes only. `-V` is excluded by design:
+# gvnix's version banner is its own (08 §Licence), not the reference's.
+applet: vmstat
+operand: false
+inputs: [empty]
+matrix:
+  # ---- the option loop's refusals (glibc getopt's words, then the usage) ----
+  - ["-Q"]
+  - ["-0"]  # an invalid option, not a negative delay: the getopt string has no 0
+  - ["-x"]
+  - ["--definitely-invalid"]
+  - ["-p"]  # `p:` wants a value: glibc's missing-argument fault
+  - ["-S"]
+  - ["--partition"]
+  - ["--unit"]
+  # ---- procps's own parse-time refusals (xerrx: message only, no usage) ----
+  - ["0"]  # delay must be positive integer
+  - ["0", "0"]  # the delay fails before the count is read
+  - ["--", "-1"]  # a negative delay after `--`
+  - ["abc"]  # failed to parse argument
+  - ["1", "x"]  # the delay parsed; the count did not
+  - ["99999999999999999999"]  # strtol's ERANGE wording
+  - ["4294967296"]  # too large delay value (past UINT_MAX, vmstat.c:1051)
+  - ["-S", "x"]  # -S requires k, K, m or M (default is KiB)
+  - ["-Sx"]  # the rest of the cluster is the value (glibc), and it is bad
+  - ["-Sp"]  # the same, inline
+  # ---- the mode and operand checks ----
+  - ["-m", "-s"]  # two stat modes at once: usage, exit 1 (the switch's default arm, vmstat.c:1087-1088)
+  - ["-d", "-s"]
+  - ["-D", "-p", "zdk0"]  # three stat modes at once
+  - ["1", "2", "3"]  # more than delay and count: usage, exit 1 (vmstat.c:1060-1061)
+  - ["-p", "nosuchdev0"]  # Disk/Partition %s not found (vmstat.c:587, 593)
+  - ["--partition=nosuchdev0"]  # the same, long form
+  - ["-m"]  # /proc/slabinfo is root-only: the same refusal on both sides
+  - ["-S", "x", "-f"]  # -S is read before -f: the unit error wins (measured)
+  # ---- the help text, byte for byte ----
+  - ["--help"]
+  - ["-h"]

@@ -1,0 +1,86 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; the
+# `skip_gnu` cases test gvnix-only behaviour (hand-written, reviewed by Claude).
+#
+# sort holds its whole input before it writes: early close means it stops writing (and
+# reading nothing more) once the reader has gone, and memory stays within its buffer
+# budget by spilling, however large the input.
+applet: sort
+suite: pipeline
+cases:
+  - id: sort-middle-stage
+    pipeline: "cat a.txt | sort | cat"
+    files: { a.txt: "pear\napple\n\nBanana\nbanana\n10\n9" }
+  - id: sort-middle-stage-keys
+    pipeline: "cat a.txt | sort -t: -k2,2n -k1,1r | cat -n"
+    files: { a.txt: "a:10\nb:9\nc:9\nd:x\n" }
+  - id: sort-into-uniq-like  # sort -u then a text stage
+    pipeline: "cat a.txt | sort -u | wc -l"
+    files: { a.txt: "b\na\nb\nc\na\n" }
+  - id: sort-early-close  # the reader takes one line; sort stops writing at once
+    pipeline: "seq 1 300000 | sort -rn | head -n 1"
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "300000\n", code: 0, max_ms: 2000 }
+  - id: sort-bounded-mem  # 1 GiB through sort with the default buffer: runs spill
+    # --store memory has no budget: it holds the whole input, by definition (F16).
+    # --store sqlite: one database takes 221 s for this 1 GiB in the release build (F16
+    # benchmark, 2026-11-22), beyond the case's 600 s in the debug build goldens run
+    not_for_store: [memory, sqlite]
+    pipeline: "cat {corpus:1g-lines} | sort | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 600000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: sort-pipefail  # a failing sort behind stages that succeed
+    pipeline: "cat a.txt | sort - nope | cat"
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot read: nope: No such file or directory\n"
+      code: 2
+  - id: sort-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | sort - nope | cat"
+    files: { a.txt: "A\n" }
+  - id: sort-cancel  # SIGINT while sort reads an endless input
+    pipeline: "cat /dev/zero | sort | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sort-cancel-spilling  # SIGINT while runs spill (-S 1M); no temporary file stays
+    # The runs go to a tmpfs TMPDIR, which the harness checks is empty afterwards: on disk,
+    # a host I/O stall kept the process from exiting for 7.4 s once (ci-full 2026-11-22;
+    # a process blocked in I/O cannot exit until it completes). The 1.5 s bound is sort's.
+    tmp: tmpfs
+    pipeline: "cat {corpus:1g-lines} | sort -S 1M | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 500 }
+    timeout_ms: 20000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sort-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "seq 1 1000 | sort | head -n 1"
+    env: { GVNIX_TEST_PANIC: sort }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+  # en_US.UTF-8: the reference container has no such locale, so these are written by hand
+  # from GNU sort 9.4 on the reference host (`LC_ALL=en_US.UTF-8 /usr/bin/sort …`, same input)
+  - id: sort-locale-en-us  # case and punctuation second, accents after
+    pipeline: "cat a.txt | sort"
+    files: { a.txt: "b\nA\na\nB\na-c\nab\né\ne\nE\n" }
+    env: { LC_ALL: en_US.UTF-8 }
+    skip_gnu: true
+    expect: { stdout: "a\nA\nab\na-c\nb\nB\ne\nE\né\n", code: 0 }
+  - id: sort-locale-en-us-n  # `,` groups digits there
+    pipeline: "cat a.txt | sort -n"
+    files: { a.txt: "1,000\n2\n1.5\n-3\n" }
+    env: { LC_ALL: en_US.UTF-8 }
+    skip_gnu: true
+    expect: { stdout: "-3\n1.5\n2\n1,000\n", code: 0 }
+  - id: sort-locale-en-us-fu  # -f -u: one of each folded run
+    pipeline: "cat a.txt | sort -f -u"
+    files: { a.txt: "b\nA\na\nB\n" }
+    env: { LC_ALL: en_US.UTF-8 }
+    skip_gnu: true
+    expect: { stdout: "A\nb\n", code: 0 }

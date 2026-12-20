@@ -1,0 +1,426 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU chgrp 9.4 in the
+# reference container: `cargo xtask golden chgrp --record-from-gnu <id>`.
+#
+# What makes `chgrp` text depend on where it runs is the *group name* it prints, not the
+# id: the recording runs as uid/gid 1000 in the container, where that gid is called
+# `ubuntu`, and the live run as uid/gid 1000 on the host, where it is someone else. So
+# every case whose output can contain a name pins the group database with the core's test
+# hook (`GVNIX_TEST_GROUP`, 04 §0 row 0.46) to a file that says what the reference's does:
+# `root` at 0 and `ubuntu` at 1000. chgrp never prints a user name, so no case pins the
+# passwd database. That is also what makes the cases mean the same thing on any machine.
+#
+# The groups a user belongs to are not: the goldens run unprivileged, so nothing here
+# asks for a group the container cannot take — `0` (root) is EPERM in both (the errors
+# suite owns those cases), while the file's own gid 1000 is taken in both. Card §7
+# pitfall 2.
+#
+# `chgrp` without `-v`/`-c` prints nothing at all, so the *effect* of such a run is not
+# comparable by bytes; the `-v` lines name the group it read and the group it asked for,
+# which is what the cases with those flags check.
+applet: chgrp
+suite: text
+cases:
+  # ---- the card's §8 set -------------------------------------------------------
+  - id: chgrp-self  # card §8: chgrp to the running group's own gid (1000 in both)
+    args: ["{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: chgrp-v-retained  # card §8 / pitfall 2: `-v` and a group that is already the
+    # file's: the group wording, the group the file *had* as the value (the file's own
+    # group, named) (`chown-core.c:190`)
+    args: ["-v", "ubuntu", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-c  # card §8: `-c` reports only a real change; there is none here
+    args: ["-c", "{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: chgrp-R-v  # card §8 / pitfall 5: `-R` changes a directory *after* what is under
+    # it (`chown-core.c:303-321`), the opposite order to `chmod -Rv`
+    args: ["-Rv", "ubuntu", "d"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+      d/s: { dir: true }
+      d/s/g: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'd/s/g' retained as ubuntu
+        group of 'd/s' retained as ubuntu
+        group of 'd/f' retained as ubuntu
+        group of 'd' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-reference  # card §8: `--reference=RFILE` takes the file's gid and names
+    # it with `gid_to_name` (`chgrp.c:276-286`)
+    args: ["-v", "--reference=r", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      r: { content: "R", mode: "0600" }
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-h-symlink  # card §8: `-h` changes the link itself
+    args: ["-vh", "{gid}", "l"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      target: { content: "T", mode: "0644" }
+      l: { symlink: target }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'l' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-empty-group  # card §8 / pitfall 6: an empty GROUP asks for nothing, and
+    # `-v` says so in the ownership wording (`chown-core.c:189`, measured)
+    args: ["-v", "", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained
+      stderr: ''
+      code: 0
+
+  # ---- the forms of the group operand ------------------------------------------
+  - id: chgrp-numeric  # a group asked by number: the report names the group the file
+    # *had* (its own name here), while the request text stays the number — visible in
+    # the `errors` suite's refused case; here the retained line is the same as the named
+    # one, which is exactly why the wording comes from the request (NOTES.md)
+    args: ["-v", "{gid}", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-spec-plus  # a leading `+` is `strtoumax`'s, not a name (`userspec.c`'s
+    # rule GNU's resolver shares; card §4)
+    args: ["-v", "+{gid}", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-spec-leading-zeros  # `00001000` is a number, not octal
+    args: ["-v", "0000{gid}", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+
+  # ---- card §7 pitfall 4, corrected 2026-12-06 (G12 round 2) -----------------------
+  # A GROUP made of digits is looked up as a NAME first (`chgrp.c:83-93`, getgrnam),
+  # and a failure names GROUP exactly as typed (GNU keeps `chopt.group_name` the
+  # argument). Measured with GNU 9.4: `chgrp -v +4 f` → `… to +4`,
+  # `chgrp -v 0001000 f` → `… to 0001000`.
+  - id: chgrp-v-plus-as-typed  # `+0` is always the number, never a name: gid 0 is asked,
+    # EPERM answers (unprivileged), and the line names the operand `+0`, not `0`
+    args: ["-v", "+0", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change group of 'f' from ubuntu to +0
+      stderr: |
+        <prog>: changing group of 'f': Operation not permitted
+      code: 1
+  - id: chgrp-v-zeros-as-typed  # leading zeros stay in the line: `to 0000000`, not `to 0`
+    args: ["-v", "0000000", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change group of 'f' from ubuntu to 0000000
+      stderr: |
+        <prog>: changing group of 'f': Operation not permitted
+      code: 1
+
+  # ---- verbosity -----------------------------------------------------------------
+  - id: chgrp-v-f  # `-f` hides the diagnostics, not the `-v` lines, and not the status
+    # (card §7 pitfall 3, measured)
+    args: ["-v", "-f", "root", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change group of 'f' from ubuntu to root
+      stderr: ''
+      code: 1
+  - id: chgrp-quiet-long  # `--quiet` and `--silent` are names of `-f`; together with
+    # `-v` the report line stays
+    args: ["--quiet", "--silent", "-v", "root", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change group of 'f' from ubuntu to root
+      stderr: ''
+      code: 1
+
+  # ---- symbolic links: -h, --dereference, -H, -L, -P ----------------------------
+  - id: chgrp-dereference-symlink  # the default follows: the target is what changes,
+    # and the link's own name is what is reported
+    args: ["-v", "{gid}", "l"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      target: { content: "T", mode: "0644" }
+      l: { symlink: target }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'l' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-R-implies-h  # `-R` with no `-H`/`-L` sets `dereference = 0`
+    # (`chown.c:231-240`): the links inside the tree are changed themselves
+    args: ["-Rv", "{gid}", "d"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/target: { content: "T", mode: "0644" }
+      d/l: { symlink: target }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'd/target' retained as ubuntu
+        group of 'd/l' retained as ubuntu
+        group of 'd' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-R-L  # `-L` follows every link: the link to a directory is descended into,
+    # and its referent is changed and reported under the link's name
+    args: ["-RLv", "{gid}", "d"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/sub: { dir: true }
+      d/sub/f: { content: "F", mode: "0644" }
+      d/ld: { symlink: sub }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'd/sub/f' retained as ubuntu
+        group of 'd/sub' retained as ubuntu
+        group of 'd/ld/f' retained as ubuntu
+        group of 'd/ld' retained as ubuntu
+        group of 'd' retained as ubuntu
+      stderr: ''
+      code: 0
+
+  # ---- --reference, then, and --preserve-root -----------------------------------
+  - id: chgrp-reference-is-a-link  # "RFILE is always dereferenced" (its own `--help`)
+    args: ["-v", "--reference=rl", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      r: { content: "R", mode: "0600" }
+      rl: { symlink: r }
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-reference-then-flags  # `--reference` takes the place of the group operand,
+    # so the first operand is a file
+    args: ["-v", "--reference=r", "notaspec", "f"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      r: { content: "R", mode: "0600" }
+      notaspec: { content: "not a spec", mode: "0644" }
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'notaspec' retained as ubuntu
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+      literal: true
+  - id: chgrp-no-preserve-root  # the last of the pair wins, and `/` is not asked about
+    # without `-R` anyway
+    args: ["-R", "--preserve-root", "--no-preserve-root", "{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: chgrp-trailing-slash  # `fts` keeps an operand's spelling except that a run of
+    # trailing slashes becomes one
+    args: ["-Rv", "{gid}", "d//"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/x: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'd/x' retained as ubuntu
+        group of 'd/' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-weird-names  # a space, a leading dash and a newline are quoted as
+    # `quoteaf` quotes them
+    args: ["-v", "{gid}", "--", "a b", "-e", "c\nd"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      "a b": { content: "", mode: "0644" }
+      "-e": { content: "", mode: "0644" }
+      "c\nd": { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'a b' retained as ubuntu
+        group of '-e' retained as ubuntu
+        group of 'c'$'\n''d' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chgrp-several-mixed  # every operand is tried after one fails, and the status is 1
+    args: ["-v", "{gid}", "ok", "nope", "also-ok"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      ok: { content: "", mode: "0644" }
+      also-ok: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'ok' retained as ubuntu
+        failed to change group of 'nope' to {gid}
+        group of 'also-ok' retained as ubuntu
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+  - id: chgrp-R-reference-tree  # regression for deep round 2: the bench row's own shape —
+    # `-Rv --reference` naming a file inside the walked tree, which asks for the group the
+    # runner's own files already have (whatever uid the host runs as) and changes nothing.
+    # The rows used to ask for the literal gid 1000, a group the CI hosts' user (uid 1001)
+    # is not a member of: both sides exited 1 (`Operation not permitted`, correct) and
+    # hyperfine aborted the run. This case is the fast gate's guard on that shape.
+    args: ["-Rv", "--reference=d/s/g", "d"]
+    files:
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+      d/s: { dir: true }
+      d/s/g: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      # unordered: what this case guards is the reference/exit shape, not the order inside
+      # a directory (chgrp-R-v owns that, and the listing order is the file system's)
+      stdout_unordered: true
+      stdout: |
+        group of 'd/f' retained as ubuntu
+        group of 'd/s/g' retained as ubuntu
+        group of 'd/s' retained as ubuntu
+        group of 'd' retained as ubuntu
+      stderr: ''
+      code: 0

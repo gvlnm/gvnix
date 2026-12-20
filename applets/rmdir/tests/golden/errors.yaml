@@ -1,0 +1,184 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden rmdir --record-from-gnu <id>`) except the `skip_gnu`
+# ones (auth, actions), whose expectations are written by hand from the spec card's
+# Actions table (§5) and 04 §4's auth contract.
+applet: rmdir
+suite: errors
+cases:
+  - id: rmdir-err-nonempty  # §7.1: a non-empty directory is an error, exit 1
+    args: ["ne"]
+    files:
+      ne: { dir: true }
+      ne/f: { content: "x" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'ne': Directory not empty
+      code: 1
+
+  - id: rmdir-err-parent-nonempty  # a parent reached with -p is worded `remove directory`
+    args: ["-p", "a/b/c"]
+    files:
+      a/b/c: { dir: true }
+      a/b/f: { content: "x" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove directory 'a/b': Directory not empty
+      code: 1
+
+  - id: rmdir-err-not-a-directory  # §7.4: a file
+    args: ["f"]
+    files:
+      f: { content: "x" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'f': Not a directory
+      code: 1
+
+  - id: rmdir-err-missing  # a name that does not exist (the errno record carries ENOENT)
+    args: ["nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'nope': No such file or directory
+      code: 1
+
+  - id: rmdir-err-permission  # the parent exists but is not writable: EACCES
+    args: ["ro/x"]
+    files:
+      ro: { dir: true, mode: "0555" }
+      ro/x: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'ro/x': Permission denied
+      code: 1
+
+  # Usage errors: the core renders clap's into glibc's wording (04 §2), exit 1.
+  - id: rmdir-err-usage  # an unrecognized option
+    args: ["--definitely-invalid"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  - id: rmdir-err-usage-no-operand  # GNU's own `missing operand` (§7.6)
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  - id: rmdir-err-usage-short  # an unknown short option
+    args: ["-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  - id: rmdir-err-usage-h-short  # GNU has no -h or -V for rmdir (optstring "pv")
+    args: ["-h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  - id: rmdir-err-usage-ambiguous  # --v is ambiguous; GNU lists them in long_options order
+    args: ["--v"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--v' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  - id: rmdir-err-usage-ve-ambiguous  # and so is --ve
+    args: ["--ve"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--ve' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  - id: rmdir-err-usage-parents-arg  # a flag that takes no value refuses one
+    args: ["--parents=x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--parents' doesn't allow an argument
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  # gvnix-only (skip_gnu): the auth contract and the Actions table (card §5).
+  - id: rmdir-auth-denied  # G8.5: the test policy denies rmdir.delete; nothing is removed
+    args: ["-p", "a/b/c"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: rmdir-actions-1  # Actions table row (card §5): rmdir.delete, Delete,
+    actions: ["-p", "a/b/c"]  # Path(each operand; with -p, each parent), attrs parents
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rmdir.delete
+          class: Delete
+          resources:
+            - { path: "a/b/c" }
+            - { path: "a/b" }
+            - { path: "a" }
+          attrs: { parents: true }
+
+  - id: rmdir-actions-no-flags  # the same action with its default attributes
+    actions: ["d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rmdir.delete
+          class: Delete
+          resources:
+            - { path: "d" }
+          attrs: { parents: false }
+
+  - id: rmdir-actions-operands  # several operands, no -p: each is a resource, no parents
+    actions: ["x y", "z"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rmdir.delete
+          class: Delete
+          resources:
+            - { path: "x y" }
+            - { path: "z" }
+          attrs: { parents: false }

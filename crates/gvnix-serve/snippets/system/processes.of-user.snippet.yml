@@ -1,0 +1,18 @@
+version: 1
+id: processes.of-user
+title: Programs of one user
+category: processes
+help: The programs one user runs, using the most memory first.
+command: ps -e --sql 'WHERE user = {user:sql} ORDER BY rss DESC LIMIT {limit}' --select pid,user,comm,pcpu,rss,start
+params:
+  - name: user
+    label: User name
+    type: text
+    default: root
+    required: true
+  - name: limit
+    label: How many
+    type: int
+    default: 20
+    min: 1
+    max: 10000

@@ -1,0 +1,427 @@
+# Golden cases, suite `errors` (06 §4.3): what GNU says and does when a date, a file or
+# an argument is wrong, the actions of every row of the spec card's §5 table (G8.4), and
+# the auth-denied run (G8.5).
+#
+# The `skip_gnu` cases here are gvnix-only by nature: they show an option or a date form
+# gvnix refuses (card §3, CONTRACT_REQUEST.md), and GNU accepts them. They carry
+# `GVNIX_TEST_POLICY: allow` to mark them as gvnix-only error cases (06 §4), the way
+# applets/mkdir and applets/sort do.
+applet: date
+suite: errors
+cases:
+  # ---- the required cases of the spec card §8 ------------------------------------
+  - id: date-bad-date  # `invalid date …`, no Try line, status 1 (date.c:616)
+    args: ["-d", "garbage"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date ‘garbage’
+      code: 1
+  - id: date-s-action  # the actions of `-s` (card §5 row 4)
+    actions: ["-s", "2020-01-01"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.set_clock
+          class: Admin
+          resources: ["clock"]
+
+  # ---- files --------------------------------------------------------------------
+  - id: date-err-missing-file  # -f of a file that is not there (date.c:350-352)
+    args: ["-u", "-f", "nope.txt", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: date-err-missing-reference  # the same for -r (date.c:575-579)
+    args: ["-u", "-r", "nope", "+%s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: date-err-permission  # -f of a file that cannot be read
+    args: ["-u", "-f", "locked.txt", "+%s"]
+    files: { locked.txt: { content: "2020-01-01\n", mode: "0000" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked.txt: Permission denied
+      code: 1
+  - id: date-err-directory  # -f of a directory: GNU's `read error` (date.c:361-363)
+    args: ["-u", "-f", "d", "+%s"]
+    files: { d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: read error: Is a directory
+      code: 1
+  - id: date-err-unreadable-line  # a bad line: report it and read on (date.c:366-373)
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: "garbage\n2020-01-01\nnot a date\n" }
+    stdin: null
+    expect:
+      stdout: |
+        1577836800
+      stderr: |
+        <prog>: invalid date ‘garbage’
+        <prog>: invalid date ‘not a date’
+      code: 1
+  - id: date-err-weird-name  # a name that starts with `-` and holds a space: quoted by
+    args: ["-u", "-f", "-a file", "+%s"]  # GNU only where the shell would need it
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '-a file': No such file or directory
+      code: 1
+
+  # ---- usage --------------------------------------------------------------------
+  - id: date-err-usage  # an unknown option: glibc's wording and status 1
+    args: ["-Z"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-err-usage-long  # an unknown long option
+    args: ["--nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--nope'
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-err-missing-value  # an option that needs an argument
+    args: ["-r"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'r'
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-err-two-formats  # `multiple output formats specified` (no Try line)
+    args: ["-R", "-R"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output formats specified
+      code: 1
+  - id: date-err-extra-operand  # `extra operand …` (date.c:519-522)
+    args: ["+a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b’
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-err-bad-date-relative  # a relative form GNU rejects
+    args: ["-d", "1 days days ago"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Thu Jan  1 00:00:00 UTC 2026
+      stderr: ''
+      code: 0
+
+  # ---- the out-of-scope options and forms (card §3, CONTRACT_REQUEST.md) ---------
+  - id: date-refused-debug  # --debug is listed in --help and refused
+    args: ["--debug"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--debug' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-refused-resolution  # --resolution needs clock_getres (CR §2)
+    args: ["--resolution"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--resolution' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-refused-resolution-with-d  # `--resolution` counts as a date source for GNU
+    args: ["--resolution", "-d", "@0"]       # (date.c:506-511); here the refusal comes first,
+    skip_gnu: true                           # as card §3 asks of an out-of-scope option.
+    env: { GVNIX_TEST_POLICY: allow }
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--resolution' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-refused-debug-with-d  # the same for `--debug`: GNU annotates and prints
+    args: ["--debug", "-d", "@0"]
+    skip_gnu: true
+    env: { GVNIX_TEST_POLICY: allow }
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--debug' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-refused-set  # -s: the clock-setting API the core has not got (CR §1)
+    args: ["-s", "2020-01-01"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-s' is not supported by gvnix yet
+      code: 1
+  - id: date-refused-set-long  # --set=…, the same refusal
+    args: ["--set=2020-01-01"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-s' is not supported by gvnix yet
+      code: 1
+  - id: date-refused-posix-operand  # the second usage line, [MMDDhhmm[[CC]YY][.ss]]
+    args: ["01020304"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-s' is not supported by gvnix yet
+      code: 1
+  - id: date-refused-posix-operand-in-zone  # the same operand read in a real zone: 03:30 on
+    # 2026-03-08 exists in New York, so it parses and only the clock effect is refused. One
+    # hour earlier (0308023026) is in the DST gap and is an invalid date there — the recorded
+    # text case `date-posix-operand-gap-ny`.
+    args: ["0308033026"]
+    env: { GVNIX_TEST_POLICY: allow, TZ: "America/New_York" }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-s' is not supported by gvnix yet
+      code: 1
+  - id: date-refused-set-tz-prefix  # `-s` reads its string the same way: the `TZ="…"` prefix
+    # is understood, and only the clock effect is refused (NOTES.md, "Known differences" 3)
+    args: ["-s", "TZ=\"Asia/Kolkata\" 2026-01-02 09:00"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-s' is not supported by gvnix yet
+      code: 1
+  - id: date-refused-set-bad-date  # GNU reads the string first: `date -s garbage` is the
+    args: ["-s", "garbage"]  # same message as `-d garbage`, and so it is here
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid date ‘garbage’
+      code: 1
+  - id: date-refused-posix-operand-bad  # and the bare operand is read as a date first too
+    args: ["123"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid date ‘123’
+      code: 1
+
+  # -d forms of the pilot's out-of-scope set: GNU parses them, gvnix says what it cannot.
+  - id: date-d-month-name  # a month name
+    args: ["-d", "may 1"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-d may 1' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-d-numeric-slashed  # M/D/Y
+    args: ["-d", "1/2/2026"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-d 1/2/2026' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-d-tz-prefix-out-of-pilot  # a `TZ="…"` prefix is in scope since api-0.92, but it
+    # does not make the rest of the string in scope: a month name is still refused
+    args: ["-d", "TZ=\"UTC\" next monday"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-d TZ="UTC" next monday' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-d-weekday  # a weekday name
+    args: ["-d", "next monday"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-d next monday' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-d-comment  # a parenthesised comment
+    args: ["-d", "2020-01-01 (note)"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-d 2020-01-01 (note)' is not supported by gvnix yet
+        Try 'date --help' for more information.
+      code: 1
+  - id: date-f-bad-form  # the same form in a `-f` line: reported as a run error
+  #   (a usage error cannot come from a file that has not been read), and the run goes on
+    args: ["-u", "-f", "dates.txt", "+%s"]
+    files: { dates.txt: "next monday\n2020-01-01\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    stdin: null
+    expect:
+      stdout: "1577836800\n"
+      stderr: |
+        <prog>: option '-d next monday' is not supported by gvnix yet
+      code: 1
+
+  # ---- the actions table, one case per row (card §5) -----------------------------
+  - id: date-actions-1  # row 1: the default is a plain read
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.read
+          class: Read
+          resources: []
+  - id: date-actions-2  # row 2: -r FILE names the path
+    actions: ["-r", "ref", "+%s"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.read
+          class: Read
+          resources:
+            - path: ref
+  - id: date-actions-3  # row 3: -f FILE names the path; `-f -` is the stage input
+    actions: ["-f", "dates.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.read
+          class: Read
+          resources:
+            - path: dates.txt
+  - id: date-actions-3-stdin  # `-f -` reads the stage input: no path resource
+    actions: ["-f", "-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.read
+          class: Read
+          resources: []
+  - id: date-actions-4  # row 4: the clock forms are Admin on the clock
+    actions: ["--set=2020-01-01"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.set_clock
+          class: Admin
+          resources: ["clock"]
+  - id: date-actions-4-posix  # the bare `[MMDDhhmm[[CC]YY][.ss]]` operand is the same
+    actions: ["01020304"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.set_clock
+          class: Admin
+          resources: ["clock"]
+  - id: date-actions-d  # `-d STRING` is not a path
+    actions: ["-d", "2020-01-01"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: date.read
+          class: Read
+          resources: []
+
+  # ---- auth (G8.5) ---------------------------------------------------------------
+  - id: date-auth-denied  # the test policy denies the read: nothing is printed
+    args: ["-u", "-r", "ref", "+%s"]
+    env: { GVNIX_TEST_POLICY: deny }
+    files: { ref: { content: "x", mtime: 1580515200 } }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: date-auth-denied-f  # `-f` is denied before the file is opened
+    args: ["-u", "-f", "dates.txt"]
+    env: { GVNIX_TEST_POLICY: deny }
+    files: { dates.txt: "2020-01-01\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

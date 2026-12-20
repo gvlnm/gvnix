@@ -1,0 +1,32 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the fixture tree
+# (tests/fixtures/proc), written from gvnix's output and checked by hand against
+# procps-ng 4.0.4's formulas.
+applet: free
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: free-structured  # rows: the Mem and Swap reports in bytes
+    args: ["--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"kind":"Mem","total":10737418240,"used":4294967296,"free":2147483648,"shared":134217728,"buff_cache":1946157056,"available":6442450944}
+        {"kind":"Swap","total":2147483648,"used":1073741824,"free":1073741824,"shared":null,"buff_cache":null,"available":null}
+      stderr: ''
+      code: 0
+  - id: free-describe  # no flags: the always-present fields plus the Mem row's
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [kind, total, used, free, shared, buff_cache, available]
+  - id: free-describe-w  # `-w` adds buffers and cache (spec card §4.1)
+    describe: ["-w"]
+    skip_gnu: true
+    expect:
+      present: [kind, total, used, free, shared, buff_cache, buffers, cache, available]

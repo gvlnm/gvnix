@@ -1,0 +1,99 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# `dircolors` reads a config, so `operand: true` also runs every row with the corpus item
+# as the FILE operand — which turns `[]` and `-p` into the config- and operand-error
+# shapes on both sides. The built-in database path (no operand) runs in the stdin half.
+# `envs` pins `TERM`/`COLORTERM` (pitfall 3: the built-in database's sections must answer
+# the same on both sides) and `SHELL` (pitfall 1: the syntax guess), so no row depends on
+# the container's environment. The extra `SHELL` values pin the trailing-slash rule
+# (GNU's `last_component` keeps them: `/bin/csh/` and `/usr/local/bin/tcsh//` are
+# Bourne, review round 1).
+#
+# `files:` carries two configs with odd keywords (case-folded, ignored, unknown) and
+# odd TERM globs (an unterminated `[`, a negated set, an unknown `[:foo:]` class); the
+# stdin half of each row that names one runs it as the FILE operand.
+#
+# `--help` is a row because this applet carries GNU's text verbatim (`src/gnu_help.txt`);
+# `--version` is not, because gvnix's own text is the contract (08 §2) — a `src` unit
+# test pins its shape.
+applet: dircolors
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+files:
+  odd.cfg: |
+    TERM [
+    DiR 01;34
+    eightbit 0
+    ColoR 0
+    options 0
+    *.Odd 00;32
+    BOGUS 01;34
+    TERM xterm-256color
+    .oddext 00;36
+  globs.cfg: |
+    TERM [
+    DIR 01
+    TERM [!a]*
+    LINK 02
+    TERM x[
+    FIFO 03
+    TERM *[[:digit:]]*
+    BLK 05
+    TERM [[:foo:]]
+    SOCK 04
+envs:
+  - { TERM: "xterm-256color", COLORTERM: "truecolor", SHELL: "/bin/bash" }
+  - { TERM: "xterm-256color", COLORTERM: "truecolor", SHELL: "/bin/csh/" }
+  - { TERM: "xterm-256color", COLORTERM: "truecolor", SHELL: "/usr/local/bin/tcsh//" }
+matrix:
+  # --- the three output shapes over the built-in database and over a config
+  - []
+  - ["-b"]
+  - ["-c"]
+  - ["-p"]
+  - ["--print-ls-colors"]
+  - ["-b", "-"]
+  - ["-c", "-"]
+  - ["--bourne-shell", "-"]
+  - ["--c-shell", "-"]
+  - ["-"]
+  - ["--print-database"]
+  # --- combined shorts and the last-one-wins rule (upstream test_overridable_args),
+  # through `--`, operands before it and the long spellings (review round 1, S1)
+  - ["-bc"]
+  - ["-cb"]
+  - ["--sh", "-c"]
+  - ["-c", "--sh"]
+  - ["-c", "--s"]
+  - ["-b", "-c", "--"]
+  - ["-bc", "--"]
+  - ["-b", "-c", "nope.txt", "--"]
+  - ["-b", "-c", "-p"]
+  # --- configs of odd keywords and odd TERM globs (review round 1)
+  - ["-b", "odd.cfg"]
+  - ["-c", "odd.cfg"]
+  - ["--print-ls-colors", "globs.cfg"]
+  - ["-b", "globs.cfg"]
+  # --- the operand errors and the usage paths
+  - ["-p", "-"]
+  - ["-bp"]
+  - ["-cp"]
+  - ["-b", "-p"]
+  - ["-c", "--print-ls-colors"]
+  - ["-p", "--print-ls-colors"]
+  - ["-b", "nope.txt"]
+  - ["-b", "nope.txt", "extra"]
+  - ["-p", "nope.txt", "extra"]
+  - ["--bogus"]
+  - ["-h"]
+  - ["-V"]
+  - ["--print"]
+  - ["--sh=x"]
+  - ["--"]
+  - ["--", "-b"]
+  # --- help: GNU's text verbatim, printed inside the option loop before any check
+  - ["--help"]
+  - ["-p", "--help"]

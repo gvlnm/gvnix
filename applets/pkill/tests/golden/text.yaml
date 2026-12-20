@@ -1,0 +1,235 @@
+# Golden cases, suite `text` (06 §4). procps cannot read a fixture tree, so these are
+# written from gvnix's output over tests/fixtures/proc and reviewed by Claude: the GNU
+# comparison of a process applet is its namespace differential (docs/03 C55.5,
+# applets/pkill/tests/procdiff.yaml), whose cases are the same ones with `-0` so that no
+# process is harmed. The fixture is the one `ps` and `pgrep` document (tests/tools/
+# make_fixture.py) plus the two reused pids api-0.98/0.99 added; its `self` link is pid 50,
+# which is why 50 never appears: pkill is that process and skips itself (docs/applets/
+# pkill.md §5).
+#
+# The signal goes nowhere: the fixture appends `<pid> <start_ticks> <sig>` to proc/signals
+# instead (crates/gvnix-sys/src/process.rs:206-220), and that log is what these cases really
+# compare — pkill's own stdout is empty unless `-e` or `-c` asks for it, as in procps.
+applet: pkill
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pkill-name  # a name pattern and the default signal: SIGTERM to both sleeps. Silent,
+    # like the reference: pkill says nothing unless `-e` or `-c` is given.
+    args: ["sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "80 700000 15\n81 700100 15\n"
+      code: 0
+  - id: pkill-signal-num  # `-9`, the obsolete form procps reads out of argv before getopt
+    args: ["-9", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "80 700000 9\n81 700100 9\n"
+      code: 0
+  - id: pkill-signal-name  # `--signal HUP`, and the signal name is the number's canonical one
+    args: ["--signal", "HUP", "worker"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        # 86480000, not the snapshot's 200000: pid 90 was reused by another `worker` between
+        # the snapshot and the pin, the second match passed, and the pin names the new
+        # process (api-0.99) — which is the process this row is about.
+        proc/signals: "90 86480000 1\n"
+      code: 0
+  - id: pkill-signal-zero  # `-0` is the null signal: it checks existence and changes nothing
+    args: ["-0", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n"
+      code: 0
+  - id: pkill-echo  # `-e`: `<name> killed (pid <n>)` per signal that went (pgrep.c:1147)
+    args: ["-e", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "sleep killed (pid 80)\nsleep killed (pid 81)\n"
+      stderr: ''
+      files:
+        proc/signals: "80 700000 15\n81 700100 15\n"
+      code: 0
+  - id: pkill-count  # `-c` counts the processes the criteria SELECTED (procps prints `num`,
+    # not `kill_count`), after the signals went out
+    args: ["-c", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "2\n"
+      stderr: ''
+      files:
+        proc/signals: "80 700000 15\n81 700100 15\n"
+      code: 0
+  - id: pkill-count-none  # no match: `0` on stdout, and exit 1 because nothing was signalled
+    args: ["-c", "nosuchproc"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "0\n"
+      stderr: ''
+      code: 1
+  - id: pkill-count-failed  # two selected, none signalled: the count is 2 and the status is
+    # 1, because procps' is `return !kill_count` (pgrep.c:1163). See `pkill-gone` for the
+    # other half, where one of two goes out and the status is 0.
+    args: ["-c", "agent"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1\n"
+      stderr: ''
+      code: 1
+  - id: pkill-none  # no match: nothing on either stream, exit 1 (§7.1)
+    args: ["nosuchproc"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pkill-gone  # §8: pid 120 (`agent`) was reused by a `wget` that the pattern does not
+    # match, so it is not signalled and proc/signals says nothing about it; pid 90
+    # (`worker`) was reused by another `worker`, which still matches, and so is signalled
+    # with the NEW start time. `-c` shows both were selected; `-e` shows the one send.
+    args: ["-e", "-c", "wor|age"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "worker killed (pid 90)\n2\n"
+      stderr: ''
+      files:
+        proc/signals: "90 86480000 15\n"
+      code: 0
+  - id: pkill-self  # §5: pkill never signals itself. The fixture's `self` is pid 50, `bash`.
+    args: ["bash"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pkill-full  # `-f` matches the command line, so only the `sleep 600` of pid 80 is a
+    # target; the zombie 81 has no command line of its own
+    args: ["-f", "sleep 600"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "80 700000 15\n"
+      code: 0
+  - id: pkill-newest  # `-n`: the one most recently started, and the status of a send that went
+    args: ["-n", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "81 700100 15\n"
+      code: 0
+  - id: pkill-oldest  # `-o`: the one least recently started
+    args: ["-o", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "80 700000 15\n"
+      code: 0
+  - id: pkill-inverse  # `--inverse` (the long form only: pkill's glibc option string has no
+    # `-v`) negates the match, and everything but the two sleeps and pid 50 feels it. The
+    # two reused pids are here too, as the processes they are now.
+    args: ["--inverse", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "1 100 15\n2 100 15\n90 86480000 15\n95 8645000 15\n120 86470000 15\n"
+      code: 0
+  - id: pkill-uid  # `-U` takes a real uid, and the criteria run twice: on the snapshot, to
+    # pick the target, and on the pin, to decide. Pid 120 is `agent` and uid 1001 in the
+    # snapshot; by the pin it is `wget` and uid 1000, so it is not signalled (api-0.99).
+    args: ["-U", "1001", "age"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pkill-regex  # the pattern is a POSIX ERE, unanchored, over the kernel name
+    args: ["--signal", "KILL", "^s"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        # systemd, sleep, sleep — and kthreadd does not start with `s`
+        proc/signals: "1 100 9\n80 700000 9\n81 700100 9\n"
+      code: 0
+  - id: pkill-echo-number-past-the-table  # `--signal` reads its value with `atoi` once the
+    # name table refuses it (pgrep.c:921-922), so 94 is a signal as far as the option is
+    # concerned and the run goes on. skip_gnu: on a real system `skill` refuses the number
+    # (EINVAL) and nothing is echoed; the fixture's mock records what was asked for, which is
+    # what the option decided. The same number as an obsolete `-94` is glibc's `invalid
+    # option -- '9'` (`pkill-err-not-a-signal`), because that scan has no such fallback.
+    args: ["--signal", "94", "-e", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "sleep killed (pid 80)\nsleep killed (pid 81)\n"
+      stderr: ''
+      files:
+        proc/signals: "80 700000 94\n81 700100 94\n"
+      code: 0

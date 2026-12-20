@@ -1,0 +1,84 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Card §10 asks for "mv on 10k files (script)". This harness cannot repeat that row:
+# hyperfine runs one command `--warmup 3 --runs 10` times **with the same arguments**,
+# and a move is destructive — the first run would move the files away, so the other
+# twelve would measure `cannot stat`, and the generated corpus would be empty for the
+# rest of the suite. hyperfine 1.18 also runs simple commands without a shell, so a
+# glob in the arguments is not expanded either. The card's benchmark is measured once,
+# with the fixture rebuilt before every timed run, and recorded in NOTES.md under
+# "Performance (G10)": 355.7 ms against GNU's 309.8 ms (x1.15, limit x1.5) and
+# 10 464 KiB of peak RSS against a 13 312 KiB limit.
+#
+# What is repeated here is the part of that work that can be: everything `mv` does per
+# operand — the argv walk, the target-directory layout, the `lstat` of the source and
+# of the destination name, the identity comparison, the decision — with the move itself
+# suppressed by `--update=none` over destinations that exist. That is silent and exits
+# 0 (both the reference's and our behaviour, measured), and leaves the file system
+# unchanged, so every run does the same work on the same files. The second row is the
+# same command with one operand: the difference between the two rows is the per-operand
+# cost, so a regression in either shows up as a failing ratio.
+benches:
+  - id: mv-skip-200
+    args: [
+      "--update=none", "-t", "{corpus:tree-10k}/d000/s0",
+      "{corpus:tree-10k}/d001/s0/file0.txt", "{corpus:tree-10k}/d001/s1/file0.txt", "{corpus:tree-10k}/d001/s2/file0.txt", "{corpus:tree-10k}/d001/s3/file0.txt",
+      "{corpus:tree-10k}/d001/s4/file0.txt", "{corpus:tree-10k}/d001/s5/file0.txt", "{corpus:tree-10k}/d001/s6/file0.txt", "{corpus:tree-10k}/d001/s7/file0.txt",
+      "{corpus:tree-10k}/d001/s8/file0.txt", "{corpus:tree-10k}/d001/s9/file0.txt", "{corpus:tree-10k}/d002/s0/file0.txt", "{corpus:tree-10k}/d002/s1/file0.txt",
+      "{corpus:tree-10k}/d002/s2/file0.txt", "{corpus:tree-10k}/d002/s3/file0.txt", "{corpus:tree-10k}/d002/s4/file0.txt", "{corpus:tree-10k}/d002/s5/file0.txt",
+      "{corpus:tree-10k}/d002/s6/file0.txt", "{corpus:tree-10k}/d002/s7/file0.txt", "{corpus:tree-10k}/d002/s8/file0.txt", "{corpus:tree-10k}/d002/s9/file0.txt",
+      "{corpus:tree-10k}/d003/s0/file0.txt", "{corpus:tree-10k}/d003/s1/file0.txt", "{corpus:tree-10k}/d003/s2/file0.txt", "{corpus:tree-10k}/d003/s3/file0.txt",
+      "{corpus:tree-10k}/d003/s4/file0.txt", "{corpus:tree-10k}/d003/s5/file0.txt", "{corpus:tree-10k}/d003/s6/file0.txt", "{corpus:tree-10k}/d003/s7/file0.txt",
+      "{corpus:tree-10k}/d003/s8/file0.txt", "{corpus:tree-10k}/d003/s9/file0.txt", "{corpus:tree-10k}/d004/s0/file0.txt", "{corpus:tree-10k}/d004/s1/file0.txt",
+      "{corpus:tree-10k}/d004/s2/file0.txt", "{corpus:tree-10k}/d004/s3/file0.txt", "{corpus:tree-10k}/d004/s4/file0.txt", "{corpus:tree-10k}/d004/s5/file0.txt",
+      "{corpus:tree-10k}/d004/s6/file0.txt", "{corpus:tree-10k}/d004/s7/file0.txt", "{corpus:tree-10k}/d004/s8/file0.txt", "{corpus:tree-10k}/d004/s9/file0.txt",
+      "{corpus:tree-10k}/d005/s0/file0.txt", "{corpus:tree-10k}/d005/s1/file0.txt", "{corpus:tree-10k}/d005/s2/file0.txt", "{corpus:tree-10k}/d005/s3/file0.txt",
+      "{corpus:tree-10k}/d005/s4/file0.txt", "{corpus:tree-10k}/d005/s5/file0.txt", "{corpus:tree-10k}/d005/s6/file0.txt", "{corpus:tree-10k}/d005/s7/file0.txt",
+      "{corpus:tree-10k}/d005/s8/file0.txt", "{corpus:tree-10k}/d005/s9/file0.txt", "{corpus:tree-10k}/d006/s0/file0.txt", "{corpus:tree-10k}/d006/s1/file0.txt",
+      "{corpus:tree-10k}/d006/s2/file0.txt", "{corpus:tree-10k}/d006/s3/file0.txt", "{corpus:tree-10k}/d006/s4/file0.txt", "{corpus:tree-10k}/d006/s5/file0.txt",
+      "{corpus:tree-10k}/d006/s6/file0.txt", "{corpus:tree-10k}/d006/s7/file0.txt", "{corpus:tree-10k}/d006/s8/file0.txt", "{corpus:tree-10k}/d006/s9/file0.txt",
+      "{corpus:tree-10k}/d007/s0/file0.txt", "{corpus:tree-10k}/d007/s1/file0.txt", "{corpus:tree-10k}/d007/s2/file0.txt", "{corpus:tree-10k}/d007/s3/file0.txt",
+      "{corpus:tree-10k}/d007/s4/file0.txt", "{corpus:tree-10k}/d007/s5/file0.txt", "{corpus:tree-10k}/d007/s6/file0.txt", "{corpus:tree-10k}/d007/s7/file0.txt",
+      "{corpus:tree-10k}/d007/s8/file0.txt", "{corpus:tree-10k}/d007/s9/file0.txt", "{corpus:tree-10k}/d008/s0/file0.txt", "{corpus:tree-10k}/d008/s1/file0.txt",
+      "{corpus:tree-10k}/d008/s2/file0.txt", "{corpus:tree-10k}/d008/s3/file0.txt", "{corpus:tree-10k}/d008/s4/file0.txt", "{corpus:tree-10k}/d008/s5/file0.txt",
+      "{corpus:tree-10k}/d008/s6/file0.txt", "{corpus:tree-10k}/d008/s7/file0.txt", "{corpus:tree-10k}/d008/s8/file0.txt", "{corpus:tree-10k}/d008/s9/file0.txt",
+      "{corpus:tree-10k}/d009/s0/file0.txt", "{corpus:tree-10k}/d009/s1/file0.txt", "{corpus:tree-10k}/d009/s2/file0.txt", "{corpus:tree-10k}/d009/s3/file0.txt",
+      "{corpus:tree-10k}/d009/s4/file0.txt", "{corpus:tree-10k}/d009/s5/file0.txt", "{corpus:tree-10k}/d009/s6/file0.txt", "{corpus:tree-10k}/d009/s7/file0.txt",
+      "{corpus:tree-10k}/d009/s8/file0.txt", "{corpus:tree-10k}/d009/s9/file0.txt", "{corpus:tree-10k}/d010/s0/file0.txt", "{corpus:tree-10k}/d010/s1/file0.txt",
+      "{corpus:tree-10k}/d010/s2/file0.txt", "{corpus:tree-10k}/d010/s3/file0.txt", "{corpus:tree-10k}/d010/s4/file0.txt", "{corpus:tree-10k}/d010/s5/file0.txt",
+      "{corpus:tree-10k}/d010/s6/file0.txt", "{corpus:tree-10k}/d010/s7/file0.txt", "{corpus:tree-10k}/d010/s8/file0.txt", "{corpus:tree-10k}/d010/s9/file0.txt",
+      "{corpus:tree-10k}/d011/s0/file0.txt", "{corpus:tree-10k}/d011/s1/file0.txt", "{corpus:tree-10k}/d011/s2/file0.txt", "{corpus:tree-10k}/d011/s3/file0.txt",
+      "{corpus:tree-10k}/d011/s4/file0.txt", "{corpus:tree-10k}/d011/s5/file0.txt", "{corpus:tree-10k}/d011/s6/file0.txt", "{corpus:tree-10k}/d011/s7/file0.txt",
+      "{corpus:tree-10k}/d011/s8/file0.txt", "{corpus:tree-10k}/d011/s9/file0.txt", "{corpus:tree-10k}/d012/s0/file0.txt", "{corpus:tree-10k}/d012/s1/file0.txt",
+      "{corpus:tree-10k}/d012/s2/file0.txt", "{corpus:tree-10k}/d012/s3/file0.txt", "{corpus:tree-10k}/d012/s4/file0.txt", "{corpus:tree-10k}/d012/s5/file0.txt",
+      "{corpus:tree-10k}/d012/s6/file0.txt", "{corpus:tree-10k}/d012/s7/file0.txt", "{corpus:tree-10k}/d012/s8/file0.txt", "{corpus:tree-10k}/d012/s9/file0.txt",
+      "{corpus:tree-10k}/d013/s0/file0.txt", "{corpus:tree-10k}/d013/s1/file0.txt", "{corpus:tree-10k}/d013/s2/file0.txt", "{corpus:tree-10k}/d013/s3/file0.txt",
+      "{corpus:tree-10k}/d013/s4/file0.txt", "{corpus:tree-10k}/d013/s5/file0.txt", "{corpus:tree-10k}/d013/s6/file0.txt", "{corpus:tree-10k}/d013/s7/file0.txt",
+      "{corpus:tree-10k}/d013/s8/file0.txt", "{corpus:tree-10k}/d013/s9/file0.txt", "{corpus:tree-10k}/d014/s0/file0.txt", "{corpus:tree-10k}/d014/s1/file0.txt",
+      "{corpus:tree-10k}/d014/s2/file0.txt", "{corpus:tree-10k}/d014/s3/file0.txt", "{corpus:tree-10k}/d014/s4/file0.txt", "{corpus:tree-10k}/d014/s5/file0.txt",
+      "{corpus:tree-10k}/d014/s6/file0.txt", "{corpus:tree-10k}/d014/s7/file0.txt", "{corpus:tree-10k}/d014/s8/file0.txt", "{corpus:tree-10k}/d014/s9/file0.txt",
+      "{corpus:tree-10k}/d015/s0/file0.txt", "{corpus:tree-10k}/d015/s1/file0.txt", "{corpus:tree-10k}/d015/s2/file0.txt", "{corpus:tree-10k}/d015/s3/file0.txt",
+      "{corpus:tree-10k}/d015/s4/file0.txt", "{corpus:tree-10k}/d015/s5/file0.txt", "{corpus:tree-10k}/d015/s6/file0.txt", "{corpus:tree-10k}/d015/s7/file0.txt",
+      "{corpus:tree-10k}/d015/s8/file0.txt", "{corpus:tree-10k}/d015/s9/file0.txt", "{corpus:tree-10k}/d016/s0/file0.txt", "{corpus:tree-10k}/d016/s1/file0.txt",
+      "{corpus:tree-10k}/d016/s2/file0.txt", "{corpus:tree-10k}/d016/s3/file0.txt", "{corpus:tree-10k}/d016/s4/file0.txt", "{corpus:tree-10k}/d016/s5/file0.txt",
+      "{corpus:tree-10k}/d016/s6/file0.txt", "{corpus:tree-10k}/d016/s7/file0.txt", "{corpus:tree-10k}/d016/s8/file0.txt", "{corpus:tree-10k}/d016/s9/file0.txt",
+      "{corpus:tree-10k}/d017/s0/file0.txt", "{corpus:tree-10k}/d017/s1/file0.txt", "{corpus:tree-10k}/d017/s2/file0.txt", "{corpus:tree-10k}/d017/s3/file0.txt",
+      "{corpus:tree-10k}/d017/s4/file0.txt", "{corpus:tree-10k}/d017/s5/file0.txt", "{corpus:tree-10k}/d017/s6/file0.txt", "{corpus:tree-10k}/d017/s7/file0.txt",
+      "{corpus:tree-10k}/d017/s8/file0.txt", "{corpus:tree-10k}/d017/s9/file0.txt", "{corpus:tree-10k}/d018/s0/file0.txt", "{corpus:tree-10k}/d018/s1/file0.txt",
+      "{corpus:tree-10k}/d018/s2/file0.txt", "{corpus:tree-10k}/d018/s3/file0.txt", "{corpus:tree-10k}/d018/s4/file0.txt", "{corpus:tree-10k}/d018/s5/file0.txt",
+      "{corpus:tree-10k}/d018/s6/file0.txt", "{corpus:tree-10k}/d018/s7/file0.txt", "{corpus:tree-10k}/d018/s8/file0.txt", "{corpus:tree-10k}/d018/s9/file0.txt",
+      "{corpus:tree-10k}/d019/s0/file0.txt", "{corpus:tree-10k}/d019/s1/file0.txt", "{corpus:tree-10k}/d019/s2/file0.txt", "{corpus:tree-10k}/d019/s3/file0.txt",
+      "{corpus:tree-10k}/d019/s4/file0.txt", "{corpus:tree-10k}/d019/s5/file0.txt", "{corpus:tree-10k}/d019/s6/file0.txt", "{corpus:tree-10k}/d019/s7/file0.txt",
+      "{corpus:tree-10k}/d019/s8/file0.txt", "{corpus:tree-10k}/d019/s9/file0.txt", "{corpus:tree-10k}/d020/s0/file0.txt", "{corpus:tree-10k}/d020/s1/file0.txt",
+      "{corpus:tree-10k}/d020/s2/file0.txt", "{corpus:tree-10k}/d020/s3/file0.txt", "{corpus:tree-10k}/d020/s4/file0.txt", "{corpus:tree-10k}/d020/s5/file0.txt",
+      "{corpus:tree-10k}/d020/s6/file0.txt", "{corpus:tree-10k}/d020/s7/file0.txt", "{corpus:tree-10k}/d020/s8/file0.txt", "{corpus:tree-10k}/d020/s9/file0.txt",
+    ]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: mv-skip-1
+    args: ["--update=none", "-t", "{corpus:tree-10k}/d000/s0",
+           "{corpus:tree-10k}/d001/s0/file0.txt"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

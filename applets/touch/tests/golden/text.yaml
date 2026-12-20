@@ -1,0 +1,329 @@
+# Golden cases, suite `text` (06 §4). Every expectation is recorded from the pinned
+# reference: `cargo xtask golden touch --record-from-gnu <id>` — none is written by hand.
+#
+# What `touch` does is the times of files, which the harness can only see through the
+# program's own words: a successful run is silent (GNU prints nothing), so these cases
+# pin the *diagnostics and exit statuses*, and every input file that matters gets a
+# pinned `mtime:` so both sides' copies are identical before the run. The times themselves
+# are asserted by the ported upstream tests (`tests/uutils.rs`, which reads the files'
+# metadata back) and by the unit tests in `src/run.rs`.
+applet: touch
+suite: text
+cases:
+  - id: touch-multi-operand  # card §8: more than one operand
+    args: ["a", "b", "sub/c"]
+    files:
+      sub: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-create  # card §8: creates a file
+    args: ["f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-c  # card §8: `-c` with a file that is not there (card §7 pitfall 3)
+    args: ["-c", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-t  # card §8: `-t 202001011200`
+    args: ["-t", "202001011200", "g"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-iso  # card §8: `-d 2020-01-01T12:00:00`
+    args: ["-d", "2020-01-01T12:00:00", "h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-epoch  # card §8: `-d @0`
+    args: ["-d", "@0", "h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # Dates outside the range i64 nanoseconds hold (about 1677–2262). The reference takes
+  # any year `time_t` holds and lets the file system clamp the store, so these exit 0 on
+  # both sides; `src/run.rs`'s `a_date_the_file_system_clamps_is_written_as_the_clamp`
+  # pins what the times come to (`stat -c %Y` in the container), which a golden cannot see.
+  - id: touch-t-year-9999  # `-t` a year four digits wide
+    args: ["-t", "999912312359", "far1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-t-year-zero  # `-t` the year 0
+    args: ["-t", "000001010000", "far2"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-year-3000
+    args: ["-d", "3000-01-01", "far3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-iso-9999  # the last date the ISO grammar reads (275760-09-13)
+    args: ["-d", "275760-09-13", "far4"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-seconds-i64max  # `@` with the largest `time_t` seconds
+    args: ["-d", "@9223372036854775807", "far5"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # The other end of `time_t`: the core's lexer accumulates a signed number towards its
+  # own sign (api-0.94), so `@` of exactly i64::MIN reads here as it does in the reference.
+  # The time it produces is pinned by `src/run.rs`'s
+  # `a_date_the_file_system_clamps_is_written_as_the_clamp`, which compares the file with a
+  # control file set to the same instant.
+  - id: touch-d-seconds-i64min  # `@` with the smallest `time_t` seconds
+    args: ["-d", "@-9223372036854775808", "far5b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-ns-max  # the furthest instant i64 nanoseconds can still name
+    args: ["-d", "2262-04-11 23:47:16.854775807", "far6"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # The run's zone (api-0.92): `TZ` names a zone file under the pinned `TZDIR`
+  # (vendor/tzdata/2026f, which the reference container is given too), and the run's zone
+  # is what `-t` and a `-d` without a zone are read in. A golden compares exit and output,
+  # and a successful `touch` prints nothing, so these pin that both sides *accept* the
+  # zone; `src/run.rs`'s `the_run_s_zone_reads_the_stamp_and_the_date` pins the instant
+  # each produces against the reference's `stat -c %Y` (NOTES.md, "The run's zone").
+  - id: touch-t-ny-summer  # `-t` in a zone that is on daylight time then
+    args: ["-t", "202607011200", "zone1"]
+    files: {}
+    stdin: null
+    env: { TZ: America/New_York }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-t-ny-winter  # the same wall clock in the same zone, on standard time
+    args: ["-t", "202601151200", "zone2"]
+    files: {}
+    stdin: null
+    env: { TZ: America/New_York }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # A stamp that leaves the year out takes it from the clock *as the run's zone reads it*
+  # (`lib/posixtm.c:71-79`: `time (NULL)`, then `localtime`), and `ParseCtx::now()` is that
+  # clock for `parse()` (api-0.95). The pinned instant below, 2026-01-01 T00:00 UTC, is
+  # 2025-12-31 19:00 in New York, so this word names 2025-03-08 02:30 there — an ordinary
+  # half hour, and the reference accepts it. Had the year come from the UTC calendar instead,
+  # the same word would name 2026-03-08 02:30 — the hour New York jumps over that year — and
+  # be refused; errors suite, `touch-err-stamp-short-dst-gap`, is the same trick one day
+  # later.
+  - id: touch-t-short-year-from-zone
+    args: ["-t", "03080230", "zone2b"]
+    files: {}
+    stdin: null
+    env: { TZ: America/New_York, GVNIX_TEST_NOW: "2026-01-01T00:00:00Z" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-t-kolkata-summer  # a zone with no DST rule anywhere, at a half-hour offset
+    args: ["-t", "202607011200", "zone3"]
+    files: {}
+    stdin: null
+    env: { TZ: Asia/Kolkata }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-t-kolkata-winter
+    args: ["-t", "202601151200", "zone4"]
+    files: {}
+    stdin: null
+    env: { TZ: Asia/Kolkata }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-abbr-est  # the zone's own abbreviation says which of two 01:30s is meant
+    args: ["-d", "2026-11-01 01:30 EST", "zone5"]
+    files: {}
+    stdin: null
+    env: { TZ: America/New_York }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-tz-prefix  # a zone named inside the date (`-d 'TZ="…" …'`)
+    args: ["-d", "TZ=\"Asia/Kolkata\" 2026-01-02 09:00", "zone6"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-r  # card §8: `-r ref`
+    args: ["-r", "ref", "f"]
+    files:
+      ref: { mtime: 946684800 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-a  # card §8: `-a -t …` (only the access time)
+    args: ["-a", "-t", "202001011200", "f"]
+    files:
+      f: { mtime: 946684800 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-m  # card §8: `-m -t …` (only the modification time)
+    args: ["-m", "-t", "202001011200", "f"]
+    files:
+      f: { mtime: 946684800 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-c-missing-dir  # `-c` through a directory that is not there: silence
+    args: ["-c", "sub/f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-missing-parent  # no `-c`: the parent is missing, so the open fails (card §7: "cannot touch")
+    args: ["sub/f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot touch 'sub/f': No such file or directory
+      code: 1
+  - id: touch-trailing-slash  # the reference's own errno for a trailing slash is EISDIR, so the
+      # message is the "setting times of" one (measured)
+    args: ["no-file/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: setting times of 'no-file/': No such file or directory
+      code: 1
+  - id: touch-existing-dir  # touching a directory: the open fails with EISDIR and is not diagnosed
+    args: ["d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-h-missing  # `-h` with no file: no open, and `utimensat` says ENOENT (card §5)
+    args: ["-h", "not-a-file"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: setting times of 'not-a-file': No such file or directory
+      code: 1
+  - id: touch-unwritable-file  # mode 000: the open fails, the times are set by path, nothing is said
+    args: ["f"]
+    files:
+      f: { content: "", mode: "0000", mtime: 946684800 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-c-on-existing  # `-c` on an existing file: it is touched, not created
+    args: ["-c", "f"]
+    files:
+      f: { content: "keep", mtime: 946684800 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-d-reference-times  # `-d` with `-r`: the date is read against the reference's own times
+    args: ["-d", "+5 days", "-r", "ref", "f"]
+    files:
+      ref: { mtime: 1577880000 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-empty-operand  # an empty operand is a file name GNU refuses with ENOENT
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot touch '': No such file or directory
+      code: 1
+  - id: touch-operand-dash  # `-` is standard output, not a file named `-` (card §5, NOTES.md)
+    args: ["-"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-multi-operand-then-missing  # each failing operand is diagnosed on its own, in order
+    args: ["s1/nope1", "f", "s2/nope2"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot touch 's1/nope1': No such file or directory
+        <prog>: cannot touch 's2/nope2': No such file or directory
+      code: 1

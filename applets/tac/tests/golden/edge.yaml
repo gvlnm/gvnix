@@ -1,0 +1,118 @@
+# Golden cases, suite `edge` (06 §4), in addition to the ones `xtask` generates itself.
+# Every expectation here was recorded from the reference with
+# `cargo xtask golden tac --record-from-gnu <id>`; nothing was typed by hand. The cases are
+# the shapes the card's §7 pitfalls and the record walk's bounds turn up, kept small so the
+# recorded bytes can live in this file (the large inputs are the pipeline suite's).
+
+applet: tac
+suite: edge
+cases:
+  - id: tac-operand-named-dash  # `--` ends the options, so this `-` is a file named "-"
+    args: ["--", "-"]
+    files: { "-": "d\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tac-separator-longer-than-input  # no candidate can match: one record, moved whole
+    args: ["-s", "abcd"]
+    files: {}
+    stdin: "ab"
+    expect:
+      stdout: ab
+      stderr: ''
+      code: 0
+  - id: tac-separator-only  # an input that is nothing but separators
+    args: ["-s", ","]
+    files: {}
+    stdin: ",,,"
+    expect:
+      stdout: ',,,'
+      stderr: ''
+      code: 0
+  - id: tac-separator-is-the-whole-input  # one separator, and nothing else
+    args: ["-s", "ab"]
+    files: {}
+    stdin: "ab"
+    expect:
+      stdout: ab
+      stderr: ''
+      code: 0
+  - id: tac-empty-separator-on-lines  # `-s ''` searches for the NUL byte, so a file of
+    args: ["-s", ""]                # newlines has no separator in it at all (§7.3)
+    files: {}
+    stdin: "a\nb\n"
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: tac-utf8  # bytes move, not characters: that is tac, and not rev
+    args: []
+    files: {}
+    stdin: "héllo\n日本語\n"
+    expect:
+      stdout: |
+        日本語
+        héllo
+      stderr: ''
+      code: 0
+  - id: tac-utf8-separator  # a separator given as a multi-byte argument is its bytes
+    args: ["-s", "é"]
+    files: {}
+    stdin: "aécé"
+    expect:
+      stdout: céaé
+      stderr: ''
+      code: 0
+  - id: tac-crlf-before  # `-b` with CRLF: the CR belongs to the record in front of the LF
+    args: ["-b"]
+    files: {}
+    stdin: { hex: "610d0a620d0a" }
+    expect:
+      stdout: "\n\nb\ra\r"
+      stderr: ''
+      code: 0
+  - id: tac-nul-and-newline  # NULs are ordinary bytes without `-s ''`
+    args: []
+    files: {}
+    stdin: { hex: "00610a00620a00" }
+    expect:
+      stdout: "\0\0b\n\0a\n"
+      stderr: ''
+      code: 0
+
+  - id: tac-operand-is-a-directory  # a directory operand fails at its first read, after
+    args: ["d", "a.txt"]            # the operand before it was already written
+    files: { d: { dir: true }, a.txt: "A\n" }
+    # Recorded from GNU (job 338): `read` of a directory answers `EINVAL` in GNU's path
+    # and gvnix now prints the reference's wording, on any filesystem; the case used to
+    # be `skip_gnu` with this system's `EISDIR`, the errno this system's read answers.
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: d: read error: Invalid argument
+      code: 1
+
+  - id: tac-directory-operand-first  # the directory first: its error goes out before the
+    args: ["d", "f.txt"]            # record of the file after it
+    files: { d: { dir: true }, f.txt: "F\n" }
+    expect:
+      stdout: |
+        F
+      stderr: |
+        <prog>: d: read error: Invalid argument
+      code: 1
+
+  - id: tac-directory-operand-separator  # `-s X` changes nothing about the failure: the
+    args: ["-s", "X", "d"]          # directory still answers `read error: Invalid argument`
+    files: { d: { dir: true } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: read error: Invalid argument
+      code: 1

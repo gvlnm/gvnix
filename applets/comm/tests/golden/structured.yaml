@@ -1,0 +1,288 @@
+# Golden cases, suite `structured` (06 §4.1). All gvnix-only: `expect:` is written by hand
+# here and reviewed by Claude (G6). Every one was run against the dev binary first, so the
+# bytes are what the applet produces; the text ones are the same bytes as the matching
+# `text`-suite case, which *is* recorded from GNU.
+#
+# `comm`'s rows are spec card §4: `line` is the line as it was read and `column` is which of
+# the three columns it belongs to (1 = only FILE1, 2 = only FILE2, 3 = both). No flag changes
+# the mask (§4.1), and `--sql`/`--select`/routing are the core's, not the applet's.
+#
+# The `--total` summary is a side row of `coreutils.comm.total@1` (`Output::side_row`): like
+# `ls`'s group rows it is not data, so it is never written by `--emit` and is dropped by a
+# projection, but it passes through a query that keeps this schema. That is what the three
+# `comm-total-*` cases below pin; NOTES.md records it for the review.
+applet: comm
+suite: structured
+cases:
+  - id: comm-jsonl  # every column becomes a row; the column is a field, not indentation
+    args: ["--emit", "jsonl", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", column: 1 }
+        - { line: "b", column: 3 }
+        - { line: "c", column: 2 }
+        - { line: "d", column: 3 }
+      code: 0
+
+  - id: comm-jsonl-suppressed  # `-12` leaves only the rows of the column still printed
+    args: ["-12", "--emit", "jsonl", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "b", column: 3 }
+        - { line: "d", column: 3 }
+      code: 0
+
+  - id: comm-describe  # spec card §4.1: both fields, whatever the arguments
+    describe: ["x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      present: [line, column]
+
+  - id: comm-describe-every-flag  # no flag adds or removes a field
+    describe: ["-1", "-2", "--total", "--output-delimiter=;", "-z", "--check-order", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    expect:
+      present: [line, column]
+
+  - id: comm-sql-1  # WHERE on `column` keeps the schema: comm's own text
+    args: ["x.txt", "y.txt", "--sql", "WHERE column = 3"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "\t\tb\n\t\td\n", code: 0 }
+
+  - id: comm-sql-2  # WHERE on `line`
+    args: ["x.txt", "y.txt", "--sql", "WHERE line = 'c'"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "\tc\n", code: 0 }
+
+  - id: comm-sql-not  # the columns are queryable as numbers
+    args: ["x.txt", "y.txt", "--sql", "WHERE column != 3"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "a\n\tc\n", code: 0 }
+
+  - id: comm-sql-order-by-limit
+    args: ["x.txt", "y.txt", "--sql", "ORDER BY column DESC LIMIT 2"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "\t\tb\n\t\td\n", code: 0 }
+
+  - id: comm-sql-count  # how many lines are shared
+    args: ["x.txt", "y.txt", "--sql", "SELECT count(*)"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "4\n", code: 0 }
+
+  - id: comm-select  # a projection: the rows keep `line` only
+    args: ["--select", "line", "--emit", "jsonl", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a" }
+        - { line: "b" }
+        - { line: "c" }
+        - { line: "d" }
+      absent: [column]
+      code: 0
+
+  - id: comm-select-rename
+    args: ["--select", "line AS l", "--emit", "jsonl", "x.txt", "y.txt"]
+    files: { x.txt: "a\n", y.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ l: "a" }]
+      code: 0
+
+  - id: comm-route  # one column to its own port; the rest stays on stdout, indented as usual
+    args: ["x.txt", "y.txt", "--out_Both=column = 3", "--port", "Both=file:both.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\n\tc\n"
+      files: { both.txt: "\t\tb\n\t\td\n" }
+      code: 0
+
+  - id: comm-route-cols  # every column to its own port: nothing is left on stdout, and each
+    args:           # port gets the text of the rows it took
+      [
+        "x.txt",
+        "y.txt",
+        "--out_Only1=column = 1",
+        "--port",
+        "Only1=file:o1.txt",
+        "--out_Only2=column = 2",
+        "--port",
+        "Only2=file:o2.txt",
+        "--out_Both=column = 3",
+        "--port",
+        "Both=file:o3.txt",
+      ]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        o1.txt: "a\n"
+        o2.txt: "\tc\n"
+        o3.txt: "\t\tb\n\t\td\n"
+      code: 0
+
+  - id: comm-route-copy  # a `+=` rule copies: the port and stdout both get the rows
+    args: ["x.txt", "y.txt", "--out_Both+=column = 3", "--port", "Both=file:both.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\n\t\tb\n\tc\n\t\td\n"
+      files: { both.txt: "\t\tb\n\t\td\n" }
+      code: 0
+
+  - id: comm-route-error  # error records route on their errno (04 §8, api-0.32)
+    args:
+      [
+        "nope.txt",
+        "y.txt",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: { y.txt: "b\nc\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""  # the record went to the port, not to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"comm","path":"nope.txt","errno":"ENOENT","code":2,"message":"nope.txt: No such file or directory","lineno":null}
+      code: 1
+
+  - id: comm-unknown-field  # a query on a field the schema does not have is a plan error
+    args: ["x.txt", "y.txt", "--sql", "WHERE nope = 1"]
+    files: { x.txt: "a\n", y.txt: "b\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: line, column)\n"
+      code: 1
+
+  - id: comm-structured-input  # the stage input is FILE1 (`-`): a row producer's *text* is
+    pipeline: "seq 1 5 | comm - f.txt --emit jsonl" # compared, as GNU compares a pipe
+    files: { f.txt: "2\n4\n6\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "1", column: 1 }
+        - { line: "2", column: 3 }
+        - { line: "3", column: 1 }
+        - { line: "4", column: 3 }
+        - { line: "5", column: 1 }
+        - { line: "6", column: 2 }
+      code: 0
+
+  - id: comm-structured-input-select  # a projection of rows read from another applet
+    pipeline: "seq 1 5 | comm - f.txt --select line --emit jsonl"
+    files: { f.txt: "2\n4\n6\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "1" }
+        - { line: "2" }
+        - { line: "3" }
+        - { line: "4" }
+        - { line: "5" }
+        - { line: "6" }
+      absent: [column]
+      code: 0
+
+  - id: comm-total-emit  # the summary is a side row: `--emit` writes data rows only
+    args: ["--total", "--emit", "jsonl", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", column: 1 }
+        - { line: "b", column: 3 }
+        - { line: "c", column: 2 }
+        - { line: "d", column: 3 }
+      code: 0
+
+  - id: comm-total-sql-keeps-schema  # a WHERE that keeps the schema keeps the summary too
+    args: ["--total", "x.txt", "y.txt", "--sql", "WHERE column = 3"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect: { stdout: "\t\tb\n\t\td\n1\t1\t2\ttotal\n", code: 0 }
+
+  - id: comm-total-select-drops-summary  # a projection drops it: it has no projected field
+    args: ["--total", "x.txt", "y.txt", "--select", "line", "--emit", "jsonl"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a" }
+        - { line: "b" }
+        - { line: "c" }
+        - { line: "d" }
+      code: 0
+
+  - id: comm-z-jsonl  # `-z` rows: the NUL-terminated lines, without their terminator
+    args: ["-z", "--emit", "jsonl", "x.bin", "y.bin"]
+    files:
+      x.bin: { hex: "61006200" }
+      y.bin: { hex: "62006300" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", column: 1 }
+        - { line: "b", column: 3 }
+        - { line: "c", column: 2 }
+      code: 0
+
+  - id: comm-jsonl-invalid-utf8  # bytes that are not UTF-8 are carried, never made lossy
+    args: ["--emit", "jsonl", "x.bin", "y.bin"]
+    files:
+      x.bin: { hex: "fe0a" }
+      y.bin: { hex: "ff0a" }
+    skip_gnu: true
+    # 0xFE < 0xFF in the C.UTF-8 byte order both tests run in, so FILE1's line pairs with
+    # nothing and FILE2's is the last one; neither input is disordered, so the exit is 0.
+    expect:
+      rows:
+        - { line: { $bytes: "/g==" }, column: 1 }
+        - { line: { $bytes: "/w==" }, column: 2 }
+      code: 0
+
+  # REQUIRED 2 (review round 1) in structured mode: the rows are the ones the shared stream
+  # gives, and the reference's second `fclose (stdin)` comes through as an ordinary error record
+  # with the errno and exit it has in the reference (`cargo xtask gnu-run comm -- - -`).
+  - id: comm-dash-dash-rows  # `--emit jsonl` writes every line it compared, and the
+    args: ["--emit", "jsonl", "-", "-"] # error record still reaches stderr as text
+    stdin: "a\nb\nc\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", column: 1 }
+        - { line: "b", column: 2 }
+        - { line: "c", column: 1 }
+      stderr: "<prog>: -: Bad file descriptor\n"
+      code: 1
+
+  - id: comm-dash-dash-error-record  # the record is routable and complete: path `-`,
+    args: [                     # errno EBADF (9), the reference's own message, exit 1
+      "-", "-",
+      "--err_Closed=errno = 'EBADF'",
+      "--port", "Closed=file:closed.jsonl?format=jsonl",
+    ]
+    stdin: "a\nb\nc\n"
+    skip_gnu: true
+    expect:
+      stdout: "a\n\tb\nc\n"
+      stderr: ""  # routed, so not also on stderr
+      files:
+        closed.jsonl: |
+          {"applet":"comm","path":"-","errno":"EBADF","code":9,"message":"-: Bad file descriptor","lineno":null}
+      code: 1

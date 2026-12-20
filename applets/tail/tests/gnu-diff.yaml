@@ -1,0 +1,139 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# Spec card §9 asks for `-n N` with N in 0, 1, 3, 100; `-n +1` and `-n +2`; `-c N` and
+# `-c +N`; `-q`/`-v`; `-z`. The extra rows cover everything else this applet implements:
+# the long forms with `=` and separate values, abbreviations, the multiplier suffixes and
+# the counts past the end of the input, the obsolete forms with each trailing letter, both
+# `-` operands repeated (so one operand reads on where the previous one stopped), a count
+# with a leading `-` (which GNU accepts as the same count), and the error paths of the
+# option loop.
+#
+# Not in the matrix: `-f`, `-F`, `--follow` and `--max-unchanged-stats`. The reference
+# follows the file (which M2 does not implement — spec card §2 marks it M5) or accepts the
+# option silently (spec card §3 keeps it out of scope), so the comparison would not be a
+# comparison. Their behaviour here is pinned by golden cases instead (`--max-…` is refused
+# as 08 §2 requires; follow mode is tested in M5).
+applet: tail
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - []
+  - ["-n", "0"]
+  - ["-n", "1"]
+  - ["-n", "3"]
+  - ["-n", "100"]
+  - ["-n", "+1"]
+  - ["-n", "+2"]
+  - ["-n", "+0"]
+  - ["-n", "+100"]
+  - ["-n", "-1"]
+  - ["-n", "-3"]
+  - ["-c", "0"]
+  - ["-c", "1"]
+  - ["-c", "3"]
+  - ["-c", "100"]
+  - ["-c", "+1"]
+  - ["-c", "+3"]
+  - ["-c", "+0"]
+  - ["-c", "+100"]
+  - ["-c", "-1"]
+  - ["-c", "-3"]
+  - ["-q"]
+  - ["-v"]
+  - ["-qv"]
+  - ["-vq"]
+  - ["--quiet"]
+  - ["--silent"]
+  - ["--verbose"]
+  - ["-z"]
+  - ["-z", "-n", "2"]
+  - ["-z", "-n", "+2"]
+  - ["-z", "-c", "5"]
+  - ["-n", "1K"]
+  - ["-n", "1k"]
+  - ["-c", "1b"]
+  - ["-c", "1K"]
+  - ["-c", "1kB"]
+  - ["-c", "1KiB"]
+  - ["-c", "18446744073709551615"]
+  - ["-n", "18446744073709551615"]
+  - ["-1"]
+  - ["-3"]
+  - ["-0"]
+  - ["-007"]
+  - ["+1"]
+  - ["+2"]
+  - ["+0"]
+  - ["+100"]
+  - ["-1c"]
+  - ["-3c"]
+  - ["-2b"]
+  - ["-b"]
+  - ["-1l"]
+  - ["-l"]
+  - ["-c"]
+  - ["-3z"]
+  - ["-3v"]
+  - ["-3q"]
+  - ["-n3"]
+  - ["-c3"]
+  - ["--lines=2"]
+  - ["--bytes=2"]
+  - ["--lines=+2"]
+  - ["--li", "2"]
+  - ["--byt", "2"]
+  - ["-", "-"]
+  - ["-n", "1", "-", "-"]
+  - ["-c", "1", "-", "-"]
+  - ["-n", "+2", "-"]
+  - ["-s", "0.5"]
+  - ["-s", "1.5", "-n", "1"]
+  - ["--sleep-interval=0"]
+  - ["--retry"]
+  - ["--retry", "--retry"]
+  - ["--pid=0"]
+  - ["--pid=1"]
+  - ["---presume-input-pipe", "-n", "2"]
+  - ["---disable-inotify", "-n", "2"]
+  - ["--", "-"]
+  - ["-n", "x"]
+  - ["-c", "x"]
+  - ["-c", "1g"]
+  - ["-n", "5x"]
+  - ["-c", "-"]
+  - ["-c", "+"]
+  - ["-c", "++2"]
+  - ["-c", "=5"]
+  - ["-s", "x"]
+  - ["--pid=x"]
+  - ["--pid=-1"]
+  - ["-1x"]
+  - ["-5n"]
+  - ["-10ff"]
+  - ["-x"]
+  - ["--definitely-invalid"]
+  - ["--ver"]
+  - ["--s", "1"]
+  - ["-n"]
+  - ["--bytes"]
+  - ["--retry=1"]
+  - ["--presume-input-pipe"]
+  - ["--disable-inotify"]
+  # `from_start` is sticky (tail.c:2155-2167: `if (*optarg == '+') from_start = true;`,
+  # never reset): after any count with a `+`, a later `-n N`/`-c N` still counts from the
+  # start — only the unit and the number change. The first review round's fuzzer found a
+  # class of ~25 such vectors per 1500; these rows pin them. `+3c` and `+3` alone are the
+  # obsolete form (which sets the same flag, tail.c:2128-2130), and with an option after
+  # them they are ordinary operands (tail.c:2062-2066).
+  - ["-n", "+2", "-c", "2K"]
+  - ["-c", "+1", "-n", "3"]
+  - ["--lines=+5", "--lines=9999"]
+  - ["-n", "+0", "-n1"]
+  - ["-n", "2", "-c", "+3"]
+  - ["-c", "1", "-n", "+3"]
+  - ["+3c"]
+  - ["+3", "--"]
+  - ["+3c", "-n", "2"]

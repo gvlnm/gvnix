@@ -1,0 +1,120 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; the
+# `skip_gnu` cases test gvnix-only behaviour and their expectations are hand-written for
+# Claude to review.
+#
+# Two notes on what `tty` is as a stage:
+# - Spec card §7 pitfall 5: in a gvnix pipeline `echo | tty` is `not a tty` — the stage
+#   reads the pipe, so `ParseCtx::stdin_tty` is false even though nothing here is a
+#   terminal on either side. That makes the *plain* pipeline shapes (`cat a.txt | tty`,
+#   `echo | tty`) the same bytes on both sides — GNU's `isatty (STDIN_FILENO)` answers the
+#   same no in the container — so those are live cases, recorded from GNU, not pinned.
+#   Only the shapes that need the `GVNIX_TEST_TTY` hook (a terminal cannot be given to the
+#   container) are `skip_gnu`.
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case keeps the shape (a 1 GiB upstream a stage never reads must not
+#   become a buffer in the runner) and checks the observable contract: right bytes, no
+#   hang, flat RSS.
+applet: tty
+suite: pipeline
+cases:
+  - id: tty-pitfall-5  # card §7 pitfall 5: the stage reads the pipe, not a terminal
+    pipeline: 'echo | tty'
+    # recorded from GNU: `not a tty`, exit 1, on both sides
+    expect:
+      stdout: |
+        not a tty
+      stderr: ''
+      code: 1
+
+  - id: tty-middle-stage  # a stage in the middle: drops the bytes, prints its own line
+    pipeline: 'cat a.txt | tty | cat'
+    files:
+      a.txt: "A\nB\n"
+    # recorded from GNU
+    expect:
+      stdout: |
+        not a tty
+      stderr: ''
+      code: 0
+
+  - id: tty-first-stage  # as the first stage it feeds the stages after it
+    pipeline: 'tty | tee fed.txt | cat'
+    # recorded from GNU
+    expect:
+      stdout: |
+        not a tty
+      stderr: ''
+      code: 0
+
+  - id: tty-middle-stage-cluster  # one cluster, and a flag on the *next* stage
+    pipeline: 'cat a.txt | tty | cat -n | cat'
+    files:
+      a.txt: "ignored\n"
+    skip_gnu: true  # the line number is the runner's on one side (docs/12 §2), not GNU's
+    expect:
+      stdout: "     1\tnot a tty\n"
+      stderr: ""
+      code: 0
+
+  - id: tty-hook-in-pipeline  # the hook pins the name even in a pipeline (the shape the
+    pipeline: 'echo | tty'  # container cannot be recorded against: it has no terminal)
+    env: { GVNIX_TEST_TTY: /dev/pts/0 }
+    skip_gnu: true
+    expect:
+      literal: true
+      stdout: "/dev/pts/0\n"
+      stderr: ""
+      code: 0
+
+  - id: tty-early-close  # the downstream stops after the first line; the upstream is
+    pipeline: 'seq 1 3000000 | tty | head -n 1'
+    timeout_ms: 5000
+    skip_gnu: true  # pinned: both sides finish at once, and the bytes are the hook's
+    env: { GVNIX_TEST_TTY: /dev/pts/0 }
+    expect:
+      literal: true
+      stdout: "/dev/pts/0\n"
+      stderr: ""
+      code: 0
+
+  # G7.3: bounded memory
+  - id: tty-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | tty | cat > out.txt'  # the bytes go to a file,
+    skip_gnu: true  # so the case can check them as well as the memory
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "not a tty\n"
+
+  # G7.2 / G8: pipefail is opt-in (GVNIX_PIPEFAIL); without it sh semantics hold
+  - id: tty-pipefail  # a failing stage in front of a successful one
+    pipeline: 'cat - nope | tty | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "not a tty\n"
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: tty-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat - nope | tty | cat'
+    skip_gnu: true
+    expect:
+      stdout: "not a tty\n"
+      stderr: "cat: nope: No such file or directory\n"
+      code: 0
+
+  - id: tty-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'tty | sleep 30 | cat'
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: tty-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'tty | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: tty }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

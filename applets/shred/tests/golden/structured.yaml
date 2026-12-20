@@ -1,0 +1,100 @@
+# Golden cases, suite `structured` (G6, 06 §4.1). All are `skip_gnu`: they test gvnix
+# features around the applet, which GNU has no equivalent of, and every expectation is
+# written by hand from the card's §4 description — reviewed by Claude, then checked
+# against what the binary really prints (each one was run; the `rows:`/`present:`/
+# `files:` forms are the harness's, as in applets/truncate/tests/golden/structured.yaml).
+#
+# `shred` is not a `VERBATIM_ARGS` applet (04 §8), so the reserved options are
+# recognized anywhere in its arguments: no `--gvnix` marker is needed.
+#
+# What is specific to `shred` (card §4): the text schema with `line` present **always**
+# (§4.1 — no flag activates or hides it), an opaque lowering (§4.2), no pushdown (§4.3),
+# and no rows of its own: `-v` text goes to stderr, as GNU does, and stdout stays empty
+# (`OutputKind::Bytes`). So unlike `chmod`, where `-v` switches fields on, here the mask
+# never changes and every query is about an empty stream: the file work still happens,
+# and the structured half of the run contributes nothing. Where a case both shreds and
+# asks for a row, `expect.files` pins the bytes the file ended at, so a future change to
+# the option parsing that made `--sql` swallow an operand would be seen here and not only
+# in G4. The NUL files are `{hex: "00000000"}`: `-n 1 -z -x -s 4` ends every operand at
+# exactly four zero bytes whatever the random source drew (the final pass is `-z`).
+applet: shred
+suite: structured
+cases:
+  - id: shred-jsonl  # the operand is shredded; no row is emitted, so the output is empty
+    args: ["-n", "1", "-z", "-x", "-s", "4", "f", "--emit", "jsonl"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+      files: { f: { hex: "00000000" } }
+  - id: shred-jsonl-several  # several operands, an error among them: still no rows, and
+      # the error is printed the usual way even with `--emit jsonl` active
+    args: ["-n", "1", "-z", "-x", "-s", "4", "f", "sub/missing", "--emit", "jsonl"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect:
+      rows: []
+      stderr: "<prog>: sub/missing: failed to open for writing: No such file or directory\n"
+      code: 1
+      files: { f: { hex: "00000000" } }
+  # G6.2: the mask `describe` announces — §4.1: `line` present, for every argument vector
+  - id: shred-describe
+    describe: ["-n", "1", "f"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: shred-describe-remove  # `-u` changes the actions (card §5), not the mask
+    describe: ["-u", "f"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  # G6.3: `--sql` over the mask's field: `line` is present, so the query is legal; the
+  # stream has no rows, so the result is empty and the file is still shredded
+  - id: shred-sql-1
+    args: ["-n", "1", "-z", "-x", "-s", "4", "f", "--sql", "WHERE line = 'x'"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect: { stdout: "", code: 0, files: { f: { hex: "00000000" } } }
+  - id: shred-sql-2
+    args: ["-n", "1", "-z", "-x", "-s", "4", "f", "--sql", "SELECT line"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect: { stdout: "", code: 0, files: { f: { hex: "00000000" } } }
+  # G6.4: projection of the present field: the stream stays empty
+  - id: shred-select
+    args: ["-n", "1", "-z", "-x", "-s", "4", "f", "--select", "line", "--emit", "jsonl"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+      files: { f: { hex: "00000000" } }
+  # G6.5: routing has nothing to route: the port file stays empty and unused
+  - id: shred-route
+    args: ["-n", "1", "-z", "-x", "-s", "4", "f", "--out_One=line = 'x'", "--port", "One=file:one.txt"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect: { stdout: "", code: 0, files: { f: { hex: "00000000" }, one.txt: "" } }
+  - id: shred-unknown-field  # G6.7: a field this schema does not have, at plan time,
+      # before any file is opened — the operand keeps its bytes
+    args: ["-n", "1", "f", "--sql", "WHERE nope = 1"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect:
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: line, lineno)\n"
+      code: 1
+      files: { f: "1234" }
+  - id: shred-explain  # `explain` shows the settled mask: `line`, always
+    args: ["-n", "1", "f", "--explain"]
+    files:
+      f: "1234"
+    skip_gnu: true
+    expect: { code: 0, files: { f: "1234" } }

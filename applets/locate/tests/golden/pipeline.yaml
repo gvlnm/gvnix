@@ -1,0 +1,96 @@
+# The database is the fixture's: `gvnix updatedb -U /tmp/lfx/t`, whose tree is
+# the tree `tests/fixtures/locate/TREES.md` describes (case variants, names holding `*`, `?`, `[`, `]`, a backslash,
+# a space and a newline, non-ASCII, a hidden entry, a directory `updatedb` prunes by
+# default, a deep chain, a symlink to a directory and a dangling symlink). Its stored paths
+# start with `/tmp/lfx/t`, so they are the same bytes whoever runs the case, and the file is
+# committed: plocate cannot write this format and `updatedb`'s output is not reproducible
+# from the tree alone (its `meta.created` and the walk order are part of what we pin).
+#
+# The clock is pinned to 2026-01-01T00:00:00Z, the file's `created` is 2026-01-01, and every
+# entry's mtime is 7 or 2 days before that, so no case here depends on when it is run.
+#
+# Byte-for-byte agreement with plocate itself is `tests/locatediff.yaml`'s job (G5): the two
+# cannot read each other's databases, so these cases pin *our* rows over *our* file, and
+# `skip_gnu: true` on each.
+#
+# G7: `locate` inside `gvnix run` pipelines — middle stage, early close, pipefail, the
+# memory bound, cancellation and a panicking stage.
+applet: locate
+suite: pipeline
+cases:
+  - id: locate-middle-stage
+    # G7: `locate` as a middle stage. Its own stdin is never read — the upstream stage's
+    # bytes are dropped and the rows come from the database — and what it prints is what the
+    # next stage receives (card §8's `cat a.txt | locate … | cat`).
+    pipeline: "cat a.txt | locate -d db.sqlite -l 2 src | cat"
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+      "a.txt": "unused\nupstream\n"
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/link-to-src\n/tmp/lfx/t/src\n"
+      code: 0
+
+  - id: locate-early-close
+    # G7: the consumer closes early. `head -n 2` leaves after two rows, the write that follows
+    # answers EPIPE, and §6 says that is success: the rows already written are all plocate
+    # would have written. The 41 rows below are 2 because the writer stopped, not because
+    # locate chose them.
+    pipeline: "locate -d db.sqlite '' | head -n 2"
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/.git\n/tmp/lfx/t/.hidden\n"
+      code: 0
+
+  - id: locate-pipefail
+    # G7: with GVNIX_PIPEFAIL the status is the failing stage's even though the last stage
+    # (`cat`) succeeded. `nomatch` is locate's own exit 1; the point is that the pipeline
+    # reports the failure rather than the last stage's success.
+    pipeline: "locate -d db.sqlite nomatch | cat"
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    env: {"GVNIX_PIPEFAIL": "1"}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: locate-bounded-mem
+    # G7 / card §10's shape: rows out through two stages with a bound on memory. The fixture
+    # is 41 rows, so this is the *flat* half of the claim — that a run allocates no
+    # per-row-and-holds-it-forever structure and that the stages in between buffer nothing.
+    # The 200k-path half is `benches/bench.yaml`, which the corpus cannot yet build
+    # (CONTRACT_REQUEST.md).
+    pipeline: "locate -d db.sqlite '' | cat | cat > /dev/null"
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: locate-cancel
+    # G7: SIGINT 300 ms in. The pipeline is still alive at the signal because the next stage
+    # waits (`sleep` is a stage of the same gvnix process); locate's own row loop is the one
+    # that answers the cancel flag, so the whole pipeline is gone well inside the bound. The
+    # status is 128+SIGINT, and nothing is printed. (df's cancel case is the same shape
+    # because no locate fixture can be made to run for a second without a 200k-row
+    # database — see CONTRACT_REQUEST.md.)
+    pipeline: "locate -d db.sqlite '' | sleep 30 | cat"
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    signal: {"after_ms": 300}
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: locate-panic-isolation
+    # G7: a panic in the native stage (the core's fault-injection hook) stops the other
+    # stages; the pipeline's status is EX_SOFTWARE and nothing partial is printed.
+    pipeline: "locate -d db.sqlite '' | head -n 1"
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    env: {"GVNIX_TEST_PANIC": "locate"}
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

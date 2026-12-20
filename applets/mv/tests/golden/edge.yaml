@@ -1,0 +1,222 @@
+# Golden cases, suite `edge` (06 §4), in addition to the ones `xtask` generates
+# itself (empty / no-trailing-newline / 64 MiB line / invalid UTF-8 / NUL on stdin
+# and as a FILE operand, hostile file names, `/dev/null`, a FIFO, the read-only
+# target, and the `edge-huge …` argument rows — for `mv` those generated rows pass
+# one operand to a tool that needs two, which is a usage error, and that is exactly
+# what they must not crash on). The cases below pin what `mv` does with hostile
+# *operands*, which is its whole interface (card: Input = none). Expectations are
+# recorded from the pinned reference like every other suite.
+applet: mv
+suite: edge
+cases:
+  - id: mv-edge-deep-rename  # a source 100 levels deep is renamed into a directory
+    args: ["-v", "e1/e2/e3/e4/e5/e6/e7/e8/e9/e10/e11/e12/e13/e14/e15/e16/e17/e18/e19/e20/e21/e22/e23/e24/e25/e26/e27/e28/e29/e30/e31/e32/e33/e34/e35/e36/e37/e38/e39/e40/e41/e42/e43/e44/e45/e46/e47/e48/e49/e50/e51/e52/e53/e54/e55/e56/e57/e58/e59/e60/e61/e62/e63/e64/e65/e66/e67/e68/e69/e70/e71/e72/e73/e74/e75/e76/e77/e78/e79/e80/e81/e82/e83/e84/e85/e86/e87/e88/e89/e90/e91/e92/e93/e94/e95/e96/e97/e98/e99/e100/f", "d"]
+    files:
+      "e1/e2/e3/e4/e5/e6/e7/e8/e9/e10/e11/e12/e13/e14/e15/e16/e17/e18/e19/e20/e21/e22/e23/e24/e25/e26/e27/e28/e29/e30/e31/e32/e33/e34/e35/e36/e37/e38/e39/e40/e41/e42/e43/e44/e45/e46/e47/e48/e49/e50/e51/e52/e53/e54/e55/e56/e57/e58/e59/e60/e61/e62/e63/e64/e65/e66/e67/e68/e69/e70/e71/e72/e73/e74/e75/e76/e77/e78/e79/e80/e81/e82/e83/e84/e85/e86/e87/e88/e89/e90/e91/e92/e93/e94/e95/e96/e97/e98/e99/e100/f": "x\n"
+      "d": { dir: true }
+    stdin: null
+    record_files: ["d/f"]
+    expect:
+      stdout: |
+        renamed 'e1/e2/e3/e4/e5/e6/e7/e8/e9/e10/e11/e12/e13/e14/e15/e16/e17/e18/e19/e20/e21/e22/e23/e24/e25/e26/e27/e28/e29/e30/e31/e32/e33/e34/e35/e36/e37/e38/e39/e40/e41/e42/e43/e44/e45/e46/e47/e48/e49/e50/e51/e52/e53/e54/e55/e56/e57/e58/e59/e60/e61/e62/e63/e64/e65/e66/e67/e68/e69/e70/e71/e72/e73/e74/e75/e76/e77/e78/e79/e80/e81/e82/e83/e84/e85/e86/e87/e88/e89/e90/e91/e92/e93/e94/e95/e96/e97/e98/e99/e100/f' -> 'd/f'
+      stderr: ''
+      code: 0
+      files:
+        d/f: |
+          x
+  - id: mv-edge-many-operands  # 60 sources in one run: nothing grows with the count
+    args: ["-v", "f001", "f002", "f003", "f004", "f005", "f006", "f007", "f008", "f009", "f010", "f011", "f012", "f013", "f014", "f015", "f016", "f017", "f018", "f019", "f020", "f021", "f022", "f023", "f024", "f025", "f026", "f027", "f028", "f029", "f030", "f031", "f032", "f033", "f034", "f035", "f036", "f037", "f038", "f039", "f040", "f041", "f042", "f043", "f044", "f045", "f046", "f047", "f048", "f049", "f050", "f051", "f052", "f053", "f054", "f055", "f056", "f057", "f058", "f059", "f060", "d"]
+    files:
+      "f001": "x\n"
+      "f002": "x\n"
+      "f003": "x\n"
+      "f004": "x\n"
+      "f005": "x\n"
+      "f006": "x\n"
+      "f007": "x\n"
+      "f008": "x\n"
+      "f009": "x\n"
+      "f010": "x\n"
+      "f011": "x\n"
+      "f012": "x\n"
+      "f013": "x\n"
+      "f014": "x\n"
+      "f015": "x\n"
+      "f016": "x\n"
+      "f017": "x\n"
+      "f018": "x\n"
+      "f019": "x\n"
+      "f020": "x\n"
+      "f021": "x\n"
+      "f022": "x\n"
+      "f023": "x\n"
+      "f024": "x\n"
+      "f025": "x\n"
+      "f026": "x\n"
+      "f027": "x\n"
+      "f028": "x\n"
+      "f029": "x\n"
+      "f030": "x\n"
+      "f031": "x\n"
+      "f032": "x\n"
+      "f033": "x\n"
+      "f034": "x\n"
+      "f035": "x\n"
+      "f036": "x\n"
+      "f037": "x\n"
+      "f038": "x\n"
+      "f039": "x\n"
+      "f040": "x\n"
+      "f041": "x\n"
+      "f042": "x\n"
+      "f043": "x\n"
+      "f044": "x\n"
+      "f045": "x\n"
+      "f046": "x\n"
+      "f047": "x\n"
+      "f048": "x\n"
+      "f049": "x\n"
+      "f050": "x\n"
+      "f051": "x\n"
+      "f052": "x\n"
+      "f053": "x\n"
+      "f054": "x\n"
+      "f055": "x\n"
+      "f056": "x\n"
+      "f057": "x\n"
+      "f058": "x\n"
+      "f059": "x\n"
+      "f060": "x\n"
+      "d": { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'f001' -> 'd/f001'
+        renamed 'f002' -> 'd/f002'
+        renamed 'f003' -> 'd/f003'
+        renamed 'f004' -> 'd/f004'
+        renamed 'f005' -> 'd/f005'
+        renamed 'f006' -> 'd/f006'
+        renamed 'f007' -> 'd/f007'
+        renamed 'f008' -> 'd/f008'
+        renamed 'f009' -> 'd/f009'
+        renamed 'f010' -> 'd/f010'
+        renamed 'f011' -> 'd/f011'
+        renamed 'f012' -> 'd/f012'
+        renamed 'f013' -> 'd/f013'
+        renamed 'f014' -> 'd/f014'
+        renamed 'f015' -> 'd/f015'
+        renamed 'f016' -> 'd/f016'
+        renamed 'f017' -> 'd/f017'
+        renamed 'f018' -> 'd/f018'
+        renamed 'f019' -> 'd/f019'
+        renamed 'f020' -> 'd/f020'
+        renamed 'f021' -> 'd/f021'
+        renamed 'f022' -> 'd/f022'
+        renamed 'f023' -> 'd/f023'
+        renamed 'f024' -> 'd/f024'
+        renamed 'f025' -> 'd/f025'
+        renamed 'f026' -> 'd/f026'
+        renamed 'f027' -> 'd/f027'
+        renamed 'f028' -> 'd/f028'
+        renamed 'f029' -> 'd/f029'
+        renamed 'f030' -> 'd/f030'
+        renamed 'f031' -> 'd/f031'
+        renamed 'f032' -> 'd/f032'
+        renamed 'f033' -> 'd/f033'
+        renamed 'f034' -> 'd/f034'
+        renamed 'f035' -> 'd/f035'
+        renamed 'f036' -> 'd/f036'
+        renamed 'f037' -> 'd/f037'
+        renamed 'f038' -> 'd/f038'
+        renamed 'f039' -> 'd/f039'
+        renamed 'f040' -> 'd/f040'
+        renamed 'f041' -> 'd/f041'
+        renamed 'f042' -> 'd/f042'
+        renamed 'f043' -> 'd/f043'
+        renamed 'f044' -> 'd/f044'
+        renamed 'f045' -> 'd/f045'
+        renamed 'f046' -> 'd/f046'
+        renamed 'f047' -> 'd/f047'
+        renamed 'f048' -> 'd/f048'
+        renamed 'f049' -> 'd/f049'
+        renamed 'f050' -> 'd/f050'
+        renamed 'f051' -> 'd/f051'
+        renamed 'f052' -> 'd/f052'
+        renamed 'f053' -> 'd/f053'
+        renamed 'f054' -> 'd/f054'
+        renamed 'f055' -> 'd/f055'
+        renamed 'f056' -> 'd/f056'
+        renamed 'f057' -> 'd/f057'
+        renamed 'f058' -> 'd/f058'
+        renamed 'f059' -> 'd/f059'
+        renamed 'f060' -> 'd/f060'
+      stderr: ''
+      code: 0
+  - id: mv-edge-non-ascii-name  # UTF-8 in a name is bytes, not text
+    args: ["-v", "\u00fcn\u00ef/\u00e7\u00f6", "d"]
+    files:
+      "\u00fcn\u00ef/\u00e7\u00f6": "x\n"
+      "d": { dir: true }
+    stdin: null
+    record_files: ["d/\u00e7\u00f6"]
+    expect:
+      stdout: |
+        renamed 'ünï/çö' -> 'd/çö'
+      stderr: ''
+      code: 0
+      files:
+        d/çö: |
+          x
+  - id: mv-edge-control-chars  # a tab and a literal backslash in a name
+    args: ["-v", "tab\there/ws\\slash", "d"]
+    files:
+      "tab\there/ws\\slash": "x\n"
+      "d": { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'tab'$'\t''here/ws\slash' -> 'd/ws\slash'
+      stderr: ''
+      code: 0
+  - id: mv-edge-many-separators  # a run of separators at every position
+    args: ["-v", "///sl//run//deep//", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat '///sl//run//deep//': No such file or directory
+      code: 1
+  - id: mv-edge-dots  # `...` is an ordinary name; `.` and `..` are the directory
+    args: ["-v", "...", "./.", "..", "../..", "d"]
+    files:
+      "d": { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat '...': No such file or directory
+        <prog>: cannot move './.' to 'd/.': Device or resource busy
+        <prog>: cannot move '..' to 'd/..': Device or resource busy
+        <prog>: cannot move '../..' to 'd/..': Device or resource busy
+      code: 1
+  - id: mv-edge-long-name  # a name longer than the file system allows
+    args: ["-v", "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL': No such file or directory
+      code: 1
+  - id: mv-edge-newline-dest  # a destination name with a newline
+    args: ["-v", "a", "nl\ndst"]
+    files:
+      "a": "x\n"
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'a' -> 'nl'$'\n''dst'
+      stderr: ''
+      code: 0

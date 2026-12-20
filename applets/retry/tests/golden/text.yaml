@@ -1,0 +1,168 @@
+# Golden cases, suite `text` (06 §4). `retry` is gvnix-native: no GNU reference, so every
+# case is skip_gnu (card §7 pitfall 7), its expectation written from the card and checked
+# by running it (reviewed by Claude). Sleeps are capped by GVNIX_TEST_MAX_SLEEP where a case
+# would otherwise wait (card §7 pitfall 6).
+applet: retry
+suite: text
+cases:
+  - id: retry-first-try  # the command succeeds at once: exit 0, silent (card §4 text)
+    args: ["true"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 0 }
+  - id: retry-gives-up  # out of tries: exit 1, still silent
+    args: ["--tries", "3", "--min-sleep", "0", "false"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 1 }
+  - id: retry-gives-up-verbose  # -v: a line per attempt on stderr, the planned sleep named
+    args: ["-v", "--tries", "3", "--min-sleep", "2s", "false"]
+    env: { GVNIX_TEST_MAX_SLEEP: "0" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: attempt 1/3 failed (exit 1), next in 2s
+        <prog>: attempt 2/3 failed (exit 1), next in 2s
+        <prog>: attempt 3/3 failed (exit 1)
+      code: 1
+  - id: retry-until-it-succeeds  # an external program that succeeds on its third run
+    args: ["--min-sleep", "0", "/bin/sh", "-c", "n=$(cat c 2>/dev/null || echo 0); echo $((n+1)) > c; [ $n -ge 2 ]"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", files: { c: "3\n" }, code: 0 }
+  - id: retry-plan-exponential  # --plan runs nothing; exponential doubles to the cap
+    args: ["--plan", "--policy", "exponential", "--tries", "6", "--max-sleep", "8s", "false"]
+    skip_gnu: true
+    expect:
+      stdout: |
+        attempt 1: at once
+        attempt 2: after 1s
+        attempt 3: after 2s
+        attempt 4: after 4s
+        attempt 5: after 8s
+        attempt 6: after 8s
+      code: 0
+  - id: retry-plan-max-time  # the budget stops the schedule (card §7 pitfall 3)
+    args: ["--plan", "--min-sleep", "10s", "--max-time", "25s", "false"]
+    skip_gnu: true
+    expect:
+      stdout: |
+        attempt 1: at once
+        attempt 2: after 10s
+        attempt 3: after 10s
+        out of time at 25s
+      code: 0
+  - id: retry-plan-watch  # watch: start to start (card §7 pitfall 4)
+    args: ["--plan", "--every", "1.5s", "--tries", "3", "false"]
+    skip_gnu: true
+    expect:
+      stdout: |
+        attempt 1: at once
+        attempt 2: at 1.5s
+        attempt 3: at 3s
+      code: 0
+  - id: retry-argv-applet  # PROGRAM ARG… naming a gvnix applet runs it as gvnix PROGRAM
+    args: ["--tries", "2", "--", "cat", "a.txt"]
+    files: { a.txt: "x\n" }
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 0 }
+  - id: retry-argv-applet-fails
+    args: ["--tries", "2", "--min-sleep", "0", "cat", "no-such.txt"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 1 }
+  - id: retry-pipeline  # one operand is a gvnix pipeline (no shell): grep finds the line
+    args: ["--tries", "1", "cat a.txt | grep -q ready"]
+    files: { a.txt: "starting\nready\n" }
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 0 }
+  - id: retry-pipeline-fails
+    args: ["--tries", "2", "--min-sleep", "0", "cat a.txt | grep -q ready"]
+    files: { a.txt: "starting\n" }
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 1 }
+  - id: retry-attempt-timeout  # an attempt that runs too long is stopped and fails
+    args: ["-v", "--tries", "2", "--min-sleep", "0", "--attempt-timeout", "100ms", "/bin/sh", "-c", "exec sleep 30"]
+    skip_gnu: true
+    timeout_ms: 20000
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: attempt 1/2 failed (timed out after 100ms), next in 0ms
+        <prog>: attempt 2/2 failed (timed out after 100ms)
+      code: 1
+      max_ms: 8000
+  - id: retry-max-time  # the budget stops a running attempt: out of time, exit 1
+    args: ["-v", "--max-time", "300ms", "/bin/sh", "-c", "exec sleep 30"]
+    skip_gnu: true
+    timeout_ms: 20000
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: attempt 1 failed (out of time)
+      code: 1
+      max_ms: 8000
+  - id: retry-watch-text  # watch: a line per state change, UTC; 2 failures → unhealthy
+    args: ["--every", "10ms", "--attempt-timeout", "10s", "--tries", "3", "--fail-after", "2", "false"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        2026-12-08T10:00:05Z attempt 2: unhealthy (exit 1)
+        2026-12-08T10:00:05Z attempt 3: stopped (out of tries)
+      code: 1
+  - id: retry-watch-recovers  # fail, fail, ok, ok: unhealthy then healthy again (exit 0)
+    args: ["--every", "10ms", "--attempt-timeout", "10s", "--tries", "4", "--fail-after", "1", "--recover-after", "2", "/bin/sh", "-c", "n=$(cat c 2>/dev/null || echo 0); echo $((n+1)) > c; [ $n -ge 2 ]"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        2026-12-08T10:00:05Z attempt 1: unhealthy (exit 1)
+        2026-12-08T10:00:05Z attempt 4: healthy (exit 0)
+        2026-12-08T10:00:05Z attempt 4: stopped (out of tries)
+      files: { c: "4\n" }
+      code: 0
+  - id: retry-watch-default-thresholds  # as Kubernetes and Docker: 3 failures make it unhealthy
+    args: ["--every", "10ms", "--attempt-timeout", "10s", "--tries", "5", "false"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        2026-12-08T10:00:05Z attempt 3: unhealthy (exit 1)
+        2026-12-08T10:00:05Z attempt 5: stopped (out of tries)
+      code: 1
+  - id: retry-start-period  # failures in the start period do not count: never unhealthy
+    args: ["--every", "10ms", "--attempt-timeout", "10s", "--tries", "4", "--fail-after", "1", "--start-period", "1h", "false"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        2026-12-08T10:00:05Z attempt 4: stopped (out of tries)
+      code: 1
+  - id: retry-start-period-ends-at-a-success  # a success ends the period: the next failure counts
+    args: ["--every", "10ms", "--attempt-timeout", "10s", "--tries", "3", "--fail-after", "1", "--start-period", "1h", "/bin/sh", "-c", "n=$(cat c 2>/dev/null || echo 0); echo $((n+1)) > c; [ $n -eq 1 ]"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        2026-12-08T10:00:05Z attempt 2: healthy (exit 0)
+        2026-12-08T10:00:05Z attempt 3: unhealthy (exit 1)
+        2026-12-08T10:00:05Z attempt 3: stopped (out of tries)
+      files: { c: "3\n" }
+      code: 1
+  - id: retry-watch-default-limit  # watch: an attempt may take at most the period, then it failed
+    args: ["--every", "300ms", "--tries", "1", "--fail-after", "1", "/bin/sh", "-c", "sleep 5"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        2026-12-08T10:00:05Z attempt 1: unhealthy (timed out after 300ms)
+        2026-12-08T10:00:05Z attempt 1: stopped (out of tries)
+      code: 1
+      max_ms: 5000
+  - id: retry-plan-jitter  # --plan shows the jitter's bound
+    args: ["--plan", "--every", "10s", "--jitter", "2s", "--tries", "3", "true"]
+    skip_gnu: true
+    expect:
+      stdout: |
+        attempt 1: after up to 2s (--jitter)
+        attempt 2: at 10s + up to 2s
+        attempt 3: at 20s + up to 2s
+      code: 0

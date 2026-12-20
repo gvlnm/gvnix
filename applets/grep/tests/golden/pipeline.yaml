@@ -1,0 +1,75 @@
+# Golden cases, suite `pipeline` (05 §G7). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written.
+applet: grep
+suite: pipeline
+cases:
+  - id: grep-middle-stage
+    pipeline: "cat a.txt | grep ab | cat"
+    files: { a.txt: "abc\nxyz\nabd\n" }
+
+  - id: grep-middle-stage-flags  # context and numbers through two stages
+    pipeline: "cat a.txt | grep -n -A 1 m1 | cat"
+    files: { a.txt: "a\nm1\nb\n" }
+
+  - id: grep-middle-stage-count  # `-c` in the middle of a pipeline
+    pipeline: "cat a.txt | grep -c ab | cat"
+    files: { a.txt: "abc\nxyz\nabd\n" }
+
+  - id: grep-two-stages  # grep feeding another applet: the text it wrote is what reads
+    pipeline: "cat a.txt | grep ab | tr a-z A-Z | cat"
+    files: { a.txt: "abc\nxyz\nabd\n" }
+
+  - id: grep-early-close  # `Flow::Stop` from the downstream reader ends the run
+    pipeline: "seq 1 100000000 | grep -m 1 7 | head -1"
+    skip_gnu: true
+    expect: { stdout: "7\n", code: 0, max_ms: 2000 }
+
+  # `-A 0` is what keeps this stage in the pipeline: a plain single pattern lowers to a
+  # plan filter (§4.2) and the core folds that into the producer's edge, so the rows reach
+  # `head` without our formatter — ../NOTES.md records that measurement.
+  - id: grep-early-close-head  # 04 §4: a closed downstream is not an error
+    pipeline: "seq 1 100000000 | grep -A 0 7 | head -1"
+    skip_gnu: true
+    expect: { stdout: "7\n", code: 0, max_ms: 2000 }
+
+  - id: grep-bounded-mem  # 1 GiB streamed: memory stays with the chunk size
+    pipeline: "cat {corpus:1g-lines} | grep zzzzzzzz | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: grep-bounded-mem-context  # the same with `-C`, whose buffer is one line deep
+    pipeline: "cat {corpus:1g-lines} | grep -C 2 zzzzzzzz | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: grep-pipefail  # the failing stage is in the middle
+    pipeline: "cat a.txt | grep ab nope.txt | cat"
+    files: { a.txt: "abc\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      # the operand is what grep reads, not the stage input; the name is printed unquoted
+      # (grep.c:661-667), and an error makes the status 2 (pitfall 1).
+      stdout: ""
+      stderr: "<prog>: nope.txt: No such file or directory\n"
+      code: 2
+
+  - id: grep-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | grep ab nope.txt | cat"
+    files: { a.txt: "abc\n" }
+
+  - id: grep-cancel  # SIGINT during a long run stops it
+    pipeline: "cat /dev/zero | grep zzzzzzzz | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: grep-panic-isolation  # a panic in this stage; the other stages stop
+    pipeline: "seq 1 100000000 | grep 7 | cat"
+    env: { GVNIX_TEST_PANIC: grep }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

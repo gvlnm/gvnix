@@ -1,0 +1,709 @@
+# Golden cases, suite `errors` (06 §4). These are pkill's messages from procps' option loop
+# (`parse_opts`, pgrep.c:900-1086, one source with pgrep's) and the account lookups, and none
+# of them reads the process table or sends a signal — which is what makes them recordable from
+# the reference: `cargo xtask golden pkill --record-from-gnu <id>`. The live comparison of the
+# same cases is tests/procdiff.yaml; the recorded text is the reference's own, with `<prog>`
+# standing for the program name.
+applet: pkill
+suite: errors
+cases:
+  # an option pkill's own getopt string ("eq:LF:cfinoxP:O:AHg:s:u:U:G:t:r:?Vh", pgrep.c:873-879)
+  # does not know: glibc's line, then `usage ('?')` (`args::usage_hint`), then exit 2
+  - id: pkill-err-usage
+    args: ["-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # pgrep's output short options are not in pkill's option string at all (pgrep.c:879)
+  - id: pkill-err-pgrep-short
+    args: ["-0", "-l", "sleep"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'l'
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # an unknown long option
+  - id: pkill-err-long
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # glibc lists the possibilities of an ambiguous abbreviation in its own table order
+  # (pgrep.c:857-890), which is not the order the usage text prints them in
+  - id: pkill-err-ambiguous
+    args: ["--l"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--l' is ambiguous; possibilities: '--list-name' '--list-full' '--lightweight' '--logpidfile'
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # an obsolete `-<signal>` word that names no signal is not removed from argv
+  # (pgrep.c:931-949), so its first letter reaches the loop as an unknown option
+  - id: pkill-err-not-a-signal
+    args: ["-95", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '9'
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # an option with nothing after it for its value; the long form names the option glibc
+  # resolved, not the abbreviation that was typed
+  - id: pkill-err-value
+    args: ["-g"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'g'
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pkill-err-value-long
+    args: ["--pgroup"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--pgroup' requires an argument
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # do not count towards it, which is why `-0 -c` is the same error and `-n -0` is not
+  - id: pkill-err-no-criteria
+    args: ["-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no matching criteria specified
+        Try `pkill --help' for more information.
+      code: 2
+  # the three list converters: `conv_num` ("not a number", pgrep.c:440), `conv_pgrp`
+  # ("invalid process group", :416) and `conv_sid` ("invalid session id", :428). `xerrx`
+  # writes the line and exits 2 with no usage text after it
+  - id: pkill-err-parent-x
+    args: ["-P", "x", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not a number: x
+      code: 2
+  - id: pkill-err-group-x
+    args: ["-g", "x", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid process group: x
+      code: 2
+  - id: pkill-err-session-x
+    args: ["-s", "x", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid session id: x
+      code: 2
+  # the account lookups of `conv_uid` and `conv_gid` (pgrep.c:386, 403), which happen in the
+  # loop, before any process is read
+  - id: pkill-err-user
+    args: ["-u", "nosuchuserzz", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user name: nosuchuserzz
+      code: 2
+  - id: pkill-err-group-name
+    args: ["-G", "nosuchgroupzz", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group name: nosuchgroupzz
+      code: 2
+  # glibc permutes, so the second operand is only seen after the loop (pgrep.c:1105-1108)
+  - id: pkill-err-two-patterns
+    args: ["a", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only one pattern can be provided
+        Try `pkill --help' for more information.
+      code: 2
+  # `-n` with `--inverse` (pgrep.c:1008-1016): `usage ('?')` alone, with no message before it
+  - id: pkill-err-conflict
+    args: ["-n", "--inverse", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # `--signal` names no signal: pgrep.c:922-924 writes it with a plain `fprintf`, so it
+  # carries no `pkill: ` prefix, and `usage ('?')` follows it. The applet prints both itself
+  # for that reason (`run`, CONTRACT_REQUEST.md §1 asks the core for a raw usage error)
+  - id: pkill-err-signal-unknown
+    args: ["--signal", "foo", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        Unknown signal "foo".
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # a pattern regcomp refuses, printed as `regex error: <regerror>` (pgrep.c:609-611)
+  - id: pkill-err-regex
+    args: ["["]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: regex error: Invalid regular expression
+      code: 2
+  # a flag the pilot declares but does not carry (card §3): the core's own message, then the
+  # usage text, exit 2. procps takes these and does something else with them, so they are
+  # skip_gnu (docs/applets/pkill.md §3, NOTES.md)
+  - id: pkill-err-unsupported-short
+    args: ["-H", "nosuchprocessxyz"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-H' is not supported by gvnix yet
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pkill-err-unsupported-value
+    args: ["-O", "5", "nosuchprocessxyz"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-O' is not supported by gvnix yet
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # pgrep's `-w` is in neither of pkill's option strings (pgrep.c:879), so it is an unknown
+  # option here and for the reference alike
+  - id: pkill-err-lightweight-unknown
+    args: ["-w", "nosuchprocessxyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'w'
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # pgrep's output options: their long forms are in the table pkill shares, but §4's row has
+  # `comm` and no command line, so pkill refuses them where the reference takes them
+  - id: pkill-err-unsupported-long
+    args: ["--list-full", "nosuchprocessxyz"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--list-full' is not supported by gvnix yet
+      
+        Usage:
+         pkill [options] <pattern>
+      
+        Options:
+         -<sig>                    signal to send (either number or name)
+         -H, --require-handler     match only if signal handler is present
+         -q, --queue <value>       integer value to be sent with the signal
+         -e, --echo                display what is killed
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  # the one denial pkill can meet: the policy refuses `pkill.signal` (docs/07 §2), and the core
+  # answers 126 before the process table is read, so nothing is pinned and nothing is sent
+  - id: pkill-auth-denied
+    args: ["sleep"]
+    files: {}
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: pkill-actions-1  # actions table row 1: always pkill.signal, class Admin, no resources
+    actions: ["sleep"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "pkill.signal", class: "Admin", resources: [] }

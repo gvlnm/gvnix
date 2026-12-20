@@ -1,0 +1,61 @@
+# Golden cases, suite `pipeline` (06 §4, G7): pmap in a pipeline over the fixture tree. A live
+# run would differ from procps in pids and addresses, so these are written by hand (skip_gnu)
+# and reviewed by Claude. pmap reads the process table, not its input, so a middle stage drops
+# whatever the previous stage sent it.
+applet: pmap
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/pmap/proc }
+  a.txt: "ignored by pmap\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+cases:
+  - id: pmap-middle-stage  # pmap reads no input: it drops the file and prints its own rows
+    pipeline: 'cat a.txt | pmap 1 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555554000      8K r---- sh
+        0000555555556000     20K r-x-- sh
+        000055555555b000      8K rw--- sh
+        00007ffff7fda000      8K r-x-- ld-linux-x86-64.so.2
+        00007ffffffdd000      8K rw---   [ stack ]
+         total               52K
+
+  - id: pmap-early-close  # the downstream stops after two lines; pmap's rows before it stay
+    pipeline: 'pmap 1 | head -n 2'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555554000      8K r---- sh
+
+  - id: pmap-sql-stage  # a SQL stage filters the rows; the side rows pass through, so the
+    # trailer keeps the unfiltered total
+    pipeline: 'pmap 1 --sql "WHERE kbytes >= 20" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      code: 0
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555556000     20K r-x-- sh
+         total               52K
+
+  - id: pmap-missing-in-pipeline  # a pid with no cmdline sets 42, but the last stage (cat)
+    # succeeds and without pipefail its status wins: no output, code 0
+    pipeline: 'pmap 999999 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0

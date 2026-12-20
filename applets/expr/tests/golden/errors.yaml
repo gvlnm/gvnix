@@ -1,0 +1,195 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden expr --record-from-gnu <id>`. Never write them by hand.
+applet: expr
+suite: errors
+cases:
+  # ---- syntax errors (pitfall 2), all exit 2 ----
+  - id: expr-syntax-errors  # `1 +`: missing argument after ‘+’
+    args: ['1', '+']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: missing argument after ‘+’
+      code: 2
+  - id: expr-syntax-errors-unexpected  # `1 + 2 3`
+    args: ['1', '+', '2', '3']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: unexpected argument ‘3’
+      code: 2
+  - id: expr-syntax-errors-close  # `( 1 + 2`: the `)` is in ASCII quotes
+    args: ['(', '1', '+', '2']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: expecting ')' after ‘2’
+      code: 2
+  - id: expr-syntax-errors-unexpected-close  # `( )`
+    args: ['(', ')']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: unexpected ')'
+      code: 2
+  - id: expr-syntax-errors-open  # `(`
+    args: ['(']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: missing argument after ‘(’
+      code: 2
+  - id: expr-syntax-errors-keyword  # `length`: missing argument after ‘length’
+    args: ['length']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: missing argument after ‘length’
+      code: 2
+  - id: expr-syntax-errors-junk  # `length abc def`
+    args: ['length', 'abc', 'def']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: unexpected argument ‘def’
+      code: 2
+  # ---- non-integer arguments (pitfall 4) ----
+  - id: expr-non-integer  # `a + 1`
+    args: ['a', '+', '1']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: non-integer argument
+      code: 2
+  - id: expr-non-integer-plus  # `+1 + 1`
+    args: ['+1', '+', '1']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: non-integer argument
+      code: 2
+  - id: expr-non-integer-space  # `' 1' + 1`
+    args: [' 1', '+', '1']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: non-integer argument
+      code: 2
+  - id: expr-non-integer-substr  # `substr abc 1 1 + 1` (pitfall 10)
+    args: ['substr', 'abc', '1', '1', '+', '1']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: non-integer argument
+      code: 2
+  # ---- division (pitfall 3) ----
+  - id: expr-div-zero  # `1 / 0`
+    args: ['1', '/', '0']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: division by zero
+      code: 2
+  - id: expr-div-zero-mod  # `1 % 0`
+    args: ['1', '%', '0']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: division by zero
+      code: 2
+  - id: expr-div-zero-or  # `0 | 1 / 0`: the short-circuit does not save this one (pitfall 6)
+    args: ['0', '|', '1', '/', '0']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: division by zero
+      code: 2
+  # ---- regex errors (pitfall 8): glibc's texts, no quoting ----
+  - id: expr-regex-errors  # `a : [` → Invalid regular expression
+    args: ['a', ':', '[']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid regular expression
+      code: 2
+  - id: expr-regex-errors-open  # `a : (`
+    args: ['a', ':', '(']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: missing argument after ‘(’
+      code: 2
+  - id: expr-regex-errors-close  # `a : '\)'`
+    args: ['a', ':', '\\)']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+  - id: expr-regex-errors-brace  # `a : 'a\{'`
+    args: ['a', ':', 'a\\{']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+  - id: expr-regex-errors-content  # `a : 'a\{1,0\}'`
+    args: ['a', ':', 'a\\{1,0\\}']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+  - id: expr-regex-errors-big  # `a : 'a\{70000\}'`
+    args: ['a', ':', 'a\\{70000\\}']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+  - id: expr-regex-errors-backref  # `a : '\(a\)\2'`
+    args: ['a', ':', '\\(a\\)\\2']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+  - id: expr-regex-errors-class  # `a : '[[:foo:]]'`
+    args: ['a', ':', '[[:foo:]]']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid character class name
+      code: 2
+  # ---- operands ----
+  - id: expr-help-extra  # `--help x` → unexpected argument, not the help text
+    args: ['--help', 'x']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: syntax error: unexpected argument ‘x’
+      code: 2
+  - id: expr-missing-operand  # no operand at all
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'expr --help' for more information.
+      code: 2
+  - id: expr-missing-operand-dashes  # `--` alone: the `--` is dropped, nothing is left
+    args: ['--']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'expr --help' for more information.
+      code: 2
+  # ---- a failed write (pitfall 1): the value line goes to /dev/full ----
+  - id: expr-write-error  # `expr 1 > /dev/full`: exit 3
+    pipeline: "expr 1 > /dev/full"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error: No space left on device
+      code: 3

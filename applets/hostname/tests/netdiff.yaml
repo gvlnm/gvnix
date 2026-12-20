@@ -1,0 +1,22 @@
+# hostname's network differential (card §5's `hostname.resolve` action, G5): the real GNU
+# hostname 3.23 and gvnix on the same fixture network, in the same container run. Both sides
+# read the same interfaces and the same resolver, so every case here must come out byte for
+# byte identical (the same netns, so the same nodename too).
+#
+# What is *not* here, and why (NOTES.md):
+# - `-A` (all FQDNs): the reference reverse-resolves each address (`NI_NAMEREQD`); gvnix has
+#   no reverse-lookup door yet and prints the empty line (§3 deviation).
+# - `-a` (alias): the reference reads the alias list through `gethostbyname`, which glibc
+#   answers from NSS — in the container, `/etc/hosts` gives the container's own id back as
+#   an alias; gvnix has no hosts-file door and prints the empty line (§2, NOTES.md).
+# - `-y` and the set paths: §3 is out of scope.
+mask: []
+cases:
+  - { id: hostname-plain, args: [] }
+  - { id: hostname-short, args: ["-s"] }
+  - { id: hostname-version, args: ["-V"], version: true }  # the core's text (08 §2): status, stderr
+  - { id: hostname-version-long, args: ["--version"], version: true }
+  - { id: hostname-fqdn, args: ["-f"] }
+  - { id: hostname-dns, args: ["-d"] }
+  - { id: hostname-ip, args: ["-i"] }
+  - { id: hostname-all-ip, args: ["-I"] }

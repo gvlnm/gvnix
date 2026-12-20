@@ -1,0 +1,198 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned reference
+# (`cargo xtask golden install --record-from-gnu <id>`) except the `skip_gnu` ones.
+#
+# `install`'s real result is the mode and ownership of each destination, which the harness
+# can only see through the program's own words, so the cases that need a mode report use
+# `-v` (which prints the `'<src>' -> '<dst>'` pair) and pin the copy line and exit status.
+# The mode itself (`install a b` leaves `b` at 0755, `-m 640` leaves it at 0640, …) is
+# asserted by the ported upstream tests in `tests/uutils.rs`, which read the file back.
+applet: install
+suite: text
+cases:
+  - id: install-default-mode  # pitfall 1: `a` at 0600 is installed, `b` lands at 0755
+    args: ["-v", "a", "b"]
+    files:
+      a: { content: "A\n", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        'a' -> 'b'
+      stderr: ''
+      code: 0
+
+  - id: install-mode  # `-m 640` (the octal form the card lists first)
+    args: ["-v", "-m", "640", "a", "b"]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    expect:
+      stdout: |
+        'a' -> 'b'
+      stderr: ''
+      code: 0
+
+  - id: install-mode-symbolic  # `-m u=rw,go=r` (the symbolic form the card lists)
+    args: ["-v", "-m", "u=rw,go=r", "a", "b"]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    expect:
+      stdout: |
+        'a' -> 'b'
+      stderr: ''
+      code: 0
+
+  - id: install-dirs  # pitfall 2: `-d d1/d2` makes both components, 0755 each
+    args: ["-vd", "d1/d2"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        install: creating directory 'd1'
+        install: creating directory 'd1/d2'
+      stderr: ''
+      code: 0
+
+  - id: install-target  # `-t DIR` with several sources, each joined onto the directory
+    args: ["-v", "-t", "dir", "a", "b"]
+    files:
+      dir: { dir: true }
+      a: { content: "A\n" }
+      b: { content: "B\n" }
+    stdin: null
+    expect:
+      stdout: |
+        'a' -> 'dir/a'
+        'b' -> 'dir/b'
+      stderr: ''
+      code: 0
+
+  - id: install-verbose-backup  # pitfall 6: `-v -b` over an existing destination
+    args: ["-v", "-b", "a", "h"]
+    files:
+      a: { content: "A\n" }
+      h: { content: "H\n" }
+    stdin: null
+    expect:
+      stdout: |
+        'a' -> 'h' (backup: 'h~')
+      stderr: ''
+      code: 0
+
+  - id: install-compare  # pitfall 8: `-C` over an identical destination is silent
+    args: ["-v", "-C", "a", "h"]
+    files:
+      a: { content: "E\n", mode: "0755" }
+      h: { content: "E\n", mode: "0755" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: install-suffix-implies-backup  # G12 round 1 finding 2: `-S` without `-b` makes a
+    args: ["-S", ".bak", "a", "b"]  # backup in GNU 9.4 (install.c's `S` case)
+    files:
+      a: { content: "A\n" }
+      b: { content: "B\n" }
+    stdin: null
+    record_files: ["b", "b.bak"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          A
+        b.bak: |
+          B
+
+  - id: install-suffix-verbose  # finding 2 with `-v`: the `(backup: …)` suffix
+    args: ["-S", ".bak", "-v", "a", "b"]
+    files:
+      a: { content: "A\n" }
+      b: { content: "B\n" }
+    stdin: null
+    record_files: ["b", "b.bak"]
+    expect:
+      stdout: |
+        'a' -> 'b' (backup: 'b.bak')
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          A
+        b.bak: |
+          B
+
+  - id: install-symlink-to-source  # G12 round 1 finding 4: a destination symlink to the
+    args: ["-v", "a", "la"]  # source is not "the same file": removed and replaced
+    files:
+      a: { content: "A\n" }
+      la: { symlink: "a" }
+    stdin: null
+    expect:
+      stdout: |
+        removed 'la'
+        'a' -> 'la'
+      stderr: ''
+      code: 0
+
+  - id: install-symlink-to-source-backup  # finding 4 with `-b`: the old link goes to the
+    args: ["-v", "-b", "a", "la"]  # backup (`la~` is the link, not what it named)
+    files:
+      a: { content: "A\n" }
+      la: { symlink: "a" }
+    stdin: null
+    expect:
+      stdout: |
+        'a' -> 'la' (backup: 'la~')
+      stderr: ''
+      code: 0
+
+  - id: install-suffix-hyphen-value  # G12 round 2 finding 2: getopt takes the next
+    args: ["-S", "-old", "a", "b"]  # argument whatever it is, so the backup suffix is
+    files:                          # `-old` and the old `b` goes to `b-old`
+      a: { content: "A\n" }
+      b: { content: "B\n" }
+    stdin: null
+    record_files: ["b", "b-old"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: install-target-hyphen-suffix  # finding 2 with `-t`: the `-S` value is `-old`,
+    args: ["-t", "d", "-S", "-old", "a"]  # and the existing `d/a` goes to `d/a-old`
+    files:
+      a: { content: "A\n" }
+      d/a: { content: "D\n" }
+    stdin: null
+    record_files: ["d/a", "d/a-old"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          A
+        d/a-old: |
+          D
+
+  - id: install-backup-hyphen-stays-two-options  # finding 2's exception: `--backup`'s
+    args: ["--backup", "-v", "a", "b"]  # value is optional and only given with `=`, so
+    files:                              # `--backup -v a b` is two options (measured: GNU
+      a: { content: "A\n" }             # copies and backs up to `b~`, exit 0)
+      b: { content: "B\n" }
+    stdin: null
+    record_files: ["b", "b~"]
+    expect:
+      stdout: |
+        'a' -> 'b' (backup: 'b~')
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          A
+        b~: |
+          B

@@ -1,0 +1,65 @@
+# `sysctl`'s procps differential (docs/03 C55.5, spec card §9): procps-ng 4.0.4's
+# `/usr/sbin/sysctl` and `gvnix sysctl` run on the *same* `/proc/sys` inside one container
+# (`xtask/src/procdiff.rs`), each side `exec -a sysctl`. `cargo xtask procdiff sysctl`
+# must report `0 different`; `--self-check` proves the harness itself is neutral.
+#
+# The container shares the host kernel's /proc/sys, so every case must be stable within
+# one run: plain keys and error paths are; the cases that must NOT be here are `-a` (and
+# any whole-directory operand over a volatile subtree) — transient keys (binfmt_misc
+# registrations, interface hotplug) can appear between the two sides. One exception:
+# `-N fs/binfmt_misc` — whatever the container shows, both sides see the same list, and
+# an empty (or absent) directory is the same answer on both sides too.
+#
+# Reading a write-only key (`vm.drop_caches`) is stable as well: procps skips it silently
+# (NOTES.md 3), and by the time both sides run, the mode cannot have changed.
+#
+# G12 round 4: `-N kernel.cad_pid` (0600, root-only on every Linux host the fleet runs,
+# or absent under CONFIG_BASE_SMALL — both sides answer the same either way) is stable:
+# procps' ReadSetting stats, sees the mode, and prints the name under `-N` without
+# opening the file.
+#
+# `-a`'s behaviour is covered by the golden fixtures (tests/golden/text.yaml `sysctl-all`)
+# and the unit tests in src/run.rs; the version text is the core's (08 §2), so `-V` and
+# `--version` compare as `version: true` (exit status and stderr; stdout only as "a text
+# was printed"), like ps/pgrep/pkill.
+cases:
+  # --- the spec card §9 shape: a key, its two notations, the masks
+  - { id: key-dot, args: ["kernel.ostype"] }
+  - { id: key-slash, args: ["kernel/ostype"] }
+  - { id: values, args: ["-n", "kernel.ostype"] }
+  - { id: names, args: ["-N", "kernel.ostype"] }
+  - { id: binary, args: ["-b", "kernel.ostype"] }
+  - { id: quiet, args: ["-q", "kernel.ostype"] }
+  - { id: swappiness, args: ["vm.swappiness"] }
+  # --- errors: the same errno text, the same exit count (04 §9)
+  - { id: missing, args: ["no.such"] }
+  - { id: missing-ignored, args: ["-e", "no.such"] }
+  - { id: two-missing, args: ["no.such", "no.such2"] }
+  - { id: empty, args: [""] }
+  - { id: invalid-regex, args: ["-r", "[", "kernel.ostype"] }
+  # --- G12 round 2: every case below was measured against 4.0.4 on the live /proc/sys
+  - { id: hotplug, args: ["kernel.hotplug"] } # holds only `\n`: `kernel.hotplug = ` (item 1)
+  - { id: empty-value, args: ["kernel.sched_energy_aware"] } # 0 bytes: nothing (item 1)
+  - { id: multiline, args: ["dev.cdrom.info"] } # multi-line + trailing blank lines (item 1)
+  - { id: write-only, args: ["vm.drop_caches"] } # no read bits: silent, exit 0 (item 2)
+  - { id: binfmt-names, args: ["-N", "fs/binfmt_misc"] } # a `.` inside the file name stays (item 2)
+  - { id: binfmt-values, args: ["fs/binfmt_misc"] }
+  - { id: mixed-dot-slash, args: ["kernel.random/uuid"] } # every separator flips (item 4)
+  - { id: dot-then-slash, args: ["kernel.ostype/"] }
+  - { id: dotdot-inside, args: ["kernel/../kernel/ostype"] } # resolved lexically (item 5)
+  - { id: dotdot-note, args: ["kernel/../ostype"] } # note first, then the stat failure
+  - { id: deprecated-by-name, args: ["net.ipv4.neigh.default.base_reachable_time"] }
+  - { id: no-vars-pattern, args: ["-r", "ostype"] } # the two-line refusal (item 6)
+  - { id: no-vars-x, args: ["-x"] }
+  # --- G12 round 4: `-N` on a key the caller cannot read lists it (procps never opens
+  # a named key under -N): both sides print the name, exit 0 — or, when the kernel has
+  # no cad_pid (CONFIG_BASE_SMALL), both report the stat failure, exit 1
+  - { id: names-unreadable, args: ["-N", "kernel.cad_pid"] }
+  - { id: names-unreadable-ignore, args: ["-N", "-e", "kernel.cad_pid"] }
+  - { id: names-unreadable-pair, args: ["-N", "kernel.cad_pid", "kernel.ostype"] }
+  - { id: names-root-only-ipv6, args: ["-N", "net.ipv6.conf.lo.stable_secret"] }
+  - { id: usage, args: [] }
+  - { id: help, args: ["-h"] }
+  # --- the version text is the core's (G11 compares it); only the exit and stderr compare
+  - { id: version, args: ["-V"], version: true }
+  - { id: version-long, args: ["--version"], version: true }

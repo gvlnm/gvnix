@@ -1,0 +1,252 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden dirname --record-from-gnu <id>`. Never write them by hand.
+#
+# The first five ids are the cases spec card §8 requires; the rest cover the §7 pitfalls
+# (`.`, `//`, `a//b//`, `/a`) and the argument rules of GNU `dirname`, whose optstring is
+# plain `z` — options are recognised anywhere, unlike `basename`'s `+a s: z`. Every row was
+# checked against the pinned GNU coreutils 9.4 by the recorder.
+applet: dirname
+suite: text
+cases:
+  - id: dirname-basic  # `/usr/bin/`
+    args: ["/usr/bin/"]
+    expect:
+      stdout: |
+        /usr
+      stderr: ''
+      code: 0
+  - id: dirname-no-slash  # `stdio.h`
+    args: ["stdio.h"]
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: dirname-multi  # two names
+    args: ["dir1/str", "dir2/str"]
+    expect:
+      stdout: |
+        dir1
+        dir2
+      stderr: ''
+      code: 0
+  - id: dirname-slashes  # `//`, `a//b//`
+    args: ["//", "a//b//"]
+    expect:
+      stdout: |
+        /
+        a
+      stderr: ''
+      code: 0
+  - id: dirname-z  # `-z`
+    args: ["-z", "/a/b", "c"]
+    expect:
+      stdout: "/a\0.\0"
+      stderr: ''
+      code: 0
+
+  # spec card §7 pitfalls and the boundary cases around them
+  - id: dirname-root  # `/`
+    args: ["/"]
+    expect:
+      stdout: |
+        /
+      stderr: ''
+      code: 0
+  - id: dirname-all-slashes  # `///` is still the root
+    args: ["///"]
+    expect:
+      stdout: |
+        /
+      stderr: ''
+      code: 0
+  - id: dirname-single-name  # `a` -> `.` (§7.1)
+    args: ["a"]
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: dirname-name-with-slash  # `/a` -> `/` (§7.2)
+    args: ["/a"]
+    expect:
+      stdout: |
+        /
+      stderr: ''
+      code: 0
+  - id: dirname-name-with-trailing-slash  # `/a/b/` and `a/b///`
+    args: ["/a/b/", "a/b///"]
+    expect:
+      stdout: |
+        /a
+        a
+      stderr: ''
+      code: 0
+  - id: dirname-deep-trailing  # the upstream test's deep path with `//`
+    args: ["/root/alpha/beta/gamma/delta/epsilon/omega//"]
+    expect:
+      stdout: |
+        /root/alpha/beta/gamma/delta/epsilon
+      stderr: ''
+      code: 0
+  - id: dirname-dot-component  # a trailing `.` goes with its slashes
+    args: ["foo/."]
+    expect:
+      stdout: |
+        foo
+      stderr: ''
+      code: 0
+  - id: dirname-dot-multi-slashes  # `foo//.` and `foo/./`
+    args: ["foo//.", "foo/./"]
+    expect:
+      stdout: |
+        foo
+        foo
+      stderr: ''
+      code: 0
+  - id: dirname-root-dot  # `/.` and `/.//`
+    args: ["/.", "/.//"]
+    expect:
+      stdout: |
+        /
+        /
+      stderr: ''
+      code: 0
+  - id: dirname-dot-in-middle  # a middle `.` is part of the parent's name
+    args: ["foo/./bar", "a/./b/./c", "/path/./to/file"]
+    expect:
+      stdout: |
+        foo/.
+        a/./b/.
+        /path/./to
+      stderr: ''
+      code: 0
+  - id: dirname-parent-ref  # `/home/dos/..`
+    args: ["/home/dos/..", "/home/dos/."]
+    expect:
+      stdout: |
+        /home/dos
+        /home/dos
+      stderr: ''
+      code: 0
+  - id: dirname-empty-name  # the empty name is `.`
+    args: [""]
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: dirname-dots-as-names  # `.`, `..`, `-` are names like any other
+    args: [".", "..", "-"]
+    expect:
+      stdout: |
+        .
+        .
+        .
+      stderr: ''
+      code: 0
+  - id: dirname-hidden  # `a/.hidden`
+    args: ["a/.hidden"]
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: dirname-comprehensive  # the upstream multi-path case, in order
+    args: ["/home/dos/.", "/var/log", ".", "/tmp/.", "", "/", "relative/path"]
+    expect:
+      stdout: |
+        /home/dos
+        /var
+        .
+        /tmp
+        .
+        /
+        relative
+      stderr: ''
+      code: 0
+  - id: dirname-many-names  # ten names, order preserved
+    args: ["/usr/bin/sed", "/etc/passwd", "a/b/c", "./x", "..", "/", "//a/b", "stdio.h", "x/-z", "/"]
+    expect:
+      stdout: |
+        /usr/bin
+        /etc
+        a/b
+        .
+        .
+        /
+        //a
+        .
+        x
+        /
+      stderr: ''
+      code: 0
+
+  # `-z` in every form, and the argument rules of GNU's optstring `z`
+  - id: dirname-zero-long  # `--zero`
+    args: ["--zero", "/foo/bar"]
+    expect:
+      stdout: "/foo\0"
+      stderr: ''
+      code: 0
+  - id: dirname-zero-repeated  # `--zero --zero`
+    args: ["--zero", "--zero", "foo/bar"]
+    expect:
+      stdout: "foo\0"
+      stderr: ''
+      code: 0
+  - id: dirname-zero-cluster  # `-zz`
+    args: ["-zz", "foo/bar"]
+    expect:
+      stdout: "foo\0"
+      stderr: ''
+      code: 0
+  - id: dirname-zero-abbrev  # an unambiguous long abbreviation, as glibc allows
+    args: ["--zer", "/x/y"]
+    expect:
+      stdout: "/x\0"
+      stderr: ''
+      code: 0
+  - id: dirname-zero-abbrev-one-letter  # `--z`: glibc accepts a one-letter
+    args: ["--z", "x"]  # abbreviation when only one long option starts with it
+    expect:
+      stdout: ".\0"
+      stderr: ''
+      code: 0
+  - id: dirname-option-after-operand  # options are parsed after operands (no `+`)
+    args: ["a/b", "-z"]
+    expect:
+      stdout: "a\0"
+      stderr: ''
+      code: 0
+  - id: dirname-option-between-operands  # `-z` between two names
+    args: ["a/b", "--zero", "c/d"]
+    expect:
+      stdout: "a\0c\0"
+      stderr: ''
+      code: 0
+  - id: dirname-double-dash  # after `--` every name is data
+    args: ["--", "-z", "--help"]
+    expect:
+      stdout: |
+        .
+        .
+      stderr: ''
+      code: 0
+  - id: dirname-double-dash-after-operand  # so is a second `--`
+    args: ["a/b", "--", "--", "-q"]
+    expect:
+      stdout: |
+        a
+        .
+        .
+      stderr: ''
+      code: 0
+  - id: dirname-utf8  # multibyte names are bytes, not characters
+    args: ["/🌍/path/to/🦀.txt", "/🎉/path/to/🚀/"]
+    expect:
+      stdout: |
+        /🌍/path/to
+        /🎉/path/to
+      stderr: ''
+      code: 0

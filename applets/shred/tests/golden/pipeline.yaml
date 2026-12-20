@@ -1,0 +1,117 @@
+# Golden cases, suite `pipeline` (G7, 06 §4.2). A case without `expect` is compared live
+# with the same pipeline run by `sh` and the GNU tools in the reference container, each in
+# its own copy of the `files:`.
+#
+# Three notes, shared with `truncate`, the applet that also reads no port and writes
+# nothing to stdout:
+# - As a middle stage `shred` *drops* its input and the stage behind it sees an empty
+#   stream — exactly what a shell does with `cat F | shred … f | cat`, which is why those
+#   cases are compared live with the reference.
+# - G7.3 asks for 1 GiB streamed *through* the applet; a stage that reads nothing cannot
+#   stream it. The case keeps the shape — a 1 GiB upstream edge that is never read must not
+#   turn into a buffer — and checks the observable contract: right exit, no hang, flat RSS.
+# - Cancellation (G7.5): `run()` finishes each operand before the next, so a pipeline whose
+#   only long-lived stage is downstream keeps the pipeline alive and the SIGINT lands there.
+applet: shred
+suite: pipeline
+cases:
+  - id: shred-middle-stage  # the input is dropped; the next stage sees nothing
+    pipeline: 'cat a.txt | shred -n 1 -z -x -s 4 f | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "1234567890" }
+  - id: shred-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'shred -n 1 -z -x -s 4 f | cat a.txt'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "1234567890" }
+  - id: shred-three-stages  # a chain of stages after a silent one
+    pipeline: 'shred -n 1 -z -x -s 4 f | cat a.txt | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "1234567890" }
+  - id: shred-early-close  # the downstream stops after the first line: Flow::Stop
+    pipeline: 'cat a.txt | shred -n 1 -z -x -s 4 f | head -n 1'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "1234567890" }
+  - id: shred-stdout-operand  # `-` is the pipe to the next stage: a non-regular target,
+      # refused exactly as GNU refuses it (measured: `shred: -: invalid file type`)
+    pipeline: 'cat a.txt | shred -n 1 -x -s 4 - | cat'
+    files:
+      a.txt: "A\nB\n"
+  - id: shred-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | shred -n 1 -z -x -s 4 f | cat > out.txt'
+    files:
+      f: { content: "1234567890" }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: shred-pipefail  # a failing shred in the middle: with pipefail it is the
+      # pipeline's status, and the operand's diagnostic is the reference's line
+    pipeline: 'cat a.txt | shred -n 1 -z -x -s 4 d/nope | cat'
+    files:
+      a.txt: "A\n"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: d/nope: failed to open for writing: No such file or directory\n"
+      code: 1
+  - id: shred-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | shred -n 1 -z -x -s 4 d/nope | cat'
+    files:
+      a.txt: "A\n"
+  - id: shred-cancel  # SIGINT while the pipeline is still alive: the stage stops at once
+    pipeline: 'shred -n 1 -z -x -s 4 f | sleep 30 | cat'
+    files:
+      f: { content: "1234567890" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: shred-cancel-upstream  # the same with an unread upstream edge still producing bytes
+    pipeline: 'cat {corpus:1g-lines} | shred -n 1 -z -x -s 4 f | sleep 30 | cat'
+    files:
+      f: { content: "1234567890" }
+    skip_gnu: true
+    timeout_ms: 10000
+    signal: { after_ms: 300 }
+    expect: { code: 130, max_ms: 1500 }
+  - id: shred-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'cat a.txt | shred -n 1 -z -x -s 4 f | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "1234567890" }
+    env: { GVNIX_TEST_PANIC: shred }
+    skip_gnu: true
+    expect: { code: 70 }
+  # Review round 1, blocker 2: `-` on a *regular* stdout with a schedule of more than one
+  # pass, or with `-u`, is refused: the output port is sequential and cannot rewind or
+  # truncate, so gvnix could only append (measured: `shred -n 3 -x - 1<>f` left 48 bytes
+  # where GNU's 16; `-z` left non-zero bytes). GNU rewinds its own fd and always
+  # overwrites, so there is no GNU result to compare with; the refusal is gvnix's own
+  # (NOTES.md), and the append redirection pins that nothing was written.
+  - id: shred-dash-regular-multi-pass-refused
+    pipeline: 'shred -n 3 -x - >> out.txt'
+    files:
+      out.txt: "0123456789ABCDEF"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: -: cannot overwrite standard output in place\n"
+      code: 1
+      files: { out.txt: "0123456789ABCDEF" }
+  # The one case that stays: a single pass (`-n 1`, no `-z`, no `-u`) writes from the
+  # current offset — the append redirection puts that at the end, as `1<>` puts it at 0 —
+  # and `--random-source=/dev/zero` makes the four bytes deterministic.
+  - id: shred-dash-regular-one-pass
+    pipeline: 'shred -n 1 -x -s 4 --random-source=/dev/zero - >> out.txt'
+    files:
+      out.txt: "0123456789ABCDEF"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      code: 0
+      files: { out.txt: "0123456789ABCDEF\0\0\0\0" }

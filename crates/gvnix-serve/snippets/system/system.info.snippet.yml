@@ -1,0 +1,6 @@
+version: 1
+id: system.info
+title: This computer and its system
+category: system
+help: The computer's name, the system it runs and its hardware.
+command: uname -a --select kernel_name,nodename,kernel_release,machine

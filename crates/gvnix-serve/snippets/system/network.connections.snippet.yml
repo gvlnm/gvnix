@@ -1,0 +1,7 @@
+version: 1
+id: network.connections
+title: Programs talking over the network
+category: network
+platforms: [linux]
+help: Network connections in use now, with the addresses at both ends.
+command: ss -tn --select netid,state,local_addr,local_port,remote_addr,remote_port

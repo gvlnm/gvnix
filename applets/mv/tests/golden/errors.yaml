@@ -1,0 +1,833 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden mv --record-from-gnu <id>`) except the `skip_gnu` ones
+# (actions, auth, and the options the card puts out of scope), whose expectations are
+# written by hand from the spec card's Actions table and 04 §4's auth contract.
+#
+# The exit code matters as much as the text here: GNU's `mv` answers 1 for every usage
+# error (`usage (EXIT_FAILURE)`, src/mv.c:249-251) and for a failed move, and 0 for a
+# `--update=none` skip.
+applet: mv
+suite: errors
+cases:
+  - id: mv-into-self  # card §7 pitfall 1 and §8: a directory into itself
+    args: ["d", "d/x"]
+    files:
+      d: { dir: true }
+      "d/f": "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'd' to a subdirectory of itself, 'd/x'
+      code: 1
+  - id: mv-into-self-v  # the same with `-v`: nothing is announced
+    args: ["-v", "d", "d/new"]
+    files:
+      d: { dir: true }
+      "d/f": "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'd' to a subdirectory of itself, 'd/new'
+      code: 1
+  - id: mv-into-self-same  # a directory onto its own name
+    args: ["d", "d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'd' to a subdirectory of itself, 'd/d'
+      code: 1
+  - id: mv-into-self-trailing  # with a trailing slash on the destination
+    args: ["d", "d/"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'd' to a subdirectory of itself, 'd/d'
+      code: 1
+  - id: mv-into-self-dot  # a `.` component
+    args: ["d", "d/."]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'd' to a subdirectory of itself, 'd/./d'
+      code: 1
+  - id: mv-into-self-t  # the same through `-t`
+    args: ["-vt", "d", "d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'd' to a subdirectory of itself, 'd/d'
+      code: 1
+  - id: mv-err-missing-file  # card §8: the source is not there
+    args: ["nope", "z"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'nope': No such file or directory
+      code: 1
+  - id: mv-err-missing-file-into-dir  # and it is named as written, with `-v`
+    args: ["-v", "nope", "d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'nope': No such file or directory
+      code: 1
+  - id: mv-err-missing-several  # every source is tried; the status is 1
+    args: ["-v", "nope1", "b", "nope2", "d"]
+    files:
+      b: "one\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'b' -> 'd/b'
+      stderr: |
+        <prog>: cannot stat 'nope1': No such file or directory
+        <prog>: cannot stat 'nope2': No such file or directory
+      code: 1
+  - id: mv-err-permission  # card §8: the destination directory is not writable
+    args: ["-v", "f", "d/"]
+    files:
+      f: "one\n"
+      d: { dir: true, mode: "0555" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'f' to 'd/f': Permission denied
+      code: 1
+  - id: mv-err-permission-several  # both sources are reported
+    args: ["-v", "f", "g", "d/"]
+    files:
+      f: "one\n"
+      g: "two\n"
+      d: { dir: true, mode: "0555" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'f' to 'd/f': Permission denied
+        <prog>: cannot move 'g' to 'd/g': Permission denied
+      code: 1
+  - id: mv-err-permission-unsearchable  # a source under a directory that cannot be
+    args: ["-v", "s/x", "d"]  # entered
+    files:
+      s: { dir: true, mode: "0111" }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 's/x': No such file or directory
+      code: 1
+  - id: mv-err-source-not-dir  # a source path through a file
+    args: ["-v", "f/x", "d"]
+    files:
+      f: "one\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'f/x': Not a directory
+      code: 1
+  - id: mv-err-same-file  # the same name twice
+    args: ["a", "a"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a' and 'a' are the same file
+      code: 1
+  - id: mv-err-same-file-v  # with `-v` the message is the same
+    args: ["-v", "a", "a"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a' and 'a' are the same file
+      code: 1
+  - id: mv-err-same-file-dots  # the same file, spelled differently
+    args: ["a", "./a"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a' and './a' are the same file
+      code: 1
+  - id: mv-err-same-file-link  # a file and a symlink that stands for it
+    args: ["-v", "a", "sl"]
+    files:
+      a: "one\n"
+      sl: { symlink: a }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'a' -> 'sl'
+      stderr: ''
+      code: 0
+  - id: mv-err-dir-onto-file  # card §7 pitfall 2: the other direction
+    args: ["-v", "d", "f"]
+    files:
+      d: { dir: true }
+      "d/g": "one\n"
+      f: "two\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot overwrite non-directory 'f' with directory 'd'
+      code: 1
+  - id: mv-err-dir-onto-file-T  # with `-T` as well
+    args: ["-vT", "d", "f"]
+    files:
+      d: { dir: true }
+      f: "two\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot overwrite non-directory 'f' with directory 'd'
+      code: 1
+  - id: mv-err-file-onto-dir-T  # `-T` refuses to enter a directory
+    args: ["-vT", "f", "d"]
+    files:
+      f: "one\n"
+      d: { dir: true }
+      "d/g": "keep\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot overwrite directory 'd' with non-directory
+      code: 1
+  - id: mv-err-file-onto-dir-T-slash  # the name is quoted as written
+    args: ["-vT", "f", "d/"]
+    files:
+      f: "one\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot overwrite directory 'd/' with non-directory
+      code: 1
+  - id: mv-err-dest-slash-file  # a destination that ends in a slash but is a file
+    args: ["-v", "a", "b/"]
+    files:
+      a: "one\n"
+      b: "two\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'b/': Not a directory
+      code: 1
+  - id: mv-err-dest-missing-dir-slash  # a destination under a name that is not there
+    args: ["-v", "a", "nosuch/"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'a' to 'nosuch/': Not a directory
+      code: 1
+  - id: mv-err-source-slash  # card §7 pitfall 3: a trailing slash on the source
+    args: ["-v", "a/", "d"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'a/': Not a directory
+      code: 1
+  - id: mv-err-source-symlink-slash  # a symlink to a directory with a trailing slash
+    args: ["-v", "l/", "d"]
+    files:
+      dd: { dir: true }
+      "dd/f": "one\n"
+      l: { symlink: dd }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'l/' to 'd/l': Not a directory
+      code: 1
+  - id: mv-err-source-symlink-slash-t  # the same through `-t` (the name keeps no slash)
+    args: ["-v", "l/", "d"]
+    files:
+      dd: { dir: true }
+      l: { symlink: dd }
+      d: { dir: true }
+      "d/keep": "keep\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot move 'l/' to 'd/l': Not a directory
+      code: 1
+  - id: mv-err-empty-source  # an empty source name
+    args: ["", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat '': No such file or directory
+      code: 1
+  - id: mv-err-empty-dest  # an empty destination name: `copy.c` uses `.` for the calls
+    args: ["-v", "a", ""]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot overwrite directory '' with non-directory
+      code: 1
+  - id: mv-err-target-not-dir  # `-t` with a file
+    args: ["-t", "f", "a"]
+    files:
+      f: "one\n"
+      a: "two\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target directory 'f': Not a directory
+      code: 1
+  - id: mv-err-target-missing  # `-t` with a name that is not there
+    args: ["-t", "nope", "a"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target directory 'nope': No such file or directory
+      code: 1
+  - id: mv-err-target-empty  # `-t ""`
+    args: ["-t", "", "a"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target directory '': No such file or directory
+      code: 1
+  - id: mv-err-last-not-dir  # three operands and the last is not a directory
+    args: ["a", "b", "c"]
+    files:
+      a: "one\n"
+      b: "two\n"
+      c: "three\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'c': Not a directory
+      code: 1
+  - id: mv-err-last-missing  # and when it is not there at all
+    args: ["a", "b", "nope"]
+    files:
+      a: "one\n"
+      b: "two\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'nope': No such file or directory
+      code: 1
+  - id: mv-err-just-created  # two sources with the same name: the second is refused
+    args: ["-v", "p1/f", "p2/f", "d"]
+    files:
+      p1: { dir: true }
+      "p1/f": "one\n"
+      p2: { dir: true }
+      "p2/f": "two\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'p1/f' -> 'd/f'
+      stderr: |
+        <prog>: will not overwrite just-created 'd/f' with 'p2/f'
+      code: 1
+  - id: mv-err-just-created-quiet  # the same without `-v`
+    args: ["p1/f", "p2/f", "d"]
+    files:
+      p1: { dir: true }
+      "p1/f": "one\n"
+      p2: { dir: true }
+      "p2/f": "two\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: will not overwrite just-created 'd/f' with 'p2/f'
+      code: 1
+  - id: mv-err-multiple-targets  # two `-t` values: diagnosed while the options are read
+    args: ["-t", "d", "-t", "e", "a"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+      e: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+  - id: mv-err-t-and-T  # `-t` with `-T`
+    args: ["-t", "d", "-T", "a", "b"]
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot combine --target-directory (-t) and --no-target-directory (-T)
+      code: 1
+  - id: mv-err-missing-operand  # card §8: a usage error
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-missing-dest  # one operand only
+    args: ["a"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing destination file operand after 'a'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-missing-dest-T  # `-T` still needs two
+    args: ["-T", "a"]
+    files:
+      a: "one\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing destination file operand after 'a'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-extra-operand  # `-T` with a third operand (mv.c:419-423)
+    args: ["-T", "a", "b", "c"]
+    files:
+      a: "one\n"
+      b: "two\n"
+      c: "three\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'c'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-flags-only  # options without operands
+    args: ["-v", "-f", "-t", "d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage  # card §8: an unknown long option
+    args: ["--definitely-invalid"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-short  # an unknown short option
+    args: ["-x", "a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-h  # GNU's mv has no -h or -V (optstring "bfint:uvS:TZ")
+    args: ["-h", "a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-ambiguous  # the possibilities are listed in GNU's table order
+    args: ["--s", "a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--strip-trailing-slashes' '--suffix'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-ambiguous-2
+    args: ["--no-c", "a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--no-c' is ambiguous; possibilities: '--no-clobber' '--no-copy'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-t-value  # `-t` needs a value
+    args: ["-t"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-update-value  # `--update` needs a parameter (xargmatch)
+    args: ["--update=bogus", "a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--update’
+        Valid arguments are:
+          - ‘all’
+          - ‘none’
+          - ‘older’
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-update-empty  # the empty parameter is ambiguous
+    args: ["--update=", "a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--update’
+        Valid arguments are:
+          - ‘all’
+          - ‘none’
+          - ‘older’
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-usage-update-prefix  # a prefix of two parameters is ambiguous
+    args: ["--update=nonsense", "a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘nonsense’ for ‘--update’
+        Valid arguments are:
+          - ‘all’
+          - ‘none’
+          - ‘older’
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-no-clobber-dir  # `-n` on a directory destination
+    args: ["-n", "-v", "s", "d"]
+    files:
+      s: { dir: true }
+      "s/f": "new\n"
+      d: { dir: true }
+      "d/s": { dir: true }
+      "d/s/g": "old\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not replacing 'd/s'
+      code: 1
+  - id: mv-err-update-none-dir  # `--update=none` on a directory: silent and successful
+    args: ["--update=none", "-v", "s", "d"]
+    files:
+      s: { dir: true }
+      "s/f": "new\n"
+      d: { dir: true }
+      "d/s": { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mv-err-n-missing-source  # `-n` does not hide a missing source
+    args: ["-n", "-v", "nope", "d"]
+    files:
+      d: { dir: true }
+      "d/nope": "old\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'nope': No such file or directory
+      code: 1
+  - id: mv-err-source-is-dir-dest-exists  # a directory onto an existing non-empty one
+    args: ["-v", "-u", "s", "d"]
+    files:
+      s: { dir: true }
+      "s/f": "one\n"
+      d: { dir: true }
+      "d/s": { dir: true }
+      "d/s/g": "two\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot overwrite 'd/s': Directory not empty
+      code: 1
+  # Card §3: `-i`, `-b`/`--backup`, `-Z` and `--exchange` are listed in `--help` and
+  # refused by parse(). The same for the remaining GNU options the card does not scope in
+  # (`-S/--suffix`, `--debug`, `--no-copy`), which need backups or SELinux. GNU accepts
+  # them all, so the comparison is gvnix's own: `GVNIX_TEST_POLICY: allow` marks an gvnix-only
+  # error case (06 §4), as applets/mkdir does for its `-Z`.
+  - id: mv-err-i-refused
+    args: ["-i", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-i' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-interactive-refused
+    args: ["--interactive", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--interactive' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-b-refused
+    args: ["-b", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-b' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-backup-refused
+    args: ["--backup", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--backup' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-z-refused
+    args: ["-Z", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-Z' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-exchange-refused  # not a GNU option at all: GNU would say "unrecognized"
+    args: ["--exchange", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--exchange' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-suffix-refused
+    args: ["-S", ".bak", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-S' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-debug-refused
+    args: ["--debug", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--debug' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-err-no-copy-refused
+    args: ["--no-copy", "a", "b"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--no-copy' is not supported by gvnix yet
+        Try 'mv --help' for more information.
+      code: 1
+  - id: mv-auth-denied  # G8.5: the test policy refuses every action: nothing moves
+    args: ["-v", "a", "d"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    files:
+      a: "one\n"
+      d: { dir: true }
+    stdin: null
+    expect: { stdout: "", code: 126 }
+  - id: mv-auth-denied-tree  # and a source tree is left exactly as it was
+    args: ["-v", "s", "d"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    files:
+      s: { dir: true }
+      "s/f": "one\n"
+      d: { dir: true }
+    stdin: null
+    expect: { stdout: "", code: 126 }
+  - id: mv-actions-1  # actions table row 1 (card §5): mv.move, Write, Path(destination),
+    actions: ["a", "b"]  # for every argument
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mv.move
+          class: Write
+          resources:
+            - { path: "b" }
+        - name: mv.remove_source
+          class: Delete
+          resources:
+            - { path: "a" }
+  - id: mv-actions-2  # row 2: mv.remove_source, Delete, Path(each source); with `-t` the
+    actions: ["-t", "d", "a", "b"]  # destination is the target directory
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mv.move
+          class: Write
+          resources:
+            - { path: "d" }
+        - name: mv.remove_source
+          class: Delete
+          resources:
+            - { path: "a" }
+            - { path: "b" }
+  - id: mv-actions-3  # row 3: `-f` adds mv.overwrite, Delete, Path(destination)
+    actions: ["-f", "-v", "a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mv.move
+          class: Write
+          resources:
+            - { path: "b" }
+        - name: mv.remove_source
+          class: Delete
+          resources:
+            - { path: "a" }
+        - name: mv.overwrite
+          class: Delete
+          resources:
+            - { path: "b" }
+  - id: mv-actions-T  # `-T` and `--strip-trailing-slashes` change nothing in the actions
+    actions: ["-T", "--strip-trailing-slashes", "a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mv.move
+          class: Write
+          resources:
+            - { path: "b" }
+        - name: mv.remove_source
+          class: Delete
+          resources:
+            - { path: "a" }
+  - id: mv-actions-no-clobber  # `-n` and `--update=none` do not add an overwrite action
+    actions: ["-n", "a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mv.move
+          class: Write
+          resources:
+            - { path: "b" }
+        - name: mv.remove_source
+          class: Delete
+          resources:
+            - { path: "a" }

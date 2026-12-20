@@ -1,0 +1,105 @@
+# Golden cases, suite `pipeline` (06 §4). vmstat reads the fixture tree
+# (tests/fixtures/proc) and no input of its own, so a pipe into it is drained and dropped
+# (the middle-stage and bounded-memory cases), while its own output is a report a downstream
+# stage can close early (the early-close case), filter (the sql case), or outlive (the
+# cancel case). The live comparison of the same command lines is tests/procdiff.yaml.
+#
+# What the suite shows for this applet: one action, one report per iteration, and the loop
+# is vmstat.c's — the first report is written before the first sleep, so a SIGINT lands
+# either mid-write (the stage stops on the next Flow check) or mid-sleep (`RunCtx::sleep`
+# polls the cancel flag every 20 ms, api-0.117), and both end the same way: code 130.
+applet: vmstat
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+  GVNIX_TEST_NOW: "2026-01-01T00:00:00Z"
+cases:
+  - id: vmstat-middle-stage  # the file on its stdin is never read: the report is over the
+    # fixture tree, and it passes through `cat` unchanged
+    pipeline: 'cat a.txt | vmstat | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000  20000 350000   12   16   100   200   10    5 10  4 79  4  1  2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-early-close  # the downstream `head` takes one line and closes: the stage's
+    # next write is cut (EPIPE), `io.out().bytes` answers Flow::Stop, and the report loop
+    # ends where the reference's `| head` ends it — no signal, exit 0. With three reports
+    # the cut is guaranteed to land while the stage is still writing (GVNIX_TEST_MAX_SLEEP
+    # caps the delay sleeps at 0 ms), and either way the pipeline's output is the first
+    # line and the status is the last stage's
+    pipeline: 'vmstat 1 3 | head -n 1'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC, GVNIX_TEST_NOW: "2026-01-01T00:00:00Z", GVNIX_TEST_MAX_SLEEP: "0" }
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-sql-stage  # a query inside the applet stage (§4.2: the lowering is opaque,
+    # the row filter runs in the core over the schema): `us >= 10` keeps the fixture's one
+    # report, whose rows render as the default report
+    pipeline: 'vmstat --sql "WHERE us >= 10" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000  20000 350000   12   16   100   200   10    5 10  4 79  4  1  2\n"
+      stderr: ''
+      code: 0
+  - id: vmstat-sql-stage-none  # the same query one above the fixture's `us`: no rows
+    # survive, and a report with no rows is no output at all (not even the header — the
+    # text formatter writes the header with the first row)
+    pipeline: 'vmstat --sql "WHERE us >= 11" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: vmstat-bounded-mem  # 1 GiB offered to a stage that reads none of it: the report is
+    # the fixture's, so the buffer stays flat (05 §G7's RSS growth bound)
+    pipeline: 'cat {corpus:1g-lines} | vmstat | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu\n 1  1  50000 100000  20000 350000   12   16   100   200   10    5 10  4 79  4  1  2\n"
+  - id: vmstat-pipefail  # a refusal (invalid option, exit 1) behind a successful last
+    # stage: with pipefail the run's status is the refusal's
+    pipeline: 'vmstat -Q | cat'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, TZ: UTC, GVNIX_TEST_NOW: "2026-01-01T00:00:00Z", GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1
+  - id: vmstat-no-pipefail  # without pipefail the last stage's status wins, as in a shell
+    pipeline: 'vmstat -Q | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0
+  - id: vmstat-cancel  # SIGINT while the pipeline is still alive: the first report is
+    # already written, the stage is inside its delay sleep (cancellable in 20 ms steps,
+    # api-0.117), and the run stops within the bound at 130
+    pipeline: 'vmstat 1 | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }

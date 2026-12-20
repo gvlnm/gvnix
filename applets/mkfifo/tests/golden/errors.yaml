@@ -1,0 +1,273 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden mkfifo --record-from-gnu <id>`) except the `skip_gnu`
+# ones (actions, auth), whose expectations are written by hand from the spec card's
+# Actions table and 04 §4's auth contract.
+applet: mkfifo
+suite: errors
+cases:
+  - id: mkfifo-exists  # card §8 pitfall 4: an existing name is an error (EEXIST)
+    args: ["f"]
+    files:
+      f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'f': File exists
+      code: 1
+  - id: mkfifo-exists-dir  # an existing directory
+    args: ["ex"]
+    files:
+      ex: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'ex': File exists
+      code: 1
+  - id: mkfifo-exists-several  # every operand is tried; the status is 1 (pitfall 4)
+    args: ["ok1", "f", "ok2"]
+    files:
+      f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'f': File exists
+      code: 1
+  - id: mkfifo-dot  # `.` exists
+    args: ["."]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo '.': File exists
+      code: 1
+  - id: mkfifo-root  # `/` exists
+    args: ["/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo '/': File exists
+      code: 1
+  - id: mkfifo-dev-null  # a name that exists and is not a FIFO
+    args: ["/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo '/dev/null': File exists
+      code: 1
+  - id: mkfifo-no-parent  # card §8 pitfall 5: the parent does not exist
+    args: ["nodir/x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'nodir/x': No such file or directory
+      code: 1
+  - id: mkfifo-err-empty-operand  # mkfifo("") fails with ENOENT
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo '': No such file or directory
+      code: 1
+  - id: mkfifo-err-permission  # the parent is not writable
+    args: ["ro/x"]
+    files:
+      ro: { dir: true, mode: "0555" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'ro/x': Permission denied
+      code: 1
+  - id: mkfifo-err-name-too-long  # ENAMETOOLONG from the failing component
+    args: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': File name too long
+      code: 1
+  - id: mkfifo-bad-mode  # card §8 pitfall 3: `invalid mode`, exit 1, nothing created
+    args: ["-m", "bogus", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode
+      code: 1
+  - id: mkfifo-bad-mode-empty  # the empty specification is not a mode either
+    args: ["-m", "", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode
+      code: 1
+  - id: mkfifo-bad-mode-stops-run  # a bad mode means no FIFO is made at all
+    args: ["-m", "zzz", "made"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode
+      code: 1
+  - id: mkfifo-special-bits  # the special bits are refused (measured: GNU 9.4)
+    args: ["-m", "1777", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: mode must specify only file permission bits
+      code: 1
+  - id: mkfifo-missing-operand  # card §8 pitfall 6: a usage error is exit 1 with the Try line
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-err-usage-flags-only  # options without an operand are still `missing operand`
+    args: ["-m", "600"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-err-usage-short  # an unknown short option
+    args: ["-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-err-usage-h-short  # GNU has no -h or -V for mkfifo (optstring "m:Z")
+    args: ["-h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-err-usage-invalid-long  # an unknown long option
+    args: ["--definitely-invalid"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-err-usage-mode-no-value  # `option requires an argument -- 'm'`
+    args: ["-m"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'm'
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-err-mode-long-no-value
+    args: ["--mode"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--mode' requires an argument
+        Try 'mkfifo --help' for more information.
+      code: 1
+  # Card §3: -Z and --context are listed in --help and refused by parse(). GNU accepts
+  # them (with no SELinux it only warns for --context), so the comparison is gvnix's own;
+  # `GVNIX_TEST_POLICY: allow` marks the case as an gvnix-only error case (06 §4), as
+  # applets/mkdir does.
+  - id: mkfifo-context
+    args: ["-Z", "d"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-Z' is not supported by gvnix yet
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-context-value-refused  # --context, with a value
+    args: ["--context=user_u:object_r:tmp_t:s0", "d"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--context' is not supported by gvnix yet
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-context-bare-refused  # and without one (GNU's optional_argument)
+    args: ["--context", "d"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--context' is not supported by gvnix yet
+        Try 'mkfifo --help' for more information.
+      code: 1
+  - id: mkfifo-auth-denied  # G8.5: the test policy denies mkfifo.create; nothing is made
+    args: ["a", "b"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: mkfifo-actions-1  # actions table row 1 (card §5): always mkfifo.create, Write,
+    actions: ["-m", "600", "a", "-", "b c"]  # Path(each NAME), attrs mode
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mkfifo.create
+          class: Write
+          resources:
+            - { path: "a" }
+            - { path: "-" }
+            - { path: "b c" }
+          attrs: { mode: "600" }
+  - id: mkfifo-actions-no-flags  # the same action with its default attributes
+    actions: ["d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mkfifo.create
+          class: Write
+          resources:
+            - { path: "d" }

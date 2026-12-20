@@ -1,0 +1,111 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude (written 2026-11-10; the merged scaffold had `expect: null`, which kept
+# main's ci-full red). As of api-0.21 the core answers `run actions auth describe help sql
+# select`, so the `describe`/`--sql`/`--select` cases run; the `--emit` and routing cases are
+# still skipped by the runner, until M4.
+#
+# seq's schema is `coreutils.seq@1` = { n, line } (spec card §4): `n` is the number, I64 when
+# every operand is an integer (so these rows carry JSON integers, and SQL's `n / 2` is integer
+# division), and `line` is the text seq prints for it — after -f and after -w, without the
+# separator and without the final newline (which seq's own formatter puts between and after
+# the rows: see seq-sql-sep).
+#
+# The type is announced per argument vector, from the same decision `run()` uses to build the
+# value (see seq-n-type-*): integers stay integers, `-f`/`-w`/`-s` change `line` and never
+# `n`, and a run whose values are not all integers — a decimal operand, an endless sequence
+# (`seq 1 inf`), or one that crosses i64::MAX — is typed REAL and carries reals, so one
+# column never has two types.
+applet: seq
+suite: structured
+cases:
+  - id: seq-jsonl
+    args: ["--emit", "jsonl", "3"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: 1, line: "1" }
+        - { n: 2, line: "2" }
+        - { n: 3, line: "3" }
+      code: 0
+  - id: seq-jsonl-w  # `line` is the formatted text; `n` stays the number
+    args: ["-w", "--emit", "jsonl", "8", "10"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: 8, line: "08" }
+        - { n: 9, line: "09" }
+        - { n: 10, line: "10" }
+      code: 0
+  - id: seq-describe
+    describe: ["1", "3"]
+    expect:
+      present: [n, line]
+  - id: seq-sql-1
+    args: ["5", "--sql", "WHERE n > 3"]
+    skip_gnu: true
+    expect: { stdout: "4\n5\n", code: 0 }
+  - id: seq-sql-2  # the predicate sees the formatted line
+    args: ["-f", "%.1f", "1", "3", "--sql", "WHERE line = '2.0'"]
+    skip_gnu: true
+    expect: { stdout: "2.0\n", code: 0 }
+  - id: seq-sql-w  # `-w`'s zeros are part of the row's text, as they are of the printed line
+    args: ["-w", "8", "10", "--sql", "WHERE line = '09'"]
+    skip_gnu: true
+    expect: { stdout: "09\n", code: 0 }
+  - id: seq-sql-int-n  # n is an integer: integer division
+    args: ["3", "--sql", "SELECT n / 2"]
+    skip_gnu: true
+    expect: { stdout: "0\n1\n1\n", code: 0 }
+  - id: seq-sql-float-n  # a fractional operand: n is real (SQLite's REAL text)
+    args: ["1", "0.5", "2", "--sql", "SELECT n * 2"]
+    skip_gnu: true
+    expect: { stdout: "2.0\n3.0\n4.0\n", code: 0 }
+  - id: seq-sql-sep  # the separator is the formatter's, not part of line
+    args: ["-s", ",", "4", "--sql", "WHERE n % 2 = 0"]
+    skip_gnu: true
+    expect: { stdout: "2,4\n", code: 0 }
+  - id: seq-select
+    args: ["2", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [ { line: "1" }, { line: "2" } ]
+      absent: [n]
+  - id: seq-route
+    args: ["3", "--out_Two=n = 2", "--port", "Two=file:two.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "1\n3\n"
+      files: { two.txt: "2\n" }
+      code: 0
+  - id: seq-unknown-field  # spec card §7.5: a plan-time error
+    args: ["3", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  # ---- the announced type of `n` (spec card §4, 0.1.4): describe() says what the rows carry
+  - id: seq-n-type-int  # integer operands: `/` and `%` are integer operations
+    args: ["3", "--sql", "SELECT n / 2, n % 2"]
+    skip_gnu: true
+    expect: { stdout: "0\t1\n1\t0\n1\t1\n", code: 0 }
+  - id: seq-n-type-int-typed  # the planner sees an integer column, and says so
+    args: ["3", "--sql", "WHERE n = 'x'"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+      stderr: "<prog>: --sql \"WHERE n = 'x'\": column 7: cannot compare n (integer) with 'x' (text) (use CAST('x' AS INTEGER))\n"
+  - id: seq-n-type-real  # a decimal operand: `n` is real, and `/` is real division
+    args: ["0.5", "1.5", "--sql", "SELECT n / 2"]
+    skip_gnu: true
+    expect: { stdout: "0.25\n0.75\n", code: 0 }
+  - id: seq-n-type-unbounded  # `seq 1 inf` is endless: nothing bounds its values at i64::MAX,
+    # so the column is real and every row agrees with that — while `line` stays exact (`n` is
+    # never what seq prints).
+    args: ["1", "inf", "--emit", "jsonl", "--sql", "LIMIT 3"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { n: 1.0, line: "1" }
+        - { n: 2.0, line: "2" }
+        - { n: 3.0, line: "3" }
+      code: 0

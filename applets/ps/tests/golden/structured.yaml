@@ -1,0 +1,128 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the fixture tree
+# (tests/fixtures/proc), written from gvnix's output and reviewed by Claude.
+applet: ps
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: ps-jsonl  # the default columns' fields, one row per process of our terminal
+    args: ["--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":50,"tty":"pts/0","cputime":1600000000,"comm":"bash"}
+        {"pid":80,"tty":"pts/0","cputime":0,"comm":"sleep"}
+        {"pid":81,"tty":"pts/0","cputime":10000000,"comm":"sleep"}
+        {"pid":95,"tty":"pts/0","cputime":6000000000,"comm":"averyverylongna"}
+      stderr: ''
+      code: 0
+  - id: ps-jsonl-o  # `-o` decides the fields
+    args: ["-eo", "pid,user,rss", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":1,"rss":14336000,"euser":"root"}
+        {"pid":2,"rss":0,"euser":"root"}
+        {"pid":50,"rss":4915200,"euser":"ubuntu"}
+        {"pid":80,"rss":1843200,"euser":"ubuntu"}
+        {"pid":81,"rss":0,"euser":"ubuntu"}
+        {"pid":90,"rss":262144000,"euser":"root"}
+        {"pid":95,"rss":49152000,"euser":"ubuntu"}
+        {"pid":120,"rss":8192000,"euser":"1001"}
+      stderr: ''
+      code: 0
+  - id: ps-describe  # no options: pid, tty, cputime, comm
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [pid, tty, cputime, comm]
+  - id: ps-describe-aux  # aux's columns
+    describe: ["aux"]
+    skip_gnu: true
+    expect:
+      present: [pid, pgid, sid, tty, tpgid, state, nice, threads, vsz, rss, pcpu, pmem, start, cputime, comm, args, euser, locked]
+  - id: ps-sql-1  # the master plan's query: the biggest resident sets, a field ps -e does not show
+    args: ["-e", "--emit", "jsonl", "--sql", "SELECT pid, euser, rss WHERE rss > 10M ORDER BY rss DESC LIMIT 2"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":90,"euser":"root","rss":262144000}
+        {"pid":95,"euser":"ubuntu","rss":49152000}
+      stderr: ''
+      code: 0
+  - id: ps-sql-2  # a predicate on the state: the zombie
+    args: ["-e", "--emit", "jsonl", "--sql", "SELECT pid, comm WHERE state = 'Z'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":81,"comm":"sleep"}
+      stderr: ''
+      code: 0
+  - id: ps-sql-text  # --sql with text output: the rows kept, in ps's columns
+    args: ["-e", "--sql", "WHERE euid = 0"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID TTY          TIME CMD
+              1 ?        00:00:13 systemd
+              2 ?        00:00:00 kthreadd
+             90 ?        00:06:30 worker
+      stderr: ''
+      code: 0
+  - id: ps-select  # --select over -e: only the named fields, tab-separated
+    args: ["-e", "--select", "pid,comm,threads"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1\tsystemd\t1\n2\tkthreadd\t1\n50\tbash\t1\n80\tsleep\t1\n81\tsleep\t1\n90\tworker\t4\n95\taveryverylongna\t1\n120\tagent\t2\n"
+      stderr: ''
+      code: 0
+  - id: ps-route  # the zombie goes to the named port (in ps's columns), the rest to stdout
+    args: ["-e", "-o", "pid,comm", "--out_Z=state = 'Z'", "--port", "Z=file:z.txt"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+            PID COMMAND
+              1 systemd
+              2 kthreadd
+             50 bash
+             80 sleep
+             90 worker
+             95 averyverylongna
+            120 agent
+      stderr: ''
+      files:
+        z.txt: "    PID COMMAND\n     81 sleep\n"
+      code: 0
+  - id: ps-unknown-field
+    args: ["-e", "--sql", "WHERE bogus = 1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE bogus = 1': column 7: unknown field 'bogus' (fields: pid, ppid, pgid, sid, tty, tpgid, uid, user, gid, group, euid, state, nice, priority, threads, vsz, rss, pcpu, pmem, start, cputime, comm, args, exe, cwd, flags, psr, wchan, euser, egid, egroup, policy, locked)
+      code: 1

@@ -1,0 +1,298 @@
+# Golden cases, suite `errors` (06 §4): every refusal procps's vmstat makes before it
+# prints a report, recorded from the reference container with
+# `cargo xtask golden vmstat --record-from-gnu all`. None of these cases sleeps: each
+# operand or option is refused at parse time (vmstat.c:1039-1061's strtol_or_err calls,
+# vmstat.c:832-846's operand checks, the getopt faults glibc's loop raises), so the same
+# words come out of both sides on any machine — which is why they need no skip_gnu and why
+# tests/procdiff.yaml carries the same list (its matrix runs them side by side).
+#
+# The two messages that are *not* getopt's are procps's own: `xerrx` without usage
+# (vmstat.c:771's bad unit, strutils.c:43's failed parse) and the three-operand/two-mode
+# `usage (EXIT_FAILURE)` (vmstat.c:845, 860). `-m`'s slabinfo refusal is measured inside
+# the container, where /proc/slabinfo is root-only like on any host.
+applet: vmstat
+suite: errors
+cases:
+  - id: vmstat-err-invalid-option  # glibc getopt's own fault, then the usage (EXIT_FAILURE)
+    args: ["-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+      
+        Usage:
+         vmstat [options] [delay [count]]
+      
+        Options:
+         -a, --active           active/inactive memory
+         -f, --forks            number of forks since boot
+         -m, --slabs            slabinfo
+         -n, --one-header       do not redisplay header
+         -s, --stats            event counter statistics
+         -d, --disk             disk statistics
+         -D, --disk-sum         summarize disk statistics
+         -p, --partition <dev>  partition specific statistics
+         -S, --unit <char>      define display unit
+         -w, --wide             wide output
+         -t, --timestamp        show timestamp
+         -y, --no-first         skips first line of output
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see vmstat(8).
+      code: 1
+  - id: vmstat-err-invalid-option-digit  # `-0`: an invalid option, not a negative delay
+    args: ["-0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '0'
+      
+        Usage:
+         vmstat [options] [delay [count]]
+      
+        Options:
+         -a, --active           active/inactive memory
+         -f, --forks            number of forks since boot
+         -m, --slabs            slabinfo
+         -n, --one-header       do not redisplay header
+         -s, --stats            event counter statistics
+         -d, --disk             disk statistics
+         -D, --disk-sum         summarize disk statistics
+         -p, --partition <dev>  partition specific statistics
+         -S, --unit <char>      define display unit
+         -w, --wide             wide output
+         -t, --timestamp        show timestamp
+         -y, --no-first         skips first line of output
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see vmstat(8).
+      code: 1
+  - id: vmstat-err-delay-zero  # vmstat.c:836: `delay must be positive integer`
+    args: ["0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: delay must be positive integer
+      code: 1
+  - id: vmstat-err-delay-zero-count  # the count is never reached: the delay fails first
+    args: ["0", "0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: delay must be positive integer
+      code: 1
+  - id: vmstat-err-delay-negative  # after `--`, `-1` is the delay operand
+    args: ["--", "-1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: delay must be positive integer
+      code: 1
+  - id: vmstat-err-parse-abc  # strutils.c:43 `failed to parse argument`, no usage
+    args: ["abc"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to parse argument: 'abc'
+      code: 1
+  - id: vmstat-err-parse-count  # the delay parsed; the count did not
+    args: ["1", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to parse argument: 'x'
+      code: 1
+  - id: vmstat-err-parse-overflow  # strtol's ERANGE wording (strutils.c:36-40)
+    args: ["99999999999999999999"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to parse argument: '99999999999999999999': Numerical result out of range
+      code: 1
+  - id: vmstat-err-delay-too-large  # vmstat.c:841: past LONG_MAX fits, past u32 does not
+    args: ["4294967296"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too large delay value
+      code: 1
+  - id: vmstat-err-unit  # vmstat.c:771: the unit check where -S is read, no usage
+    args: ["-S", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -S requires k, K, m or M (default is KiB)
+      code: 1
+  - id: vmstat-err-unit-cluster  # `-Sx`: the rest of the cluster is the value (glibc)
+    args: ["-Sx"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -S requires k, K, m or M (default is KiB)
+      code: 1
+  - id: vmstat-err-unit-missing  # glibc getopt's missing-value fault, then the usage
+    args: ["-p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'p'
+      
+        Usage:
+         vmstat [options] [delay [count]]
+      
+        Options:
+         -a, --active           active/inactive memory
+         -f, --forks            number of forks since boot
+         -m, --slabs            slabinfo
+         -n, --one-header       do not redisplay header
+         -s, --stats            event counter statistics
+         -d, --disk             disk statistics
+         -D, --disk-sum         summarize disk statistics
+         -p, --partition <dev>  partition specific statistics
+         -S, --unit <char>      define display unit
+         -w, --wide             wide output
+         -t, --timestamp        show timestamp
+         -y, --no-first         skips first line of output
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see vmstat(8).
+      code: 1
+  - id: vmstat-err-mode-conflict-slabs-stats  # vmstat.c:860: two stat modes at once
+    args: ["-m", "-s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         vmstat [options] [delay [count]]
+      
+        Options:
+         -a, --active           active/inactive memory
+         -f, --forks            number of forks since boot
+         -m, --slabs            slabinfo
+         -n, --one-header       do not redisplay header
+         -s, --stats            event counter statistics
+         -d, --disk             disk statistics
+         -D, --disk-sum         summarize disk statistics
+         -p, --partition <dev>  partition specific statistics
+         -S, --unit <char>      define display unit
+         -w, --wide             wide output
+         -t, --timestamp        show timestamp
+         -y, --no-first         skips first line of output
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see vmstat(8).
+      code: 1
+  - id: vmstat-err-mode-conflict-disk-stats
+    args: ["-d", "-s"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         vmstat [options] [delay [count]]
+      
+        Options:
+         -a, --active           active/inactive memory
+         -f, --forks            number of forks since boot
+         -m, --slabs            slabinfo
+         -n, --one-header       do not redisplay header
+         -s, --stats            event counter statistics
+         -d, --disk             disk statistics
+         -D, --disk-sum         summarize disk statistics
+         -p, --partition <dev>  partition specific statistics
+         -S, --unit <char>      define display unit
+         -w, --wide             wide output
+         -t, --timestamp        show timestamp
+         -y, --no-first         skips first line of output
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see vmstat(8).
+      code: 1
+  - id: vmstat-err-three-operands  # vmstat.c:845: more than delay and count
+    args: ["1", "2", "3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         vmstat [options] [delay [count]]
+      
+        Options:
+         -a, --active           active/inactive memory
+         -f, --forks            number of forks since boot
+         -m, --slabs            slabinfo
+         -n, --one-header       do not redisplay header
+         -s, --stats            event counter statistics
+         -d, --disk             disk statistics
+         -D, --disk-sum         summarize disk statistics
+         -p, --partition <dev>  partition specific statistics
+         -S, --unit <char>      define display unit
+         -w, --wide             wide output
+         -t, --timestamp        show timestamp
+         -y, --no-first         skips first line of output
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see vmstat(8).
+      code: 1
+  - id: vmstat-err-slabinfo-denied  # /proc/slabinfo is root-only everywhere: the refusal
+    # is the message, measured the same inside the container
+    args: ["-m"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Unable to create slabinfo structure: Permission denied
+      code: 1
+  - id: vmstat-err-partition-not-found  # vmstat.c:719: the device is not in /proc/diskstats
+    args: ["-p", "nosuchdev0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Disk/Partition nosuchdev0 not found
+      code: 1

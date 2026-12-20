@@ -1,0 +1,45 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The card's §10 lists one row, `md5sum {corpus:random-1mib}x100`: that is `md5sum-100mib`
+# below. The other rows are the family's, kept from `applets/sha256sum/benches/bench.yaml` so
+# the two programs' numbers can be read side by side. `sha256sum`'s card asks for the 1 GiB
+# input by name (`{corpus:big-1gb}`); the corpus's item of that size is `1g-lines`
+# (`cargo xtask corpus --large` generates it), so that is what the two big cases here use.
+# They are the ones that can lose the gate: 1 GiB must cost a buffer, not a gigabyte. `small`
+# is the process floor — MD5 over a few bytes, where GNU's own start-up dominates and a ratio
+# would be noise.
+benches:
+  # the 1 GiB point, sha256sum's card row; `1g-lines` is that size in the corpus
+  - id: md5sum-1
+    args: ["{corpus:1g-lines}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the same 1 GiB through a pipe: `cat big | md5sum`, as one command
+  - id: md5sum-stdin
+    args: ["-"]
+    stdin: "{corpus:1g-lines}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the process floor
+  - id: md5sum-small
+    args: ["{corpus:one-line}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the card's own row: md5sum {corpus:random-1mib}x100
+  - id: md5sum-100mib
+    args: ["{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # A 64 MiB single line, hashed as an operand: a line is not a read boundary, so this must
+  # cost the fixed `READ_BUF` (`src/run.rs`) and not the line. The same shape through `-c`
+  # cannot be a G10 row: `xtask bench` runs hyperfine without `--ignore-failure`
+  # (`xtask/src/tools.rs:332`), and `-c` on a line that is not a checksum line exits 1 for
+  # both programs, so the check-mode guard lives in the `pipeline` suite instead
+  # (tests/golden/pipeline.yaml, md5sum-check-long-line-64mib) with an RSS budget; NOTES.md
+  # "Check-mode memory" gives the peak RSS measured by hand for both shapes.
+  - id: md5sum-line-64mib
+    args: ["{corpus:long-line-64mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

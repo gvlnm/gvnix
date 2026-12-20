@@ -1,0 +1,83 @@
+# Golden cases, suite `errors` (06 §4), the ids the spec card §8 requires. The three
+# `split-err-*` expectations are recorded from the pinned GNU 9.4; the auth and actions
+# cases are gvnix-only (`skip_gnu: true`) and their `expect:` is written by hand, since
+# the recorder captures stdout/stderr/exit code only.
+applet: split
+suite: errors
+cases:
+  - id: split-err-missing-file  # the input cannot be opened: fatal, nothing is written
+    args: [nosuch.txt]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'nosuch.txt' for reading: No such file or directory
+      code: 1
+
+  - id: split-err-permission  # the first output name exists and cannot be written
+    args: ["-l", "1", "in.txt"]
+    files:
+      in.txt: "one\ntwo\n"
+      xaa: { content: "old\n", mode: "0444" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: xaa: Permission denied
+      code: 1
+
+  - id: split-err-usage  # an option the reference does not know
+    args: ["-Q"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'split --help' for more information.
+      code: 1
+
+  - id: split-auth-denied  # the write grant is refused: no file is created (04 §5)
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: split-actions-1  # actions table row 1: split.read, Path(INPUT)
+    actions: ["in.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: split.read
+          class: Read
+          resources:
+            - path: in.txt
+        - name: split.write
+          class: Write
+          resources:
+            - path: x*
+          attrs: { suffix_pattern: "alphabet=alphabetic length=auto" }
+
+  - id: split-actions-2  # actions table row 2: split.write, Path(PREFIX + '*') + suffix pattern
+    actions: ["-d", "-a", "3", "in.txt", "pre"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: split.read
+          class: Read
+          resources:
+            - path: in.txt
+        - name: split.write
+          class: Write
+          resources:
+            - path: pre*
+          attrs: { suffix_pattern: "alphabet=numeric length=3" }
+
+  - id: split-actions-stdin  # no operand: the stage input needs no grant (04 §5)
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: split.read, class: Read, resources: [] }
+        - name: split.write
+          class: Write
+          resources:
+            - path: x*
+          attrs: { suffix_pattern: "alphabet=alphabetic length=auto" }

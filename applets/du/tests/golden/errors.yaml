@@ -1,0 +1,887 @@
+# Golden cases, suite `errors` (06 §4): every diagnostic GNU du 9.4 writes, where it writes
+# it, and the exit status it leaves. Recorded from GNU with
+# `cargo xtask golden du --record-from-gnu all`; the `skip_gnu` cases are gvnix-only (auth,
+# the actions table) and hand-written.
+#
+# The order of the messages is part of the expectation: GNU reads its options in command-line
+# order and walks in operand order (`du.c:755-910`, `1032-1046`), and its `-B`/`-d`/`-t`
+# errors end the run where they sit while its `-X` and per-file errors do not.
+applet: du
+suite: errors
+cases:
+  - id: du-unreadable  # a directory that cannot be read: the message, its partial size, exit 1
+    args: ["d"]
+    files:
+      d/a: "aaa"
+      d/noread: { dir: true, mode: "0000" }
+      d/noread/b: "bbbb"
+    expect:
+      stdout: "4\td/noread\n12\td\n"
+      stderr: |
+        <prog>: cannot read directory 'd/noread': Permission denied
+      code: 1
+
+  - id: du-err-missing-file
+    args: ["nope", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: "8\td\n"
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+
+  - id: du-err-permission  # an operand whose parent cannot be searched
+    args: ["d/x"]
+    files:
+      d: { dir: true, mode: "0000" }
+      d/x: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'd/x': Permission denied
+      code: 1
+
+  - id: du-err-usage  # an unknown short option
+    args: ["-1"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '1'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-usage-long  # an unknown long option
+    args: ["--bogus"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-ambiguous  # `--tim`: the glibc ambiguity list, in long_options order
+    args: ["--tim"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--tim' is ambiguous; possibilities: '--time' '--time-style'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-missing-arg  # `--exclude` with nothing to take
+    args: ["--exclude"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--exclude' requires an argument
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-bad-depth  # `-d` takes an integer with no suffix
+    args: ["-d", "x", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-bad-depth-suffix
+    args: ["-d", "1K", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘1K’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-bad-threshold  # `-t`'s own suffix list
+    args: ["-t", "x", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -t argument 'x'
+      code: 1
+
+  # `-t`'s own `-0` refusal (du.c:845-849) is not an xstrtol-error.c message: `error
+  # (EXIT_FAILURE, 0, _("invalid --threshold argument '-0'"))` (848) is one fixed string.
+  # Whatever parses to a negative zero (`-0K` is 0·K, `-00` is two zeros, `-0x0` is hex 0
+  # under base 0) and whichever name getopt matched, the line names `--threshold` and says
+  # '-0' — measured for every spelling, GNU 9.4, LC_ALL=C.UTF-8, exit 1, no `Try` line,
+  # nothing on stdout (the check ends the option loop, so nothing is walked).
+  - id: du-err-threshold-neg-zero  # `-t -0`: the fixed text, not `-t`'s own message
+    args: ["-t", "-0"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --threshold argument '-0'
+      code: 1
+
+  - id: du-err-threshold-neg-zero-suffix  # a suffix after the zero: still '-0'
+    args: ["-t", "-0K"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --threshold argument '-0'
+      code: 1
+
+  - id: du-err-threshold-neg-zero-leading-zero  # `-00`: two zeros
+    args: ["-t", "-00"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --threshold argument '-0'
+      code: 1
+
+  - id: du-err-threshold-neg-zero-hex  # base 0 reads `-0x0` as hex zero
+    args: ["-t", "-0x0"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --threshold argument '-0'
+      code: 1
+
+  - id: du-err-threshold-neg-zero-long-eq  # the long form with `=`
+    args: ["--threshold=-0"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --threshold argument '-0'
+      code: 1
+
+  - id: du-err-threshold-neg-zero-long  # the long form with a separate value
+    args: ["--threshold", "-0"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --threshold argument '-0'
+      code: 1
+
+  - id: du-err-bad-block-size  # `-B`: the message is the value's, not ours
+    args: ["-B", "x", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument 'x'
+      code: 1
+
+  - id: du-err-block-size-zero  # a zero block size is an invalid argument whatever followed
+    args: ["-B", "0K", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument '0K'
+      code: 1
+
+  - id: du-err-time-word  # `--time=WORD` is refused by argmatch, with the possible values
+    args: ["--time=bogus", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-time-style  # `--time-style=STYLE` likewise
+    args: ["--time-style=bogus", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: "8\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-err-x-missing-file  # a failed `-X` file does not stop the walk
+    args: ["-X", "nope", "-a", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-x-directory  # `-X` on a directory: EISDIR from the read
+    args: ["-X", "adir", "-a", "d"]
+    files:
+      adir: { dir: true }
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: adir: Is a directory
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-two-x-files  # both are read, and only the second fails
+    args: ["-X", "pats", "-X", "nope", "-a", "d"]
+    files:
+      pats: "a\n"
+      d/a: "aaa"
+      d/b: "bbb"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-files0-from-missing
+    args: ["--files0-from=nope"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'nope' for reading: No such file or directory
+      code: 1
+
+  - id: du-err-files0-from-operand  # names may come from one source only
+    args: ["d", "--files0-from=list"]
+    files:
+      list: { hex: "6400" }
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘d’
+        file operands cannot be combined with --files0-from
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-files0-zero  # an empty name in the list is diagnosed by its position
+    args: ["--files0-from=list"]
+    files:
+      list: { hex: "6400006500" }
+      d/a: "aaa"
+      e/b: "bbb"
+    expect:
+      stdout: "8\td\n8\te\n"
+      stderr: |
+        <prog>: list:2: invalid zero-length file name
+      code: 1
+
+  - id: du-err-files0-dash  # `-` is not a name when the list is stdin
+    args: ["--files0-from=-"]
+    files:
+      d/a: "aaa"
+    stdin: { hex: "2d006400" }
+    expect:
+      stdout: "8\td\n"
+      stderr: |
+        <prog>: when reading file names from stdin, no file name of '-' allowed
+      code: 1
+
+  - id: du-err-files0-missing-name  # a name in the list that does not exist
+    args: ["--files0-from=list"]
+    files:
+      list: { hex: "6e6f706500" }
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+
+  - id: du-err-dangling-link  # a link to nothing: with -L the message has no strerror part
+    args: ["-L", "d"]
+    files:
+      d/missing: { symlink: nope }
+    expect:
+      stdout: "4\td\n"
+      stderr: |
+        <prog>: cannot access 'd/missing'
+      code: 1
+
+  - id: du-err-link-loop  # ELOOP from the dereference
+    args: ["-L", "d"]
+    files:
+      d/loop: { symlink: loop }
+    expect:
+      stdout: "4\td\n"
+      stderr: |
+        <prog>: cannot access 'd/loop': Too many levels of symbolic links
+      code: 1
+
+  - id: du-err-stdin-not-a-list  # without --files0-from, du reads nothing: the bytes are lost
+    args: ["d"]
+    files:
+      d/a: "aaa"
+    stdin: "ignored\n"
+    expect:
+      stdout: "8\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-err-time-style-empty  # `--time` with an empty attached value: the empty word is
+    # ambiguous (`argmatch`), and the style never gets read
+    args: ["--time", "--time=", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-time-word-empty  # the same through `--time=`
+    args: ["--time=", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-time-style-unknown  # an unknown *style* is a different message, and only
+    # asked for when a time is printed
+    args: ["--time", "--time-style=bogus", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘time style’
+        Valid arguments are:
+          - ‘full-iso’
+          - ‘long-iso’
+          - ‘iso’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-err-x-before-summarize  # the failed -X file ends the option phase first: the
+    # `-s`/`-d` contradiction is never reached (`du.c:911-920` before `918-920`)
+    args: ["-X", "nope", "-s", "-d", "1", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-warn-inodes-apparent  # `error (0, 0, _)` for a warning: printed, exit 0
+    args: ["--apparent-size", "--inodes", "-s", "d"]
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "4\td\n"
+      stderr: |
+        <prog>: warning: options --apparent-size and -b are ineffective with --inodes
+      code: 0
+
+  - id: du-warn-summarize-depth0  # `-s -d 0`: the same thing twice
+    args: ["-s", "-d", "0", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: "8\td\n"
+      stderr: |
+        <prog>: warning: summarizing is the same as using --max-depth=0
+      code: 0
+
+  - id: du-warn-summarize-conflicts  # `-s -d 1` contradicts itself: a fatal warning
+    args: ["-s", "-d", "1", "d"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: summarizing conflicts with --max-depth=1
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-env-posixly  # POSIXLY_CORRECT makes 512 the default block size (human.h:33)
+    args: ["d"]
+    env: { POSIXLY_CORRECT: "1" }
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "16\td/sub\n32\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-env-block-size  # DU_BLOCK_SIZE, and BLOCK_SIZE only when it is absent
+    args: ["d"]
+    env: { BLOCK_SIZE: "1", DU_BLOCK_SIZE: "1024" }
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8\td/sub\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-env-block-size-zero  # a zero environment block size falls back to the default
+    args: ["d"]
+    env: { BLOCK_SIZE: "1", DU_BLOCK_SIZE: "0" }
+    files:
+      d/a: "aaa"
+      d/sub/b: "bbbb"
+    expect:
+      stdout: "8\td/sub\n16\td\n"
+      stderr: ''
+      code: 0
+
+  - id: du-env-time-style  # the style may come from the environment (du.c:899)
+    args: ["--time", "d"]
+    env: { TIME_STYLE: "full-iso", TZ: "UTC" }
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/a: { content: "aaa", mtime: 1766658600 }
+    expect:
+      stdout: "8\t2025-12-25 10:30:00.000000000 +0000\td\n"
+      stderr: ''
+      code: 0
+
+  # --- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) -------
+  # `du.c` checks option values inside its option loop (the `while (true)` of
+  # `getopt_long` at du.c:754-924), so a refused value is reported *before* a getopt
+  # error at a later argument; checks after the loop (du.c:926-1042) stay behind it.
+  # Recorded from GNU with `cargo xtask golden du --suite errors --record-from-gnu <id>`.
+  #
+  # --- api-0.81: that loop goes on after getopt errors too (GETOPT_CONTINUES) ----------
+  # Its `default:` is `ok = false` (du.c:921-922), not `usage (EXIT_FAILURE)`, so GNU
+  # prints EVERY error the loop meets — its own value errors (`case 'd'`, du.c:818-820
+  # `error (0, 0, …)`) and glibc's getopt errors — in argument order, and closes the run
+  # with ONE `usage (EXIT_FAILURE)` (du.c:926-927). `args::parse` returns that whole
+  # chain (`UsageError::deferred`/`chain`, 04 §2), so every case here is recorded from
+  # GNU byte for byte. The only hand-written part left is the stdout of the two
+  # `--help` cases: that text is gvnix's own (NOTES.md known difference 2), so it is
+  # checked with `stdout_regex:` pinned to the first two lines of gvnix's help (the
+  # harness anchors the whole of stdout, `xtask/src/golden.rs:565-571`), and their
+  # stderr and exit status are recorded. `-X`'s file error (du.c:887-888) is in the
+  # same `ok = false` shape but needs the file system, so `parse()` cannot answer it
+  # under a cut: `du-order-x-file-*` still carries its expectation by hand
+  # (NOTES.md known difference 7).
+  - id: du-order-threshold-missing-value  # bad value, then a value-taking option with no value
+    args: ["-t", "x", "-B"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -t argument 'x'
+      code: 1
+
+  - id: du-order-threshold-unknown-short  # bad value, then an unknown short option
+    args: ["-t", "x", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -t argument 'x'
+      code: 1
+
+  - id: du-order-threshold-unknown-long  # bad value, then an unknown long option
+    args: ["-t", "x", "--bogus"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -t argument 'x'
+      code: 1
+
+  - id: du-order-threshold-after-operand  # the same, with an operand read first (getopt permutes)
+    args: ["d", "-t", "x", "-Q"]
+    files:
+      d/a: "aaa"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -t argument 'x'
+      code: 1
+
+  - id: du-order-threshold-neg-zero-unknown-short  # `-0` ends the loop, so `-Q` is never read
+    args: ["-t", "-0", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --threshold argument '-0'
+      code: 1
+
+  - id: du-order-block-size-missing-value  # `-B` refused through xstrtol_fatal too
+    args: ["-B", "x", "-B"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument 'x'
+      code: 1
+
+  - id: du-order-block-size-unknown-short
+    args: ["-B", "x", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument 'x'
+      code: 1
+
+  - id: du-order-block-size-unknown-long
+    args: ["-B", "x", "--bogus"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -B argument 'x'
+      code: 1
+
+  - id: du-order-time-word-missing-value  # `--time=WORD`: XARGMATCH ends through usage (du.c:907-908)
+    args: ["--time=bogus", "-B"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-time-word-unknown-short
+    args: ["--time=bogus", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-time-word-unknown-long
+    args: ["--time=bogus", "--bogus"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-depth-missing-value  # `-d`'s line comes first, but GNU also prints the next
+    # option's error (du.c:818-820 sets `ok = false`; the loop continues at 924, the
+    # `Try` is du.c:926-927). We print the first line and the `Try` line only.
+    args: ["-d", "x", "-B"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        <prog>: option requires an argument -- 'B'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-depth-unknown-short  # GNU: also `du: invalid option -- 'Q'` between the lines
+    args: ["-d", "x", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-depth-unknown-long  # GNU: also `du: unrecognized option '--bogus'` between the lines
+    args: ["-d", "x", "--bogus"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        <prog>: unrecognized option '--bogus'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-getopt-wins-threshold  # the bad value comes AFTER the getopt error (-Q -t x)
+    # The first cut is empty, so the applet reports nothing there and the core's getopt
+    # line prints; the loop then reads on to `-t x` (du.c:921-922 keeps going) and `xstrtol
+    # fatal` (du.c:843-844) ends it there, without a `Try` line: recorded from GNU, both
+    # lines, in this order.
+    args: ["-Q", "-t", "x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        <prog>: invalid -t argument 'x'
+      code: 1
+
+  - id: du-order-x-file-unknown-short  # `-X`'s file error is in the loop (du.c:883-888) but needs
+    # the file system: `parse()` stays pure (04 §3, ctx.rs:33), so the read stays a run()-
+    # time Step and under a cut the core's getopt error is all that prints. The shape
+    # without a getopt error is `du-err-x-missing-file`.
+    args: ["-X", "nope", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-post-summarize-all  # `-a` with `-s` is checked after the loop (du.c:929-933):
+    # getopt's `-Q` error wins, and the conflict itself is never reached (the `if (!ok)
+    # usage` at 926-927 ends the run first)
+    args: ["-a", "-s", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-post-sum-depth  # `-s` with `--max-depth` (du.c:935-945): likewise after the loop
+    args: ["-s", "-d", "1", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-post-inodes-warn  # the `--inodes` warning (du.c:951-957): likewise after the loop
+    args: ["--apparent-size", "--inodes", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-post-time-style  # the `time style` argmatch (du.c:962-1000): likewise after the loop
+    args: ["--time", "--time-style=banana", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-post-files0-extra  # the extra-operand check (du.c:1013-1021): likewise after the loop
+    args: ["d", "--files0-from=l", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  # --- api-0.81: the loop goes on after a getopt error (GETOPT_CONTINUES) ----------
+  # `du.c:921-922` is `default: ok = false`, so EVERY error is printed in the order the
+  # loop met it and one `Try` line (du.c:926-927) closes the run however many there were;
+  # a check made with `error (EXIT_FAILURE, …)` inside the loop (du.c:843-849, 861-862)
+  # or through `usage (EXIT_FAILURE)` (du.c:907-908) still ends it where it sits.
+  - id: du-order-two-getopt-errors  # two bad options: both lines, ONE Try
+    args: ["-Q", "-W"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        <prog>: invalid option -- 'W'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-deferred-then-getopt  # a value error the loop reads on, then getopt's
+    args: ["--max-depth=x", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        <prog>: invalid option -- 'Q'
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-two-deferred  # two value errors, no getopt error: both, then one Try
+    args: ["-d", "x", "--max-depth=y"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        <prog>: invalid maximum depth ‘y’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-getopt-wins-depth  # getopt's error first, then the deferred one
+    args: ["-Q", "-d", "x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        <prog>: invalid maximum depth ‘x’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-cluster-bad-char-depth  # a bad character inside a cluster, then a valued option
+    # glibc skips only the bad character: the rest of the cluster (`d`) is read and takes
+    # `x`, which `du.c:818-820` refuses and keeps reading.
+    args: ["-aQd", "x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        <prog>: invalid maximum depth ‘x’
+        Try 'du --help' for more information.
+      code: 1
+
+  - id: du-order-value-token-threshold  # `-d`'s VALUE is the token `-t`: the next refusal names --threshold
+    # `xstrtol-error.c:66-77` picks the name from the occurrence getopt reached (its
+    # `oi`/`c`), not from a count of the tokens: `-d -t` leaves no `-t` occurrence, so
+    # the line must say `--threshold` (and `--block-size` for `-B`), exit 1, no `Try`
+    # (xstrtol_fatal, du.c:843-844).
+    args: ["-d", "-t", "-a", "-S", "--threshold=x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘-t’
+        <prog>: invalid --threshold argument 'x'
+      code: 1
+
+  - id: du-order-value-token-threshold-after-getopt  # the same, with getopt's error in the middle
+    args: ["-d", "-t", "-a", "-S", "-Q", "--threshold=x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘-t’
+        <prog>: invalid option -- 'Q'
+        <prog>: invalid --threshold argument 'x'
+      code: 1
+
+  - id: du-order-depth-then-threshold  # a fatal check after a deferred one: both lines, no Try
+    # `xstrtol_fatal` (du.c:843-844 → xstrtol-error.c:75) exits inside the loop, so the
+    # loop's close (du.c:926-927) is never reached.
+    args: ["-d", "x", "-t", "y"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        <prog>: invalid -t argument 'y'
+      code: 1
+
+  - id: du-order-depth-then-threshold-getopt  # the same chain with a getopt error behind it
+    args: ["-d", "x", "-t", "y", "-Q"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+        <prog>: invalid -t argument 'y'
+      code: 1
+
+  - id: du-order-deferred-then-help  # the loop reaches --help: the messages, then the help, exit 0
+    # stdout is gvnix's own help (NOTES.md known difference 2): what is recorded from
+    # GNU is the stderr line and the exit status; the help is checked by the first two
+    # lines of gvnix's text, since the pattern must match all of stdout.
+    args: ["-d", "x", "--help"]
+    files: {}
+    expect:
+      stderr: |
+        <prog>: invalid maximum depth ‘x’
+      code: 0
+      stdout_regex: '(?s)Summarize device usage of the set of FILEs, recursively for directories\.\n\nUsage: du \[OPTION\]\.\.\..*'
+
+  - id: du-order-getopt-then-help  # a getopt error, then the help: exit 0 as well
+    # the help's own text, as in the case above: checked by its first two lines
+    args: ["-Q", "--help"]
+    files: {}
+    expect:
+      stderr: |
+        <prog>: invalid option -- 'Q'
+      code: 0
+      stdout_regex: '(?s)Summarize device usage of the set of FILEs, recursively for directories\.\n\nUsage: du \[OPTION\]\.\.\..*'
+
+  - id: du-auth-denied
+    args: ["."]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: du-actions-1  # actions table row 1: du.read over the operands, recursive
+    actions: ["a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: du.read
+          class: Read
+          resources: [{ path: a }, { path: b }]
+          attrs: { recursive: true }
+
+  - id: du-actions-2  # the same action with no operand: `.` is what the walk opens
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - name: du.read
+          class: Read
+          resources: [{ path: "." }]
+          attrs: { recursive: true }
+
+  - id: du-actions-3  # --files0-from=F grants F; the names it holds are checked as they are read
+    actions: ["--files0-from=list"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: du.read
+          class: Read
+          resources: [{ path: list }]
+          attrs: { recursive: true }

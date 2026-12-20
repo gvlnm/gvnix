@@ -1,0 +1,410 @@
+# Golden cases, suite `errors` (06 §4). These are pgrep's messages from the option loop and
+# the account lookups, none of which reads the process table, so they are recorded from the
+# reference: `cargo xtask golden pgrep --record-from-gnu <id>`. The live comparison of the
+# same cases is in tests/procdiff.yaml.
+applet: pgrep
+suite: errors
+cases:
+  - id: pgrep-err-usage  # an option pgrep's own getopt string does not know
+    args: ["-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+      
+        Usage:
+         pgrep [options] <pattern>
+      
+        Options:
+         -d, --delimiter <string>  specify output delimiter
+         -l, --list-name           list PID and process name
+         -a, --list-full           list PID and full command line
+         -v, --inverse             negates the matching
+         -w, --lightweight         list all TID
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pgrep-err-long  # an unknown long option
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+      
+        Usage:
+         pgrep [options] <pattern>
+      
+        Options:
+         -d, --delimiter <string>  specify output delimiter
+         -l, --list-name           list PID and process name
+         -a, --list-full           list PID and full command line
+         -v, --inverse             negates the matching
+         -w, --lightweight         list all TID
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pgrep-err-unsupported-short  # a flag the pilot declares but does not carry (card §3): the core's
+    args: ["-w", "sh"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-w' is not supported by gvnix yet
+      
+        Usage:
+         pgrep [options] <pattern>
+      
+        Options:
+         -d, --delimiter <string>  specify output delimiter
+         -l, --list-name           list PID and process name
+         -a, --list-full           list PID and full command line
+         -v, --inverse             negates the matching
+         -w, --lightweight         list all TID
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pgrep-err-unsupported-value  # same for one that takes a value
+    args: ["-O", "5", "sh"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-O' is not supported by gvnix yet
+      
+        Usage:
+         pgrep [options] <pattern>
+      
+        Options:
+         -d, --delimiter <string>  specify output delimiter
+         -l, --list-name           list PID and process name
+         -a, --list-full           list PID and full command line
+         -v, --inverse             negates the matching
+         -w, --lightweight         list all TID
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pgrep-err-unsupported-long  # and a long one; every flag of §3 is refused the same way, which `args::tests::every_spec_is_declared_and_has_a_handler` checks for all eleven
+    args: ["--cgroup", "/"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--cgroup' is not supported by gvnix yet
+      
+        Usage:
+         pgrep [options] <pattern>
+      
+        Options:
+         -d, --delimiter <string>  specify output delimiter
+         -l, --list-name           list PID and process name
+         -a, --list-full           list PID and full command line
+         -v, --inverse             negates the matching
+         -w, --lightweight         list all TID
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pgrep-err-value  # an option with no value after it
+    args: ["-d"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'd'
+      
+        Usage:
+         pgrep [options] <pattern>
+      
+        Options:
+         -d, --delimiter <string>  specify output delimiter
+         -l, --list-name           list PID and process name
+         -a, --list-full           list PID and full command line
+         -v, --inverse             negates the matching
+         -w, --lightweight         list all TID
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pgrep-err-no-criteria  # no pattern and no selection option
+    args: ["-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no matching criteria specified
+        Try `pgrep --help' for more information.
+      code: 2
+  - id: pgrep-err-parent-x  # -P's list word is not a number (pgrep.c:440)
+    args: ["-P", "x", "sh"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not a number: x
+      code: 2
+  - id: pgrep-err-group-x  # -g's is not either (pgrep.c:416)
+    args: ["-g", "x", "sh"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid process group: x
+      code: 2
+  - id: pgrep-err-session-x  # nor -s's (pgrep.c:428)
+    args: ["-s", "x", "sh"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid session id: x
+      code: 2
+  - id: pgrep-err-user  # a user name that does not exist (pgrep.c:388)
+    args: ["-u", "nosuchuserzz", "sh"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user name: nosuchuserzz
+      code: 2
+  - id: pgrep-err-group-name  # nor a group name (pgrep.c:405)
+    args: ["-G", "nosuchgroupzz", "sh"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group name: nosuchgroupzz
+      code: 2
+  - id: pgrep-err-two-patterns  # glibc permutes, so the second operand is seen after the loop
+    args: ["a", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only one pattern can be provided
+        Try `pgrep --help' for more information.
+      code: 2
+  - id: pgrep-err-conflict  # -n with -v (pgrep.c:1116)
+    args: ["-n", "-v", "sleep"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         pgrep [options] <pattern>
+      
+        Options:
+         -d, --delimiter <string>  specify output delimiter
+         -l, --list-name           list PID and process name
+         -a, --list-full           list PID and full command line
+         -v, --inverse             negates the matching
+         -w, --lightweight         list all TID
+         -c, --count               count of matching processes
+         -f, --full                use full process name to match
+         -g, --pgroup <PGID,...>   match listed process group IDs
+         -G, --group <GID,...>     match real group IDs
+         -i, --ignore-case         match case insensitively
+         -n, --newest              select most recently started
+         -o, --oldest              select least recently started
+         -O, --older <seconds>     select where older than seconds
+         -P, --parent <PPID,...>   match only child processes of the given parent
+         -s, --session <SID,...>   match session IDs
+             --signal <sig>        signal to send (either number or name)
+         -t, --terminal <tty,...>  match by controlling terminal
+         -u, --euid <ID,...>       match by effective IDs
+         -U, --uid <ID,...>        match by real IDs
+         -x, --exact               match exactly with the command name
+         -F, --pidfile <file>      read PIDs from file
+         -L, --logpidfile          fail if PID file is not locked
+         -r, --runstates <state>   match runstates [D,S,Z,...]
+         -A, --ignore-ancestors    exclude our ancestors from results
+         --cgroup <grp,...>        match by cgroup v2 names
+         --ns <PID>                match the processes that belong to the same
+                                   namespace as <pid>
+         --nslist <ns,...>         list which namespaces will be considered for
+                                   the --ns option.
+                                   Available namespaces: ipc, mnt, net, pid, user, uts
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pgrep(1).
+      code: 2
+  - id: pgrep-err-regex  # a pattern regcomp refuses, printed as `regex error: <regerror>`
+    # Recorded from procps: since the core gives glibc's code for a lone `[`
+    # (REG_BADPAT, "Invalid regular expression"), gvnix and procps agree (CONTRACT_REQUEST §1).
+    args: ["["]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: regex error: Invalid regular expression
+      code: 2
+  - id: pgrep-auth-denied
+    args: ["sleep"]
+    files: {}
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: pgrep-actions-1  # actions table row 1: always pgrep.read, class Read, no resources
+    actions: ["sleep"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "pgrep.read", class: "Read", resources: [] }

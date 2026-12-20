@@ -1,0 +1,148 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned GNU with
+# `cargo xtask golden printenv --record-from-gnu <id>` — none of them is written by hand.
+#
+# `printenv` prints what the stage's environment holds, so every case names the variables it
+# reads and pins them with `env:`; the values are the case's, never the host's (06 §4). The
+# one case that prints the environment *whole*, `printenv-all`, cannot pin it that way — the
+# runner's own `GVNIX_TEST_*` hooks and the case directory's `HOME`/`TZDIR` would be in the
+# listing, and they differ per run and per host. It is therefore written as a pipeline that
+# starts from an empty environment (`env -i`, whose operand order is also sorted here, so the
+# order both sides print is the same one), which pins it on either side of the comparison.
+#
+# `--version` and `--help` are not cases in this suite: the bytes are gvnix's own text, not
+# GNU's (NOTES.md), and the `errors` suite is where the option handling that reaches them is
+# pinned. `tests/uutils.rs` checks both against upstream's expectation.
+applet: printenv
+suite: text
+cases:
+  - id: printenv-one  # spec card §8: one name, value only, exit 0
+    args: ["KEY"]
+    env: { KEY: "VALUE" }
+    expect:
+      stdout: |
+        VALUE
+      stderr: ''
+      code: 0
+
+  - id: printenv-missing  # §7 pitfall 1: found entries are printed in operand order, the
+    args: ["FOO", "NOPE", "FOO"]  # unset one prints nothing, and the run exits 1
+    env: { FOO: "bar" }
+    expect:
+      stdout: |
+        bar
+        bar
+      stderr: ''
+      code: 1
+
+  - id: printenv-all  # §8: no names — `NAME=value` for the whole (pinned) environment
+    pipeline: "env -i ALPHA=1 BRAVO=2 CHARLIE=3 DELTA=4 printenv"
+    expect:
+      stdout: |
+        ALPHA=1
+        BRAVO=2
+        CHARLIE=3
+        DELTA=4
+      stderr: ''
+      code: 0
+
+  - id: printenv-empty-value  # §7 pitfall 6: a set-but-empty variable prints the empty line
+    args: ["EMPTY"]
+    env: { EMPTY: "" }
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+
+  - id: printenv-null  # §8 with `-0`, and §7 pitfall 3: a repeated name repeats its value,
+    args: ["-0", "FOO", "FOO"]  # each one ended by NUL, and the exit status is still 0
+    env: { FOO: "bar" }
+    expect:
+      stdout: "bar\0bar\0"
+      stderr: ''
+      code: 0
+
+  # ---- the operands are names, never assignments, and never a second parse (pitfall 2)
+  - id: printenv-assignment  # `FOO=bar` is looked up as a name; it is not set, so nothing is
+    args: ["FOO=bar"]  # printed and the run fails
+    env: { FOO: "VALUE" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: printenv-empty-name  # an empty operand is no name at all: nothing printed, exit 1
+    args: [""]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: printenv-dash  # `-` is not an option and not a variable: same shape
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: printenv-name-then-option  # §7 pitfall 4: the option after an operand is an operand
+    args: ["KEY", "--null"]  # for GNU, so `--null` is looked up as a name and `-0` is off
+    env: { KEY: "VALUE" }
+    expect:
+      stdout: |
+        VALUE
+      stderr: ''
+      code: 1
+
+  - id: printenv-order-is-the-operands  # two names: the operands' order, not sorted order
+    args: ["ZZ", "AA"]
+    env: { AA: "a", ZZ: "z" }
+    expect:
+      stdout: |
+        z
+        a
+      stderr: ''
+      code: 0
+
+  - id: printenv-all-null  # no names with `-0`: every entry, NUL-separated
+    pipeline: "env -i ALPHA=1 BRAVO=2 printenv -0"
+    expect:
+      stdout: "ALPHA=1\0BRAVO=2\0"
+      stderr: ''
+      code: 0
+
+  - id: printenv-case-sensitive  # §6: `FOO` and `foo` are two variables; only one is set
+    args: ["FOO", "foo"]
+    env: { FOO: "upper" }
+    expect:
+      stdout: |
+        upper
+      stderr: ''
+      code: 1
+
+  - id: printenv-value-with-newline  # a value is written as it is held, newline and all
+    args: ["MULTI"]
+    env: { MULTI: "one\ntwo\n" }
+    expect:
+      stdout: |+
+        one
+        two
+      
+      stderr: ''
+      code: 0
+
+  - id: printenv-abbrev-null  # `--n` is glibc's abbreviation of `--null`, so this is a NUL-
+    pipeline: "env -i ALPHA=1 BRAVO=2 printenv --n"  # separated listing by abbreviation
+    expect:
+      stdout: "ALPHA=1\0BRAVO=2\0"
+      stderr: ''
+      code: 0
+
+  - id: printenv-value-with-equals  # `NAME=value` is printed from the two halves, and the
+    args: ["EQ"]  # value's own `=` is not a separator
+    env: { EQ: "a=b" }
+    expect:
+      stdout: |
+        a=b
+      stderr: ''
+      code: 0

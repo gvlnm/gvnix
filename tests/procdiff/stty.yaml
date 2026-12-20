@@ -1,0 +1,15 @@
+# Draft GNU comparison for `stty` (api-0.136), the core's until the applet has its own
+# `applets/stty/tests/procdiff.yaml`. Every case runs on a fresh pseudo-terminal (`pty: true`):
+# GNU coreutils 9.4 and gvnix each on their own, the last line `[pty] SETTINGS ROWS COLS` what
+# the command left (read by GNU's stty on both sides).
+cases:
+  - {id: show-all, args: [-a], pty: true}
+  - {id: show-changed, args: [], pty: true}
+  - {id: save, args: [-g], pty: true}
+  - {id: raw, args: [raw], pty: true}
+  - {id: sane-after-nothing, args: [sane], pty: true}
+  - {id: no-echo, args: [-echo], pty: true}
+  - {id: erase-ctrl-h, args: [erase, "^H"], pty: true}
+  - {id: size, args: [size], pty: true}
+  - {id: set-size, args: [rows, "50", cols, "100"], pty: true}
+  - {id: bad-setting, args: [nonsense], pty: true}

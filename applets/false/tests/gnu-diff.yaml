@@ -1,0 +1,48 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# `operand: true` costs nothing and proves the wrong thing cannot happen: `false` opens
+# nothing, so the corpus file is one more ignored argument (spec card §2), exactly like the
+# hostile words in the vectors below. The stdin half is the same proof from the other side:
+# 1 MiB of random bytes in front of `false` stays there (spec card header, `Input: None`), and
+# the status is 1 whether there was any or not.
+#
+# `--version` alone is not in the matrix: it prints gvnix's own banner, not GNU's
+# (`false (gvnix, GNU coreutils compatible) 9.4` vs `false (GNU coreutils) 9.4 … Written by Jim Meyering`), which is the
+# approved deviation in NOTES.md; G11 checks the text, the text suite's `false-version` pins
+# its exit code and empty stderr, and the argument behaviour around it is here
+# (`--help --version`, `--vers`).
+# `--help` alone *is* in the matrix: GNU's 675 bytes, which we print unchanged — and which we
+# then exit 1 on, the assertion that separates this applet from `true`.
+applet: false
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - []
+  # spec card §8: the required ids
+  - ["a", "--bogus", "-x"]
+  - ["--help"]
+  - ["--help", "--bogus"]
+  - ["--vers"]
+  # spec card §7 pitfalls: no abbreviation, no short options, nothing is ever refused
+  - ["--he"]
+  - ["-h"]
+  - ["-V"]
+  - ["--HELP"]
+  - ["--help", "--version"]
+  - ["--help", "--help"]
+  - ["version"]
+  - ["test"]  # upstream's test_extra_args word
+  # `VERBATIM_ARGS` (spec card §3): these words are data before the `--gvnix` marker
+  - ["--"]
+  - [""]
+  - ["--", "--help"]
+  - ["--sql"]
+  - ["--emit", "jsonl"]
+  - ["-n", "--emit", "jsonl"]
+  - ["--out_x=y"]
+  # a huge operand is still just an ignored argument (08 §2, "never cost by the number")
+  - ["18446744073709551615"]
+  - ["--sql", "SELECT 1 FROM t GROUP BY x --gvnix --emit jsonl"]

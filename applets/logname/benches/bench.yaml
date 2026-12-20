@@ -1,0 +1,20 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: logname — start-up bound
+  #
+  # A one-stage pipeline row, not `args: []`, as for `whoami` (the same measured reason):
+  # the container runs as the runner's own uid (api-0.42's `--user`), and `logname`'s
+  # exit status is the look-up's — 0 where the container's login uid has a passwd entry
+  # (the dev host: mapped, card §7 note), 1 where it is unset (this host and the CI
+  # runner: measured, `cargo xtask gnu-run logname` → exit 1; hyperfine stops on a
+  # non-zero timed status). An `args` row's `exit_code` is one fixed number and cannot be
+  # both; `|| true` — the stages-row convention, a pipeline's status is its last stage's —
+  # normalises the two sides alike, after the same work: the look-up itself, on the same
+  # login uid, against the same /etc/passwd.
+  - id: logname-1
+    gvnix_stages: ["logname || true"]
+    gnu_stages: ["logname || true"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

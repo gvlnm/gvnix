@@ -1,0 +1,222 @@
+# Golden cases, suite `errors` (06 §4). Expectations recorded from GNU:
+# `cargo xtask golden od --record-from-gnu <id>`. Never write them by hand.
+applet: od
+suite: errors
+cases:
+  - id: od-bad-type  # pitfall 5: `-tq1` → one line, exit 1, no Try
+    args: ["-t", "q1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character 'q' in type string ‘q1’
+      code: 1
+  - id: od-bad-type-joined  # `-tq1` glued; the message quotes the whole value
+    args: ["-tq1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid character 'q' in type string ‘q1’
+      code: 1
+  - id: od-skip-past-end  # pitfall 4: `-j` past the end
+    args: ["-j", "100"]
+    stdin: {bytes_hex: "616263"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot skip past end of combined input
+      code: 1
+  - id: od-missing-file  # a missing operand is reported, exit 1
+    args: ["no-such-file"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no-such-file: No such file or directory
+      code: 1
+  - id: od-bad-radix  # `-Aq`: fatal, no Try
+    args: ["-A", "q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid output address radix 'q'; it must be one character from [doxn]
+      code: 1
+  - id: od-width-bad  # `--width=abc`: xstrtol_fatal wording
+    args: ["--width=abc"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --width argument 'abc'
+      code: 1
+  - id: od-width-negative  # a negative width: GNU aborts (exit 134), gvnix rejects it
+    # 05 §G9 reads every exit in 129..=192 as a signal death and feeds
+    # `--width=-9223372036854775808` to every applet, so a core dump is not behaviour to
+    # reproduce; docs/05 §G9 names "rejecting the value" as the acceptable response.
+    args: ["--width=-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid --width argument '-1'
+      code: 1
+  - id: od-width-memory-exhausted  # a width no machine can hold: GNU's calloc fails and
+    # GNU prints `memory exhausted`, exit 1 with no output (measured: coreutils 9.4
+    # `od -w1000000000000 -An`, `od -w888888888888888888 -An`). 888 PB never allocates
+    # anywhere, so this is deterministic; gvnix reserves fallibly and matches, where a
+    # plain `vec![0; width]` let the allocator abort the process (exit 134) — the
+    # fuzz_args crash on `-w+888888888888888888`.
+    args: ["-w888888888888888888"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: memory exhausted
+      code: 1
+  - id: od-endian-bad  # `--endian=nope`: the valid-arguments list, exit 1
+    args: ["--endian", "nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘nope’ for ‘--endian’
+        Valid arguments are:
+          - ‘little’
+          - ‘big’
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-strings-no-arg  # short `-S` requires its argument (only `--strings` is optional)
+    args: ["-S"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'S'
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-extra-file  # review round 1, item 7: a second operand in compatibility
+    # mode — both error lines carry the `od: ` prefix (measured: `od --traditional f 8`).
+    args: ["--traditional", "a.txt", "8"]
+    files: { a.txt: "0123456789abcdef" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘8’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-extra-files  # …and two of them (`--traditional a.txt 8 10`)
+    args: ["--traditional", "a.txt", "8", "10"]
+    files: { a.txt: "0123456789abcdef" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘8’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-text-label  # release sweep 7b (job 366), the card's case: GNU 9.4 does
+    # NOT accept a text label. parse_old_offset (od.c:1324) parses the whole operand as
+    # a number ("the offset and label have the same syntax"), so `label` fails and the
+    # extra-operand error names '+2' (measured: `od --traditional f +2 label`, exit 1)
+    args: ["--traditional", "f", "+2", "label"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘+2’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-text-label-stdin  # job 366, measured: `od --traditional +2 lbl` on
+    # stdin — '+2' parses as the offset, 'lbl' does not: the error names 'lbl'
+    args: ["--traditional", "+2", "lbl"]
+    stdin: {bytes_hex: "6162636465666768696a"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘lbl’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-dot-offset  # job 366, measured: `--traditional f +2.` (and `+10.`) —
+    # a trailing '.' is NOT accepted: xstrtoumax gets the valid suffixes "Bb" only,
+    # so the operand is not an offset at all (the POSIX `[+]OFFSET[.][b]` dot is dead
+    # in GNU 9.4)
+    args: ["--traditional", "f", "+2."]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘+2.’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-b-skip-past-end  # job 366, measured: `--traditional f +2b` on a 10-byte
+    # file — '+2b' parses (2 × 512 = 1024 > 10) and the skip runs past the end
+    args: ["--traditional", "f", "+2b"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot skip past end of combined input
+      code: 1
+  - id: od-trad-stdin-skip-past-end  # job 366, measured: `od --traditional +2` with
+    # empty stdin — the offset parses, the skip runs past the end of no input
+    args: ["--traditional", "+2"]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot skip past end of combined input
+      code: 1
+  - id: od-trad-bad-offset  # job 366, measured: `--traditional f +xyz` — not a number:
+    # not an offset, so it is a second file and the extra-operand error names it
+    args: ["--traditional", "f", "+xyz"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘+xyz’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-overflow-offset  # job 366, measured: a 26-digit operand overflows
+    # xstrtoumax: not an offset, extra-operand error names the whole thing
+    args: ["--traditional", "f", "+99999999999999999999999999"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘+99999999999999999999999999’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-trad-four-operands  # job 366, measured: `--traditional f +2 5 extra` —
+    # four operands: no case matches, the error names '+2' (od.c's n_files switch has
+    # no case 4)
+    args: ["--traditional", "f", "+2", "5", "extra"]
+    files: {f: {bytes_hex: "6162636465666768696a"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘+2’
+        <prog>: compatibility mode supports at most one file
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-unknown-option  # an unknown short option: getopt wording + Try
+    args: ["-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'od --help' for more information.
+      code: 1
+  - id: od-strings-with-type  # `-S` with a type: fatal without Try
+    args: ["-S", "-t", "c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -S argument '-t'
+      code: 1
+  - id: od-skip-plus-read-overflow  # `-j` + `-N` overflow the offset space
+    args: ["-j", "0xffffffffffffffff", "-N", "1"]
+    stdin: {bytes_hex: "616263"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: skip-bytes + read-bytes is too large
+      code: 1

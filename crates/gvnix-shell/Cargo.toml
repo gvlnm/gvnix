@@ -1,0 +1,18 @@
+[package]
+name = "gvnix-shell"
+description = "gvnix sh: the brush shell (forked, third_party/brush) inside the gvnix binary (M7, ADR 0007)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+brush-core = { path = "../../third_party/brush/brush-core" }
+brush-builtins = { path = "../../third_party/brush/brush-builtins" }
+brush-interactive = { path = "../../third_party/brush/brush-interactive", features = ["basic", "minimal"] }
+gvnix-sys.workspace = true
+tokio = { version = "1.52.3", features = ["rt", "rt-multi-thread", "sync"] }
+
+[lints]
+workspace = true

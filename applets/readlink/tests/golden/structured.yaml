@@ -1,0 +1,180 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: the expectations are written here
+# and reviewed by Claude. `readlink` is not a VERBATIM_ARGS applet (04 §8), so the gvnix
+# options are recognised anywhere in its arguments — no `--gvnix` marker needed.
+#
+# `readlink`'s rows are the text schema: `line` is one answer — a link's stored target, or a
+# resolved name under `-f`/`-e`/`-m` — and `lineno` is never present (spec card §4.1: there
+# is no input stream to number). The expected rows use absolute operands under `/` so they do
+# not depend on the case directory: these cases run on the host only, where `/tmp` may or may
+# not be a symlink, so only `-m` (which needs nothing to exist) and `-e`/`-f` on `/usr` are
+# safe to state exactly.
+applet: readlink
+suite: structured
+cases:
+  - id: readlink-jsonl  # one row per operand; no lineno (spec card §4.1)
+    args: ["-m", "/a/b", "/x/y/../z", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/a/b" }
+        - { line: "/x/z" }
+      absent: [lineno]
+      code: 0
+  - id: readlink-jsonl-default  # the default mode is just as streamable: the stored target
+    args: ["abs", "chain", "--emit", "jsonl"]
+    files:
+      abs: { symlink: /usr/bin }
+      l: { symlink: f }
+      chain: { symlink: l }
+      f: "x"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/usr/bin" }
+        - { line: "l" }
+      absent: [lineno]
+      code: 0
+  - id: readlink-jsonl-nul  # `-z` is the row terminator, not a row of its own
+    args: ["-m", "-z", "/a/b", "/c/d", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/a/b" }
+        - { line: "/c/d" }
+      absent: [lineno]
+      code: 0
+  - id: readlink-describe  # spec card §4.1: only `line`
+    describe: ["/a/b"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: readlink-describe-flags  # no flag changes the mask: `-z` and `-n` change the
+    describe: ["-e", "-m", "-n", "-z", "-v", "/x/y"]  # terminator, not the fields
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: readlink-sql-1
+    args: ["-m", "/a/b", "/p/q", "--sql", "WHERE line = '/p/q'"]
+    skip_gnu: true
+    expect: { stdout: "/p/q\n", code: 0 }
+  - id: readlink-sql-2  # a stored target is a line like any other, so SQL filters it
+    args: ["abs", "--sql", "WHERE line = '/usr/bin'"]
+    files:
+      abs: { symlink: /usr/bin }
+    skip_gnu: true
+    expect: { stdout: "/usr/bin\n", code: 0 }
+  - id: readlink-sql-3  # `LIKE` over the resolved names of several operands
+    args: ["-m", "/usr/share/doc", "/nope/../x", "--sql", "WHERE line LIKE '/u%'"]
+    skip_gnu: true
+    expect: { stdout: "/usr/share/doc\n", code: 0 }
+  - id: readlink-select  # projection: only the asked-for field is computed
+    args: ["-m", "/a/b", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "/a/b" }]
+      absent: [lineno]
+  - id: readlink-route  # `--out_*` puts matching rows on another port
+    args: ["-m", "/a/b", "/tmp/x", "--out_Abs=line = '/tmp/x'", "--port", "Abs=x.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "/a/b\n"
+      files: { x.txt: "/tmp/x\n" }
+      code: 0
+  - id: readlink-route-default-mode  # the same for a link's stored target
+    args: ["abs", "chain", "--out_Target=line = 'l'", "--port", "Target=t.txt"]
+    files:
+      abs: { symlink: /usr/bin }
+      l: { symlink: f }
+      chain: { symlink: l }
+      f: "x"
+    skip_gnu: true
+    expect:
+      stdout: "/usr/bin\n"
+      files: { t.txt: "l\n" }
+      code: 0
+  - id: readlink-unknown-field  # a field the schema does not have is a plan-time error
+    args: ["-m", "/a/b", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  # An error record carries its errno, so `--err_*` can route it (04 §8, api-0.32). The
+  # port holds the record's text rendering (`<applet>: <message>`), stderr stays empty, and
+  # the status is still GNU's 1: routing moves the record, it does not forgive it. Only `-v`
+  # produces an error record at all — without it GNU prints nothing (spec card §7.1).
+  - id: readlink-err-route-enoent
+    args: ["-v", "-e", "nope", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "readlink: nope: No such file or directory\n"
+      code: 1
+  - id: readlink-err-route-einval  # the default mode's own answer for a name that is not a
+    args: ["-v", "f", "--err_NotLink=errno = 'EINVAL'", "--port", "NotLink=n.txt"]  # link
+    files:
+      f: "x"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        n.txt: "readlink: f: Invalid argument\n"
+      code: 1
+  - id: readlink-err-route-enotdir
+    args: ["-v", "-e", "f/", "--err_Dir=errno = 'ENOTDIR'", "--port", "Dir=dir.txt"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        dir.txt: "readlink: f/: Not a directory\n"
+      code: 1
+  - id: readlink-err-route-eloop  # a symlink cycle: the kernel's `ELOOP`, with its errno set
+    args: ["-v", "-f", "loop1", "--err_Loop=errno = 'ELOOP'", "--port", "Loop=loop.txt"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        loop.txt: "readlink: loop1: Too many levels of symbolic links\n"
+      code: 1
+  - id: readlink-err-quiet-is-no-record  # without `-v` there is no record to route: the run
+    args: ["-e", "nope", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]  # just
+    skip_gnu: true  # fails, and the port stays unwritten
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-err-usage-has-no-errno  # a usage-like complaint has no I/O error behind
+    args: ["--err_Missing=errno = 'ENOENT'"]  # it, so nothing matches and it stays on
+    skip_gnu: true  # stderr (04 §8)
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'readlink --help' for more information.
+      code: 1
+  # Two predicates, two ports: each failing operand goes where its own errno says.
+  - id: readlink-err-two-errno-ports
+    args: ["-v", "nope", "f", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt", "--err_NotLink=errno = 'EINVAL'", "--port", "NotLink=n.txt"]
+    files:
+      f: "x"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "readlink: nope: No such file or directory\n"
+        n.txt: "readlink: f: Invalid argument\n"
+      code: 1
+  - id: readlink-explain  # spec card §4.2/§4.3: the lowering is `opaque`, nothing is
+    args: ["-m", "/a/b", "--explain"]  # pushed down, and the text mask is {line}
+    skip_gnu: true
+    expect:
+      stdout_regex: '(?s)stage 1: readlink -m /a/b --explain.*output: text \(gvnix\.text \{line\}\).*lowering: opaque.*'
+      code: 0

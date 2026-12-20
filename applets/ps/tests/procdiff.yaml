@@ -1,0 +1,80 @@
+# The core's draft of ps's namespace differential (docs/03 C55.5); applets/ps/tests/
+# procdiff.yaml replaces it. Each case runs procps and gvnix on the same processes.
+cases:
+  - { id: e, args: ["-e"] }
+  - { id: ef, args: ["-ef"] }
+  - { id: eF, args: ["-eF"] }
+  - { id: el, args: ["-el"] }
+  - { id: aux, args: ["aux"] }
+  - { id: ax, args: ["ax"] }
+  - { id: o, args: ["-eo", "pid,ppid,pgid,sid,stat,ni,comm"] }
+  - { id: o-args, args: ["-eo", "pid,args"] }
+  - { id: sort, args: ["-eo", "pid,comm", "--sort", "-pid"] }
+  - { id: p, args: ["-p", "1"] }
+  - { id: C, args: ["-C", "sleep"] }
+  - { id: ppid, args: ["--ppid", "1", "-o", "pid,comm"] }
+  - { id: no-headers, args: ["-e", "--no-headers", "-o", "pid,comm"] }
+  - { id: u, args: ["-u", "root", "-o", "pid,user,comm"] }
+  # every column alone (with pid, so the lister's own line can be dropped)
+  - { id: o-ids, args: ["-eo", "pid,ppid,pgid,pgrp,sid,sess,tpgid,uid,euid,ruid,gid,egid,rgid"] }
+  - { id: o-names, args: ["-eo", "pid,user,euser,ruser,uname,uid_hack,group,egroup,rgroup"] }
+  - { id: o-sched, args: ["-eo", "pid,ni,nice,pri,opri,priority,psr,nlwp,thcount,f,s,state,stat"] }
+  - { id: o-mem, args: ["-eo", "pid,vsz,vsize,rss,rssize,rsz,sz,%mem,pmem"] }
+  - { id: o-cpu, args: ["-eo", "pid,c,%cpu,pcpu,time,cputime,bsdtime"] }
+  - { id: o-start, args: ["-eo", "pid,stime,start_time,bsdstart"] }
+  # The three columns whose text is the start instant in the run's zone. `lstart` and
+  # `start` print full date-times, which `normalize` does not mask (its VOLATILE list
+  # matches the headers `STIME`/`START`, not `STARTED`), so the zone has to agree on both
+  # sides for the case to pass. It does: the container's `ENV TZ=UTC`
+  # (tests/gnu-ref/Dockerfile:24) is the only zone here, because a case carries `id` and
+  # `args` only (`xtask/src/procdiff.rs:39-43`) — the per-case environment is asked for in
+  # CONTRACT_REQUEST.md §1. The two cases there would then be:
+  #   - { id: o-lstart-ny, args: ["-eo", "pid,stime,lstart,start"], env: { TZ: America/New_York } }
+  #   - { id: o-lstart-kolkata, args: ["-eo", "pid,stime,lstart,start"], env: { TZ: Asia/Kolkata } }
+  # The pinned zone files are already mounted where both sides look (procdiff.rs:88-90).
+  - { id: o-lstart, args: ["-eo", "pid,stime,lstart,start"] }
+  - { id: o-tty, args: ["-eo", "pid,tname,tty,tt"] }
+  - { id: o-cmd, args: ["-eo", "pid,comm,ucmd,ucomm,cmd,command"] }
+  - { id: o-wchan, args: ["-eo", "pid,wchan,addr,addr_1"] }
+  - { id: o-header, args: ["-eo", "pid=ID,comm=NAME"] }
+  # 0.1.4 (threads): SETUP's fixture is `/gvnix sleep 10008 __p__ cat`, whose stage
+  # threads are `u sleep` and `u cat` (xtask/src/procdiff.rs): `-C sleep` names it
+  # without knowing its pid, `xH` is the BSD thread form over the same namespace
+  - { id: threads-L, args: ["-C", "sleep", "-L"] }
+  - { id: threads-T, args: ["-C", "sleep", "-T"] }
+  - { id: threads-H, args: ["xH"] }
+  - { id: threads-o, args: ["-C", "sleep", "-o", "pid,lwp,nlwp,comm"] }
+  # sort keys
+  - { id: sort-rss, args: ["-eo", "pid,rss,comm", "--sort", "rss"] }
+  - { id: sort-comm, args: ["-eo", "pid,comm", "--sort", "comm,-pid"] }
+  - { id: sort-ni, args: ["-eo", "pid,ni,comm", "--sort=-ni"] }
+  # grammars and selections
+  - { id: bsd-x, args: ["x"] }
+  - { id: bsd-u, args: ["u"] }
+  - { id: bsd-axu, args: ["axu"] }
+  - { id: lf, args: ["-elf"] }
+  - { id: pid-list, args: ["-p", "1,7", "-o", "pid,comm"] }
+  - { id: pid-long, args: ["--pid=1", "-o", "pid,comm"] }
+  - { id: bare-pid, args: ["1"] }
+  - { id: C-list, args: ["-C", "sleep,bash", "-o", "pid,comm"] }
+  - { id: U, args: ["-U", "root", "-o", "pid,comm"] }
+  - { id: user-long, args: ["--user", "0", "-o", "pid,comm"] }
+  - { id: none, args: ["-p", "99999"] }
+  - { id: none-no-headers, args: ["-p", "99999", "--no-headers"] }
+  # errors
+  - { id: err-sysv, args: ["-Q"] }
+  - { id: err-long, args: ["--bogus"] }
+  - { id: err-p, args: ["-p"] }
+  - { id: err-p-x, args: ["-p", "x"] }
+  - { id: err-o, args: ["-o"] }
+  - { id: err-o-bogus, args: ["-o", "bogus"] }
+  - { id: err-sort, args: ["--sort", "bogus"] }
+  - { id: err-user, args: ["-u", "nosuchuser"] }
+  - { id: err-p-zero, args: ["-p", "0"] }
+  - { id: err-ppid-x, args: ["--ppid", "invalid"] }
+  - { id: empty-headers, args: ["-o", "pid=", "-p", "1"] }
+  - { id: one-header, args: ["-o", "pid=", "-o", "ppid", "-p", "1"] }
+  - { id: cmd-empty-header, args: ["-o", "cmd=", "-p", "1"] }
+  - { id: dash-x, args: ["-x"] }
+  - { id: dash-u, args: ["-u"] }
+  - { id: bsd-o, args: ["o", "pid,comm", "p", "1"] }

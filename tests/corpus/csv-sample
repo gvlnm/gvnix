@@ -1,0 +1,4 @@
+name,size,kind
+a.txt,1,file
+"b c.txt",22,file
+d,4096,dir

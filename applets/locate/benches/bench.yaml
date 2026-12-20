@@ -1,0 +1,33 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Card §10: "A 200k-path database, `locate PATTERN`: <= 1 s wall (plocate's
+# trigram index is faster still: the relative check is waived for 0.1.0, the
+# absolute one is required)". So the row carries `max_wall_ms: 1000.0`, the
+# absolute limit the harness gates on without a GNU baseline (plocate cannot
+# read gvnix's snapshot database; 05 §G10, owner 2026-12-03), and the database
+# is the generated corpus item `locate-200k` (xtask/src/corpus.rs): the
+# release `gvnix updatedb -U {corpus:tree-200k} -o .../db.sqlite`, built once
+# per corpus build — the same ~30 MB snapshot over the 202 200 fixed paths
+# every time. `nomatch-zzz` matches no path, so the row times a full scan of
+# all 202 200 rows that finds nothing (the worst case for the scan; a
+# selective pattern only reads less).
+#
+# Measured on the host with the release binary the harness itself times, over
+# a database of exactly that corpus:
+#
+#   locate -d db.sqlite nomatch-zzz   0.51 0.53 0.54 0.55 0.57 s   134 MiB peak
+#
+# The 134 MiB was `gvnix-store`'s whole-file reader (`snapshot::read_where` holding every
+# row). Since api-0.116 the scan is streamed (`snapshot::read_filtered_each`, job 189):
+# the same run measures ~11 MiB peak and 0.08 s on this host (NOTES.md, Memory). With no
+# GNU baseline there is no ratio to gate against, so RSS here is recorded, not gated.
+benches:
+  - id: locate-200k
+    args:
+      - "-d"
+      - "{corpus:locate-200k}/db.sqlite"
+      - "nomatch-zzz"
+    exit_code: 1 # no path matches; plocate answers a match-less pattern with 1 too (golden locate-nomatch)
+    max_wall_ms: 1000.0

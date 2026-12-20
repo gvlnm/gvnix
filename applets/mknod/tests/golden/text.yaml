@@ -1,0 +1,94 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden mknod --record-from-gnu <id>` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+#
+# The paths are relative, as the reference sees them: the case directory is mounted at
+# `/work` in the container and is the working directory of the live run, so the same bytes
+# come out of both. The modes themselves are not in the output of any case (GNU prints
+# nothing for a successful `mknod`, card §8's stat/ls-style rows: `mknod-fifo`,
+# `mknod-mode`, `mknod-mode-symbolic`): a successful run prints nothing, and the modes are
+# checked where the test can stat the node — `src/run.rs::mode_is_exact_with_m`/
+# `the_mode_computation_is_gnus` and the ported upstream tests (`tests/uutils.rs`).
+applet: mknod
+suite: text
+cases:
+  - id: mknod-fifo  # card §8 pitfall 1, default mode; the mode is checked in the tests
+    args: ["d", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-mode  # card §8: `-m 600`; the mode is checked in the tests
+    args: ["-m", "600", "d", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-mode-symbolic  # card §8: `-m a=rw,u+x`; the mode is checked in the tests
+    args: ["-m", "a=rw,u+x", "d", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-mnemonic  # only TYPE's first byte counts (src/mknod.c); `pipe` is a FIFO
+    args: ["d", "pipe"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-dash  # a node called `-`: an operand, not the stage input
+    args: ["-", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-mode-after-operand  # GNU's optstring has no `+`: options may follow operands
+    args: ["d", "p", "-m", "600"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-name-dots  # leading and trailing dots are ordinary name bytes (one NAME
+    args: ["...test", "p"]  # per run: mknod makes one node)
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-abbrev  # abbreviated long options (one node per run)
+    args: ["--mo", "600", "a", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-mode-equals  # `--mode=VALUE` spelling
+    args: ["--mode=0", "b", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mknod-mode-separate  # `--mode VALUE` spelling
+    args: ["--mode", "777", "c", "p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

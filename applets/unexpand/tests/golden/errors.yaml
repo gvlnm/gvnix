@@ -1,0 +1,304 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden unexpand --suite errors --record-from-gnu all`).
+#
+# `unexpand` refuses a bad tab list from *inside* its option loop (the digit cases and
+# `case 't':` in `unexpand.c`), so those cases come out as one message, exit 1 and no
+# `Try 'unexpand --help'` line; a getopt error (an unknown option, a flag left without
+# its value) is the core's glibc wording with the Try line. The `unexpand-order-*` case
+# pins which of the two wins when a command line has both, in argv order — that is what
+# `OPTIONS_IN_ORDER` is for (04 §2).
+applet: unexpand
+suite: errors
+cases:
+  # ---- the case id spec card §8 requires
+  - id: unexpand-tab-zero  # `-t 0`
+    args: ["-t", "0"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+
+  # ---- the rest of `parse_tab_stops` and `validate_tab_stops`
+  - id: unexpand-not-ascending  # `-t 5,3`
+    args: ["-t", "5,3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: unexpand-bad-list  # `-t x`
+    args: ["-t", "x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: unexpand-bad-list-in-the-middle  # `-t 1,5x,9`: quoted from the offending byte on
+    args: ["-t", "1,5x,9"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x,9’
+      code: 1
+  - id: unexpand-bad-list-attached  # `-4x`, the obsolete spelling of the same refusal
+    args: ["-4x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-tab-stop-too-large  # a run of digits past `uintmax_t`
+    args: ["-t", "99999999999999999999"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab stop is too large ‘99999999999999999999’
+      code: 1
+  - id: unexpand-tab-stop-too-large-then-invalid  # two messages from one argument
+    args: ["-t", "99999999999999999999x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab stop is too large ‘99999999999999999999’
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+  - id: unexpand-too-large-in-a-list  # the scan goes on after the too-large run
+    args: ["-t", "2,99999999999999999999,4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab stop is too large ‘99999999999999999999’
+      code: 1
+  - id: unexpand-obsolete-value-too-large  # the obsolete form accumulates in main and
+    args: ["-99999999999999999999"]        # dies with the unquoted message (measured)
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab stop value is too large
+      code: 1
+  - id: unexpand-slash-not-at-start  # `5/6/7` is refused twice, at `/6/7` and at `/7`
+    args: ["-t", "5/6/7"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier not at start of number: ‘/6/7’
+        <prog>: '/' specifier not at start of number: ‘/7’
+      code: 1
+  - id: unexpand-plus-not-at-start
+    args: ["-t", "5+3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '+' specifier not at start of number: ‘+3’
+      code: 1
+  - id: unexpand-slash-only-with-last
+    args: ["-t", "5,/3,10"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier only allowed with the last value
+      code: 1
+  - id: unexpand-plus-only-with-last
+    args: ["-t", "5,+3,+2"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '+' specifier only allowed with the last value
+      code: 1
+  - id: unexpand-slash-and-plus  # `'/' specifier is mutually exclusive with '+'`
+    args: ["-t", "1,/2", "-t", "+3"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '/' specifier is mutually exclusive with '+'
+      code: 1
+  - id: unexpand-not-ascending-across-args  # two `-t` values make one list
+    args: ["-t", "8", "-t", "4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: unexpand-not-ascending-with-obsolete  # the obsolete form feeds the same list
+    args: ["-4", "-t", "4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+  - id: unexpand-tab-zero-in-a-list
+    args: ["-t", "5,0"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+  - id: unexpand-obsolete-zero  # `-0`: the zero tab size GNU refuses after the loop
+    args: ["-0"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1
+  - id: unexpand-tab-value-is-a-flag  # `-t -4`: glibc hands `-4` to `-t` as its value
+    args: ["-t", "-4"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘-4’
+      code: 1
+  - id: unexpand-tab-value-is-a-long-flag  # `-t --help` is a tab list, not help
+    args: ["-t", "--help"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘--help’
+      code: 1
+  - id: unexpand-order-list-then-option  # the list is refused before a later getopt error
+    args: ["-t", "x", "-Q"]
+    stdin: "ignored\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size contains invalid character(s): ‘x’
+      code: 1
+
+  # ---- getopt's own errors, in glibc's words with the Try line
+  - id: unexpand-err-unknown-short
+    args: ["-x"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-unknown-long
+    args: ["--definitely-invalid"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-first-only-short  # GNU has no `-f` (upstream's extension)
+    args: ["-f"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'f'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-short-h  # GNU's unexpand has no short help
+    args: ["-h"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-short-V  # nor a short version
+    args: ["-V"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-plus-after-obsolete  # `-3,+1`: the obsolete form ends at the comma
+    args: ["-3,+1"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '+'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-long-flag-with-a-value  # `--all` takes no value
+    args: ["--all=1"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--all' doesn't allow an argument
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-tabs-needs-value  # `-t` as the last argument
+    args: ["-t"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-tabs-needs-value-long
+    args: ["--tabs"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--tabs' requires an argument
+        Try 'unexpand --help' for more information.
+      code: 1
+  - id: unexpand-err-tabs-empty-equals  # `--tabs=` is an empty list, which is not an error
+    args: ["--tabs="]
+    stdin: "a\tb\n"
+    expect:
+      stdout: "a\tb\n"
+      stderr: ''
+      code: 0
+
+  # ---- which operand errors, and how many
+  - id: unexpand-err-missing-file
+    args: ["a.txt", "nope", "b.txt"]
+    files: { a.txt: "        a\n", b.txt: "\tc\n" }
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: "\ta\n\tc\n"
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: unexpand-err-two-missing-files
+    args: ["nope", "alsonope"]
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+        <prog>: alsonope: No such file or directory
+      code: 1
+  - id: unexpand-tab-list-before-operand-check  # the list is refused before any file opens
+    args: ["-t", "0", "nope"]
+    stdin: "ignored, there are operands\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab size cannot be 0
+      code: 1

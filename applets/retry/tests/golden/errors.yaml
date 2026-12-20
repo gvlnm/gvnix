@@ -1,0 +1,117 @@
+# Golden cases, suite `errors` (06 §4). `retry` is gvnix-native: every case is skip_gnu, its
+# expectation written from the card (§2, §3, §5, §7 pitfall 1) and checked by running it.
+applet: retry
+suite: errors
+cases:
+  - id: retry-not-found  # an external program that is not there: 127 at once, as env says it
+    args: ["--", "no-such-program-xyz", "a"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: ‘no-such-program-xyz’: No such file or directory\n"
+      code: 127
+      max_ms: 3000
+  - id: retry-not-found-pipeline  # the pipeline's child says why (with -v); retry stops at once
+    args: ["no-such-program-xyz a"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: the command cannot run (exit 127; -v shows why)\n"
+      code: 127
+      max_ms: 3000
+  - id: retry-bad-duration  # --every must be more than zero
+    args: ["--every", "0", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid duration for --every: '0'
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-bad-duration-negative
+    args: ["--min-sleep=-1", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid duration for --min-sleep: '-1'
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-bad-duration-order
+    args: ["--max-sleep", "1s", "--min-sleep", "2s", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --max-sleep is shorter than --min-sleep
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-mixed-modes  # --every sets the schedule; the wait mode's options are refused
+    args: ["--every", "1s", "--min-sleep", "1s", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --min-sleep is for the wait mode; --every sets the schedule
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-start-period-needs-every  # a start period belongs to the watch mode
+    args: ["--start-period", "1s", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --start-period needs --every
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-bad-jitter
+    args: ["--jitter", "x", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid duration for --jitter: 'x'
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-unsupported  # after 0.1 (card §3)
+    args: ["--until", "x = 1", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--until' is not supported by gvnix yet
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-err-usage  # no command
+    args: []
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: missing command
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-auth-denied
+    args: ["true"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: retry-actions-1  # actions table row 1 (card §5): retry.wait, no resources
+    actions: ["--tries", "3", "curl -fsS http://db:8080/health"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: retry.wait, class: Read, resources: [] }
+  - id: retry-actions-1-applet  # a gvnix applet as PROGRAM: it checks its own actions
+    actions: ["cat", "a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: retry.wait, class: Read, resources: [] }
+  - id: retry-actions-2  # row 2: an external program, as written
+    actions: ["--", "/usr/bin/nc", "-z", "db", "5432"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: retry.wait, class: Read, resources: [] }
+        - { name: retry.exec, class: Exec, resources: [ { path: /usr/bin/nc } ] }

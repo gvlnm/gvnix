@@ -1,0 +1,271 @@
+# Golden cases, suite `edge` (06 §4), in addition to the ones `xtask` generates itself
+# (empty / no-trailing-newline / 64 MiB line / invalid UTF-8 / NUL on stdin and as a FILE
+# operand, hostile file names, `/dev/null`, a FIFO, the read-only target, and the
+# `edge-huge …` argument rows, which need only "no crash, no hang, no panic").
+#
+# `chmod`'s interface is its operands, so the cases below pin what it does with hostile
+# ones: very deep trees, a great many of them, names that need quoting, names that look
+# like modes, and argument lists long enough to matter for memory (08 §2: cost with the
+# data, never with the count).
+applet: chmod
+suite: edge
+cases:
+  - id: chmod-edge-deep-400  # 400 components deep (upstream's
+    skip_gnu: true  # `test_chmod_hyper_recursive_directory_tree_does_not_fail`): the walk
+  # must not fail and must not grow with the depth.
+    args: ["-R", "755", "a"]
+    files:
+      "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/x": { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+
+  - id: chmod-edge-many-operands  # 120 operands in one run, 117 of them not there: every
+    skip_gnu: true  # one is tried, one line each, and nothing is buffered per run
+    args:
+      [
+        "755",
+        "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10",
+        "m11", "m12", "m13", "m14", "m15", "m16", "m17", "m18", "m19", "m20",
+        "m21", "m22", "m23", "m24", "m25", "m26", "m27", "m28", "m29", "m30",
+        "m31", "m32", "m33", "m34", "m35", "m36", "m37", "m38", "m39", "m40",
+        "m41", "m42", "m43", "m44", "m45", "m46", "m47", "m48", "m49", "m50",
+        "m51", "m52", "m53", "m54", "m55", "m56", "m57", "m58", "m59", "m60",
+        "m61", "m62", "m63", "m64", "m65", "m66", "m67", "m68", "m69", "m70",
+        "m71", "m72", "m73", "m74", "m75", "m76", "m77", "m78", "m79", "m80",
+        "m81", "m82", "m83", "m84", "m85", "m86", "m87", "m88", "m89", "m90",
+        "m91", "m92", "m93", "m94", "m95", "m96", "m97", "m98", "m99", "m100",
+        "m101", "m102", "m103", "m104", "m105", "m106", "m107", "m108", "m109", "m110",
+        "m111", "m112", "m113", "m114", "m115", "m116", "m117", "m118", "m119", "m120",
+      ]
+    files:
+      m1: { content: "", mode: "0600" }
+      m60: { content: "", mode: "0600" }
+      m120: { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: ""
+      code: 1
+      max_rss_growth_mib: 64
+
+  - id: chmod-edge-many-files  # 240 files in a tree walked with `-Rv`: a row at a time,
+    skip_gnu: true  # never the whole listing
+    args: ["-Rv", "u+r", "t"]
+    files:
+      t: { dir: true, mode: "0700" }
+      t/d1: { dir: true, mode: "0700" }
+      t/d1/f1: { content: "", mode: "0000" }
+      t/d1/f2: { content: "", mode: "0000" }
+      t/d1/f3: { content: "", mode: "0000" }
+      t/d1/f4: { content: "", mode: "0000" }
+      t/d1/f5: { content: "", mode: "0000" }
+      t/d1/f6: { content: "", mode: "0000" }
+      t/d1/f7: { content: "", mode: "0000" }
+      t/d1/f8: { content: "", mode: "0000" }
+      t/d2: { dir: true, mode: "0700" }
+      t/d2/f1: { content: "", mode: "0000" }
+      t/d2/f2: { content: "", mode: "0000" }
+      t/d2/f3: { content: "", mode: "0000" }
+      t/d2/f4: { content: "", mode: "0000" }
+      t/d2/f5: { content: "", mode: "0000" }
+      t/d2/f6: { content: "", mode: "0000" }
+      t/d2/f7: { content: "", mode: "0000" }
+      t/d2/f8: { content: "", mode: "0000" }
+      t/d3: { dir: true, mode: "0700" }
+      t/d3/f1: { content: "", mode: "0000" }
+      t/d3/f2: { content: "", mode: "0000" }
+      t/d3/f3: { content: "", mode: "0000" }
+      t/d3/f4: { content: "", mode: "0000" }
+      t/d3/f5: { content: "", mode: "0000" }
+      t/d3/f6: { content: "", mode: "0000" }
+      t/d3/f7: { content: "", mode: "0000" }
+      t/d3/f8: { content: "", mode: "0000" }
+      t/d4: { dir: true, mode: "0700" }
+      t/d4/f1: { content: "", mode: "0000" }
+      t/d4/f2: { content: "", mode: "0000" }
+      t/d4/f3: { content: "", mode: "0000" }
+      t/d4/f4: { content: "", mode: "0000" }
+      t/d4/f5: { content: "", mode: "0000" }
+      t/d4/f6: { content: "", mode: "0000" }
+      t/d4/f7: { content: "", mode: "0000" }
+      t/d4/f8: { content: "", mode: "0000" }
+      t/d5: { dir: true, mode: "0700" }
+      t/d5/f1: { content: "", mode: "0000" }
+      t/d5/f2: { content: "", mode: "0000" }
+      t/d5/f3: { content: "", mode: "0000" }
+      t/d5/f4: { content: "", mode: "0000" }
+      t/d5/f5: { content: "", mode: "0000" }
+      t/d5/f6: { content: "", mode: "0000" }
+      t/d5/f7: { content: "", mode: "0000" }
+      t/d5/f8: { content: "", mode: "0000" }
+    stdin: null
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+
+  - id: chmod-edge-name-newline  # a name with a newline: `$'…'` quoting, and the walk
+    args: ["-v", "755", "nl"]
+    files:
+      nl: { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'nl' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-edge-name-tab-quote  # tabs, single quotes and backslashes in a name
+    args: ["-v", "u+x", "a	b'c\\d"]
+    files:
+      "a\tb'c\\d": { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'a'$'\t''b'\''c\d' changed from 0600 (rw-------) to 0700 (rwx------)
+      stderr: ''
+      code: 0
+  - id: chmod-edge-name-hash-space  # `#` and spaces need no shell quoting in a message
+    args: ["-v", "u+x", "# a b"]
+    files:
+      "# a b": { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of '# a b' changed from 0600 (rw-------) to 0700 (rwx------)
+      stderr: ''
+      code: 0
+  - id: chmod-edge-mode-like-names  # operands that look like modes, after `--`
+    args: ["-v", "--", "755", "u+x", "-w", "-"]
+    files:
+      "755": { content: "", mode: "0600" }
+      "u+x": { content: "", mode: "0600" }
+      "-w": { content: "", mode: "0600" }
+      "-": { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'u+x' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+        mode of '-w' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+        mode of '-' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-edge-loop  # a directory containing a link to itself: `-R` does not follow
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["-Rv", "u+r", "l"]
+    files:
+      l: { dir: true, mode: "0500" }
+      l/self: { symlink: "." }
+      l/up: { symlink: ".." }
+      l/f: { content: "", mode: "0000" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'l' retained as 0500 (r-x------)
+        neither symbolic link 'l/self' nor referent has been changed
+        mode of 'l/f' changed from 0000 (---------) to 0400 (r--------)
+        neither symbolic link 'l/up' nor referent has been changed
+      stderr: ''
+      code: 0
+  - id: chmod-edge-reference-itself  # `--reference` on the file it changes
+    args: ["-v", "--reference", "f", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' retained as 0644 (rw-r--r--)
+      stderr: ''
+      code: 0
+  - id: chmod-edge-same-file-twice  # the same operand three times: the second and third
+    # say `retained`, as GNU's does
+    args: ["-v", "755", "f", "f", "f"]
+    files:
+      f: { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+        mode of 'f' retained as 0755 (rwxr-xr-x)
+        mode of 'f' retained as 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-edge-many-clauses  # 40 comma-separated clauses in one mode
+    args:
+      [
+        "-v",
+        "u+r,u+w,u+x,g+r,g+w,g+x,o+r,o+w,o+x,u-r,u-w,u-x,g-r,g-w,g-x,o-r,o-w,o-x,a+rwx,a-rwx,u=s,a=t,u-s,a-t,+r,+w,+x,-r,-w,-x,=r,=w,=x",
+        "f",
+      ]
+    files:
+      f: { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0600 (rw-------) to 0111 (--x--x--x)
+      stderr: ''
+      code: 0
+  - id: chmod-edge-many-option-modes  # many option-shaped mode arguments, joined by GNU
+    # into one mode (`chmod.c:435-449`). `-w` included: the umask limits a clause with no
+    # `ugoa` part, and that is recordable now that both sides run at the reference's umask
+    # 022 (the api-0.55 xtask change, CONTRACT_REQUEST.md 2's answer).
+    args: ["-v", "-r", "-w", "-x", "-r", "-w", "-x", "-r", "-w", "-x", "f"]
+    files:
+      f: { content: "", mode: "0777" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0777 (rwxrwxrwx) to 0022 (----w--w-)
+      stderr: |
+        <prog>: f: new permissions are ----w--w-, not ---------
+      code: 1
+  - id: chmod-edge-usage-empty-modes  # usage errors from an argument list of separators
+    args: ["--", "--", "--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access '--': No such file or directory
+      code: 1
+  - id: chmod-edge-no-operand-dash  # `chmod -`: one operand, no file
+    args: ["-"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘-’
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-edge-many-dash-operands  # `chmod -- - - -`: three files named `-`
+    args: ["-v", "--", "-", "-", "-"]
+    files:
+      "-": { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of '-' retained as 0600 (rw-------)
+        mode of '-' retained as 0600 (rw-------)
+      stderr: ''
+      code: 0
+  - id: chmod-err-blinded-directory  # the run takes the read and search bits off a
+    # directory it is walking, and then cannot open it. Recorded from the reference, which
+    # does the same: `fts` opens a directory only after returning it, so the open of `d` is
+    # attempted after `d` has been set to 000. (The earlier note here, and in NOTES.md
+    # "Known differences" 2, said the reference descends anyway; that was a bad
+    # measurement — this case has never been a difference, and `skip_gnu` is gone.)
+    # What api-0.55's `DirHandle::entries` does fix is the other half of that note: a
+    # directory at 0600 is listed through the descriptor and only the entries' stats fail
+    # (golden `chmod-err-permission`), which is the reference's answer and is now also
+    # ours by construction rather than by the choice of a path listing.
+    args: ["-Rv", "000", "d"]
+    files:
+      d: { dir: true, mode: "0755" }
+      d/inner: { content: "", mode: "0644" }
+    expect:
+      stdout: |
+        mode of 'd' changed from 0755 (rwxr-xr-x) to 0000 (---------)
+        'd' could not be accessed
+      stderr: |
+        <prog>: cannot read directory 'd': Permission denied
+      code: 1

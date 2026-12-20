@@ -1,0 +1,47 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# What is specific to `wc` is volume and stopping: it reads a whole input before it reports
+# it, so the interesting pipeline cases are about the *rows* — a downstream that closes
+# after the first input's row, a signal in the middle of a long count, and the memory a
+# count needs, which must not grow with the input (spec card §7.6).
+applet: wc
+suite: pipeline
+cases:
+  - id: wc-middle-stage  # spec card §8: wc as the middle stage of a text pipeline
+    pipeline: 'cat a.txt | wc -l'
+    files: { a.txt: "one\ntwo\nthree\n" }
+  - id: wc-middle-stage-all-counts  # the same with every count, through two text stages
+    pipeline: 'cat a.txt | wc -lwmcL | cat'
+    files: { a.txt: "one two\nthree\n" }
+  - id: wc-early-close  # `head` takes the first row only: wc must stop counting, not die
+    pipeline: 'wc -l a.txt b.txt c.txt | head -n 1'
+    files: { a.txt: "one\n", b.txt: "two\n", c.txt: "three\n" }
+  - id: wc-bounded-mem  # 3M lines through every counter: a fixed amount of memory
+    pipeline: 'seq 3000000 | wc -lwmcL > /dev/null'
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: wc-pipefail  # a failing wc behind a stage that succeeded
+    pipeline: 'wc -l nope.txt | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope.txt: No such file or directory\n"
+      code: 1
+  - id: wc-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'wc -l nope.txt | cat'
+  - id: wc-cancel  # SIGINT in the middle of a long count
+    pipeline: 'seq 1 50000000 | wc -l | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: wc-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'seq 5 | wc -l | cat'
+    env: { GVNIX_TEST_PANIC: wc }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

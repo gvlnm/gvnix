@@ -1,0 +1,89 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: GNU has no `--emit`, `--sql`,
+# `--select` or routing, so these expectations are hand-written (the case of the text
+# transformation is worked out below) and reviewed by Claude.
+#
+# expand's rows are the text schema (spec card §4): `line` is one output line — expand
+# writes exactly one line per input line, so `lineno` is also the input line's number — and
+# the tab expansion happens before the row is built. The one place the two come apart is a
+# last line with no newline of its own: `expand-jsonl-unterminated-tail`.
+applet: expand
+suite: structured
+cases:
+  - id: expand-jsonl
+    args: ["-t", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "\ta\tb\nx\ty\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        # "\ta\tb" at 4-column stops: 4 spaces, `a`, 3 spaces, `b`
+        - { line: "    a   b", lineno: 1 }
+        # "x\ty": `x` is one column, the tab chases it out to 4
+        - { line: "x   y", lineno: 2 }
+      code: 0
+  - id: expand-jsonl-unterminated-tail
+    # The last line has no newline of its own, so `run` hands it to the port as bytes (`rev`
+    # and `fold` write a tail the same way). A rows consumer lowers those bytes as a fresh
+    # text stream, and that stream's own counter starts at 1 — which is what this pins, and
+    # what NOTES.md, "Open questions for review" 3 asks Claude to rule on.
+    args: ["-t", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "\ta\tb\nx\ty\nq\tz\ttail" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "    a   b", lineno: 1 }
+        - { line: "x   y", lineno: 2 }
+        # the tail row's own number restarts at 1 — see the comment above
+        - { line: "q   z   tail", lineno: 1 }
+      code: 0
+  - id: expand-describe
+    describe: ["-i", "-t", "4"]
+    expect:
+      present: [line, lineno]
+  - id: expand-sql-1  # lineno counts lines of output, which is one per line of input
+    args: ["-t", "4", "a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "\ta\nb\tc\n" }
+    skip_gnu: true
+    expect: { stdout: "b   c\n", code: 0 }  # only the second row survives the predicate
+  - id: expand-sql-2  # the predicate sees the expanded line, not the input line
+    args: ["-t", "4", "a.txt", "--sql", "WHERE line = 'x   y'"]
+    files: { a.txt: "x\ty\nz\tw\n" }
+    skip_gnu: true
+    expect: { stdout: "x   y\n", code: 0 }
+  - id: expand-select
+    args: ["-t", "4", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "\ta\nb\t\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "    a" }, { line: "b   " } ]
+      absent: [lineno]
+  - id: expand-route
+    args: ["-t", "4", "a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a\tb\nc\td\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a   b\n"
+      files: { two.txt: "c   d\n" }
+      code: 0
+  - id: expand-unknown-field  # a plan-time error, before any input is read
+    args: ["-t", "4", "a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\tb\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: expand-structured-input  # seq's rows reach a text consumer as their text
+    pipeline: "seq 9 11 | expand --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "9", lineno: 1 }
+        - { line: "10", lineno: 2 }
+        - { line: "11", lineno: 3 }
+      code: 0
+  - id: expand-jsonl-initial  # `-i` is the same decision per line: a tab kept is kept
+    args: ["-i", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "\ta\tb\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        # the leading tab expands (8 columns), the tab after `a` is still a tab
+        - { line: "        a\tb", lineno: 1 }
+      code: 0

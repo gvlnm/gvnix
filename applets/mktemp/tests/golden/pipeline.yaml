@@ -1,0 +1,122 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live
+# against the same pipeline run by `sh` and the GNU tools in the reference container.
+#
+# mktemp makes one name per run, so most cases here carry an `expect:` with
+# `stdout_regex` (a name is random on both sides); the cases with no `expect` are the ones
+# whose output is empty, which both sides can compare byte for byte.
+#
+# Two notes on this applet, both the shape its `sleep`/`echo`/`dirname` siblings were
+# accepted with:
+#  - mktemp reads no port (card: Input = None), so as a middle stage it drops what is in
+#    front of it — which is what a shell does with the same pipeline.
+#  - G7.5 (cancellation): the applet itself cannot be caught mid-run, because one
+#    `open`/`mkdir` and one line of output take microseconds. `mktemp-cancel` therefore
+#    cancels a pipeline that starts with mktemp and waits in a later stage; the
+#    `ctx.cancelled()` check in `src/run.rs` is what the retry loop would honour on a
+#    name space that was being walked when the signal arrived.
+applet: mktemp
+suite: pipeline
+cases:
+  - id: mktemp-middle-stage  # a name line passes through `cat`; the input bytes are dropped
+    pipeline: 'cat a.txt | mktemp -p . fXXX | cat'
+    files: { a.txt: "A\nB\n" }
+    skip_gnu: true
+    expect:
+      stdout_regex: '\./f[A-Za-z0-9]{3}\n'
+      code: 0
+
+  - id: mktemp-middle-stage-quiet  # a failing middle stage, silent: both sides print
+    pipeline: 'cat a.txt | mktemp -q -p nope fXXX | cat'  # nothing and the chain ends 0
+    files: { a.txt: "A\nB\n" }
+
+  - id: mktemp-first-stage  # the simplest pipeline: a name line feeding two text stages
+    pipeline: 'mktemp -p . gXXX | cat | cat'
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout_regex: '\./g[A-Za-z0-9]{3}\n'
+      code: 0
+
+  - id: mktemp-early-close  # the downstream stops after one line: the pipeline ends at once
+    pipeline: 'seq 1 100000000 | mktemp -p . hXXX | head -1'
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout_regex: '\./h[A-Za-z0-9]{3}\n'
+      code: 0
+      max_ms: 2000
+
+  - id: mktemp-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | mktemp -p . mXXX | cat > /dev/null'
+    files: {}
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: mktemp-many-stages  # the name line through ten text stages: memory does not grow
+    pipeline: 'mktemp -p . nXXX | cat | cat | cat | cat | cat | cat | cat | cat | cat'
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout_regex: '\./n[A-Za-z0-9]{3}\n'
+      code: 0
+      max_rss_growth_mib: 64
+
+  - id: mktemp-pipefail  # a failing stage in the middle: with pipefail its status wins
+    pipeline: 'cat a.txt | mktemp -q -p nope fXXX | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  - id: mktemp-pipefail-shapes  # the same with the error reported: mktemp names itself
+    pipeline: 'cat a.txt | mktemp -p nope fXXX | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: failed to create file via template ‘nope/fXXX’: No such file or directory\n"
+      code: 1
+
+  - id: mktemp-pipefail-usage  # a usage error in the middle of a chain
+    pipeline: 'cat a.txt | mktemp aXX | cat'
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: too few X's in template ‘aXX’
+      code: 1
+
+  - id: mktemp-cancel  # SIGINT while the pipeline is still alive
+    pipeline: 'mktemp -p . cXXX | sleep 30'
+    files: {}
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: mktemp-cancel-upstream  # SIGINT with an unread upstream edge still producing bytes
+    pipeline: 'seq 1 3000000 | mktemp -p . dXXX | sleep 30'
+    files: {}
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: mktemp-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'mktemp -p . pXXX | cat | head -n 1'
+    files: {}
+    env: { GVNIX_TEST_PANIC: mktemp }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  - id: mktemp-then-query  # its name line into a query stage: the rows are the text
+    pipeline: "mktemp -p sub eXXX | cat --sql \"WHERE line LIKE 'sub/e%'\""
+    files: { sub: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout_regex: 'sub/e[A-Za-z0-9]{3}\n'
+      code: 0

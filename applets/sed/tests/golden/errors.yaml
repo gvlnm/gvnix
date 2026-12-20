@@ -1,0 +1,328 @@
+# Golden cases, suite `errors` (06 §4): GNU sed 4.9's messages and exit codes (1: a bad
+# script or usage; 2: an input file that cannot be read; 4: an I/O error, a missing label);
+# the auth and actions cases are gvnix-only (skip_gnu).
+applet: sed
+suite: errors
+cases:
+  - id: sed-err-missing-file
+    args: ["p", "nope", "a.txt"]
+    files: { a.txt: "a\n" }
+    expect:
+      stdout: |
+        a
+        a
+      stderr: |
+        <prog>: can't read nope: No such file or directory
+      code: 2
+  - id: sed-err-permission
+    args: ["p", "locked.txt"]
+    files: { locked.txt: { content: "x\n", mode: "0000" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: can't read locked.txt: Permission denied
+      code: 2
+  - id: sed-err-usage
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...
+      
+          -n, --quiet, --silent
+                         suppress automatic printing of pattern space
+              --debug
+                         annotate program execution
+          -e script, --expression=script
+                         add the script to the commands to be executed
+          -f script-file, --file=script-file
+                         add the contents of script-file to the commands to be executed
+          --follow-symlinks
+                         follow symlinks when processing in place
+          -i[SUFFIX], --in-place[=SUFFIX]
+                         edit files in place (makes backup if SUFFIX supplied)
+          -l N, --line-length=N
+                         specify the desired line-wrap length for the `l' command
+          --posix
+                         disable all GNU extensions.
+          -E, -r, --regexp-extended
+                         use extended regular expressions in the script
+                         (for portability use POSIX -E).
+          -s, --separate
+                         consider files as separate rather than as a single,
+                         continuous long stream.
+              --sandbox
+                         operate in sandbox mode (disable e/r/w commands).
+          -u, --unbuffered
+                         load minimal amounts of data from the input files and flush
+                         the output buffers more often
+          -z, --null-data
+                         separate lines by NUL characters
+              --help     display this help and exit
+              --version  output version information and exit
+      
+        If no -e, --expression, -f, or --file option is given, then the first
+        non-option argument is taken as the sed script to interpret.  All
+        remaining arguments are names of input files; if no input files are
+        specified, then the standard input is read.
+      code: 1
+  - id: sed-err-unknown-option
+    args: ["--bogus", "p"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...
+      
+          -n, --quiet, --silent
+                         suppress automatic printing of pattern space
+              --debug
+                         annotate program execution
+          -e script, --expression=script
+                         add the script to the commands to be executed
+          -f script-file, --file=script-file
+                         add the contents of script-file to the commands to be executed
+          --follow-symlinks
+                         follow symlinks when processing in place
+          -i[SUFFIX], --in-place[=SUFFIX]
+                         edit files in place (makes backup if SUFFIX supplied)
+          -l N, --line-length=N
+                         specify the desired line-wrap length for the `l' command
+          --posix
+                         disable all GNU extensions.
+          -E, -r, --regexp-extended
+                         use extended regular expressions in the script
+                         (for portability use POSIX -E).
+          -s, --separate
+                         consider files as separate rather than as a single,
+                         continuous long stream.
+              --sandbox
+                         operate in sandbox mode (disable e/r/w commands).
+          -u, --unbuffered
+                         load minimal amounts of data from the input files and flush
+                         the output buffers more often
+          -z, --null-data
+                         separate lines by NUL characters
+              --help     display this help and exit
+              --version  output version information and exit
+      
+        If no -e, --expression, -f, or --file option is given, then the first
+        non-option argument is taken as the sed script to interpret.  All
+        remaining arguments are names of input files; if no input files are
+        specified, then the standard input is read.
+      code: 1
+  - id: sed-err-invalid-option  # job 337: GNU's usage error footer (blank line + home-page lines)
+    args: ["-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...
+      
+          -n, --quiet, --silent
+                         suppress automatic printing of pattern space
+              --debug
+                         annotate program execution
+          -e script, --expression=script
+                         add the script to the commands to be executed
+          -f script-file, --file=script-file
+                         add the contents of script-file to the commands to be executed
+          --follow-symlinks
+                         follow symlinks when processing in place
+          -i[SUFFIX], --in-place[=SUFFIX]
+                         edit files in place (makes backup if SUFFIX supplied)
+          -l N, --line-length=N
+                         specify the desired line-wrap length for the `l' command
+          --posix
+                         disable all GNU extensions.
+          -E, -r, --regexp-extended
+                         use extended regular expressions in the script
+                         (for portability use POSIX -E).
+          -s, --separate
+                         consider files as separate rather than as a single,
+                         continuous long stream.
+              --sandbox
+                         operate in sandbox mode (disable e/r/w commands).
+          -u, --unbuffered
+                         load minimal amounts of data from the input files and flush
+                         the output buffers more often
+          -z, --null-data
+                         separate lines by NUL characters
+              --help     display this help and exit
+              --version  output version information and exit
+      
+        If no -e, --expression, -f, or --file option is given, then the first
+        non-option argument is taken as the sed script to interpret.  All
+        remaining arguments are names of input files; if no input files are
+        specified, then the standard input is read.
+      code: 1
+  - id: sed-err-unterminated-s
+    args: ["-e", "p", "-e", "s/a/b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #2, char 5: unterminated `s' command
+      code: 1
+  - id: sed-err-unknown-command
+    args: ["1,2k"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 4: unknown command: `k'
+      code: 1
+  - id: sed-err-s-options
+    args: ["s/a/b/gg"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 8: multiple `g' options to `s' command
+      code: 1
+  - id: sed-err-y-lengths
+    args: ["y/abc/xy/"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 9: strings for `y' command are different lengths
+      code: 1
+  - id: sed-err-regex
+    args: ["s/\\(a/b/"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 8: Unmatched ( or \(
+      code: 1
+  - id: sed-err-unmatched-brace
+    args: ["1{p"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 0: unmatched `{'
+      code: 1
+  - id: sed-err-unexpected-brace
+    args: ["p;}"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 3: unexpected `}'
+      code: 1
+  - id: sed-err-label  # a missing label is a panic: status 4
+    args: ["b nowhere"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: can't find label for jump to `nowhere'
+      code: 4
+  - id: sed-err-address-zero
+    args: ["0p"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 2: invalid usage of line address 0
+      code: 1
+  - id: sed-err-bad-reference
+    args: ["s/a/\\1/"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 7: invalid reference \1 on `s' command's RHS
+      code: 1
+  - id: sed-err-extra-characters
+    args: ["p x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 3: extra characters after command
+      code: 1
+  - id: sed-err-no-previous-regex
+    args: ["s//x/"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sed-err-one-address
+    args: ["1,3q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -e expression #1, char 4: command only uses one address
+      code: 1
+  - id: sed-err-script-file
+    args: ["-f", "nope.sed", "a.txt"]
+    files: { a.txt: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: couldn't open file nope.sed: No such file or directory
+      code: 4
+  - id: sed-err-script-file-line  # an error in a -f file names the file and line
+    args: ["-f", "s.sed"]
+    files: { s.sed: "p\n\ns/x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: file s.sed line 3: unterminated `s' command
+      code: 1
+  - id: sed-err-w-file
+    args: ["w no/such/dir/out"]
+    stdin: "x\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: couldn't open file no/such/dir/out: No such file or directory
+      code: 4
+  - id: sed-err-in-place-dir
+    args: ["-i", "p", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: couldn't edit d: not a regular file
+      code: 4
+  - id: sed-err-in-place-no-files
+    args: ["-i", "p"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no input files
+      code: 4
+  - id: sed-err-read-dir
+    args: ["p", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read error on d: Is a directory
+      code: 4
+  - id: sed-auth-denied
+    args: ["p", "a.txt"]
+    files: { a.txt: "a\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: sed-actions-1  # row 1: sed.read on the inputs and -f scripts
+    actions: ["-f", "s.sed", "a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: sed.read, class: Read, resources: [{ path: a }, { path: b }, { path: s.sed }] }
+  - id: sed-actions-2  # row 2: -i
+    actions: ["-i", "s/a/b/", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: sed.read, class: Read, resources: [{ path: f }] }
+        - { name: sed.write_inplace, class: Write, resources: [{ path: f }] }
+  - id: sed-actions-3  # row 3: w FILE and s///w FILE (not /dev/stdout)
+    actions: ["w out\ns/x/y/w out2\nw /dev/stdout", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: sed.read, class: Read, resources: [{ path: f }] }
+        - { name: sed.write, class: Write, resources: [{ path: out }, { path: out2 }] }
+  - id: sed-actions-4  # row 4: r/R FILE are reads
+    actions: ["r extra\nR more", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: sed.read, class: Read, resources: [{ path: f }, { path: extra }, { path: more }] }

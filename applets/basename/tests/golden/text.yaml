@@ -1,0 +1,240 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden basename --record-from-gnu <id>`. Never write them by hand.
+#
+# The first eight ids are the cases spec card §8 requires; the rest cover the §7 pitfalls
+# and the argument-parsing rules of GNU's `+a s: z` optstring (option parsing stops at the
+# first operand), each one checked against the pinned GNU coreutils 9.4.
+applet: basename
+suite: text
+cases:
+  - id: basename-basic  # `/usr/bin/sort`
+    args: ["/usr/bin/sort"]
+    expect:
+      stdout: |
+        sort
+      stderr: ''
+      code: 0
+  - id: basename-suffix  # `include/stdio.h .h`
+    args: ["include/stdio.h", ".h"]
+    expect:
+      stdout: |
+        stdio
+      stderr: ''
+      code: 0
+  - id: basename-a  # `-a a/b c/d`
+    args: ["-a", "a/b", "c/d"]
+    expect:
+      stdout: |
+        b
+        d
+      stderr: ''
+      code: 0
+  - id: basename-s  # `-s .h a.h b.h`
+    args: ["-s", ".h", "a.h", "b.h"]
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: basename-trailing-slash  # `a/b/`
+    args: ["a/b/"]
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+  - id: basename-root  # `/`
+    args: ["/"]
+    expect:
+      stdout: |
+        /
+      stderr: ''
+      code: 0
+  - id: basename-suffix-whole  # `.h .h` (a suffix equal to the whole name stays)
+    args: [".h", ".h"]
+    expect:
+      stdout: |
+        .h
+      stderr: ''
+      code: 0
+  - id: basename-z  # `-z` with two names: NUL-terminated output
+    args: ["-z", "-a", "/x/y", "p/q"]
+    expect:
+      stdout: "y\0q\0"
+      stderr: ''
+      code: 0
+
+  # spec card §7 pitfalls and the boundary cases around them
+  - id: basename-double-slash  # `//` and `///` are still the root
+    args: ["//"]
+    expect:
+      stdout: |
+        /
+      stderr: ''
+      code: 0
+  - id: basename-many-slashes  # `foo/bar///`
+    args: ["foo/bar///"]
+    expect:
+      stdout: |
+        bar
+      stderr: ''
+      code: 0
+  - id: basename-dot-dir  # `foo/./` and `foo/.//` name `.`, not `foo`
+    args: ["foo/./"]
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: basename-dots  # `/.`, `.`, `..`
+    args: ["/."]
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: basename-dots-plain  # `..`
+    args: [".."]
+    expect:
+      stdout: |
+        ..
+      stderr: ''
+      code: 0
+  - id: basename-empty-name  # the empty name prints an empty line
+    args: [""]
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: basename-suffix-no-match  # `a/abc c` removes only a real suffix
+    args: ["a/abc", "c"]
+    expect:
+      stdout: |
+        ab
+      stderr: ''
+      code: 0
+  - id: basename-utf8  # multibyte names are bytes, not characters
+    args: ["/path/to/🦀.txt", ".txt"]
+    expect:
+      stdout: |
+        🦀
+      stderr: ''
+      code: 0
+
+  # GNU's `+a s: z`: everything from the first operand on is an operand
+  - id: basename-option-after-operand  # `a-s -s`: `-s` is the SUFFIX operand
+    args: ["a-s", "-s"]
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: basename-unknown-after-operand  # `x -q`: `-q` is the SUFFIX operand
+    args: ["x", "-q"]
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0
+  - id: basename-long-after-operand  # `/a/b --zero`: `--zero` is the SUFFIX operand
+    args: ["/a/b", "--zero"]
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+  - id: basename-dash-dash-leading  # `-- -a`: `-a` is a NAME
+    args: ["--", "-a"]
+    expect:
+      stdout: |
+        -a
+      stderr: ''
+      code: 0
+  - id: basename-dash-dash-after-operand  # `-a x -- -y`: `--` is a NAME too
+    args: ["-a", "x", "--", "-y"]
+    expect:
+      stdout: |
+        x
+        --
+        -y
+      stderr: ''
+      code: 0
+  - id: basename-dash-alone  # a single `-` is a NAME, not stdin
+    args: ["-"]
+    expect:
+      stdout: |
+        -
+      stderr: ''
+      code: 0
+  - id: basename-cluster-value  # `-sz .h x.h`: in a cluster, `s` takes the rest as its value
+    args: ["-sz", ".h", "x.h"]
+    expect:
+      stdout: |
+        .h
+        x.h
+      stderr: ''
+      code: 0
+  - id: basename-value-looking-like-an-option  # `-s -a x/y`: glibc takes `-a` as the value
+    args: ["-s", "-a", "x/y"]
+    expect:
+      stdout: |
+        y
+      stderr: ''
+      code: 0
+  - id: basename-suffix-inline  # `-s.h a.h` and `--suffix=.h a.h`
+    args: ["-s.h", "a.h"]
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: basename-suffix-inline-long
+    args: ["--suffix=.h", "a.h"]
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+  - id: basename-suffix-repeated  # the last `-s` wins
+    args: ["-s", ".h", "-s", ".c", "foo.c", "bar.h"]
+    expect:
+      stdout: |
+        foo
+        bar.h
+      stderr: ''
+      code: 0
+  - id: basename-abbreviations  # unambiguous long abbreviations, as glibc allows
+    args: ["--multi", "--suf", ".h", "a.h", "b.x"]
+    expect:
+      stdout: |
+        a
+        b.x
+      stderr: ''
+      code: 0
+  - id: basename-many-names  # `-a` with many names, in order
+    args: ["-a", "1/foo", "q/bar", "x/y/baz", "/usr/lib/x86_64-linux-gnu/libc.so", "./.hidden"]
+    expect:
+      stdout: |
+        foo
+        bar
+        baz
+        libc.so
+        .hidden
+      stderr: ''
+      code: 0
+  - id: basename-suffix-empty  # `-s ''` removes nothing
+    args: ["-s", "", "a.b"]
+    expect:
+      stdout: |
+        a.b
+      stderr: ''
+      code: 0
+  - id: basename-slash-suffix  # the suffix `/`: `x/` with suffix `/` is `x`
+    args: ["x/", "/"]
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0

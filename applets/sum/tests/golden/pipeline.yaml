@@ -1,0 +1,41 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container; the `skip_gnu` ones
+# test gvnix-only behaviour (the memory bound) and their expectations are hand-written for
+# Claude to review.
+#
+# `sum` is a Transform that reads each operand to its end before it writes that operand's
+# line, so two things matter here: it must not hold what it reads (each algorithm is fed
+# chunk by chunk, `bounded_memory: true`), and it must stop at `Flow::Stop` like any other
+# row producer — a `head` downstream that takes one line of a three-file run ends the stage,
+# with 0, as GNU ends it with SIGPIPE.
+applet: sum
+suite: pipeline
+cases:
+  - id: sum-middle-stage  # the stage input, between two `cat`s: no name on the line
+    pipeline: "cat a.txt | sum | cat"
+    files: { a.txt: "abc" }
+  - id: sum-middle-stage-sysv  # the System V algorithm through a pipe
+    pipeline: "cat a.txt | sum -s | cat"
+    files: { a.txt: "abc" }
+  - id: sum-dash-middle  # `-` as the operand, fed by `cat`: the line names `-`
+    pipeline: "cat a.txt | sum - | cat"
+    files: { a.txt: "abc" }
+  - id: sum-two-operands  # two operands, in operand order, through `cat`
+    pipeline: "sum a.txt b.txt | cat"
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+  - id: sum-empty-pipe  # an empty stage input is `00000     0`, nameless
+    pipeline: "printf '' | sum | cat"
+    files: {}
+  - id: sum-early-close  # `head` takes the first line of three: the stage stops
+    pipeline: "sum a.txt b.txt c.txt | head -n 1"
+    files: { a.txt: "abc", b.txt: "x\ny\n", c.txt: "" }
+  - id: sum-bounded-mem  # spec card §10: 1 GiB through the BSD checksum, a fixed amount
+    pipeline: "cat {corpus:1g-lines} | sum | cat > /dev/null"   # of memory
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: sum-bounded-mem-sysv  # the same size through the System V algorithm
+    pipeline: "cat {corpus:1g-lines} | sum -s | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: { code: 0, max_rss_growth_mib: 64 }

@@ -1,0 +1,20 @@
+[package]
+name = "gvnix-mqtt"
+description = "gvnix MQTT 3.1.1 publisher for mqtt out-ports (02 §7.1.2, release 0.1 preview): QoS 0/1, reconnect once with DUP; connections through the caller's connector (net.connect policy)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# the connection layer (connector, TLS with a per-endpoint CA) is s3's, until a gvnix-net crate
+gvnix-s3.workspace = true
+secrecy.workspace = true
+
+[features]
+# the in-process fake broker (tests of the runner and the CLI)
+fake = []
+
+[lints]
+workspace = true

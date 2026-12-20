@@ -1,0 +1,182 @@
+# Golden cases, suite `text` (06 §4). fixtures/net.txt was recorded with
+# `cargo xtask net-record`; in the same container run iproute2 6.1.0 printed every
+# expectation below (the job's exp/ capture). iproute2 can read neither the recording
+# nor the process fixture, so all of these are skip_gnu; the live comparison is G5's
+# netdiff (tests/netdiff.yaml). ss-i's lastsnd/lastrcv/lastack are the recording-time
+# values (the capture ran ~230 ms later; NOTES.md). Lines are iproute2's database order.
+applet: ss
+suite: text
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+x-proc-files: &proc-files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_CGROUP: cgroups
+  COLUMNS: "200"
+x-proc-env: &proc-env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_CGROUP: cgroups
+  GVNIX_TEST_PROC: proc
+  COLUMNS: "200"
+cases:
+  - id: ss-default  # no options: connected sockets of every kind, names resolved
+    args: []
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Netid State Recv-Q Send-Q      Local Address:Port           Peer Address:Port    Process\nu_dgr ESTAB 0      0                       * 62618386                  * 62618385       \nu_dgr ESTAB 0      0                       * 62604767                  * 62604766       \nu_dgr ESTAB 0      0                       * 62618385                  * 62618386       \nu_str ESTAB 0      0                       * 62604775                  * 62604774       \nu_dgr ESTAB 0      0                       * 62604766                  * 62604767       \nu_dgr ESTAB 0      0                       * 62604772                  * 62604773       \nu_dgr ESTAB 0      0                       * 62604773                  * 62604772       \nu_str ESTAB 0      0                       * 62604776                  * 0              \nu_str ESTAB 0      0                       * 62604774                  * 62604775       \nu_dgr ESTAB 0      0                       * 62657052                  * 62657051       \nu_dgr ESTAB 0      0                       * 62656087                  * 62656086       \nu_dgr ESTAB 0      0                       * 62601558                  * 62601559       \nu_str ESTAB 0      0             /tmp/u.sock 62608689                  * 62745831       \nu_str ESTAB 0      0                       * 62657053                  * 62657054       \nu_str ESTAB 0      0                       * 62657055                  * 0              \nu_dgr ESTAB 0      0                       * 62745830                  * 62745829       \nu_dgr ESTAB 0      0                       * 62745829                  * 62745830       \nu_dgr ESTAB 0      0                       * 62518244                  * 62518243       \nu_dgr ESTAB 0      0                       * 62601559                  * 62601558       \nu_str ESTAB 0      0                       * 62657054                  * 62657053       \nu_dgr ESTAB 0      0                       * 62608687                  * 62608686       \nu_str ESTAB 0      0                       * 62745831                  * 62608689       \nu_dgr ESTAB 0      0                       * 62656086                  * 62656087       \nu_dgr ESTAB 0      0                       * 62518243                  * 62518244       \nu_dgr ESTAB 0      0                       * 62608686                  * 62608687       \nu_dgr ESTAB 0      0                       * 62657051                  * 62657052       \ntcp   ESTAB 0      0               127.0.0.1:46488             127.0.0.1:ubtest         \ntcp   ESTAB 0      0      [::ffff:127.0.0.1]:ubtest   [::ffff:127.0.0.1]:46488          \n"
+      stderr: ""
+      code: 0
+  - id: ss-tan  # -t -a -n: every tcp socket, numeric
+    args: ["-t", "-a", "-n"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process\nESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222        \nLISTEN 0      5                       *:2222                   *:*           \nLISTEN 0      5                    [::]:2223                [::]:*           \nESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488       \n"
+      stderr: ""
+      code: 0
+  - id: ss-uan  # -u -a -n: every udp socket
+    args: ["-u", "-a", "-n"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nUNCONN 0      0                  *:5353            *:*          \nUNCONN 0      0                  *:5354            *:*          \n"
+      stderr: ""
+      code: 0
+  - id: ss-xan  # -x -a -n: every unix socket; the inode sits in the port column
+    args: ["-x", "-a", "-n"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Netid State  Recv-Q Send-Q Local Address:Port     Peer Address:Port    Process\nu_dgr ESTAB  0      0                  * 62618386            * 62618385       \nu_dgr ESTAB  0      0                  * 62604767            * 62604766       \nu_str LISTEN 0      5        /tmp/u.sock 62608688            * 0              \nu_dgr ESTAB  0      0                  * 62618385            * 62618386       \nu_str ESTAB  0      0                  * 62604775            * 62604774       \nu_dgr ESTAB  0      0                  * 62604766            * 62604767       \nu_dgr ESTAB  0      0                  * 62604772            * 62604773       \nu_dgr ESTAB  0      0                  * 62604773            * 62604772       \nu_str ESTAB  0      0                  * 62604776            * 0              \nu_str ESTAB  0      0                  * 62604774            * 62604775       \nu_dgr ESTAB  0      0                  * 62657052            * 62657051       \nu_dgr ESTAB  0      0                  * 62656087            * 62656086       \nu_dgr ESTAB  0      0                  * 62601558            * 62601559       \nu_str ESTAB  0      0        /tmp/u.sock 62608689            * 62745831       \nu_str ESTAB  0      0                  * 62657053            * 62657054       \nu_str ESTAB  0      0                  * 62657055            * 0              \nu_dgr ESTAB  0      0                  * 62745830            * 62745829       \nu_dgr ESTAB  0      0                  * 62745829            * 62745830       \nu_dgr ESTAB  0      0                  * 62518244            * 62518243       \nu_dgr ESTAB  0      0                  * 62601559            * 62601558       \nu_str ESTAB  0      0                  * 62657054            * 62657053       \nu_dgr ESTAB  0      0                  * 62608687            * 62608686       \nu_str ESTAB  0      0                  * 62745831            * 62608689       \nu_dgr ESTAB  0      0                  * 62656086            * 62656087       \nu_dgr ESTAB  0      0                  * 62518243            * 62518244       \nu_dgr ESTAB  0      0                  * 62608686            * 62608687       \nu_dgr ESTAB  0      0                  * 62657051            * 62657052       \n"
+      stderr: ""
+      code: 0
+  - id: ss-tln  # -t -l -n: listeners, numeric
+    args: ["-t", "-l", "-n"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      5                  *:2222            *:*          \nLISTEN 0      5               [::]:2223         [::]:*          \n"
+      stderr: ""
+      code: 0
+  - id: ss-tl  # -t -l: listeners with service names
+    args: ["-t", "-l"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q Local Address:Port   Peer Address:PortProcess\nLISTEN 0      5                  *:ubtest            *:*          \nLISTEN 0      5               [::]:2223           [::]:*          \n"
+      stderr: ""
+      code: 0
+  - id: ss-tlnp  # -t -l -n -p: owners from the process fixture, user_ent order
+    args: ["-t", "-l", "-n", "-p"]
+    files: *proc-files
+    env: *proc-env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                       \nLISTEN 0      5                  *:2222            *:*    users:((\"socat\",pid=27,fd=5))\nLISTEN 0      5               [::]:2223         [::]:*    users:((\"socat\",pid=28,fd=5))\n"
+      stderr: ""
+      code: 0
+  - id: ss-e  # -t -a -n -e: uid/ino/sk/cgroup, unix shutdown, VFS and peers tokens
+    args: ["-t", "-a", "-n", "-e"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process                                    \nESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222  ino:62601562 sk:300f cgroup:/ <->         \nLISTEN 0      5                       *:2222                   *:*     ino:62618390 sk:3010 cgroup:/ v6only:0 <->\nLISTEN 0      5                    [::]:2223                [::]:*     ino:62656088 sk:3011 cgroup:/ v6only:1 <->\nESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488 ino:62618392 sk:3012 cgroup:/ <->         \n"
+      stderr: ""
+      code: 0
+  - id: ss-m  # -t -a -n -m: the skmem block
+    args: ["-t", "-a", "-n", "-m"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process                                            \nESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222 \n\t skmem:(r0,rb131072,t0,tb2626560,f0,w0,o0,bl0,d0)\nLISTEN 0      5                       *:2222                   *:*    \n\t skmem:(r0,rb131072,t0,tb16384,f0,w0,o0,bl0,d0)  \nLISTEN 0      5                    [::]:2223                [::]:*    \n\t skmem:(r0,rb131072,t0,tb16384,f0,w0,o0,bl0,d0)  \nESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488\n\t skmem:(r0,rb131072,t0,tb2626560,f0,w0,o0,bl0,d0)\n"
+      stderr: ""
+      code: 0
+  - id: ss-o  # -t -a -n -o: the timer block
+    args: ["-t", "-a", "-n", "-o"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process\nESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222        \nLISTEN 0      5                       *:2222                   *:*           \nLISTEN 0      5                    [::]:2223                [::]:*           \nESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488       \n"
+      stderr: ""
+      code: 0
+  - id: ss-i  # -t -a -n -i: tcp_stats_print (NOTES.md: time-relative fields)
+    args: ["-t", "-a", "-n", "-i"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process                                                                                                                                                                                                                                                                                                     \nESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222 \n\t cubic wscale:7,7 rto:201 rtt:0.059/0.029 mss:32741 pmtu:65535 rcvmss:536 advmss:65483 cwnd:10 bytes_acked:1 segs_out:2 segs_in:1 send 44394576271bps lastsnd:411 lastrcv:411 lastack:411 pacing_rate 88789152536bps delivered:1 app_limited rcv_space:65495 rcv_ssthresh:65495 minrtt:0.059 snd_wnd:65483\nLISTEN 0      5                       *:2222                   *:*    \n\t cubic cwnd:10                                                                                                                                                                                                                                                                                            \nLISTEN 0      5                    [::]:2223                [::]:*    \n\t cubic cwnd:10                                                                                                                                                                                                                                                                                            \nESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488\n\t cubic wscale:7,7 rto:201 rtt:0.031/0.015 mss:32768 pmtu:65535 rcvmss:536 advmss:65483 cwnd:10 segs_in:2 send 84562580645bps lastsnd:421 lastrcv:421 lastack:421 pacing_rate 169125161288bps delivered:1 app_limited rcv_space:65483 rcv_ssthresh:65483 minrtt:0.031 snd_wnd:65536                        \n"
+      stderr: ""
+      code: 0
+  - id: ss-s  # -s: sockstat and Tcp CurrEstab from the process fixture
+    args: ["-s"]
+    files: *proc-files
+    env: *proc-env
+    skip_gnu: true
+    expect:
+      stdout: "Total: 37\nTCP:   51 (estab 2, closed 47, orphaned 0, timewait 0)\n\nTransport Total     IP        IPv6\nRAW\t  0         0         0        \nUDP\t  2         0         2        \nTCP\t  4         1         3        \nINET\t  6         1         5        \nFRAG\t  0         0         0        \n\n"
+      stderr: ""
+      code: 0
+  - id: ss-H  # -t -l -n -H: no header
+    args: ["-t", "-l", "-n", "-H"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "LISTEN 0      5         *:2222    *:*\nLISTEN 0      5      [::]:2223 [::]:*\n"
+      stderr: ""
+      code: 0
+  - id: ss-filter-state  # -t -n state established
+    args: ["-t", "-n", "state", "established"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process\n0      0               127.0.0.1:46488          127.0.0.1:2222        \n0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488       \n"
+      stderr: ""
+      code: 0
+  - id: ss-filter-port  # -t -a -n sport = :2222
+    args: ["-t", "-a", "-n", "sport", "=", ":2222"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port       Peer Address:Port Process\nLISTEN 0      5                       *:2222                  *:*           \nESTAB  0      0      [::ffff:127.0.0.1]:2222 [::ffff:127.0.0.1]:46488       \n"
+      stderr: ""
+      code: 0
+  - id: ss-filter-expr  # -t -a -n ( sport = :2222 or dport = :2223 )
+    args: ["-t", "-a", "-n", "(", "sport", "=", ":2222", "or", "dport", "=", ":2223", ")"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q      Local Address:Port       Peer Address:Port Process\nLISTEN 0      5                       *:2222                  *:*           \nESTAB  0      0      [::ffff:127.0.0.1]:2222 [::ffff:127.0.0.1]:46488       \n"
+      stderr: ""
+      code: 0
+  - id: ss-mappe  # -t -u -x -a -n -p -e: every database, owners and details together
+    args: ["-t", "-u", "-x", "-a", "-n", "-p", "-e"]
+    files: *proc-files
+    env: *proc-env
+    skip_gnu: true
+    expect:
+      stdout: "Netid State  Recv-Q Send-Q      Local Address:Port           Peer Address:Port    Process                                                                  \nu_dgr ESTAB  0      0                       * 62618386                  * 62618385 users:((\"socat\",pid=27,fd=4)) <->                                       \nu_dgr ESTAB  0      0                       * 62604767                  * 62604766 users:((\"socat\",pid=29,fd=4)) <->                                       \nu_str LISTEN 0      5             /tmp/u.sock 62608688                  * 0        users:((\"socat\",pid=31,fd=5)) <-> ino:31642164 dev:0/50 peers:          \nu_dgr ESTAB  0      0                       * 62618385                  * 62618386 users:((\"socat\",pid=27,fd=3)) <->                                       \nu_str ESTAB  0      0                       * 62604775                  * 62604774 users:((\"cat\",pid=43,fd=1),(\"cat\",pid=43,fd=0)) <->                     \nu_dgr ESTAB  0      0                       * 62604766                  * 62604767 users:((\"socat\",pid=29,fd=3)) <->                                       \nu_dgr ESTAB  0      0                       * 62604772                  * 62604773 users:((\"socat\",pid=41,fd=3)) <->                                       \nu_dgr ESTAB  0      0                       * 62604773                  * 62604772 users:((\"socat\",pid=41,fd=4)) <->                                       \nu_str ESTAB  0      0                       * 62604776                  * 0        users:((\"socat\",pid=41,fd=8)) ---                                       \nu_str ESTAB  0      0                       * 62604774                  * 62604775 users:((\"socat\",pid=41,fd=5)) <->                                       \nu_dgr ESTAB  0      0                       * 62657052                  * 62657051 users:((\"socat\",pid=40,fd=4)) <->                                       \nu_dgr ESTAB  0      0                       * 62656087                  * 62656086 users:((\"socat\",pid=28,fd=4)) <->                                       \nu_dgr ESTAB  0      0                       * 62601558                  * 62601559 users:((\"socat\",pid=36,fd=3)) <->                                       \nu_str ESTAB  0      0             /tmp/u.sock 62608689                  * 62745831 users:((\"socat\",pid=40,fd=6)) <-> ino:31642164 dev:0/50                 \nu_str ESTAB  0      0                       * 62657053                  * 62657054 users:((\"socat\",pid=40,fd=5)) <->                                       \nu_str ESTAB  0      0                       * 62657055                  * 0        users:((\"socat\",pid=40,fd=8)) ---                                       \nu_dgr ESTAB  0      0                       * 62745830                  * 62745829 users:((\"socat\",pid=39,fd=4)) <->                                       \nu_dgr ESTAB  0      0                       * 62745829                  * 62745830 users:((\"socat\",pid=39,fd=3)) <->                                       \nu_dgr ESTAB  0      0                       * 62518244                  * 62518243 users:((\"socat\",pid=30,fd=4)) <->                                       \nu_dgr ESTAB  0      0                       * 62601559                  * 62601558 users:((\"socat\",pid=36,fd=4)) <->                                       \nu_str ESTAB  0      0                       * 62657054                  * 62657053 users:((\"cat\",pid=42,fd=1),(\"cat\",pid=42,fd=0)) <->                     \nu_dgr ESTAB  0      0                       * 62608687                  * 62608686 users:((\"socat\",pid=31,fd=4)) <->                                       \nu_str ESTAB  0      0                       * 62745831                  * 62608689 users:((\"socat\",pid=39,fd=5)) <->                                       \nu_dgr ESTAB  0      0                       * 62656086                  * 62656087 users:((\"socat\",pid=28,fd=3)) <->                                       \nu_dgr ESTAB  0      0                       * 62518243                  * 62518244 users:((\"socat\",pid=30,fd=3)) <->                                       \nu_dgr ESTAB  0      0                       * 62608686                  * 62608687 users:((\"socat\",pid=31,fd=3)) <->                                       \nu_dgr ESTAB  0      0                       * 62657051                  * 62657052 users:((\"socat\",pid=40,fd=3)) <->                                       \nudp   UNCONN 0      0                       *:5353                      *:*        users:((\"socat\",pid=29,fd=5)) ino:62604771 sk:3013 cgroup:/ v6only:0 <->\nudp   UNCONN 0      0                       *:5354                      *:*        users:((\"socat\",pid=30,fd=5)) ino:62518245 sk:3014 cgroup:/ v6only:0 <->\ntcp   ESTAB  0      0               127.0.0.1:46488             127.0.0.1:2222     users:((\"socat\",pid=36,fd=5)) ino:62601562 sk:300f cgroup:/ <->         \ntcp   LISTEN 0      5                       *:2222                      *:*        users:((\"socat\",pid=27,fd=5)) ino:62618390 sk:3010 cgroup:/ v6only:0 <->\ntcp   LISTEN 0      5                    [::]:2223                   [::]:*        users:((\"socat\",pid=28,fd=5)) ino:62656088 sk:3011 cgroup:/ v6only:1 <->\ntcp   ESTAB  0      0      [::ffff:127.0.0.1]:2222     [::ffff:127.0.0.1]:46488    users:((\"socat\",pid=41,fd=6)) ino:62618392 sk:3012 cgroup:/ <->         \n"
+      stderr: ""
+      code: 0

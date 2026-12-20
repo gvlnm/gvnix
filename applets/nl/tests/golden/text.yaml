@@ -1,0 +1,479 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden nl --record-from-gnu <id>`). Never write them by hand.
+applet: nl
+suite: text
+cases:
+  - id: nl-basic-stdin  # reads stdin (spec card §8)
+    args: []
+    stdin: |
+      one
+      two
+    expect:
+      stdout: "     1\tone\n     2\ttwo\n"
+      stderr: ''
+      code: 0
+  - id: nl-default  # no flags
+    args: ["a.txt"]
+    files:
+      a.txt: |
+        a
+
+        b
+    expect:
+      stdout: "     1\ta\n       \n     2\tb\n"
+      stderr: ''
+      code: 0
+  - id: nl-ba  # -b a
+    args: ["-ba", "a.txt"]
+    files:
+      a.txt: |
+        a
+
+        b
+    expect:
+      stdout: "     1\ta\n     2\t\n     3\tb\n"
+      stderr: ''
+      code: 0
+  - id: nl-bn  # -b n
+    args: ["-bn", "a.txt"]
+    files:
+      a.txt: |
+        a
+
+        b
+    expect:
+      stdout: "       a\n       \n       b\n"
+      stderr: ''
+      code: 0
+  - id: nl-bt  # -b t spelled out (the default)
+    args: ["--body-numbering=t", "a.txt"]
+    files:
+      a.txt: |
+        a
+
+        b
+    expect:
+      stdout: "     1\ta\n       \n     2\tb\n"
+      stderr: ''
+      code: 0
+  - id: nl-bp  # -b p^x
+    args: ["-bp^x", "a.txt"]
+    files:
+      a.txt: |
+        x1
+        y2
+        x3
+    expect:
+      stdout: "     1\tx1\n       y2\n     2\tx3\n"
+      stderr: ''
+      code: 0
+  - id: nl-bp-bre  # a POSIX BRE: a group and a back-reference
+    args: ["-bp\\(a\\)\\1"]
+    stdin: |
+      aa
+      ab
+      xaa
+    expect:
+      stdout: "     1\taa\n       ab\n     2\txaa\n"
+      stderr: ''
+      code: 0
+  - id: nl-bp-interval  # `a\{2\}`: an interval, and a leading `*` is a literal
+    args: ["-bpa\\{2\\}"]
+    stdin: |
+      aa
+      ab
+      *x
+    expect:
+      stdout: "     1\taa\n       ab\n       *x\n"
+      stderr: ''
+      code: 0
+  - id: nl-rz-w3  # -n rz -w 3
+    args: ["-nrz", "-w", "3"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: "001\ta\n002\tb\n"
+      stderr: ''
+      code: 0
+  - id: nl-ln  # -n ln
+    args: ["-nln"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: "1     \ta\n2     \tb\n"
+      stderr: ''
+      code: 0
+  - id: nl-s-colon  # -s :
+    args: ["-s", ":"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: |2
+             1:a
+             2:b
+      stderr: ''
+      code: 0
+  - id: nl-v-i  # -v 10 -i 5
+    args: ["-v", "10", "-i", "5"]
+    stdin: |
+      a
+      b
+      c
+    expect:
+      stdout: "    10\ta\n    15\tb\n    20\tc\n"
+      stderr: ''
+      code: 0
+  - id: nl-sections  # input with section delimiters
+    args: ["-ha", "-fa"]
+    stdin: |
+      body1
+      \:\:\:
+      header1
+      \:\:
+      body2
+      \:
+      footer1
+      \:\:\:
+      header2
+    expect:
+      stdout: "     1\tbody1\n\n     1\theader1\n\n     1\tbody2\n\n     1\tfooter1\n\n     1\theader2\n"
+      stderr: ''
+      code: 0
+  - id: nl-l2  # -l 2 -b a with blank lines
+    args: ["-l", "2", "-ba"]
+    stdin: |
+      a
+
+
+
+      b
+
+
+      c
+    expect:
+      stdout: "     1\ta\n       \n     2\t\n       \n     3\tb\n       \n     4\t\n     5\tc\n"
+      stderr: ''
+      code: 0
+  - id: nl-p-no-renumber  # -p keeps the count across sections
+    args: ["-p", "-ba"]
+    stdin: |
+      a
+      \:\:
+      b
+    expect:
+      stdout: "     1\ta\n\n     2\tb\n"
+      stderr: ''
+      code: 0
+  - id: nl-no-trailing-newline  # a final line without a newline still gets one
+    args: []
+    stdin: "one\ntwo"
+    expect:
+      stdout: "     1\tone\n     2\ttwo\n"
+      stderr: ''
+      code: 0
+  - id: nl-d-single-byte  # -d with one byte takes `:` as its second character
+    args: ["-da", "-ha"]
+    stdin: |
+      a
+      a:a:a:
+      header
+    expect:
+      stdout: "     1\ta\n\n     1\theader\n"
+      stderr: ''
+      code: 0
+  - id: nl-d-several-bytes  # -d uses the whole string: `abcabcabc` is a header
+    args: ["-dabc", "-ha"]
+    stdin: |
+      a
+      abcabcabc
+      header
+    expect:
+      stdout: "     1\ta\n\n     1\theader\n"
+      stderr: ''
+      code: 0
+  - id: nl-d-empty  # -d '' matches no section line
+    args: ["-d", ""]
+    stdin: |
+      a
+
+      b
+    expect:
+      stdout: "     1\ta\n       \n     2\tb\n"
+      stderr: ''
+      code: 0
+  - id: nl-unnumbered-padding  # an unnumbered line keeps width + the whole separator
+    args: ["-bn", "-s", ":-:"]
+    stdin: |
+      a
+
+      b
+    expect:
+      stdout: "         a\n         \n         b\n"
+      stderr: ''
+      code: 0
+  - id: nl-section-style-across-files  # the style a section line selects carries over
+    args: ["a.txt", "b.txt"]
+    files:
+      a.txt: |
+        \:\:\:
+        a
+      b.txt: |
+        b
+    expect:
+      stdout: |2
+      
+               a
+               b
+      stderr: ''
+      code: 0
+  - id: nl-numbering-across-files  # and so does the count
+    args: ["a.txt", "-", "b.txt"]
+    files:
+      a.txt: "a\n"
+      b.txt: "c\n"
+    stdin: "b\n"
+    expect:
+      stdout: "     1\ta\n     2\tb\n     3\tc\n"
+      stderr: ''
+      code: 0
+  - id: nl-repeated-flags  # the last value of a repeated option wins
+    args: ["-ba", "-bt", "-w", "3", "-w", "8", "-s", ":", "-s", "|"]
+    stdin: |
+      a
+
+      b
+    expect:
+      stdout: "       1|a\n         \n       2|b\n"
+      stderr: ''
+      code: 0
+  - id: nl-hyphen-values  # option values may begin with `-`, as getopt hands them over
+    args: ["-v", "-10", "-i", "-5", "-s", "-"]
+    stdin: |
+      a
+      b
+    expect:
+      stdout: |2
+           -10-a
+           -15-b
+      stderr: ''
+      code: 0
+  - id: nl-blank-line-only  # `-b n`: every line keeps its padding
+    args: ["-bn"]
+    stdin: |
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # The BRE operators and edges the review measured: every input has lines that only the
+  # right reading numbers, so a wrong engine gives a different table (../NOTES.md).
+  - id: nl-bre-backref-dot  # \1 is the text its group matched, not that group's pattern
+    args: ['-bp^\(.\)y\1$']
+    stdin: |
+      xyx
+      xyy
+    expect:
+      stdout: "     1\txyx\n       xyy\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-backref-star  # a group that can match many different texts
+    args: ['-bp^\(a*\)b\1$']
+    stdin: |
+      aaba
+      aabaa
+    expect:
+      stdout: "       aaba\n     1\taabaa\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-plus-question  # \+ and \? are operators; with nothing to repeat, letters
+    args: ['-bpa\+b\?c']
+    stdin: |
+      aac
+      aacb
+      ac
+      abc
+    expect:
+      stdout: "     1\taac\n     2\taacb\n     3\tac\n     4\tabc\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-buffer-anchors  # \` anchors the start of the buffer, \' its end
+    args: ['-bp\`a', "-hpa\\'"]
+    stdin: |
+      ab
+      xab
+      \:\:\:
+      xa
+      ax
+    expect:
+      stdout: "     1\tab\n       xab\n\n     1\txa\n       ax\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-word-edges  # \< and \> are word start and end, not either half of \b
+    args: ['-bp\<b\>']
+    stdin: |
+      ab c
+      b x
+      q b r
+      bb
+    expect:
+      stdout: "       ab c\n     1\tb x\n     2\tq b r\n       bb\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-empty-range  # [z-a] is valid and matches nothing; [^z-a] matches all
+    args: ['-bp[z-a]', "-hp[^z-a]"]
+    stdin: |
+      a
+      \:\:\:
+      z
+    expect:
+      stdout: "       a\n\n     1\tz\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-literal-brace  # \{ with nothing to repeat is a literal `{`
+    args: ['-bp\{']
+    stdin: |
+      a{2}
+      a
+      {
+    expect:
+      stdout: "     1\ta{2}\n       a\n     2\t{\n"
+      stderr: ''
+      code: 0
+
+  # The two probes from the second review round, at the lengths the old matcher gave up on:
+  # a doubled line and one that is not, then a starred group over a run of 1000 'a's (and
+  # 999 of them, which is not a doubling). ../NOTES.md, "Styles and POSIX BRE".
+  - id: nl-bre-backref-long-line  # `^\(.*\)\1$` over a 2000-character line
+    args: ['-bp^\(.*\)\1$']
+    stdin: |
+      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
+    expect:
+      stdout: "     1\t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\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-backref-long-star  # `^\(\(a\)*\)\1$` over 1000 'a's, and 999
+    args: ['-bp^\(\(a\)*\)\1$']
+    stdin: |
+      aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    expect:
+      stdout: "     1\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      stderr: ''
+      code: 0
+
+  # Back-references and repetitions, from the third review round: what a repetition hands
+  # over to the rest of the pattern, and what a reference to a group that took no part
+  # means. The expected sets are the reference's; the same probes are unit tests in
+  # `src/bre.rs` and three rows of `tests/gnu-diff.yaml`.
+  - id: nl-bre-backref-unset-group  # `\(a\)*` over zero repetitions leaves group 1 unset:
+    args: ['-bp^\(a\)*\1$']          # `\1` then fails, it does not match the empty string
+    stdin: |
+      b
+      ab
+      aa
+    expect:
+      stdout: "       b\n       ab\n     1\taa\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-backref-starred  # `\([ab]\)\1*c`: the group's own text, any number of
+    args: ['-bp^\([ab]\)\1*c$']     # copies of it, then a `c` — so `ac`, not `ab`
+    stdin: |
+      ab
+      ac
+    expect:
+      stdout: "       ab\n     1\tac\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-backref-after-repeat  # two copies of a one-character group and then that
+    args: ['-bp\(a\|b\)\{2\}\1']     # text again: nothing here has three of a/b in a row
+    stdin: |
+      ab
+      xx
+      aab
+      abcabc
+      +x
+      a.b
+      'ab c'
+      b
+      *a
+      a{2}
+    expect:
+      stdout: |2
+               ab
+               xx
+               aab
+               abcabc
+               +x
+               a.b
+               'ab c'
+               b
+               *a
+               a{2}
+      stderr: ''
+      code: 0
+  - id: nl-bre-backref-after-interval  # `\(a\)\{1,\}\1`: one or more `a`, then the same
+    args: ['-bp\(a\)\{1,\}\1']         # text once more, so only `aab` has it
+    stdin: |
+      ab
+      xx
+      aab
+      abcabc
+      +x
+      a.b
+      'ab c'
+      b
+      *a
+      a{2}
+    expect:
+      stdout: "       ab\n       xx\n     1\taab\n       abcabc\n       +x\n       a.b\n       'ab c'\n       b\n       *a\n       a{2}\n"
+      stderr: ''
+      code: 0
+
+  # The two rules the fourth review round asked for: a reference after a closed alternation
+  # is valid (a group whose branch was not taken is simply unset), and an interval may meet
+  # its minimum with empty iterations. Recorded from GNU; the same probes are unit tests in
+  # `src/bre.rs` and two rows of `tests/gnu-diff.yaml`.
+  - id: nl-bre-backref-after-alternation  # group 2 closed in one branch of `\(a\)\|b`;
+    args: ['-bp^\(\(a\)\|b\)\2$']         # the reference is after the alternation
+    stdin: |
+      aa
+      bb
+      ab
+      b
+    expect:
+      stdout: "     1\taa\n       bb\n       ab\n       b\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-backref-after-alternation-star  # the same, with the alternation starred:
+    args: ['-bp^\(\(a\)\|b\)*\2$']             # `aa` is the only line where group 2 took
+    stdin: |                                   # part and its text ends the line
+      aa
+      bb
+      ab
+      b
+    expect:
+      stdout: "     1\taa\n       bb\n       ab\n       b\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-empty-iterations  # `\(b*\)\{2\}` meets its minimum with two empty
+    args: ['-bp^\(b*\)\{2\}\1$'] # iterations, so the empty line matches; `a` does not
+    stdin: |
+
+      a
+    expect:
+      stdout: "     1\t\n       a\n"
+      stderr: ''
+      code: 0
+  - id: nl-bre-empty-iterations-optional  # the same with `\(a\?\)\{2\}`: `a?` can match
+    args: ['-bp^\(a\?\)\{2\}\1$']         # empty twice; `b` cannot be put together
+    stdin: |
+
+      b
+    expect:
+      stdout: "     1\t\n       b\n"
+      stderr: ''
+      code: 0

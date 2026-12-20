@@ -1,0 +1,201 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden rmdir --record-from-gnu <id>` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+#
+# The paths are relative, as the reference sees them: the case directory is mounted at
+# `/work` in the container and is the working directory of the live run, so the same bytes
+# come out of both. `rmdir` removes what `files:` creates, so each case that removes a
+# directory materialises it first.
+applet: rmdir
+suite: text
+cases:
+  - id: rmdir-basic  # one empty directory (card §8)
+    args: ["d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: rmdir-basic-several  # two empty directories, removed in order, nothing printed
+    args: ["a", "b"]
+    files:
+      a: { dir: true }
+      b: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: rmdir-multi  # two, one non-empty (§7.1): the non-empty one errors, the rest go
+    args: ["ne", "e"]
+    files:
+      ne: { dir: true }
+      ne/f: { content: "x" }
+      e: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'ne': Directory not empty
+      code: 1
+
+  - id: rmdir-p  # `-p a/b/c` removes c, then b, then a (card §8, §7.2)
+    args: ["-p", "a/b/c"]
+    files:
+      a/b/c: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: rmdir-pv  # §7.2 with `-v`: one line per directory removed, operand first
+    args: ["-pv", "a/b/c"]
+    files:
+      a/b/c: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        rmdir: removing directory, 'a/b/c'
+        rmdir: removing directory, 'a/b'
+        rmdir: removing directory, 'a'
+      stderr: ''
+      code: 0
+
+  - id: rmdir-p-stops  # `-p` where a parent is not empty: the walk stops there (card §8)
+    args: ["-p", "a/b/c"]
+    files:
+      a/b/c: { dir: true }
+      a/b/f: { content: "x" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove directory 'a/b': Directory not empty
+      code: 1
+
+  - id: rmdir-ignore-non-empty  # §7.3: a non-empty directory is not an error
+    args: ["--ignore-fail-on-non-empty", "ne"]
+    files:
+      ne: { dir: true }
+      ne/f: { content: "x" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: rmdir-ignore-p  # `-p --ignore-fail-on-non-empty`: the parent is forgiven (card §8)
+    args: ["-p", "--ignore-fail-on-non-empty", "a/b/c"]
+    files:
+      a/b/c: { dir: true }
+      a/b/f: { content: "x" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: rmdir-file  # §7.4: a file is Not a directory
+    args: ["f"]
+    files:
+      f: { content: "x" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'f': Not a directory
+      code: 1
+
+  - id: rmdir-symlink  # §7.5, the trailing-slash form: Symbolic link not followed
+    args: ["lnk/"]
+    files:
+      target: { dir: true }
+      lnk: { symlink: "target" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'lnk/': Symbolic link not followed
+      code: 1
+
+  - id: rmdir-symlink-plain  # §7.5, the other form: a link without a slash is Not a directory
+    args: ["lnk"]
+    files:
+      target: { dir: true }
+      lnk: { symlink: "target" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'lnk': Not a directory
+      code: 1
+
+  - id: rmdir-symlink-dangling  # §7.5: a dangling link with a slash is still not followed
+    args: ["lnk/"]
+    files:
+      lnk: { symlink: "nowhere" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'lnk/': Symbolic link not followed
+      code: 1
+
+  - id: rmdir-missing-operand  # §7.6: no operand is `missing operand`
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'rmdir --help' for more information.
+      code: 1
+
+  - id: rmdir-trailing-slash  # §7.7: `-p a/b/` removes a/b then a
+    args: ["-p", "a/b/"]
+    files:
+      a/b: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: rmdir-v-space  # the announce and the errors quote with shell-escape-always (`quoteaf`)
+    args: ["-pv", "we'ird/x y"]
+    files:
+      "we'ird/x y": { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        rmdir: removing directory, "we'ird/x y"
+        rmdir: removing directory, "we'ird"
+      stderr: ''
+      code: 0
+
+  - id: rmdir-v-after-operand  # GNU's optstring has no `+`: options may follow operands
+    args: ["o1", "-v"]
+    files:
+      o1: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        rmdir: removing directory, 'o1'
+      stderr: ''
+      code: 0
+
+  - id: rmdir-dash-after-dashdash  # `--` ends the options: `-p` names a directory
+    args: ["--", "-p"]
+    files:
+      "-p": { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

@@ -1,0 +1,76 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `dirname` is not a VERBATIM_ARGS applet (04 §8), so the gvnix options
+# are recognized anywhere in its arguments — no `--gvnix` marker needed.
+#
+# G6 is skipped until the core has SQL (M3) and routing (M4); the cases are here so that
+# they run the moment it does, and they are what `describe`/`emit` support was written for:
+# `dirname` declares the text schema with only `line` present (spec card §4.1), so `lineno`
+# must never appear in a row — except where a caller asks for it (an `fmt:` template that
+# names `{lineno}`, job 367: see dirname-fmt-lineno below).
+applet: dirname
+suite: structured
+cases:
+  - id: dirname-jsonl  # one row per NAME; no lineno (spec card §4.1)
+    args: ["/usr/bin/", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/usr" }
+      absent: [lineno]
+      code: 0
+  - id: dirname-jsonl-multiple  # several names give one row each, in order
+    args: ["/a/b", "c/d", "stdio.h", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/a" }
+        - { line: "c" }
+        - { line: "." }
+      absent: [lineno]
+      code: 0
+  - id: dirname-describe
+    describe: ["/usr/bin/", "stdio.h"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: dirname-describe-z  # no flag changes the mask (spec card §4.1): `-z` only changes
+    describe: ["-z", "--zero", "/x/y"]  # the text terminator
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: dirname-sql-1
+    args: ["/a/b", "/p/q", "--sql", "WHERE line = '/p'"]
+    skip_gnu: true
+    expect: { stdout: "/p\n", code: 0 }
+  - id: dirname-sql-2
+    args: ["/usr/bin/sed", "stdio.h", "--sql", "WHERE line LIKE '/u%'"]
+    skip_gnu: true
+    expect: { stdout: "/usr/bin\n", code: 0 }
+  - id: dirname-select  # projection: only the asked-for field is computed
+    args: ["/a/b", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "/a" }]
+      absent: [lineno]
+  - id: dirname-route
+    args: ["/a/b", "stdio.h", "--out_Two=line = '.'", "--port", "Two=file:two.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "/a\n"
+      files: { two.txt: ".\n" }
+      code: 0
+  - id: dirname-unknown-field
+    args: ["/a/b", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  # ---- job 367: an `fmt:` template's fields become the stage's requirements, so a
+  # template that names `{lineno}` gets it (the core numbers the decoded rows); the
+  # applet's own mask still never carries `lineno` (dirname-jsonl above).
+  - id: dirname-fmt-lineno  # the USAGE.md template example, verbatim
+    args: ["/a", "b/c", "--emit", "fmt:{lineno:>2}: {line} (parent {line|dirname})"]
+    skip_gnu: true
+    expect: { stdout: " 1: / (parent /)\n 2: b (parent .)\n", code: 0 }
+  - id: dirname-fmt-lineno-select  # the same, with `--select` naming both fields
+    args: ["/a", "--select", "lineno,line", "--emit", "fmt:{lineno}: {line}"]
+    skip_gnu: true
+    expect: { stdout: "1: /\n", code: 0 }

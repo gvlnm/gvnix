@@ -1,0 +1,11 @@
+# A mount table in /proc/self/mountinfo format (proc(5)), for the core's
+# `GVNIX_TEST_MOUNTINFO` fake (docs/04 §0 row 0.46). This one holds the *paths* a table is
+# allowed to contain, none of which exist on the machine running the test: an escaped space
+# and an escaped newline in the mount point (the octal form proc(5) documents), a mount
+# point relative to the previous entry (what a network namespace's table holds), and a
+# swap entry whose "mount point" is the word `none`.
+18 1 8:6 / /mnt/a\040b rw,relatime - ext4 /dev/sdf1 rw
+19 1 8:7 / /mnt/c\012d rw,relatime - ext4 /dev/sdg1 rw
+20 1 8:8 / ../mnt/f rw,relatime - ext4 /dev/sdh1 rw
+21 1 8:9 / none rw - swap /dev/sdi1 none
+22 1 8:1 / /mnt/next rw,relatime - ext4 /dev/sdj1 rw

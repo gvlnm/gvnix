@@ -1,0 +1,13 @@
+version: 1
+id: processes.started-recently
+title: Recently started programs
+category: processes
+help: The programs that started most recently, newest first.
+command: ps -e --sql 'ORDER BY start DESC LIMIT {limit}' --select pid,user,comm,args,start
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 20
+    min: 1
+    max: 10000

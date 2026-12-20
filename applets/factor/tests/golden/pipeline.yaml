@@ -1,0 +1,36 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The `skip_gnu`
+# cases test gvnix-only behaviour; their expectations are hand-written and reviewed by Claude.
+#
+# `factor` is a transform (spec card §1: Input Either), so it reads the port upstream of it
+# when the pipeline gives it one and its NUMBER operands otherwise — both are exercised
+# below. Its diagnostics go to stderr and its exit code is 1 whenever a number is invalid,
+# so the live cases with invalid input put `cat` last: without `GVNIX_PIPEFAIL` both sides
+# report the last stage.
+applet: factor
+suite: pipeline
+cases:
+  - id: factor-middle-stage  # the stage reads the port, not operands
+    pipeline: "cat nums.txt | factor | cat"
+    files: { nums.txt: "12\n13\n" }
+
+  - id: factor-middle-stage-tokens  # one line, several tokens (pitfall 6)
+    pipeline: "cat tokens.txt | factor | cat"
+    files: { tokens.txt: "12 13\n  14\t15\n\n16" }
+
+  - id: factor-middle-stage-exponents  # -h survives two more stages
+    pipeline: "cat nums.txt | factor -h | cat -n | cat"
+    files: { nums.txt: "360\n1024\n" }
+
+  - id: factor-source-operands  # NUMBER operands inside a pipeline: the port is ignored
+    pipeline: "factor 12 97 | cat"
+
+  - id: factor-source-seq  # the upstream stage is a number producer
+    pipeline: "seq 6 8 | factor | cat"
+
+  - id: factor-invalid-middle-stage  # a message aside, the pipe goes on, exit 1 at the end
+    pipeline: "cat tokens.txt | factor | cat"
+    files: { tokens.txt: "12 x 13\n" }
+
+  - id: factor-head-early  # downstream stops after the first line: the rest is never factored
+    pipeline: "seq 1000000000000 1000000099999 | factor | head -n 1"

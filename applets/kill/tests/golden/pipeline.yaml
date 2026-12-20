@@ -1,0 +1,150 @@
+# Golden cases, suite `pipeline` (06 §4). kill reads the fixture tree (tests/fixtures/proc)
+# and a live run against procps would differ in pids, so these are written by hand (`skip_gnu`)
+# and reviewed by Claude; the GNU comparison is tests/procdiff.yaml. kill takes no input of
+# its own — its rows come from its operands — which is what the middle-stage and
+# bounded-memory cases show: as a middle stage it drops what the stage before it sends, exactly
+# as `pkill`, `sh` and `rm` do.
+#
+# A row prints nothing in text (docs/applets/kill.md §4), so the cases that want to see the
+# ledger ask for it as JSONL; the ones that only care about the status use the text form.
+applet: kill
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  "proc/signals": ""
+  a.txt: "A\nB\n"
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: kill-middle-stage  # the input is dropped and the work is done: `cat a.txt` says
+    # nothing of what kill did, and the pipeline's status is the last stage's
+    pipeline: 'cat a.txt | kill -0 80 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-middle-stage-rows  # the same run with the ledger on its way downstream
+    pipeline: 'cat a.txt | kill -0 80 81 --emit jsonl | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"0","result":"sent"}
+        {"pid":81,"signal":"0","result":"sent"}
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n"
+
+  - id: kill-first-stage  # a first stage whose output nobody reads: the signals still went
+    # out, and `cat a.txt` is what comes back
+    pipeline: 'kill -0 80 | cat a.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "A\nB\n"
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-rows-as-rows  # the ledger piped on, filtered by the next stage's own SQL: the
+    # rows are rows, not text to be parsed
+    pipeline: 'kill -0 120 80 --emit jsonl --sql "WHERE pid = 80" | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"signal":"0","result":"sent"}
+      code: 0
+      files:
+        proc/signals: "120 912000 0\n80 700000 0\n"
+
+  - id: kill-early-close  # the downstream stops at the first line. The pipe holds the rest of
+    # the ledger, so the run is not cut short here — three targets, three signals (§7.1); what
+    # `Flow::Stop` does to a stage still writing is `rm`'s case with forty targets.
+    pipeline: 'kill -0 80 81 90 --emit jsonl | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 20000
+    expect:
+      stdout: |
+        {"pid":80,"signal":"0","result":"sent"}
+      code: 0
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n90 990000 0\n"
+
+  - id: kill-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | kill -0 80 | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: ''
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-pipefail  # a failed target (exit 1) behind a successful last stage
+    pipeline: 'kill -0 3999999 | cat'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", TZ: UTC, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 1
+
+  - id: kill-no-pipefail  # without pipefail the last stage's status wins, as in `sh`
+    pipeline: 'kill -0 3999999 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: (3999999): No such process
+      code: 0
+
+  - id: kill-cancel  # SIGINT while the pipeline is still alive, after kill's own work is done
+    # and while the stage behind it sleeps: the run ends, the fixture log keeps what was sent
+    pipeline: 'kill -0 80 | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect:
+      code: 130
+      max_ms: 1500
+      files:
+        proc/signals: "80 700000 0\n"
+
+  - id: kill-panic-isolation  # a panic in the native stage; the other stages stop, and the
+    # signals already away are away
+    pipeline: 'kill -0 80 | cat | head -n 1'
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PANIC: kill }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 70
+      max_ms: 5000

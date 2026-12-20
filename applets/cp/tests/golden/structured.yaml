@@ -1,0 +1,310 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true`, and every
+# expectation is written by hand from the spec card §4/§4.1 and then checked against what
+# the binary really prints (the `rows:`/`present:`/`files:` forms are the harness's, as in
+# applets/mkdir/tests/golden/structured.yaml).
+#
+# What is specific to `cp` is that **one flag** activates the three fields: `-v` makes
+# `src`/`dst`/`op` present, and without it nothing is computed, so a query naming them
+# without `-v` is a plan-time error (04 §2.2). `op` is how the rows tell the kinds apart —
+# a copied file, a hard/symbolic link, a created directory, an unlinked destination
+# (`--remove-destination`/`-f`), and a copy `-n`/`-u` refused to do. `--parents` reports the
+# directories it had to make too, which no plain pair can be confused with.
+applet: cp
+suite: structured
+cases:
+  - id: cp-jsonl  # card §8: the -v rows as JSONL, in copy order
+    args: ["-v", "a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "a.txt"
+          dst: "b.txt"
+          op: "copy"
+      code: 0
+
+  - id: cp-jsonl-recursive  # a tree: a row per directory made and per file copied
+    args: ["-rv", "s", "dst", "--emit", "jsonl"]
+    files:
+      s/one.txt: "1\n"
+      s/sub: { dir: true }
+      s/sub/two.txt: "2\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "s"
+          dst: "dst"
+          op: "mkdir"
+        - src: "s/one.txt"
+          dst: "dst/one.txt"
+          op: "copy"
+        - src: "s/sub"
+          dst: "dst/sub"
+          op: "mkdir"
+        - src: "s/sub/two.txt"
+          dst: "dst/sub/two.txt"
+          op: "copy"
+      code: 0
+
+  - id: cp-jsonl-symlink  # the `op` values the link flags produce
+    args: ["-v", "-s", "a.txt", "sym.txt", "--emit", "jsonl"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "a.txt"
+          dst: "sym.txt"
+          op: "symlink"
+      code: 0
+
+  - id: cp-jsonl-hardlink
+    args: ["-v", "-l", "a.txt", "hard.txt", "--emit", "jsonl"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "a.txt"
+          dst: "hard.txt"
+          op: "link"
+      code: 0
+
+  - id: cp-jsonl-removed  # `--remove-destination`: the unlink is its own row, with no src
+    args: ["-v", "--remove-destination", "a.txt", "b.txt", "--emit", "jsonl"]
+    files:
+      a.txt: "A\n"
+      b.txt: "OLD\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - src: null
+          dst: "b.txt"
+          op: "removed"
+        - src: "a.txt"
+          dst: "b.txt"
+          op: "copy"
+      code: 0
+
+  - id: cp-jsonl-skipped  # `-n` refuses: no bytes are written and the row says `skip`
+    args: ["-v", "-n", "a.txt", "b.txt", "--emit", "jsonl"]
+    files:
+      a.txt: "NEW\n"
+      b.txt: "OLD\n"
+    record_files: [b.txt]
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "a.txt"
+          dst: "b.txt"
+          op: "skip"
+      files:
+        b.txt: "OLD\n"
+      code: 0
+
+  - id: cp-jsonl-parents  # `--parents` announces the directories it made (GNU does not quote
+    args: ["--parents", "-v", "s/d/g.txt", "t", "--emit", "jsonl"]  # those lines: see text.rs)
+    files:
+      s/d/g.txt: "g\n"
+      t: { dir: true }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "s"
+          dst: "t/s"
+          op: "mkdir-parents"
+        - src: "s/d"
+          dst: "t/s/d"
+          op: "mkdir-parents"
+        - src: "s/d/g.txt"
+          dst: "t/s/d/g.txt"
+          op: "copy"
+      code: 0
+
+  # `op` has no "no-op": a pair that is left alone is a `skip`, whether it was refused by
+  # `-n`/`-u` or needed nothing because the destination *is* the source (`cp -l s s`
+  # succeeds silently, copy.c:2343-2350, 2444).
+  - id: cp-jsonl-no-op
+    args: ["-v", "-l", "a.txt", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "a.txt"
+          dst: "a.txt"
+          op: "skip"
+      code: 0
+
+  - id: cp-jsonl-no-verbose  # without -v the stage emits nothing at all (§4.1)
+    args: ["a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: cp-describe  # card §8: no -v: no field present
+    describe: ["a.txt", "b.txt"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: cp-describe-verbose  # -v: the three fields
+    describe: ["-v", "a.txt", "b.txt"]
+    skip_gnu: true
+    expect:
+      present: [src, dst, op]
+
+  - id: cp-describe-flags  # -r/-a/-p/-l/-s change nothing in the mask
+    describe: ["-rav", "-l", "s", "d"]
+    skip_gnu: true
+    expect:
+      present: [src, dst, op]
+
+  - id: cp-describe-no-verbose-flags  # a flag without -v still computes nothing
+    describe: ["-r", "-p", "-u", "s", "d"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  # G6.3: `--sql` over the schema's fields, matching and not matching
+  - id: cp-sql-1  # card §8: a predicate over `op` that keeps the directories only
+    args:
+      [
+        "-rv",
+        "s",
+        "dst",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "WHERE op = 'mkdir'",
+      ]
+    files:
+      s/one.txt: "1\n"
+      s/sub: { dir: true }
+      s/sub/two.txt: "2\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - src: "s"
+          dst: "dst"
+          op: "mkdir"
+        - src: "s/sub"
+          dst: "dst/sub"
+          op: "mkdir"
+      code: 0
+
+  - id: cp-sql-2  # a second fragment: SELECT with an expression, ORDER BY, LIMIT
+    args:
+      [
+        "-rv",
+        "s",
+        "dst",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT dst, length(dst) AS n WHERE op = 'copy' ORDER BY n DESC LIMIT 2",
+      ]
+    files:
+      s/one.txt: "1\n"
+      s/sub: { dir: true }
+      s/sub/two.txt: "2\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - dst: "dst/sub/two.txt"
+          n: 15
+        - dst: "dst/one.txt"
+          n: 11
+      code: 0
+
+  - id: cp-sql-not-computed  # the fields are not computed without -v: a plan-time error
+    args: ["-r", "s", "dst", "--sql", "WHERE op = 'copy'"]
+    files:
+      s/one.txt: "1\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE op = 'copy'\": column 7: field 'op' is not computed by cp with these arguments\n"
+      code: 1
+
+  - id: cp-select  # projection: the field is passed through, unchanged
+    args: ["-v", "a.txt", "b.txt", "--emit", "jsonl", "--select", "dst"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - dst: "b.txt"
+      code: 0
+
+  - id: cp-select-rename  # `AS` renames the column; the projection writes its own text
+    args: ["-v", "a.txt", "b.txt", "--select", "dst AS to"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: "b.txt\n"
+      code: 0
+
+  - id: cp-route  # G6.5: the matching rows go to the named port, the rest to stdout
+    args:
+      [
+        "-rv",
+        "s",
+        "dst",
+        "--emit",
+        "jsonl",
+        "--out_Dirs=op = 'mkdir'",
+        "--port",
+        "Dirs=file:dirs.jsonl",
+      ]
+    files:
+      s/one.txt: "1\n"
+      s/sub: { dir: true }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"src":"s/one.txt","dst":"dst/one.txt","op":"copy"}
+      files:
+        dirs.jsonl: |
+          {"src":"s","dst":"dst","op":"mkdir"}
+          {"src":"s/sub","dst":"dst/sub","op":"mkdir"}
+      code: 0
+
+  - id: cp-err-record  # the error record carries errno and code (04 §8), and routing it to
+    args:  # a port takes it away from stderr
+      [
+        "nope.txt",
+        "out.txt",
+        "--emit",
+        "jsonl",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        missing.jsonl: |
+          {"applet":"cp","path":"nope.txt","errno":"ENOENT","code":2,"message":"cannot stat 'nope.txt': No such file or directory","lineno":null}
+      code: 1
+
+  - id: cp-unknown-field  # card §8: a field that is not in the schema
+    args: ["-v", "a.txt", "b.txt", "--select", "nothere"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'nothere': column 8: unknown field 'nothere' (fields: src, dst, op)\n"
+      code: 1
+
+  - id: cp-unknown-field-sql  # the same through --sql
+    args: ["-v", "a.txt", "b.txt", "--sql", "WHERE nothere = 1"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nothere = 1': column 7: unknown field 'nothere' (fields: src, dst, op)\n"
+      code: 1

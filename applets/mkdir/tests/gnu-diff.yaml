@@ -1,0 +1,111 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the same input against the pinned GNU 9.4 and against us in the reference container;
+# stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one empty input: `mkdir` reads no port (card: Input = None), and
+# the file the runner would hand as an operand is one more `File exists` row — which the
+# rows below produce themselves, by naming the same path twice, or by naming `.`, `..` or
+# `/`. Keeping the matrix to one input keeps it fast; every path shape that GNU and we must
+# agree on is a row here or a golden case (tests/golden/text.yaml, recorded from the same
+# reference).
+#
+# `--help` and `--version` are deliberately *not* rows: the text they print is gvnix's, not
+# GNU's (see NOTES.md). Their exit code and the fact that they end option processing are
+# pinned by the errors suite and by `src/args.rs` tests.
+applet: mkdir
+operand: false
+inputs: [empty]
+matrix:
+  # one operand, and several in one run
+  - ["d"]
+  - ["a", "b"]
+  - ["a", "a"]  # the second one is EEXIST, made by the first
+  - ["-v", "a", "a"]
+  - ["-p", "a/b", "a/b"]
+  - ["-pv", "a", "a/b"]
+  # names that exist before anything runs
+  - ["."]
+  - [".."]
+  - ["/"]
+  - ["-p", "."]
+  - ["-p", ".."]
+  - ["-p", "/"]
+  - ["-pv", "/tmp/gvnix-diff-probe/deeper"]
+  # -p: the shapes of mkancesdirs (the operand's own text is what is reported)
+  - ["-p", "a/b/c"]
+  - ["-pv", "a/b/c"]
+  - ["-p", "a//b"]
+  - ["-pv", "a//b"]
+  - ["-p", "a/./b"]
+  - ["-pv", "a/./b"]
+  - ["-pv", "a/."]
+  - ["-pv", "a/.."]
+  - ["-pv", "a/b/"]
+  - ["-pv", "a/b/../c"]
+  - ["-p", "./a/b"]
+  - ["-p", "a/"]
+  - ["-p", "/"]
+  # -v alone, and the quoting of names
+  - ["-v", "d"]
+  - ["-v", "a b"]
+  - ["-v", "we'ird"]
+  - ["-v", "nl\nname"]
+  - ["-pv", "we'ird/x y"]
+  - ["--verbose", "--parents", "l1/l2"]
+  # -m: octal and symbolic; the mode itself is not in the output, so these rows pin that
+  # nothing is printed and no error is given (the modes are checked in src/run.rs and in
+  # the ported upstream tests, where the test can stat the directory)
+  - ["-m", "700", "d"]
+  - ["-m", "0", "d"]
+  - ["-m", "777", "d"]
+  - ["-m", "u=rwx,go=", "d"]
+  - ["-m", "a+r", "d"]
+  - ["-m", "+t", "d"]
+  - ["-m", "2755", "d"]
+  # the two the review named (FINDING 1): they print nothing, so the row pins the argument
+  # path and the exit code; the modes themselves are pinned by the measured tables in
+  # src/run.rs and by the review's modes.sh differential (1200 cases, 0 differ)
+  - ["-m", "g-s", "d"]
+  - ["-m", "a-st", "d"]
+  - ["-m700", "d"]
+  - ["--mode=0", "d"]
+  - ["--mode", "u=rx", "d"]
+  - ["-m", "-w", "d"]  # a hyphen value, as glibc's `m:` takes it
+  - ["-p", "-m", "700", "M/N/O"]
+  - ["-pm", "700", "M/N/O"]
+  - ["-m", "700", "-v", "d"]
+  # -m with a bad specification: one line, exit 1, no "Try" line
+  - ["-m", "", "d"]
+  - ["-m", "bogus", "d"]
+  - ["-m", "u+rw?x", "d"]
+  - ["-m", "X", "d"]
+  - ["-m", "u+x,", "d"]
+  # operand shapes that are names, not options
+  - ["--", "-p"]
+  - [".hidden", "test.", "...test", "test "]
+  - ["-p", "n1/n2/n3/n4/n5/n6/n7/n8"]
+  # empty operand
+  - [""]
+  - ["-p", ""]
+  - ["-v", ""]
+  # the usage paths, so the error text and exit code are compared too
+  - []
+  - ["-p"]
+  - ["-m", "700"]
+  - ["-x"]
+  - ["-h"]
+  - ["-V"]
+  - ["--definitely-invalid"]
+  - ["--ve"]  # ambiguous: GNU lists --verbose before --version (its long_options order)
+  - ["--m"]
+  - ["--help=x"]
+  - ["--version="]
+  - ["-m"]
+  - ["--mode"]
+  # Out of scope (card §3): GNU accepts -Z and --context (with no SELinux it only warns
+  # for --context), and `--c` is its abbreviation, so these three are not comparable rows
+  # here — we refuse all of them. tests/golden/errors.yaml (mkdir-err-z-refused,
+  # mkdir-err-context-refused, mkdir-err-context-bare-refused) pins what we do instead.
+  #   ["-Z", "d"]   ["--context=x", "d"]   ["--context", "d"]   ["--c"]   ["--c", "d"]
+  # long-option abbreviations that must reach the same behaviour
+  - ["--paren", "--verb", "q1/q2"]

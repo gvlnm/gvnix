@@ -1,0 +1,41 @@
+# cargo deny check (run by `cargo xtask ci-full`)
+[graph]
+all-features = true
+exclude-dev = false
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+# Dependencies: MIT/Apache/BSD only (03 §2), plus the permissive licenses those ecosystems
+# are built on. gvnix itself is GPL-3.0-or-later (owner 2026-12-07, release 0.1): our own
+# crates are `publish = false` and are not held to this list (`private.ignore`).
+allow = [
+  "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "0BSD",
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  # uutils crates write to process stdout and call exit (04 §1): copy from vendor/ instead.
+  # The ban keeps applets off it; brush's `printf` builtin uses only its `format` module
+  # (writes to the writer it is given), so the shell's fork may (ADR 0007, PATCHES.md).
+  { name = "uucore", wrappers = ["brush-builtins"] },
+  { name = "uu_cat" }, { name = "uu_ls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

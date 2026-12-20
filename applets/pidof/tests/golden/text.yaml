@@ -1,0 +1,259 @@
+# Golden cases, suite `text` (06 §4). killall5 cannot read a fixture tree, so these are
+# written from gvnix's output over tests/fixtures/proc and reviewed by Claude: the GNU
+# comparison of a process applet is its namespace differential (spec card §8 and §9,
+# applets/pidof/tests/procdiff.yaml, 80 live cases with 0 different). The fixture is the one
+# `ps` documents — its values come from tests/tools/make_fixture.py — and its `self` link is
+# pid 50, which is why 50 only shows up as `-bash` (§7.3: pidof never lists itself).
+#
+# The order every case shows is killall5's: it walks /proc and prepends, so the pids come out
+# descending, newest first (spec card §7.4).
+applet: pidof
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pidof-name  # a name, several matches, the order: 142 (the stopped `sleep 400`) and
+    # 80 (`sleep 600`), descending. 81 is the zombie `sleep`, which the default search skips.
+    args: ["sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 80
+      stderr: ''
+      code: 0
+  - id: pidof-single  # `-s`: the first pid the search finds, and the newline still comes
+    args: ["-s", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142
+      stderr: ''
+      code: 0
+  - id: pidof-sep  # `-d ,`: one argument, only its first byte is the separator (§7 pitfall;
+    # `-d ''` would print the NUL killall5 uses, which no YAML can carry — text.rs covers it)
+    args: ["-d", ",", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142,80
+      stderr: ''
+      code: 0
+  - id: pidof-omit  # `-o` with a list: ",;:" all split it, and an omit no process matches is
+    # simply nothing (99); 142 goes, 80 stays
+    args: ["-o", "142,99", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80
+      stderr: ''
+      code: 0
+  - id: pidof-omit-negative  # `-o -5`: glibc `atoi` gives -5, `opid < 1` reports it to syslog
+    # (not stderr, when stdin is not a tty) and drops it, so the search is untouched
+    args: ["-o", "-5", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 80
+      stderr: ''
+      code: 0
+  - id: pidof-script  # `-x`: pid 140 is `/bin/sh /tmp/backup.sh`, found by the script its
+    # command line names, not by the program that runs it
+    args: ["-x", "backup.sh"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        140
+      stderr: ''
+      code: 0
+  - id: pidof-script-without-x  # the same operand without `-x`: the search is over `/bin/sh`,
+    # which answers under its own name, so nothing matches and the status is 1
+    args: ["backup.sh"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-script-path  # `-x` with the full path: killall5 keeps the whole operand for the
+    # script comparison, and 140's command line has exactly `/tmp/backup.sh` in it
+    args: ["-x", "/tmp/backup.sh"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        140
+      stderr: ''
+      code: 0
+  - id: pidof-path  # a path operand: matched against `<pid>/exe`, so both sleep binaries,
+    # whether the table has the absolute command line (142) or the bare name (80)
+    args: ["/usr/bin/sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 80
+      stderr: ''
+      code: 0
+  - id: pidof-path-deleted  # pid 141's `/tmp/gone` link reads `/tmp/gone (deleted)`: killall5
+    # compares the link up to the ` (deleted)` it prints itself, so the operand still finds it
+    args: ["/tmp/gone"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        141
+      stderr: ''
+      code: 0
+  - id: pidof-none  # no match: nothing on stdout, status 1, and no message (spec card §7.1)
+    args: ["nosuchprogram"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-quiet  # `-q`: the found status, and no output at all
+    args: ["-q", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: pidof-quiet-none  # `-q` with nothing found: quiet suppresses the output, not the status
+    args: ["-q", "nosuchprogram"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-several  # several operands, each searched in turn: killall5 prints the pids of
+    # one operand before the next, so the line is not one descending sequence (§7.4 is per
+    # operand), and a pid matched twice appears once (143 is `worker` by name and by exe)
+    args: ["sleep", "worker"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 80 143 90
+      stderr: ''
+      code: 0
+  - id: pidof-single-several  # `-s` with two operands: one pid for each of them
+    args: ["-s", "sleep", "worker"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 143
+      stderr: ''
+      code: 0
+  - id: pidof-zombie  # `-z` lets the zombie (81) in; the stopped 142 was always in
+    args: ["-z", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142 81 80
+      stderr: ''
+      code: 0
+  - id: pidof-setproctitle  # 143 rewrote its command line to `my worker pool --id=3`: the
+    # operand that finds it is that title, and its exe (`/usr/local/bin/worker`) is what finds
+    # it under `worker` below — a renamed process is found under the name it started with
+    # (§7.2)
+    args: ["my worker pool"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        143
+      stderr: ''
+      code: 0
+  - id: pidof-exe-basename  # `worker`: 143 by the basename of its exe, 90 by its name
+    args: ["worker"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        143 90
+      stderr: ''
+      code: 0
+  - id: pidof-kernel-thread  # 2 has no command line and no exe: only its name matches
+    args: ["kthreadd"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+  - id: pidof-kernel-thread-path  # the path form of the same operand: `/sbin/kthreadd` is no
+    # file, so `realpath` fails and there is no dev/ino pass; 2 has no `pathname` either, and
+    # killall5.c:793-797 then name-matches the basename for anyone who is not root — which this
+    # run is, because GVNIX_TEST_IDS fixes the ids (`matcher::Env::root`, matcher.rs's unit cases
+    # cover the root answer of `Miss`)
+    args: ["/sbin/kthreadd"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+  - id: pidof-dash-dash  # `-- -bash`: the login shell, whose command line starts with `-`,
+    # reached as an operand and not as an option (§7.2's name for it)
+    args: ["--", "-bash"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        50
+      stderr: ''
+      code: 0
+  - id: pidof-separator-dash  # `-d -`: the separator may be a dash, which is the option
+    # introducer everywhere else; glibc takes it as `-d`'s value
+    args: ["-d", "-", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        142-80
+      stderr: ''
+      code: 0

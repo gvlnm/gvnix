@@ -1,0 +1,71 @@
+# Golden cases, suite `text` (06 §4). `logname`'s name belongs to the process's *login*
+# uid, and the reference container has its own (none: `/proc/self/loginuid` is unset there
+# — measured 2026-12-05, `cargo xtask gnu-run logname` → `logname: no login name`, exit 1;
+# in the owner's rootless-Podman image it is mapped and the reference prints `root`, card
+# §7 note — a third answer again). So no case here can be recorded from GNU: each one
+# pins the login uid with `GVNIX_TEST_LOGINUID`/`GVNIX_TEST_PASSWD` (api-0.122, docs/04 §0
+# row 0.122) and is written out from the hook, tagged `[hook]`, for the reason 06 §4
+# allows and `nproc`/`hostid` document in their own headers: `skip_gnu` is not allowed in
+# the `text` suite of an applet with a GNU tool (xtask/src/golden.rs), which is correct —
+# the cases *are* in scope, they just have a different name to compare against.
+#
+# A `[hook]` case is not a weaker check than a recorded one: the bytes it asserts come
+# from the same two lines of `run.rs` a recorded case would, and the hook values below
+# span the answers GNU can give (spec card §7 pitfall 1: a name for the login uid, and
+# the card's own `root` for uid 0). What the hook cannot check — that the *real*
+# `getlogin` state reaches `RunCtx::login_uid()` — is GNU's own side of the differential
+# (`tests/gnu-diff.yaml` row `[]`, which runs both tools in the same container).
+#
+# The fixture is the reference container's own `/etc/passwd` (as in `applets/whoami`),
+# whose user 1000 is `ubuntu`.
+applet: logname
+suite: text
+cases:
+  - id: logname-basic  # card §8, pitfall 1: a login uid with a passwd entry — its name
+    args: []  # and a newline, exit 0 (GNU's rule: getlogin's uid's passwd name)
+    env: { GVNIX_TEST_LOGINUID: "1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/logname/passwd" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook: the container's own loginuid is unset (measured)
+
+  - id: logname-basic-root  # pitfall 1 for the uid the card's note says the reference
+    args: []  # image prints (rootless Podman maps the host's login uid there): uid 0's
+    env: { GVNIX_TEST_LOGINUID: "0", GVNIX_TEST_PASSWD: passwd }  # name from the same rule
+    files:
+      passwd: { content: { file: "../fixtures/logname/passwd" } }
+    expect:
+      stdout: |
+        root
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook (see the header)
+
+  - id: logname-double-dash  # `--` ends options; with none, GNU still prints the name
+    args: ["--"]
+    env: { GVNIX_TEST_LOGINUID: "1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/logname/passwd" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook (see the header)
+
+  - id: logname-stdin-ignored  # a source applet reads nothing (spec card §input None)
+    args: []
+    stdin: "A\nB\n"
+    env: { GVNIX_TEST_LOGINUID: "1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/logname/passwd" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook (see the header)

@@ -1,0 +1,191 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden rev --record-from-gnu <id>`) and never written by hand. The inputs
+# util-linux 2.39.3 cannot finish (invalid multibyte input, an operand it cannot read) are
+# in edge.yaml as `skip_gnu` cases: 06 §4 allows hand-written expectations only there and
+# in structured/pipeline. See NOTES.md, "GNU hangs".
+
+applet: rev
+suite: text
+cases:
+  - id: rev-basic-stdin  # reads stdin
+    args: []
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: |
+        eno
+        owt
+      stderr: ''
+      code: 0
+  - id: rev-basic  # ascii lines
+    args: []
+    stdin: "foo bar\nbaz\n"
+    expect:
+      stdout: |
+        rab oof
+        zab
+      stderr: ''
+      code: 0
+  - id: rev-utf8  # multibyte
+    args: []
+    stdin: "héllo wörld\n日本語です ok\n"
+    expect:
+      stdout: |
+        dlröw olléh
+        ko すで語本日
+      stderr: ''
+      code: 0
+  - id: rev-no-trailing-nl  # missing final newline: none is added
+    args: []
+    stdin: "ab\ncd"
+    expect:
+      stdout: |-
+        ba
+        dc
+      stderr: ''
+      code: 0
+  - id: rev-empty-lines  # blank lines kept
+    args: []
+    stdin: "a\n\n\nb\n"
+    expect:
+      stdout: |
+        a
+      
+      
+        b
+      stderr: ''
+      code: 0
+  - id: rev-multi-operand  # more than one operand
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B1\nB2\n" }
+    expect:
+      stdout: |
+        A
+        1B
+        2B
+      stderr: ''
+      code: 0
+  - id: rev-multi-file  # two files
+    args: ["f1", "f2"]
+    files:
+      f1: { hex: "66696c65206f6e650a" }
+      f2: { hex: "66696c652074776f0a" }
+    expect:
+      stdout: |
+        eno elif
+        owt elif
+      stderr: ''
+      code: 0
+  - id: rev-blank-and-space  # spaces, tabs and a lone CR are ordinary characters
+    args: []
+    stdin: "  x  \n\tt\t\nline\r\n"
+    expect:
+      stdout: "  x  \n\tt\t\n\renil\n"
+      stderr: ''
+      code: 0
+  - id: rev-nul-in-line  # a NUL inside a newline-terminated line is one character
+    args: []
+    stdin: { hex: "6100620a" }
+    expect:
+      stdout: "b\0a\n"
+      stderr: ''
+      code: 0
+  - id: rev-emoji  # 4-byte sequences move whole
+    args: []
+    stdin: "a😀✓ b\n"
+    expect:
+      stdout: |
+        b ✓😀a
+      stderr: ''
+      code: 0
+  - id: rev-crlf  # \r\n: the CR is part of the line and moves to the front
+    args: []
+    stdin: "one\r\ntwo\r\n"
+    expect:
+      stdout: "\reno\n\rowt\n"
+      stderr: ''
+      code: 0
+  - id: rev-corpus-utf8-file  # a multibyte file passed as an operand
+    args: ["u.txt"]
+    files: { u.txt: { file: "corpus/utf8-multibyte" } }
+    expect:
+      stdout: "語本日 evïan éfac\nijome 😀\nkeerg\tγβα\n"
+      stderr: ''
+      code: 0
+  - id: rev-zero-nul-separator  # -0: NUL separates lines
+    args: ["-0"]
+    stdin: { hex: "616200636400" }
+    expect:
+      stdout: "ba\0dc\0"
+      stderr: ''
+      code: 0
+  - id: rev-zero-no-final-nul  # -0 with no final NUL: none is added
+    args: ["-0"]
+    stdin: { hex: "6162006364" }
+    expect:
+      stdout: "ba\0dc"
+      stderr: ''
+      code: 0
+  - id: rev-zero-long-flag  # --zero, and a newline is then an ordinary character
+    args: ["--zero"]
+    stdin: "ab\ncd\n"
+    expect:
+      stdout: |2-
+      
+        dc
+        ba
+      stderr: ''
+      code: 0
+  - id: rev-without-zero-nul-input  # the same input without -0: one unterminated line
+    args: []
+    stdin: { hex: "616200636400" }
+    expect:
+      stdout: "\0dc\0ba"
+      stderr: ''
+      code: 0
+  - id: rev-option-after-operand  # options are permuted, as with getopt_long
+    args: ["a.txt", "-0"]
+    files: { a.txt: { hex: "616200636400" } }
+    expect:
+      stdout: "ba\0dc\0"
+      stderr: ''
+      code: 0
+  - id: rev-abbreviated-long-flag  # util-linux matches a unique prefix
+    args: ["--zer"]
+    stdin: { hex: "616200636400" }
+    expect:
+      stdout: "ba\0dc\0"
+      stderr: ''
+      code: 0
+  - id: rev-flag-repeated  # getopt allows it (`-00` = `-0 -0`)
+    args: ["-00"]
+    stdin: { hex: "616200636400" }
+    expect:
+      stdout: "ba\0dc\0"
+      stderr: ''
+      code: 0
+  - id: rev-rows-path  # the row model path (04 §9.1) must print the same bytes
+    args: []
+    stdin: "foo bar\nbaz"
+    env: { GVNIX_TEST_FORCE_ROWS: "1" }
+    expect:
+      stdout: |-
+        rab oof
+        zab
+      stderr: ''
+      code: 0
+  - id: rev-rows-path-zero  # ... including -0, where the separator is ours to render
+    args: ["-0"]
+    stdin: { hex: "616200636400" }
+    env: { GVNIX_TEST_FORCE_ROWS: "1" }
+    expect:
+      stdout: "ba\0dc\0"
+      stderr: ''
+      code: 0
+  - id: rev-rows-path-zero-no-final-nul  # `-0` through the row model, no final NUL to add
+    args: ["-0"]
+    stdin: { hex: "6162006364" }
+    env: { GVNIX_TEST_FORCE_ROWS: "1" }
+    expect:
+      stdout: "ba\0dc"
+      stderr: ''
+      code: 0

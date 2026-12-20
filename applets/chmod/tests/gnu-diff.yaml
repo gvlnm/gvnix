@@ -1,0 +1,142 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each row is run against every
+# `inputs` corpus item, in the reference container on both sides: the `tree` directory
+# (files, a space and a newline in names, a leading dash, invalid UTF-8, a symlink, a
+# dangling symlink, a FIFO, a mode-000 file, two levels of directories — copied with its
+# modes and times) and a plain file, always as the last operand (`chmod … input`).
+#
+# `stdin: false`: `chmod` reads no port (card: Input = none), and the file content cannot
+# change what it does — the operand's *name* and *mode* can, and both sides get the same
+# copy of each. `-R` rows therefore compare the whole walk: which entries are named, in
+# what order, and what each line says.
+#
+# `--help`/`--version` are not rows: the text they print is gvnix's, not GNU's (NOTES.md).
+applet: chmod
+operand: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  # the mode forms, alone
+  - ["755"]
+  - ["0755"]
+  - ["00755"]
+  - ["4755"]
+  - ["7777"]
+  - ["0"]
+  # `[-+=][0-7]+`: an operator and an octal mask, one of the two shapes of GNU's own
+  # `--help` grammar (`chmod.c:477`). The core's `parse_gnu_mode` accepts it since
+  # api-0.55, which answers CONTRACT_REQUEST.md 1; the reference applies it as a bit mask
+  # and refuses a who-letter in front of it (`u+7` is here because both sides say
+  # `invalid mode`).
+  - ["-7"]
+  - ["+7"]
+  - ["-0"]
+  - ["=640"]
+  - ["+0755"]
+  - ["u+7"]
+  - ["u+x,go-w"]
+  - ["a=rX"]
+  - ["+x"]
+  - ["a+X"]
+  - ["+r"]
+  - ["-r"]
+  - ["-w"]
+  - ["-x"]
+  - ["-s"]
+  - ["+s"]
+  - ["+t"]
+  - ["-t"]
+  - ["u=g"]
+  - ["g=u,o=g"]
+  - ["u+rw,g=rx,o="]
+  - ["go=,"]
+  - ["="]
+  - ["u+"]
+  - ["+"]
+  # the option-shaped modes of GNU's optstring (card: MODE[,MODE]…)
+  - ["-rwx"]
+  - ["-a+w"]
+  - ["-,r"]
+  - ["-+r"]
+  - ["-=r"]
+  - ["-w", "-r"]
+  - ["-r", "-w", "-x"]
+  # a comma inside one mode-shaped word: glibc's optional value is the rest of the word
+  # and GNU takes the whole argument as the mode (`chmod.c:462-478`), so these are one
+  # mode each, not an option followed by an unknown argument
+  - ["-w,-x"]
+  - ["-x,-w"]
+  - ["-u+x,-w"]
+  - ["-a+w,-x"]
+  - ["-v", "-u+x,-w"]
+  - ["-Rv", "-u+x,-w"]
+  - ["-w", "--"]
+  - ["--", "-w"]
+  # the note and the umask diagnosis together: both sides run in the container, so both
+  # see its umask (022) and the fixture files (0664, from the corpus generator), which is
+  # exactly the case where `-w` removes something the umask keeps. The reference prints the
+  # note first and the diagnosis second (`describe_change` at `chmod.c:291-300`, the
+  # diagnosis at `302-324`); an earlier version of this applet turned the note into
+  # `failed to change mode of …`, which is the line for a failed `chmod(2)`.
+  - ["-v", "-w"]
+  - ["-c", "-w"]
+  - ["-Rv", "-w"]
+  - ["-v", "-w,-x"]
+  - ["-Rv755"]
+  # -c, -v, -f alone and in every combination (the last of -c/-v wins)
+  - ["-v", "755"]
+  - ["-c", "u+x"]
+  - ["-f", "u+x"]
+  - ["-vc", "u+x"]
+  - ["-cv", "u+x"]
+  - ["-vf", "-x"]
+  - ["-cvf", "a+r"]
+  - ["--changes", "u+x"]
+  - ["--verbose", "u+x"]
+  - ["--silent", "u+x"]
+  - ["--quiet", "u+x"]
+  # -R with and without a report
+  - ["-R", "755"]
+  - ["-Rv", "755"]
+  - ["-Rc", "go+r"]
+  - ["-R", "u+r"]
+  - ["-R", "-w"]
+  - ["--recursive", "a+r"]
+  - ["-Rv", "a+X"]
+  - ["-Rv", "u+s"]
+  # --reference (RFILE is the operand itself: every file takes its own mode)
+  - ["--reference", "input"]
+  - ["--reference=input", "x"]
+  - ["-v", "--reference", "input"]
+  - ["-Rv", "--reference", "input"]
+  - ["--reference", "no-such-file"]
+  - ["-w", "--reference", "input"]
+  # --preserve-root / --no-preserve-root with -R
+  - ["-R", "--preserve-root", "755"]
+  - ["-Rv", "--preserve-root", "755"]
+  - ["-R", "--no-preserve-root", "755"]
+  - ["-R", "--preserve-root", "--no-preserve-root", "755"]
+  - ["-R", "--no-preserve-root", "--preserve-root", "755"]
+  - ["--preserve-root", "755"]
+  # usage errors, in glibc's wording
+  - ["-Z", "755"]
+  - ["-h"]
+  - ["-V"]
+  - ["--bogus"]
+  - ["--r"]
+  - ["--s"]
+  - ["--q"]
+  - ["--v"]
+  - ["--p"]
+  - ["--n"]
+  - ["--reference"]
+  - ["17777"]
+  - ["999"]
+  - [""]
+  - ["u+x,"]
+  - ["a+q"]
+  - ["u+x "]
+  - ["-R"]
+  - ["-"]
+  - ["--"]
+  - ["--", "--"]
+  - ["755", "--"]

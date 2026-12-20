@@ -1,0 +1,39 @@
+# Golden cases, suite `pipeline` (06 §4). `from` is gvnix-native: skip_gnu throughout.
+applet: from
+suite: pipeline
+cases:
+  - id: from-middle-stage  # records between two text stages: from writes JSONL text
+    pipeline: "cat a.jsonl | from jsonl --sql \"WHERE n > 1\" | cat"
+    files: { a.jsonl: "{\"n\":1}\n{\"n\":2}\n" }
+    skip_gnu: true
+    expect: { stdout: "{\"n\":2}\n", code: 0 }
+  - id: from-early-close  # head stops after one record: from must stop at once
+    pipeline: "seq 100000000 --emit jsonl | from jsonl | head -n 1"
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "{\"n\":1,\"line\":\"1\"}\n", code: 0, max_ms: 5000 }
+  - id: from-bounded-mem  # many records through: memory bounded by a batch, not the input
+    pipeline: "seq 2000000 --emit jsonl | from jsonl --sql \"WHERE n % 1000000 = 0\" --emit text"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { stdout: "1000000\t1000000\n2000000\t2000000\n", code: 0, max_rss_growth_mib: 64 }
+  - id: from-pipefail  # a failing from behind a stage that succeeds
+    pipeline: "from jsonl nope | cat"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope: No such file or directory\n"
+      code: 1
+  - id: from-cancel  # SIGINT in the middle of a long stream
+    pipeline: "seq 1000000000 --emit jsonl | from jsonl | cat"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: from-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "cat a.jsonl | from jsonl | cat"
+    files: { a.jsonl: "{\"n\":1}\n" }
+    env: { GVNIX_TEST_PANIC: from }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

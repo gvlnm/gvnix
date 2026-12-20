@@ -1,0 +1,37 @@
+# GNU differential matrix (G5, spec card §9). free reads `/proc/meminfo`, and two reads of
+# it never agree on the numbers, so the report itself is compared by the namespace
+# differential (tests/procdiff.yaml, which G5 runs) and the fixture goldens
+# (tests/golden/text.yaml). This matrix holds what does not depend on the numbers: the
+# usage block and every error path (the version line is procdiff's, below).
+applet: free
+operand: false
+inputs: [empty]
+matrix:
+  - ["--help"]
+  # -V/--version: the text is the core's (08 §2, api-0.137), not procps's, so they are
+  # procdiff `version: true` cases (status and stderr), and G11 checks the text
+  - ["-"]
+  - ["extra-operand"]
+  - ["extra-operand", "-h"]
+  - ["-Z"]
+  - ["--definitely-invalid"]
+  - ["--s"]
+  - ["--se"]
+  - ["--seconds"]
+  - ["-c"]
+  - ["-s"]
+  - ["-s", "0"]
+  - ["-s", "abc"]
+  - ["-s", "0x10"]
+  - ["-s", "2x"]
+  - ["--seconds=abc"]
+  - ["-c", "0"]
+  - ["-c", "-1"]
+  - ["-c", "1.5"]
+  - ["-c", "1x"]
+  - ["-c", "18446744073709551616"]
+  - ["-b", "-m"]
+  - ["--kilo", "--mebi"]
+  - ["--wide=1"]
+  - ["-s", "0", "-c", "0"]
+  - ["-c", "2", "-s", "0", "-x"]

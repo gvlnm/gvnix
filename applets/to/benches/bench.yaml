@@ -1,0 +1,27 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:jsonl-1e6}` expands to a generated corpus file.
+#
+# `to` is gvnix-native (spec card §9): there is no GNU baseline, so every row here is
+# recorded, not gated (`cargo xtask bench to` prints `REC … no GNU baseline`) and must
+# keep within 10% of the number recorded in NOTES.md.
+#
+# The card's rows are the pipelines `from jsonl {corpus:jsonl-1e6} | to csv out.csv` (and
+# the same with `--compress=zstd`). A *pipeline* benchmark row is held against a GNU
+# pipeline (`gvnix_stages` / `gnu_stages`, 06 §9), and there is no GNU side of `to`; so each
+# row below runs `to` on its own over the same corpus, with `--force` so that every timed run
+# rewrites the file the same way. The decode side of the card's pipeline is `from`'s own row
+# (`applets/from/benches/bench.yaml`), over the same corpus.
+#
+# Recorded 2026-12-04 (release build, `jsonl-1e6` on the stage input) — see NOTES.md
+# "Recorded numbers": to-1 4620 ms / 7 556 KiB, to-2 701 ms / 10 816 KiB.
+benches:
+  # a million records into csv: the encoder and the file, the whole of what `to` owns
+  - id: to-1
+    args: ["csv", "out.csv", "--force"]
+    stdin: "{corpus:jsonl-1e6}"
+    wall_recorded_only: true
+  # the same stream, compressed: the compressor's cost on top of the encoder's
+  - id: to-2
+    args: ["jsonl", "out.jsonl.zst", "--force", "--compress=zstd"]
+    stdin: "{corpus:jsonl-1e6}"
+    wall_recorded_only: true

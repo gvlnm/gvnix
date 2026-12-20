@@ -1,0 +1,180 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `--sql`/`--select` run in the core since api-0.21 (a query stage after
+# the applet, its projection pushed into `req.fields`); cases needing `--emit` or routing are
+# still skipped until M4 — they are written for what the core will do with the schema and the
+# flags, not for what it does today.
+#
+# `wc`'s rows are not text rows: one row per input it read, with the counts the flags asked
+# for (spec card §4.1). `is_total` marks the one row that is not an input. The columns,
+# their width and the word `total` belong to the text rendering (`src/text.rs`), not to the
+# rows, so a structured consumer sees the numbers and nothing else.
+applet: wc
+suite: structured
+cases:
+  - id: wc-jsonl
+    args: ["--emit", "jsonl", "a.txt"]
+    files: { a.txt: "one two\nthree\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", lines: 2, words: 3, bytes: 14, is_total: false }
+      code: 0
+  - id: wc-describe
+    describe: ["-l"]
+    expect:
+      present: [file, lines, is_total]
+  - id: wc-describe-counts
+    # the mask follows the flags for every argument vector, and only for the flags
+    describe: ["-m", "-L", "--total=only", "a.txt", "b.txt"]
+    expect:
+      present: [file, chars, max_line_length, is_total]
+  - id: wc-sql-1
+    # the kept rows are rendered by wc's formatter: the default columns (lines, words,
+    # bytes) at the width the whole run would use
+    args: ["a.txt", "b.txt", "--sql", "WHERE lines > 1"]
+    files: { a.txt: "one\ntwo\n", b.txt: "x\n" }
+    skip_gnu: true
+    expect: { stdout: " 2  2  8 a.txt\n 3  3 10 total\n", code: 0 }
+  - id: wc-sql-2
+    # `is_total` is a field like any other: a consumer can keep only the total row
+    args: ["a.txt", "b.txt", "--sql", "WHERE NOT is_total"]
+    files: { a.txt: "one\n", b.txt: "two three\n" }
+    skip_gnu: true
+    expect: { stdout: " 1  1  4 a.txt\n 1  2 10 b.txt\n", code: 0 }
+  - id: wc-select
+    args: ["a.txt", "--select", "lines", "--emit", "jsonl"]
+    files: { a.txt: "one\ntwo\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { lines: 2 } ]
+      absent: [file, words, bytes, chars, max_line_length, is_total]
+  - id: wc-route
+    args: ["a.txt", "b.txt", "--out_Two=is_total", "--port", "Two=file:total.txt"]
+    files: { a.txt: "one\n", b.txt: "two\n" }
+    skip_gnu: true
+    expect:
+      stdout: "1 1 4 a.txt\n1 1 4 b.txt\n"  # no -l: lines, words, bytes (GNU)
+      files: { total.txt: "2 2 8 total\n" }
+      code: 0
+  - id: wc-unknown-field
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: wc-sql-select-lines
+    # projection: only `lines` is computed and printed
+    args: ["a.txt", "--sql", "SELECT lines"]
+    files: { a.txt: "one two\nthree\n" }
+    skip_gnu: true
+    expect: { stdout: "2\n", code: 0 }
+  - id: wc-sql-select-bytes-words
+    args: ["-w", "-c", "a.txt", "--sql", "SELECT bytes, words"]
+    files: { a.txt: "one two\nthree\n" }
+    skip_gnu: true
+    expect: { stdout: "14\t3\n", code: 0 }
+  - id: wc-sql-select-unselected
+    # -l does not make `words` present
+    args: ["-l", "a.txt", "--sql", "SELECT words"]
+    files: { a.txt: "x\n" }
+    skip_gnu: true
+    expect:
+      code: 1
+      # the core's wording (api-0.21 pushdown): the field, the applet, the position in the
+      # fragment — it names `words`, which is what a reader needs. `<prog>` is the harness's
+      # normalization of the `wc:` prefix (`normalize_stderr`, xtask/src/exec.rs).
+      stderr: "<prog>: --sql 'SELECT words': column 8: field 'words' is not computed by wc with these arguments\n"
+  # ---- predicate pushdown (04 §2.2, api-0.28): a `WHERE` term on `file` alone is tested
+  # before an input is opened, and an input it rejects is not opened, not read, and not
+  # complained about. What decides each of these is one of the two rules of that section; the
+  # widths are GNU's over every operand either way, because the width pass runs first.
+  - id: wc-sql-file-filter-skips-missing
+    # `missing.txt` is rejected by the pushed term, so it is never opened: the reference's
+    # "No such file or directory" cannot appear, and the status is the run's own 0. The
+    # remaining line is exactly what the same operands print without the query; compare
+    # `wc-err-missing-file` in the errors suite, where the missing name *is* reported.
+    # Width 1: the widths come from the sizes of both operands, and neither has two digits.
+    args: ["a.txt", "missing.txt", "--sql", "WHERE file = 'a.txt'"]
+    files: { a.txt: "one two\n" }
+    skip_gnu: true
+    expect: { stdout: "1 2 8 a.txt\n", stderr: "", code: 0 }
+  - id: wc-sql-file-filter-keeps-total-so-not-pushed
+    # The same two operands, and an `OR` that reaches a NULL name: the term is still all
+    # early fields, so it is pushed — but it KEEPS the total row (`file` NULL, `file IS NULL`
+    # is true), and the total is computed from the input rows. 04 §2.2's first rule: skip
+    # nothing. So this run is the un-pushed one, errors and all, and the total row is the
+    # real total; the query keeps both rows because `file IS NULL` is true for the total.
+    args: ["a.txt", "missing.txt", "--sql", "WHERE file = 'a.txt' OR file IS NULL"]
+    files: { a.txt: "one two\n" }
+    skip_gnu: true
+    expect:
+      stdout: "1 2 8 a.txt\n1 2 8 total\n"
+      stderr: "<prog>: missing.txt: No such file or directory\n"
+      code: 1
+  - id: wc-sql-file-filter-late-term
+    # `file LIKE '%.txt'` is pushed; `lines > 1` is not (it reads a count the stage has not
+    # computed yet). Both names satisfy the pushed term, so both inputs are opened and
+    # counted; `b.txt`'s row is dropped afterwards, by the query stage. The `total` row is
+    # written (two named inputs, `--total=auto`) and dropped by the same WHERE — its `file`
+    # is NULL, so `NULL LIKE '%.txt'` is unknown. Width 2: the width pass has stat-ed both
+    # operands, and m.txt's 14 bytes need two columns.
+    args: ["-l", "m.txt", "b.txt", "--sql", "WHERE file LIKE '%.txt' AND lines > 1"]
+    files: { m.txt: "one\ntwo\nthree\n", b.txt: "x\n" }
+    skip_gnu: true
+    expect: { stdout: " 3 m.txt\n", stderr: "", code: 0 }
+  - id: wc-sql-file-filter-late-term-opens-what-it-would-drop
+    # The same query with `b.txt` replaced by an unreadable file whose name still matches:
+    # the error is there, because a late term never skips anything — the input is opened (and
+    # fails), and only then is its row dropped by the query. Compare
+    # `wc-sql-file-filter-skips-unreadable`, where the name itself is rejected and the same
+    # file is never opened.
+    args: ["-l", "m.txt", "z.txt", "--sql", "WHERE file LIKE '%.txt' AND lines > 1"]
+    files:
+      m.txt: "one\ntwo\nthree\n"
+      z.txt: { content: "", mode: "0000" }
+    skip_gnu: true
+    expect:
+      stdout: " 3 m.txt\n"
+      stderr: "<prog>: z.txt: Permission denied\n"
+      code: 1
+  - id: wc-sql-file-filter-files0-from
+    # A list is a row source like any other: the names arrive one at a time, each known
+    # before that input is opened, so `missing.txt` is rejected before the open. The list
+    # file is NUL-separated bytes (`bytes_hex`), and its own name is not an input.
+    args: ["--files0-from=list", "--sql", "WHERE file = 'a.txt'"]
+    files:
+      a.txt: "one two\n"
+      list: { bytes_hex: "612e747874006d697373696e672e74787400" }
+    skip_gnu: true
+    expect: { stdout: "1 2 8 a.txt\n", stderr: "", code: 0 }
+  - id: wc-sql-file-filter-skips-unreadable
+    # A name the term rejects is never opened, so no "Permission denied" (04 §2.2: an operand
+    # that is not opened cannot fail to open). The same file *is* reported when its name is
+    # not rejected — `wc-err-permission` in the errors suite, and
+    # `wc-sql-file-filter-late-term-opens-what-it-would-drop` above.
+    args: ["a.txt", "z.txt", "--sql", "WHERE file = 'a.txt'"]
+    files:
+      a.txt: "one two\n"
+      z.txt: { content: "", mode: "0000" }
+    skip_gnu: true
+    expect: { stdout: "1 2 8 a.txt\n", stderr: "", code: 0 }
+  - id: wc-sql-file-filter-list-refusal-remains
+    # The `-` of a stdin list is refused by the reference without touching a file, so that
+    # message is not behind the open and pushdown may not swallow it: the test comes after
+    # it, before `open_input`. Nothing else survives — the entry yields no row, and with one
+    # named input `--total=auto` writes no total row.
+    args: ["--files0-from=-", "--sql", "WHERE file = 'a.txt'"]
+    stdin: { bytes_hex: "2d00" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: when reading file names from stdin, no file name of '-' allowed\n"
+      code: 1
+  - id: wc-structured-input
+    # `wc` counts bytes and newlines, whatever the shape in front of it: rows reach it as
+    # the text they would print as, and it counts that.
+    pipeline: "cat a.txt | wc -l"
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      stdout: "2\n"  # as GNU's `cat a.txt | wc -l`: one count, width 1
+      code: 0

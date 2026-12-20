@@ -1,0 +1,26 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file (`cargo xtask corpus --large` makes
+# the big generated ones).
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The card names a 100 MB input for both rows; the corpus's item of that size is
+# `random-1mib-x100` (100 x 1 MiB), so that is what the rows use. `sum` reads each operand
+# to its end before it writes the line, so these rows measure the byte loops of `sum.c`'s
+# `bsd_sum`/`sysv_sum` — which the core's `checksum::Algo::Bsd`/`Algo::Sysv` hashers run, fed
+# chunk by chunk, so the peak RSS is one read buffer and not the file (`bounded_memory: true`).
+benches:
+  # from the spec card: `sum` of a 100 MB file (the BSD algorithm, the default)
+  - id: sum-bsd-100mib
+    args: ["{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: `sum -s` of a 100 MB file (the System V algorithm)
+  - id: sum-sysv-100mib
+    args: ["-s", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the process floor: a few bytes, where start-up dominates and a ratio is noise
+  - id: sum-small
+    args: ["{corpus:one-line}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

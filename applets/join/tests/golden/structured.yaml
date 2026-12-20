@@ -1,0 +1,126 @@
+# Golden cases, suite `structured` (06 §4.1, G6). All gvnix-only: `expect:` is written
+# here and reviewed by Claude; every one was run against the dev binary first, so the
+# bytes are what the applet produces, and the plain-text ones match a `text`-suite case
+# that *is* recorded from GNU.
+#
+# Spec card §4: `join` has no fields of its own. Its rows are the text schema
+# `gvnix.text@1 = {line, lineno}`: one row per line of the join output, whatever the
+# arguments are (§4.1 gives `line, lineno` for text inputs). `-o`, `-e`, `-t`, `-z` and
+# `--header` change the bytes of those lines, not the mask; `--sql`, `--select`, routing
+# and `--emit` are the core’, on those fields.
+applet: join
+suite: structured
+cases:
+  - id: join-jsonl  # every joined line is a row of the text schema
+    args: ["--emit", "jsonl", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - {line: "1 a X", lineno: 1}
+        - {line: "3 c Z", lineno: 2}
+      code: 0
+
+  - id: join-jsonl-a1  # the unpairable lines are rows too, in the order the merge emits them
+    args: ["-a1", "--emit", "jsonl", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - {line: "1 a X", lineno: 1}
+        - {line: "2 b", lineno: 2}
+        - {line: "3 c Z", lineno: 3}
+      code: 0
+
+  - id: join-describe  # the text schema is what the card gives
+    describe: ["x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      present: [line, lineno]
+
+  - id: join-describe-every-flag  # no flag adds or removes a field
+    describe: ['-1', '2', '-a1', '-v2', '-e', 'Q', '-o', 'auto', '-t', ',', '-i', '--check-order', '--header', '-z', 'x.txt', 'y.txt']
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      present: [line, lineno]
+
+  - id: join-sql-1  # WHERE on lineno: the query stage is the core
+    args: ["x.txt", "y.txt", "--sql", "WHERE lineno > 1"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      stdout: "3 c Z\n"
+      code: 0
+
+  - id: join-sql-2  # WHERE on line
+    args: ["x.txt", "y.txt", "--sql", "WHERE line LIKE '1%'"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      stdout: "1 a X\n"
+      code: 0
+
+  - id: join-sql-order  # a sort over the whole output
+    args: ["x.txt", "y.txt", "--sql", "ORDER BY lineno DESC"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      stdout: "3 c Z\n1 a X\n"
+      code: 0
+
+  - id: join-select  # a projection keeps the fields named and drops the rest
+    args: ["--select", "line", "--emit", "jsonl", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      rows: [ {line: "1 a X"}, {line: "3 c Z"} ]
+      absent: [lineno]
+      code: 0
+
+  - id: join-route  # the second row goes to another port
+    args: ["--out_Two=lineno = 2", "--port", "Two=file:two.txt", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      files: {two.txt: "3 c Z\n"}
+      stdout: "1 a X\n"
+      code: 0
+
+  - id: join-unknown-field  # a field this stage does not make present: a plan-time error
+    args: ["x.txt", "y.txt", "--sql", "WHERE nope = 1"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+
+  - id: join-structured-input  # a row producer feeds FILE1: its text rendering is what is read
+    pipeline: "seq 1 5 | join --nocheck-order - f.txt --emit jsonl"
+    files: {"f.txt": "2\n4\n6\n"}
+    skip_gnu: true
+    expect:
+      rows: [ {line: "2", lineno: 1}, {line: "4", lineno: 2} ]
+      code: 0
+

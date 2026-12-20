@@ -1,0 +1,157 @@
+# Golden cases, suite `errors` (06 §4). procps's pwdx prints every message itself —
+# `errx` for an invalid operand (pwdx.c's `check_pid_argument` arm), `perror`-shaped lines
+# for the processes it cannot read — and the reference cases below were recorded from the
+# reference container with `cargo xtask golden pwdx --record-from-gnu <id>`. The fixture
+# cases are `skip_gnu: true` (the reference cannot see tests/fixtures/proc); the live
+# comparison of the same shapes is tests/procdiff.yaml.
+applet: pwdx
+suite: errors
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: pwdx-missing  # pitfall 1: a pid that is not there — `<operand>: No such process` on
+    # stderr, exit 1, nothing on stdout (measured on the reference)
+    args: ["99999"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        99999: No such process
+      code: 1
+  - id: pwdx-invalid  # pitfall 2: `self` is not a pid — `pwdx: invalid process id: self`
+    # (pwdx.c's `errx`), exit 1 (measured on the reference)
+    args: ["self"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid process id: self
+      code: 1
+  - id: pwdx-denied  # pitfall 3 (fixture with an unreadable cwd): pid 500 has no `cwd` link,
+    # the shape another user's process has — `<operand>: Permission denied`, exit 1
+    args: ["500"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        500: Permission denied
+      code: 1
+  - id: pwdx-zombie  # a zombie (fixture pid 600: `stat` says `Z`, no `cwd` link) has no
+    # `cwd` at all: the reference's `readlink` of it is an ENOENT, which pwdx.c reports as
+    # ESRCH — `No such process`, not `Permission denied` (measured with a real zombie)
+    args: ["600"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        600: No such process
+      code: 1
+  - id: pwdx-usage  # no operand at all: the whole usage on stderr, exit 1 (pwdx.c's
+    # `argc == 0` arm calls `usage(EXIT_FAILURE)`, measured on the reference)
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         pwdx [options] pid...
+      
+        Options:
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pwdx(1).
+      code: 1
+  - id: pwdx-err-option  # an option the table does not know: getopt's message and the usage
+    # (pwdx.c's `case '?'`), exit 1 (measured on the reference)
+    args: ["--definitely-invalid"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+      
+        Usage:
+         pwdx [options] pid...
+      
+        Options:
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pwdx(1).
+      code: 1
+  - id: pwdx-err-option-letter  # a letter the table does not know: the same shape
+    args: ["-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+      
+        Usage:
+         pwdx [options] pid...
+      
+        Options:
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pwdx(1).
+      code: 1
+  - id: pwdx-err-zero  # `0` is not a pid: `pid < 1` in `check_pid_argument` (measured)
+    args: ["0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid process id: 0
+      code: 1
+  - id: pwdx-err-overflow  # past `LONG_MAX`: `strtol`'s `ERANGE`, so invalid too (measured)
+    args: ["18446744073709551616"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid process id: 18446744073709551616
+      code: 1
+  - id: pwdx-err-proc-prefix  # the `/proc/` prefix does not make `self` a pid: it is stripped
+    # first, then the digits are checked (measured)
+    args: ["/proc/self"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid process id: /proc/self
+      code: 1
+  - id: pwdx-auth-denied  # the policy refuses pwdx.read: the core's refusal, not our message
+    args: ["1"]
+    files: {}
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: permission denied by policy: pwdx.read
+      code: 126
+  - id: pwdx-actions-1  # actions table row 1 (card §5): always pwdx.read, class Read, no
+    # resources — the one action of a run, whatever the operands are
+    actions: ["77", "1"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "pwdx.read", class: "Read", resources: [] }

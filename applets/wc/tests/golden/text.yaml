@@ -1,0 +1,498 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden wc --record-from-gnu <id>` (or `all`). Never write them by hand.
+#
+# The first thirteen ids are the cases spec card §8 requires. The rest cover what those
+# leave out, and every pitfall of §7: the column width from the inputs' sizes and the
+# reference's minimum for an input it cannot stat (§7.2), the character count in the
+# reference's decoder — invalid bytes, a `F5` lead, a surrogate (§7.3), what is a word in
+# that locale including the four non-breaking spaces and what `POSIXLY_CORRECT` changes
+# (§7.4), the line column as display width with tabs, combining marks and wide characters
+# (§7.5), the names GNU quotes in its output, and `--files0-from` in both of its forms.
+#
+# Binary inputs are `{ hex: … }` fixtures so that the bytes on both sides are the same.
+applet: wc
+suite: text
+cases:
+  - id: wc-basic-stdin  # spec card §8: reads stdin
+    args: []
+    stdin: "one two\nthree\n"
+    expect:
+      stdout: |2
+         2  3 14
+      stderr: ''
+      code: 0
+  - id: wc-multi-operand  # §8: more than one operand
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "one two\nthree\n", b.txt: "" }
+    expect:
+      stdout: |2
+         2  3 14 a.txt
+         0  0  0 b.txt
+         2  3 14 total
+      stderr: ''
+      code: 0
+  - id: wc-default  # §8: no flags, one file
+    args: ["a.txt"]
+    files: { a.txt: "one two\nthree\n" }
+    expect:
+      stdout: |2
+         2  3 14 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-l  # §8: -l
+    args: ["-l", "a.txt"]
+    files: { a.txt: "one two\nthree\nfour\n" }
+    expect:
+      stdout: |
+        3 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-w  # §8: -w
+    args: ["-w", "a.txt"]
+    files: { a.txt: "one two\nthree\tfour  five\n" }
+    expect:
+      stdout: |
+        5 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-c  # §8: -c
+    args: ["-c", "a.txt"]
+    files: { a.txt: "one two\nthree\n" }
+    expect:
+      stdout: |
+        14 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-m-utf8  # §8: -m on multibyte input
+    args: ["-m", "-c", "u.txt"]
+    files: { u.txt: { hex: "636166c3a90a e4b8ad e6968720f09f98800a" } }
+    expect:
+      stdout: |
+        10 18 u.txt
+      stderr: ''
+      code: 0
+  - id: wc-L-tabs  # §8: -L with tabs
+    args: ["-L", "t.txt"]
+    files: { t.txt: "a\tb\n\t\tlong line here\nab\tcd\n" }
+    expect:
+      stdout: |
+        30 t.txt
+      stderr: ''
+      code: 0
+  - id: wc-multi-total  # §8: three files with the total line
+    args: ["a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "one\n", b.txt: "two three\n", c.txt: "" }
+    expect:
+      stdout: |2
+         1  1  4 a.txt
+         1  2 10 b.txt
+         0  0  0 c.txt
+         2  3 14 total
+      stderr: ''
+      code: 0
+  - id: wc-total-only  # §8: --total=only
+    args: ["--total=only", "a.txt", "b.txt"]
+    files: { a.txt: "one\n", b.txt: "two three\n" }
+    expect:
+      stdout: |
+        2 3 14
+      stderr: ''
+      code: 0
+  - id: wc-total-never  # §8: --total=never
+    args: ["--total=never", "a.txt", "b.txt"]
+    files: { a.txt: "one\n", b.txt: "two three\n" }
+    expect:
+      stdout: |2
+         1  1  4 a.txt
+         1  2 10 b.txt
+      stderr: ''
+      code: 0
+  - id: wc-stdin-width  # §8: the column width when the input is a pipe, not a file
+    args: []
+    stdin: { hex: "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a 0a0a0a0a0a0a0a0a0a0a" }
+    expect:
+      stdout: |
+        30  0 30
+      stderr: ''
+      code: 0
+  - id: wc-files0-from  # §8: --files0-from with a list file
+    args: ["--files0-from=list"]
+    files:
+      a.txt: "one two\nthree\n"
+      b.txt: "x\n"
+      list: { hex: "612e74787400 622e74787400" }
+    expect:
+      stdout: |2
+         2  3 14 a.txt
+         1  1  2 b.txt
+         3  4 16 total
+      stderr: ''
+      code: 0
+
+  # ---- what the required cases leave out ----
+  - id: wc-dash-operand  # an explicit `-` is named in the output; no operand is not
+    args: ["-"]
+    stdin: "a\n"
+    expect:
+      stdout: |
+        1 1 2 -
+      stderr: ''
+      code: 0
+  - id: wc-stdin-explicit-dash-two  # two `-` operands: the same pipe twice, and a total
+    args: ["-", "-"]
+    stdin: "a b\n"
+    expect:
+      stdout: |
+        1 2 4 -
+        0 0 0 -
+        1 2 4 total
+      stderr: ''
+      code: 0
+  - id: wc-all-counts  # every count at once, in GNU's column order
+    args: ["-lwmcL", "a.txt"]
+    files: { a.txt: { hex: "61 b9 620a e4b8ad f09f9880 0a" } }
+    expect:
+      stdout: |2
+         2  2  6 12  4 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-count-flags-combine  # `-l -w` given separately is the same as `-lw`
+    args: ["-l", "-w", "a.txt", "b.txt"]
+    files: { a.txt: "one two\n", b.txt: "three\n" }
+    expect:
+      stdout: |2
+         1  2 a.txt
+         1  1 b.txt
+         2  3 total
+      stderr: ''
+      code: 0
+  - id: wc-invalid-utf8  # §7.3: invalid bytes count as bytes, not as characters
+    args: ["-m", "-c", "-w", "-L", "i.bin"]
+    files: { i.bin: { hex: "61 ff 620a c3 280a ffff00 e4b8 580a" } }
+    expect:
+      stdout: |2
+         3  8 14  2 i.bin
+      stderr: ''
+      code: 0
+  - id: wc-old-5byte  # glibc still reads the old five-byte form (U+200000 and up)
+    args: ["-lwmcL"]
+    stdin: { hex: "f888808080" }
+    expect:
+      stdout: |
+        0 0 1 5 0
+      stderr: ''
+      code: 0
+  - id: wc-old-6byte  # …and the old six-byte form (to U+7FFFFFFF)
+    args: ["-lwmcL"]
+    stdin: { hex: "fdbfbfbfbfbf" }
+    expect:
+      stdout: |
+        0 0 1 6 0
+      stderr: ''
+      code: 0
+  - id: wc-old-overlong  # a five- or six-byte form that could have been shorter is invalid
+    args: ["-lwmcL"]
+    stdin: { hex: "f887bfbfbf fc83bfbfbfbf" }
+    expect:
+      stdout: |2
+         0  0  0 11  0
+      stderr: ''
+      code: 0
+  - id: wc-old-truncated  # cut short, then a whole one, then a leftover continuation byte
+    args: ["-lwmcL"]
+    stdin: { hex: "f8888080 f888808080 80" }
+    expect:
+      stdout: |2
+         0  0  1 10  0
+      stderr: ''
+      code: 0
+  - id: wc-old-in-word  # not a separator, not a word character, no column: `a X c` is 2 words
+    args: ["-lwmcL"]
+    stdin: { hex: "61 f888808080 62 20 63 0a" }
+    expect:
+      stdout: |2
+         1  2  6 10  4
+      stderr: ''
+      code: 0
+  - id: wc-surrogate  # §7.3: a surrogate is three bytes that are not a character
+    args: ["-m", "-c", "-w", "-L", "s.bin"]
+    files: { s.bin: { hex: "eda0800a" } }
+    expect:
+      stdout: |
+        0 1 4 0 s.bin
+      stderr: ''
+      code: 0
+  - id: wc-f5-lead  # §7.3: the reference reads a four-byte sequence past U+10FFFF
+    args: ["-m", "-c", "-w", "-L", "f.bin"]
+    files: { f.bin: { hex: "f5808080 0a" } }
+    expect:
+      stdout: |
+        0 2 5 0 f.bin
+      stderr: ''
+      code: 0
+  - id: wc-nbsp-separates  # §7.4: U+00A0, U+2007, U+202F and U+2060 end a word
+    args: ["-w", "-m", "-L", "n.txt"]
+    files: { n.txt: { hex: "61c2a0 620a 61e28087 620a 61e280af 620a 61e280a0 620a" } }
+    expect:
+      stdout: |2
+         7 16  3 n.txt
+      stderr: ''
+      code: 0
+  - id: wc-posixly-nbsp  # §7.4: with POSIXLY_CORRECT they are ordinary word characters
+    args: ["-w", "-m", "-L", "n.txt"]
+    files: { n.txt: { hex: "61c2a0 620a" } }
+    env: { POSIXLY_CORRECT: "1" }
+    expect:
+      stdout: |
+        1 4 3 n.txt
+      stderr: ''
+      code: 0
+  - id: wc-unprintable-not-space  # §7.4: U+2028 is space to the locale but not printable
+    args: ["-w", "-m", "-L", "p.bin"]
+    files: { p.bin: { hex: "61e280a8 620a 611c 620a 610b 620a 610c 620a" } }
+    expect:
+      stdout: |2
+         6 16  2 p.bin
+      stderr: ''
+      code: 0
+  - id: wc-zero-width  # §7.5: combining marks and format characters add no column
+    args: ["-L", "-m", "z.txt"]
+    files: { z.txt: { hex: "61cc81 e2808b62 0a" } }
+    expect:
+      stdout: |
+        5 2 z.txt
+      stderr: ''
+      code: 0
+  - id: wc-wide-chars  # §7.5: the wide ranges are two columns
+    args: ["-L", "-m", "-c", "w.txt"]
+    files: { w.txt: { hex: "e4b8ad f09f9880610a e38082 efb8800a" } }
+    expect:
+      stdout: |2
+         7 16  5 w.txt
+      stderr: ''
+      code: 0
+  - id: wc-cr-ends-a-line  # §7.5: CR and FF end a line for `-L`; only NL is counted by `-l`
+    args: ["-l", "-L", "c.bin"]
+    files: { c.bin: { hex: "61 0c 6263640a 610a620a" } }
+    expect:
+      stdout: |2
+         3  3 c.bin
+      stderr: ''
+      code: 0
+  - id: wc-vc-separates  # §7.4: the ASCII unit and file separators end a word, no column
+    args: ["-w", "-L", "v.bin"]
+    files: { v.bin: { hex: "61 1c 620a 61 0b 620a 6109 620a" } }
+    expect:
+      stdout: |2
+         5  9 v.bin
+      stderr: ''
+      code: 0
+  - id: wc-no-trailing-newline  # §7.1: the last line is counted by `-l` only if it ends
+    args: ["-l", "-w", "-L", "a.txt"]
+    files: { a.txt: "no trailing\nnewline" }
+    expect:
+      stdout: |2
+         1  3 11 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-empty-file  # every count of an empty file is zero
+    args: ["-lwmcL", "e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |
+        0 0 0 0 0 e.txt
+      stderr: ''
+      code: 0
+  - id: wc-nul-bytes  # NUL is a byte, a character, no column, and not a separator
+    args: ["-c", "-m", "-w", "-L", "n.bin"]
+    files: { n.bin: { hex: "61 00 6200630a" } }
+    expect:
+      stdout: |
+        1 6 6 3 n.bin
+      stderr: ''
+      code: 0
+  - id: wc-width-from-sizes  # §7.2: the width comes from the inputs' sizes
+    args: ["a.txt", "b.txt"]
+    files:
+      a.txt: "x\n"
+      b.txt: "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678\n"
+    expect:
+      stdout: |2
+          1   1   2 a.txt
+          1   1 100 b.txt
+          2   2 102 total
+      stderr: ''
+      code: 0
+  - id: wc-name-needs-quotes  # a name with a space, a quote and non-ASCII bytes
+    args: ["a b.txt", "q'uote.txt", "é.txt"]
+    files: { "a b.txt": "x\n", "q'uote.txt": "y\n", "é.txt": "z\n" }
+    expect:
+      stdout: |
+        1 1 2 a b.txt
+        1 1 2 q'uote.txt
+        1 1 2 é.txt
+        3 3 6 total
+      stderr: ''
+      code: 0
+  - id: wc-total-always-one-input  # --total=always with a single input
+    args: ["--total=always", "-l", "a.txt"]
+    files: { a.txt: "one\n" }
+    expect:
+      stdout: |
+        1 a.txt
+        1 total
+      stderr: ''
+      code: 0
+  - id: wc-files0-from-stdin  # --files0-from=- reads the names from the standard input
+    args: ["-l", "--files0-from=-"]
+    files: { a.txt: "one\n", b.txt: "two\nthree\n" }
+    stdin: { hex: "612e74787400 622e74787400" }
+    expect:
+      stdout: |2
+         1 a.txt
+         2 b.txt
+         3 total
+      stderr: ''
+      code: 0
+  - id: wc-files0-from-zero-name  # a zero-length name in the list is refused by position
+    args: ["-l", "--files0-from=list"]
+    files:
+      a.txt: "one\n"
+      list: { hex: "612e74787400 00 612e74787400" }
+    expect:
+      stdout: |
+        1 a.txt
+        1 a.txt
+        2 total
+      stderr: |
+        <prog>: list:2: invalid zero-length file name
+      code: 1
+  - id: wc-dev-null  # a character device is not a file: the reference's minimum width
+    args: ["-l", "/dev/null", "a.txt"]
+    files: { a.txt: "one\n" }
+    expect:
+      stdout: |2
+              0 /dev/null
+              1 a.txt
+              1 total
+      stderr: ''
+      code: 0
+  - id: wc-option-after-operand  # GNU's getopt permutes: `-l` after an operand is an option
+    args: ["a.txt", "-l"]
+    files: { a.txt: "one\ntwo\n" }
+    expect:
+      stdout: |
+        2 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-dash-dash-operand  # `--` ends the options; what follows is a name
+    args: ["--", "-"]
+    stdin: "ignored\n"
+    expect:
+      stdout: |
+        1 1 8 -
+      stderr: ''
+      code: 0
+  # A C/POSIX codeset (`Codeset::SingleByte`, api-0.71; release sweep 325): every byte is
+  # one character, nothing above 0x7F is printable, and the separators are the C locale's
+  # six. The expectations are recorded from GNU with `LC_ALL=C`; `LC_ALL=POSIX` gives the
+  # same numbers in the pinned reference, and so does `LANG=C` (the case below pins that).
+  - id: wc-c-default  # the sweep's input: 17 bytes, 3 lines, 1 word under C
+    args: []
+    stdin: { hex: "c3a90a e6bca2e5ad970a f09f9880 20780a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |2
+         3  1 17
+      stderr: ''
+      code: 0
+  - id: wc-c-all  # all five counts in one run
+    args: ["-lwmcL"]
+    stdin: { hex: "c3a90a e6bca2e5ad970a f09f9880 20780a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |2
+         3  1 17 17  2
+      stderr: ''
+      code: 0
+  - id: wc-c-w  # one word: only `x` is printable under C
+    args: ["-w"]
+    stdin: { hex: "c3a90a e6bca2e5ad970a f09f9880 20780a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+  - id: wc-c-L  # two columns: only ` x` counts
+    args: ["-L"]
+    stdin: { hex: "c3a90a e6bca2e5ad970a f09f9880 20780a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        2
+      stderr: ''
+      code: 0
+  - id: wc-c-m  # -m counts bytes here
+    args: ["-m"]
+    stdin: { hex: "fffe0a 666620 6c696e650a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        11
+      stderr: ''
+      code: 0
+  - id: wc-c-m-invalid  # an incomplete sequence is bytes here, not a width question
+    args: ["-m"]
+    stdin: { hex: "616263 20c3 20780a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        8
+      stderr: ''
+      code: 0
+  - id: wc-c-controls  # controls, DEL and 0x80..: characters, no columns, no words
+    args: ["-lwmcL", "a.bin"]
+    files: { a.bin: { hex: "6101 6202 630a 617f 6280 63ff 640a" } }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |2
+         2  2 14 14  4 a.bin
+      stderr: ''
+      code: 0
+  - id: wc-c-file  # a file operand's row under C
+    args: ["a.txt"]
+    files: { a.txt: { hex: "c3a90a 6666 206c696e650a" } }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |2
+         2  2 11 a.txt
+      stderr: ''
+      code: 0
+  - id: wc-c-tabs  # the tab stop is 8 columns under C as elsewhere
+    args: ["-L"]
+    stdin: { hex: "6109 6209 630a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        17
+      stderr: ''
+      code: 0
+  - id: wc-c-nul  # a NUL is a character, not a line or a word
+    args: []
+    stdin: { hex: "6100 6200 0a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        1 1 5
+      stderr: ''
+      code: 0
+  - id: wc-c-posix  # LC_ALL=POSIX is the same codeset
+    args: ["-lwmcL"]
+    stdin: { hex: "c3a90a e6bca2e5ad970a f09f9880 20780a" }
+    env: { LC_ALL: POSIX }
+    expect:
+      stdout: |2
+         3  1 17 17  2
+      stderr: ''
+      code: 0

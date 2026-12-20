@@ -1,0 +1,587 @@
+# Golden cases, suite `errors` (06 §4, G8): what the reference prints when it cannot go
+# on, the exit code it uses, the actions the run would take, and the auth refusal.
+#
+# Two shapes are worth noting, and each case pins one of them:
+#
+# * an operand error - `join: <name>: <strerror>`, exit 1, from
+#   `error (EXIT_FAILURE, errno, "%s", quotef (g_names[i]))` (`src/join.c:1167-1172`);
+# * a value error inside the option loop - `join: <message>`, exit 1, and NO "Try" line,
+#   from `error (EXIT_FAILURE, 0, …)` (`src/join.c:1022-1133`), while the operand-count
+#   errors go through `usage (EXIT_FAILURE)` (`src/join.c:1144-1151`) and DO print it.
+#
+# Every `expect:` except the `skip_gnu` cases was recorded with
+# `cargo xtask golden join --suite errors --record-from-gnu all`.
+applet: join
+suite: errors
+cases:
+  - id: join-unsorted  # the spec card case: one warning per input, then the summary, exit 1
+    args: ["u.txt", "y.txt"]
+    files:
+      "u.txt": "2 b\n1 a\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: u.txt:2: is not sorted: 1 a
+        <prog>: input is not in sorted order
+      code: 1
+  - id: join-err-missing-file  # FILE1 cannot be opened: FILE2 is never opened
+    args: ["nope.txt", "y.txt"]
+    files: {"y.txt": "1 X\n3 Z\n4 W\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: join-err-second-missing
+    args: ["x.txt", "nope.txt"]
+    files: {"x.txt": "1 a\n2 b\n3 c\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: join-err-permission  # a file the run cannot read
+    args: ["locked.txt", "y.txt"]
+    files:
+      "locked.txt": {content: "1 a\n2 b\n3 c\n", mode: "0000"}
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked.txt: Permission denied
+      code: 1
+  - id: join-err-directory  # a directory opens and fails when read: the reference names no file
+    args: ["adir", "y.txt"]
+    files:
+      "adir": {dir: true}
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read error: Is a directory
+      code: 1
+  - id: join-err-directory-second
+    args: ["x.txt", "adir"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "adir": {dir: true}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read error: Is a directory
+      code: 1
+  - id: join-err-both-stdin  # two `-` operands are one stream, which the reference refuses
+    args: ["-", "-"]
+    stdin: "1 a\n2 b\n3 c\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: both files cannot be standard input: No such file or directory
+      code: 1
+  - id: join-err-usage  # an option join does not have
+    args: ["-Q"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-unknown-long
+    args: ["--definitely-invalid"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-ambiguous  # an ambiguous abbreviation, listed in long_options order
+    args: ["--he"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--he' is ambiguous; possibilities: '--header' '--help'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-long-with-value
+    args: ["--check-order=x"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--check-order' doesn't allow an argument
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-missing-value  # an option with no argument
+    args: ["-t"]
+    files: {"x.txt": "1 a\n2 b\n3 c\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 't'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-operand-o-glued  # the last argument was -o's value, glued: printed up to its first separator
+    args: ["x.txt", "-o1.1,2.2"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘-o1.1’
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-operand-o-spaced  # -o's value as its own argument, comma separated
+    args: ["x.txt", "-o", "1.1,2.2"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘1.1’
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-operand-o-space  # the same list spread over a space
+    args: ["x.txt", "-o", "0 1.2"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘0’
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-operand-o-tab  # and over a tab
+    args: ["x.txt", "-o", "1.1\t2.2"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘1.1’
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-operand-o-list-tail  # a last operand only *continues* the list: quoted whole
+    args: ["-o", "1.1", "2.2,3.3"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘2.2,3.3’
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-err-field-zero  # field numbers are counted from 1: exit 1 and no Try line
+    args: ["-1", "0", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘0’
+      code: 1
+  - id: join-err-field-invalid
+    args: ["-1", "x", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-err-a-invalid
+    args: ["-a", "3", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘3’
+      code: 1
+  - id: join-err-tabs
+    args: ["-t,", "-t", ";", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: incompatible tabs
+      code: 1
+  - id: join-err-tab-multi-char
+    args: ["-t", "ab", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 1
+  - id: join-err-empty-filler
+    args: ["-e", "Q", "-e", "R", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: conflicting empty-field replacement strings
+      code: 1
+  - id: join-err-join-fields
+    args: ["-1", "2", "-j", "1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: incompatible join fields 1, 0
+      code: 1
+  - id: join-err-o-spec
+    args: ["-o", "1", "x.txt", "y.txt"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field specifier: ‘1’
+      code: 1
+  - id: join-err-help-ends-options
+    args: ["--help", "-Q"]
+    files: {x.txt: "1 a\n2 b\n3 c\n", y.txt: "1 X\n3 Z\n4 W\n"}
+    # The help text itself is gvnix's, not GNU's bytes (G11 asks for the option list,
+    # not GNU's wording), so only the rest is pinned: exit 0, nothing on stderr, and
+    # no `invalid option -- 'Q'` for the argument that follows --help - glibc's
+    # option loop prints and exits there (`src/join.c:1127`).
+    expect:
+      stderr: ''
+      code: 0
+    tags: [flag:--help]
+
+  - id: join-err-value-error-before-help  # a value error reached earlier in the loop wins over --help
+    args: ["-1", "x", "--help"]
+    files:
+      "x.txt": "1 a\n2 b\n3 c\n"
+      "y.txt": "1 X\n3 Z\n4 W\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  # --- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) ------
+  # The reference checks every option value *inside* its option loop, `while ((optc
+  # = getopt_long (…)) != -1)` (`src/join.c:1016-1136`), so such a message comes before a
+  # getopt error the core reaches at a later argument; the operand count (`:1144-1151`)
+  # and the `-j1`/`-j2` fixup (`:1155-1160`) come after it, so there the getopt error
+  # wins. Recorded with `cargo xtask golden join --suite errors --record-from-gnu <id>`.
+  - id: join-order-a-no-value  # a value-taking option with no value last
+    args: ["-a", "3", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘3’
+      code: 1
+  - id: join-order-a-unknown-short  # an unknown short option
+    args: ["-a", "3", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘3’
+      code: 1
+  - id: join-order-a-unknown-long  # an unknown long option
+    args: ["-a", "3", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘3’
+      code: 1
+  - id: join-order-a-getopt-first  # the getopt error comes first
+    args: ["-Q", "-a", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-v-no-value  # a value-taking option with no value last
+    args: ["-v", "3", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘3’
+      code: 1
+  - id: join-order-v-unknown-short  # an unknown short option
+    args: ["-v", "3", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘3’
+      code: 1
+  - id: join-order-v-unknown-long  # an unknown long option
+    args: ["-v", "3", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘3’
+      code: 1
+  - id: join-order-v-getopt-first  # the getopt error comes first
+    args: ["-Q", "-v", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-e-no-value  # a value-taking option with no value last
+    args: ["-e", "Q", "-e", "R", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: conflicting empty-field replacement strings
+      code: 1
+  - id: join-order-e-unknown-short  # an unknown short option
+    args: ["-e", "Q", "-e", "R", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: conflicting empty-field replacement strings
+      code: 1
+  - id: join-order-e-unknown-long  # an unknown long option
+    args: ["-e", "Q", "-e", "R", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: conflicting empty-field replacement strings
+      code: 1
+  - id: join-order-e-getopt-first  # the getopt error comes first
+    args: ["-Q", "-e", "Q", "-e", "R"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-f1-no-value  # a value-taking option with no value last
+    args: ["-1", "x", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-f1-unknown-short  # an unknown short option
+    args: ["-1", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-f1-unknown-long  # an unknown long option
+    args: ["-1", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-f1-getopt-first  # the getopt error comes first
+    args: ["-Q", "-1", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-f2-no-value  # a value-taking option with no value last
+    args: ["-2", "x", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-f2-unknown-short  # an unknown short option
+    args: ["-2", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-f2-unknown-long  # an unknown long option
+    args: ["-2", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-f2-getopt-first  # the getopt error comes first
+    args: ["-Q", "-2", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-j-no-value  # a value-taking option with no value last
+    args: ["-j", "x", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-j-unknown-short  # an unknown short option
+    args: ["-j", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-j-unknown-long  # an unknown long option
+    args: ["-j", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field number: ‘x’
+      code: 1
+  - id: join-order-j-getopt-first  # the getopt error comes first
+    args: ["-Q", "-j", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-o-no-value  # a value-taking option with no value last
+    args: ["-o", "1", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field specifier: ‘1’
+      code: 1
+  - id: join-order-o-unknown-short  # an unknown short option
+    args: ["-o", "1", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field specifier: ‘1’
+      code: 1
+  - id: join-order-o-unknown-long  # an unknown long option
+    args: ["-o", "1", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field specifier: ‘1’
+      code: 1
+  - id: join-order-o-getopt-first  # the getopt error comes first
+    args: ["-Q", "-o", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-t-no-value  # a value-taking option with no value last
+    args: ["-t", "ab", "-j"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 1
+  - id: join-order-t-unknown-short  # an unknown short option
+    args: ["-t", "ab", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 1
+  - id: join-order-t-unknown-long  # an unknown long option
+    args: ["-t", "ab", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multi-character tab ‘ab’
+      code: 1
+  - id: join-order-t-getopt-first  # the getopt error comes first
+    args: ["-Q", "-t", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  # Two post-loop checks, and one in-loop check that is reached through `case 1:`
+  # (`src/join.c:1118-1121`), all with a getopt error after them: `join -j 2 -Q`
+  # reaches the operand count at `:1144-1151` only after getopt, `join -1 2 -j1 -Q`
+  # the fixup at `:1155-1160` the same way, so both print `invalid option -- 'Q'`;
+  # `join a b c -Q` reaches `extra operand` inside the loop (`:957-958`), before
+  # getopt gets to `-Q`.
+  - id: join-order-post-operand-count  # post-loop: the operand count
+    args: ["-j", "2", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-post-j-fixup  # post-loop: the -j1 fixup
+    args: ["-1", "2", "-j1", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-order-extra-operand-in-loop  # in-loop through `case 1:`: extra operand
+    args: ["a.txt", "b.txt", "c.txt", "-Q"]
+    files: {a.txt: "1 a\n", b.txt: "1 X\n", c.txt: "1 Z\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'c.txt'
+        Try 'join --help' for more information.
+      code: 1
+  - id: join-auth-denied  # the test policy DenyAll: nothing is read, exit 126
+    args: ["x.txt", "y.txt"]
+    files: {x.txt: "1 a\n", y.txt: "1 X\n"}
+    env: {GVNIX_TEST_POLICY: deny}
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 126
+    tags: [auth]
+
+  - id: join-actions-1  # spec card §5, the one action row
+    actions: ["x.txt", "y.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "join.read"
+          class: "Read"
+          resources: [{path: "x.txt"}, {path: "y.txt"}]
+
+  - id: join-actions-dash  # `-` names no path: it is the stage input, not a file
+    actions: ["-", "y.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "join.read"
+          class: "Read"
+          resources: [{path: "y.txt"}]

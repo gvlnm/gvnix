@@ -1,0 +1,68 @@
+# Golden cases, suite `edge` (G9, 05 §G9): hostile inputs that must never crash, hang or
+# panic. Most of the suite is generated (`xtask/src/edge.rs`: the corpus on stdin and as an
+# operand, odd file names, `edge-huge`). The cases below are the hand-written ones: what the
+# generator cannot reach, because for `hostid` the hostile input can also arrive in the
+# *environment* — `GVNIX_TEST_HOSTID` is the one value the applet reads that is not an
+# argument, and the core (not the applet) is what parses it (api-0.122), so a malformed
+# value must be refused with the core's own words and never fall through to the machine's
+# identifier.
+#
+# These are `skip_gnu` cases (allowed here, per 06 §4): GNU has no such environment
+# variable, so there is nothing to record.
+applet: hostid
+suite: edge
+cases:
+  - id: hostid-edge-hook-not-hex  # the core refuses a value that is not hex
+    args: []
+    env: { GVNIX_TEST_HOSTID: "deadbeefg" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: GVNIX_TEST_HOSTID: want 1-8 hex digits\n"
+      code: 1
+
+  - id: hostid-edge-hook-empty  # an empty value is malformed, not "unset": the real system is
+    args: []  # never read on a typo
+    env: { GVNIX_TEST_HOSTID: "" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: GVNIX_TEST_HOSTID: want 1-8 hex digits\n"
+      code: 1
+
+  - id: hostid-edge-hook-nine-digits  # one digit too many for a 32-bit identifier
+    args: []
+    env: { GVNIX_TEST_HOSTID: "123456789" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: GVNIX_TEST_HOSTID: want 1-8 hex digits\n"
+      code: 1
+
+  - id: hostid-edge-hook-space-padded  # the hook's grammar is exactly 1-8 hex digits: no
+    args: []  # whitespace, no sign, no `0x` prefix
+    env: { GVNIX_TEST_HOSTID: " 7f0101" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: GVNIX_TEST_HOSTID: want 1-8 hex digits\n"
+      code: 1
+
+  - id: hostid-edge-hook-hex-case  # upper case in the hook is still hex, and the print is
+    args: []  # always lower case (spec card §7 pitfall 1: `%08x`)
+    env: { GVNIX_TEST_HOSTID: "7F0101" }
+    skip_gnu: true
+    expect:
+      stdout: "007f0101\n"
+      stderr: ""
+      code: 0
+
+  - id: hostid-edge-operand-long  # a 4096-byte operand: named in full and quoted, and the
+    args: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: extra operand ‘aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa’
+        Try 'hostid --help' for more information.
+      code: 1

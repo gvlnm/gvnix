@@ -1,0 +1,346 @@
+# Golden cases, suite `edge` (06 §4). Recorded from GNU like the other suites
+# (`cargo xtask golden tsort --suite edge --record-from-gnu all`); the two `skip_gnu` cases
+# are gvnix-only regressions with hand-written expectations for Claude to review.
+#
+# These are the shapes that are not a small named graph: separators only, a name that is the
+# empty string, names and graphs that no hand-written test would type, and the loops whose
+# report GNU produces one round at a time.
+applet: tsort
+suite: edge
+cases:
+  - id: tsort-edge-separators-only  # no tokens at all: no nodes, no output
+    args: []
+    stdin: "   \n\t \n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-newlines-only  # three blank lines
+    args: []
+    stdin: "\n\n\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-cr-only  # `\r` is a name byte, so this is one token: odd
+    args: []
+    stdin: "\r\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-edge-dash-names  # `-` as a name is a name, not stdin, on the input side
+    args: []
+    stdin: "- -\n"
+    expect:
+      stdout: |
+        -
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-dashdash-names  # `--` in the input is an ordinary name
+    args: []
+    stdin: "-- --\n"
+    expect:
+      stdout: |
+        --
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-nul-only-odd  # a lone NUL byte is one token, whose name is empty
+    args: []
+    stdin: { bytes_hex: "00" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-edge-empty-name  # the empty name is a node like any other
+    args: []
+    stdin: { bytes_hex: "0020000a" }  # "\0 \0\n"
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-cycle30  # one 30-node cycle on a single line
+    args: []
+    stdin: "n00 n01 n01 n02 n02 n03 n03 n04 n04 n05 n05 n06 n06 n07 n07 n08 n08 n09 n09 n10 n10 n11 n11 n12 n12 n13 n13 n14 n14 n15 n15 n16 n16 n17 n17 n18 n18 n19 n19 n20 n20 n21 n21 n22 n22 n23 n23 n24 n24 n25 n25 n26 n26 n27 n27 n28 n28 n29 n29 n00\n"
+    expect:
+      stdout: |
+        n00
+        n01
+        n02
+        n03
+        n04
+        n05
+        n06
+        n07
+        n08
+        n09
+        n10
+        n11
+        n12
+        n13
+        n14
+        n15
+        n16
+        n17
+        n18
+        n19
+        n20
+        n21
+        n22
+        n23
+        n24
+        n25
+        n26
+        n27
+        n28
+        n29
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: n00
+        <prog>: n01
+        <prog>: n02
+        <prog>: n03
+        <prog>: n04
+        <prog>: n05
+        <prog>: n06
+        <prog>: n07
+        <prog>: n08
+        <prog>: n09
+        <prog>: n10
+        <prog>: n11
+        <prog>: n12
+        <prog>: n13
+        <prog>: n14
+        <prog>: n15
+        <prog>: n16
+        <prog>: n17
+        <prog>: n18
+        <prog>: n19
+        <prog>: n20
+        <prog>: n21
+        <prog>: n22
+        <prog>: n23
+        <prog>: n24
+        <prog>: n25
+        <prog>: n26
+        <prog>: n27
+        <prog>: n28
+        <prog>: n29
+      code: 1
+
+  - id: tsort-edge-chain60  # a 61-node chain, all on one line
+    args: []
+    stdin: "s00 s01 s01 s02 s02 s03 s03 s04 s04 s05 s05 s06 s06 s07 s07 s08 s08 s09 s09 s10 s10 s11 s11 s12 s12 s13 s13 s14 s14 s15 s15 s16 s16 s17 s17 s18 s18 s19 s19 s20 s20 s21 s21 s22 s22 s23 s23 s24 s24 s25 s25 s26 s26 s27 s27 s28 s28 s29 s29 s30 s30 s31 s31 s32 s32 s33 s33 s34 s34 s35 s35 s36 s36 s37 s37 s38 s38 s39 s39 s40 s40 s41 s41 s42 s42 s43 s43 s44 s44 s45 s45 s46 s46 s47 s47 s48 s48 s49 s49 s50 s50 s51 s51 s52 s52 s53 s53 s54 s54 s55 s55 s56 s56 s57 s57 s58 s58 s59 s59 s60\n"
+    expect:
+      stdout: |
+        s00
+        s01
+        s02
+        s03
+        s04
+        s05
+        s06
+        s07
+        s08
+        s09
+        s10
+        s11
+        s12
+        s13
+        s14
+        s15
+        s16
+        s17
+        s18
+        s19
+        s20
+        s21
+        s22
+        s23
+        s24
+        s25
+        s26
+        s27
+        s28
+        s29
+        s30
+        s31
+        s32
+        s33
+        s34
+        s35
+        s36
+        s37
+        s38
+        s39
+        s40
+        s41
+        s42
+        s43
+        s44
+        s45
+        s46
+        s47
+        s48
+        s49
+        s50
+        s51
+        s52
+        s53
+        s54
+        s55
+        s56
+        s57
+        s58
+        s59
+        s60
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-two-cycles  # two loops that share nothing: two rounds of T8
+    args: []
+    stdin: "a b\nb a\nc d\nd c\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+        d
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: a
+        <prog>: b
+        <prog>: -: input contains a loop:
+        <prog>: c
+        <prog>: d
+      code: 1
+
+  - id: tsort-edge-cycles-sharing-a-node  # two loops through one node
+    args: []
+    stdin: "a b\nb a\nb c\nc b\n"
+    expect:
+      stdout: |
+        c
+        a
+        b
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: c
+        <prog>: b
+        <prog>: -: input contains a loop:
+        <prog>: a
+        <prog>: b
+      code: 1
+
+  - id: tsort-edge-self-pair-with-cycle  # pitfall 3 next to pitfall 4
+    args: []
+    stdin: "a a\nb c\nc b\n"
+    expect:
+      stdout: |
+        a
+        b
+        c
+      stderr: |
+        <prog>: -: input contains a loop:
+        <prog>: b
+        <prog>: c
+      code: 1
+
+  - id: tsort-edge-same-edge-repeated  # the same relation four times is one relation
+    args: []
+    stdin: "a b\na b\na b\na b\n"
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-long-name  # a name longer than the input chunk of the stage
+    args: []
+    stdin: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx y\n"
+    expect:
+      stdout: |
+        xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+        y
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-token-across-chunks  # one 64 MiB token: odd count, and no room for it
+    args: []
+    stdin: { corpus: long-line-64mib }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-edge-random-1mib  # a megabyte of binary noise: an odd token count
+    args: []
+    stdin: { corpus: random-1mib }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-edge-invalid-utf8-corpus  # the committed invalid-UTF-8 corpus as a graph
+    args: []
+    stdin: { corpus: invalid-utf8 }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-edge-nul-bytes-corpus  # the committed NUL-byte corpus as a graph
+    args: []
+    stdin: { corpus: nul-bytes }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-edge-one-line-corpus  # the smallest committed corpus: one edge
+    args: []
+    stdin: { corpus: one-line }
+    expect:
+      stdout: |
+        hello
+        world
+      stderr: ''
+      code: 0
+
+  - id: tsort-edge-dashdash-dash-operand  # `-- -` still names the stage input
+    args: ["--", "-"]
+    stdin: "a b\n"
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+
+  # ---- gvnix-only regression (06 §4 allows hand-written expectations here) ----
+  # A million tokens is 500 000 relations of a graph with no loop in it: every node has to
+  # come out, so this is the case that catches a sort that gives up, loops forever, or
+  # reports a loop it invented. Only the exit code is pinned: the expectation would be a
+  # million lines. The `signal` half of G7's cancellation lives in pipeline.yaml, where a
+  # downstream `sleep` makes it deterministic.
+  - id: tsort-edge-million-tokens
+    args: ["big.txt"]
+    files: { big.txt: { corpus: numbers-1e6 } }
+    skip_gnu: true
+    expect:
+      code: 0

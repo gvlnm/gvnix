@@ -1,0 +1,105 @@
+# Golden cases, suite `edge` (06 §4). Everything 05 §G9 generates (empty, no trailing
+# newline, 64 MiB line, invalid UTF-8, NUL, odd file names, `/dev/null`, a FIFO, a
+# read-only target, and the huge-value `edge-huge` vectors) runs in addition to this file;
+# for `realpath` the operand-shaped ones are the interesting half, since it reads no input
+# port — they exercise quoting of names with spaces, newlines, a leading `-` and bytes that
+# are not UTF-8.
+#
+# What is added here are the shapes only a path tool has: symlink chains at and past the
+# kernel's and GNU's own limits, a name as long as the file system allows, a path longer
+# than the kernel accepts, and a FIFO or `/dev/null` as an operand — which `realpath` never
+# opens, only resolves.
+applet: realpath
+suite: edge
+cases:
+  - id: realpath-edge-link-chain-19  # 19 links: below GNU's `SYMLINKS_TO_LOOK_FOR_LOOPS`
+    args: ["--relative-to=.", "c0"]  # (canonicalize.c:338), so it resolves
+    files:
+      f: "x"
+      c0: { symlink: c1 }
+      c1: { symlink: c2 }
+      c2: { symlink: c3 }
+      c3: { symlink: c4 }
+      c4: { symlink: c5 }
+      c5: { symlink: c6 }
+      c6: { symlink: c7 }
+      c7: { symlink: c8 }
+      c8: { symlink: c9 }
+      c9: { symlink: c10 }
+      c10: { symlink: c11 }
+      c11: { symlink: c12 }
+      c12: { symlink: c13 }
+      c13: { symlink: c14 }
+      c14: { symlink: c15 }
+      c15: { symlink: c16 }
+      c16: { symlink: c17 }
+      c17: { symlink: c18 }
+      c18: { symlink: f }
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+  - id: realpath-edge-link-cycle-3  # a three-link cycle: the same (parent, name) pair
+    args: ["a"]  # repeats, and ELOOP is GNU's answer (canonicalize.c:353-364)
+    files:
+      a: { symlink: b }
+      b: { symlink: c }
+      c: { symlink: a }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: a: Too many levels of symbolic links
+      code: 1
+  - id: realpath-edge-name-255  # a name as long as a file system component allows
+    args: ["--relative-to=.", "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"]
+    files:
+      nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn: "x"
+    expect:
+      stdout: |
+        nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+      stderr: ''
+      code: 0
+  - id: realpath-edge-name-too-long  # a name past NAME_MAX: the kernel's own errno
+    args: ["/tmp/gvnix/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /tmp/gvnix/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: No such file or directory
+      code: 1
+  - id: realpath-edge-dev-null  # `/dev/null` is resolved, never opened (`/dev/stdout` is
+    args: ["/dev/null", "/dev/zero"]  # left out: it is a link into a different place on
+    # the host and in the container, so its answer is not comparable between them)
+    expect:
+      stdout: |
+        /dev/null
+        /dev/zero
+      stderr: ''
+      code: 0
+  - id: realpath-edge-readonly-dir  # a read-only directory in the middle of a path
+    args: ["--relative-to=.", "ro/x"]
+    files:
+      ro/x: { content: "x", mode: "0444" }
+      ro: { dir: true, mode: "0555" }
+    expect:
+      stdout: |
+        ro/x
+      stderr: ''
+      code: 0
+  - id: realpath-edge-newline-in-name  # a name with a newline: one row is not one line
+    args: ["--relative-to=.", "new\nline"]
+    files:
+      "new\nline": "x"
+    expect:
+      stdout: |
+        new
+        line
+      stderr: ''
+      code: 0
+  - id: realpath-edge-huge-operand  # one argument at the per-argument limit
+    args: ["/tmp/gvnix-huge/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /tmp/gvnix-huge/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: No such file or directory
+      code: 1

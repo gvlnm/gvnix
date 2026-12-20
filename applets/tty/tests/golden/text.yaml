@@ -1,0 +1,88 @@
+# Golden cases, suite `text` (06 §4). Most expectations are recorded from the pinned GNU
+# (`cargo xtask golden tty --record-from-gnu <id>`); the rest are written by hand and
+# tagged `[hook]`, for the reason 06 §4 allows and `nproc`/`df` document in their own
+# headers: `tty`'s terminal name belongs to a terminal, and the reference run has none to
+# give (spec card §8: "the reference run has no terminal"). `skip_gnu` is not allowed in
+# this suite (xtask/src/golden.rs, "skip_gnu is not allowed in the `text` suite"), so the
+# terminal-side cases are written out instead, from the api-0.122 hook
+# `GVNIX_TEST_TTY=NAME` — the same four bytes on any host — and the pitfall is checked
+# against GNU wherever GNU's answer *is* fixed (the recorded cases and the gnu-diff
+# matrix of G5).
+#
+# The empty hook is *not* a terminal (the card's spelling of the not-a-tty side), so the
+# recorded cases set it and the bytes are the same on the gvnix side and in the container,
+# where GNU's own `isatty (STDIN_FILENO)` answers the same no.
+#
+# `literal: true` where stdout holds `/dev/pts/0`: the `0` is part of the pinned name, not
+# an id the runner may substitute (docs/12 §2 rule 1).
+applet: tty
+suite: text
+cases:
+  - id: tty-terminal  # card §8, pitfall 1: on a terminal, its name and a newline, exit 0
+    args: []
+    env: { GVNIX_TEST_TTY: /dev/pts/0 }
+    expect:
+      literal: true
+      stdout: |
+        /dev/pts/0
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook: the reference run has no terminal
+
+  - id: tty-not-a-tty  # card §8, pitfall 2: `not a tty` on stdout (not an error), exit 1
+    args: []
+    env: { GVNIX_TEST_TTY: "" }
+    # recorded from GNU
+    expect:
+      stdout: |
+        not a tty
+      stderr: ''
+      code: 1
+
+  - id: tty-silent  # card §8, pitfall 3: `-s` prints nothing; not a terminal → exit 1
+    args: ["-s"]
+    env: { GVNIX_TEST_TTY: "" }
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: tty-silent-terminal  # pitfall 3, the other outcome: on a terminal → exit 0
+    args: ["-s"]
+    env: { GVNIX_TEST_TTY: /dev/pts/0 }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook: the reference run has no terminal
+
+  - id: tty-silent-quiet-alias  # `--quiet` is GNU's third spelling of the one flag
+    args: ["--quiet"]
+    env: { GVNIX_TEST_TTY: "" }
+    # recorded from GNU
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: tty-double-dash  # `--` ends options; with none, the same answer as the bare run
+    args: ["--"]
+    env: { GVNIX_TEST_TTY: "" }
+    # recorded from GNU
+    expect:
+      stdout: |
+        not a tty
+      stderr: ''
+      code: 1
+
+  - id: tty-stdin-data  # a source reads no port: bytes on stdin change nothing (pitfall 5
+    args: []  # is the pipeline form, `echo | tty`, which the pipeline suite pins)
+    stdin: "A\nB\n"
+    env: { GVNIX_TEST_TTY: "" }
+    # recorded from GNU
+    expect:
+      stdout: |
+        not a tty
+      stderr: ''
+      code: 1

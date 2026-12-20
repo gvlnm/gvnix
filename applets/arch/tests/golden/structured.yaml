@@ -1,0 +1,62 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `arch` has no custom schema (spec card §4: the shared text schema
+# `gvnix.text@1`, one field `line` present always, §4.1), so the cases below are the shared
+# text-schema shapes `echo` and `uname` use — with the machine pinned by `GVNIX_TEST_UNAME`
+# (spec card §7 pitfall 3), so the rows are exact and the same on every host.
+applet: arch
+suite: structured
+cases:
+  - id: arch-jsonl  # one row: the machine name; `lineno` is not part of the bytes `arch` writes
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "x86_64" }
+      absent: [lineno]
+      code: 0
+  - id: arch-describe  # the mask is spec card §4.1: `line`, always
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: arch-describe-display  # no argument changes the mask
+    describe: ["--version"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: arch-sql-1  # a predicate on the line that matches: the row comes through
+    args: ["--sql", "WHERE line = 'x86_64'"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: "x86_64\n"
+      code: 0
+  - id: arch-sql-2  # a predicate that does not match: no row
+    args: ["--sql", "WHERE line = 'aarch64'"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+  - id: arch-select  # projection over the one field
+    args: ["--select", "line", "--emit", "jsonl"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "x86_64" }
+      code: 0
+  - id: arch-route  # G6.5: the matching row goes to the named port, stdout stays empty
+    args: ["--out_M=line = 'x86_64'", "--port", "M=file:m.txt"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        m.txt: "x86_64\n"
+      code: 0
+  - id: arch-unknown-field  # G6.7: a field that is not in the schema at all
+    args: ["--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

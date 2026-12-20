@@ -1,0 +1,4781 @@
+# Golden cases, suite `edge` (06 §4). The expectations are recorded from the pinned GNU
+# (`cargo xtask golden printenv --record-from-gnu all`); none is written by hand.
+#
+# `printenv` takes no file and reads no port, so its edge surface is the *operands*: how many
+# of them, how long, and what is in them. The two `env -i` cases put it the other way round —
+# an environment with nothing in it, which is the one listing that prints zero bytes. What
+# these cases cannot express in YAML is a name or value that is not valid UTF-8 (an env entry
+# here is a string); `tests/uutils.rs::test_non_utf8_env_vars` and the fuzz targets cover that.
+applet: printenv
+suite: edge
+cases:
+  - id: printenv-edge-empty-environment
+  # an environment with nothing in it: zero bytes, and exit 0 — the
+  # listing found nothing because there was nothing to find
+    pipeline: env -i printenv
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: printenv-edge-empty-environment-null
+  # the same with `-0`: still zero bytes, not one NUL
+    pipeline: env -i printenv -0
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: printenv-edge-many-names
+  # 60 operands, every other one set: the 30 values in operand order,
+  # and the 30 unset ones leave no trace but the exit code
+    args:
+    - V000
+    - V001
+    - V002
+    - V003
+    - V004
+    - V005
+    - V006
+    - V007
+    - V008
+    - V009
+    - V010
+    - V011
+    - V012
+    - V013
+    - V014
+    - V015
+    - V016
+    - V017
+    - V018
+    - V019
+    - V020
+    - V021
+    - V022
+    - V023
+    - V024
+    - V025
+    - V026
+    - V027
+    - V028
+    - V029
+    - V030
+    - V031
+    - V032
+    - V033
+    - V034
+    - V035
+    - V036
+    - V037
+    - V038
+    - V039
+    - V040
+    - V041
+    - V042
+    - V043
+    - V044
+    - V045
+    - V046
+    - V047
+    - V048
+    - V049
+    - V050
+    - V051
+    - V052
+    - V053
+    - V054
+    - V055
+    - V056
+    - V057
+    - V058
+    - V059
+    env:
+      V000: valueV000
+      V002: valueV002
+      V004: valueV004
+      V006: valueV006
+      V008: valueV008
+      V010: valueV010
+      V012: valueV012
+      V014: valueV014
+      V016: valueV016
+      V018: valueV018
+      V020: valueV020
+      V022: valueV022
+      V024: valueV024
+      V026: valueV026
+      V028: valueV028
+      V030: valueV030
+      V032: valueV032
+      V034: valueV034
+      V036: valueV036
+      V038: valueV038
+      V040: valueV040
+      V042: valueV042
+      V044: valueV044
+      V046: valueV046
+      V048: valueV048
+      V050: valueV050
+      V052: valueV052
+      V054: valueV054
+      V056: valueV056
+      V058: valueV058
+    expect:
+      stdout: |
+        valueV000
+        valueV002
+        valueV004
+        valueV006
+        valueV008
+        valueV010
+        valueV012
+        valueV014
+        valueV016
+        valueV018
+        valueV020
+        valueV022
+        valueV024
+        valueV026
+        valueV028
+        valueV030
+        valueV032
+        valueV034
+        valueV036
+        valueV038
+        valueV040
+        valueV042
+        valueV044
+        valueV046
+        valueV048
+        valueV050
+        valueV052
+        valueV054
+        valueV056
+        valueV058
+      stderr: ''
+      code: 1
+  - id: printenv-edge-many-undefined
+  # 500 operands, none of them set: no output at all, exit 1
+    args:
+    - UNSET0000
+    - UNSET0001
+    - UNSET0002
+    - UNSET0003
+    - UNSET0004
+    - UNSET0005
+    - UNSET0006
+    - UNSET0007
+    - UNSET0008
+    - UNSET0009
+    - UNSET0010
+    - UNSET0011
+    - UNSET0012
+    - UNSET0013
+    - UNSET0014
+    - UNSET0015
+    - UNSET0016
+    - UNSET0017
+    - UNSET0018
+    - UNSET0019
+    - UNSET0020
+    - UNSET0021
+    - UNSET0022
+    - UNSET0023
+    - UNSET0024
+    - UNSET0025
+    - UNSET0026
+    - UNSET0027
+    - UNSET0028
+    - UNSET0029
+    - UNSET0030
+    - UNSET0031
+    - UNSET0032
+    - UNSET0033
+    - UNSET0034
+    - UNSET0035
+    - UNSET0036
+    - UNSET0037
+    - UNSET0038
+    - UNSET0039
+    - UNSET0040
+    - UNSET0041
+    - UNSET0042
+    - UNSET0043
+    - UNSET0044
+    - UNSET0045
+    - UNSET0046
+    - UNSET0047
+    - UNSET0048
+    - UNSET0049
+    - UNSET0050
+    - UNSET0051
+    - UNSET0052
+    - UNSET0053
+    - UNSET0054
+    - UNSET0055
+    - UNSET0056
+    - UNSET0057
+    - UNSET0058
+    - UNSET0059
+    - UNSET0060
+    - UNSET0061
+    - UNSET0062
+    - UNSET0063
+    - UNSET0064
+    - UNSET0065
+    - UNSET0066
+    - UNSET0067
+    - UNSET0068
+    - UNSET0069
+    - UNSET0070
+    - UNSET0071
+    - UNSET0072
+    - UNSET0073
+    - UNSET0074
+    - UNSET0075
+    - UNSET0076
+    - UNSET0077
+    - UNSET0078
+    - UNSET0079
+    - UNSET0080
+    - UNSET0081
+    - UNSET0082
+    - UNSET0083
+    - UNSET0084
+    - UNSET0085
+    - UNSET0086
+    - UNSET0087
+    - UNSET0088
+    - UNSET0089
+    - UNSET0090
+    - UNSET0091
+    - UNSET0092
+    - UNSET0093
+    - UNSET0094
+    - UNSET0095
+    - UNSET0096
+    - UNSET0097
+    - UNSET0098
+    - UNSET0099
+    - UNSET0100
+    - UNSET0101
+    - UNSET0102
+    - UNSET0103
+    - UNSET0104
+    - UNSET0105
+    - UNSET0106
+    - UNSET0107
+    - UNSET0108
+    - UNSET0109
+    - UNSET0110
+    - UNSET0111
+    - UNSET0112
+    - UNSET0113
+    - UNSET0114
+    - UNSET0115
+    - UNSET0116
+    - UNSET0117
+    - UNSET0118
+    - UNSET0119
+    - UNSET0120
+    - UNSET0121
+    - UNSET0122
+    - UNSET0123
+    - UNSET0124
+    - UNSET0125
+    - UNSET0126
+    - UNSET0127
+    - UNSET0128
+    - UNSET0129
+    - UNSET0130
+    - UNSET0131
+    - UNSET0132
+    - UNSET0133
+    - UNSET0134
+    - UNSET0135
+    - UNSET0136
+    - UNSET0137
+    - UNSET0138
+    - UNSET0139
+    - UNSET0140
+    - UNSET0141
+    - UNSET0142
+    - UNSET0143
+    - UNSET0144
+    - UNSET0145
+    - UNSET0146
+    - UNSET0147
+    - UNSET0148
+    - UNSET0149
+    - UNSET0150
+    - UNSET0151
+    - UNSET0152
+    - UNSET0153
+    - UNSET0154
+    - UNSET0155
+    - UNSET0156
+    - UNSET0157
+    - UNSET0158
+    - UNSET0159
+    - UNSET0160
+    - UNSET0161
+    - UNSET0162
+    - UNSET0163
+    - UNSET0164
+    - UNSET0165
+    - UNSET0166
+    - UNSET0167
+    - UNSET0168
+    - UNSET0169
+    - UNSET0170
+    - UNSET0171
+    - UNSET0172
+    - UNSET0173
+    - UNSET0174
+    - UNSET0175
+    - UNSET0176
+    - UNSET0177
+    - UNSET0178
+    - UNSET0179
+    - UNSET0180
+    - UNSET0181
+    - UNSET0182
+    - UNSET0183
+    - UNSET0184
+    - UNSET0185
+    - UNSET0186
+    - UNSET0187
+    - UNSET0188
+    - UNSET0189
+    - UNSET0190
+    - UNSET0191
+    - UNSET0192
+    - UNSET0193
+    - UNSET0194
+    - UNSET0195
+    - UNSET0196
+    - UNSET0197
+    - UNSET0198
+    - UNSET0199
+    - UNSET0200
+    - UNSET0201
+    - UNSET0202
+    - UNSET0203
+    - UNSET0204
+    - UNSET0205
+    - UNSET0206
+    - UNSET0207
+    - UNSET0208
+    - UNSET0209
+    - UNSET0210
+    - UNSET0211
+    - UNSET0212
+    - UNSET0213
+    - UNSET0214
+    - UNSET0215
+    - UNSET0216
+    - UNSET0217
+    - UNSET0218
+    - UNSET0219
+    - UNSET0220
+    - UNSET0221
+    - UNSET0222
+    - UNSET0223
+    - UNSET0224
+    - UNSET0225
+    - UNSET0226
+    - UNSET0227
+    - UNSET0228
+    - UNSET0229
+    - UNSET0230
+    - UNSET0231
+    - UNSET0232
+    - UNSET0233
+    - UNSET0234
+    - UNSET0235
+    - UNSET0236
+    - UNSET0237
+    - UNSET0238
+    - UNSET0239
+    - UNSET0240
+    - UNSET0241
+    - UNSET0242
+    - UNSET0243
+    - UNSET0244
+    - UNSET0245
+    - UNSET0246
+    - UNSET0247
+    - UNSET0248
+    - UNSET0249
+    - UNSET0250
+    - UNSET0251
+    - UNSET0252
+    - UNSET0253
+    - UNSET0254
+    - UNSET0255
+    - UNSET0256
+    - UNSET0257
+    - UNSET0258
+    - UNSET0259
+    - UNSET0260
+    - UNSET0261
+    - UNSET0262
+    - UNSET0263
+    - UNSET0264
+    - UNSET0265
+    - UNSET0266
+    - UNSET0267
+    - UNSET0268
+    - UNSET0269
+    - UNSET0270
+    - UNSET0271
+    - UNSET0272
+    - UNSET0273
+    - UNSET0274
+    - UNSET0275
+    - UNSET0276
+    - UNSET0277
+    - UNSET0278
+    - UNSET0279
+    - UNSET0280
+    - UNSET0281
+    - UNSET0282
+    - UNSET0283
+    - UNSET0284
+    - UNSET0285
+    - UNSET0286
+    - UNSET0287
+    - UNSET0288
+    - UNSET0289
+    - UNSET0290
+    - UNSET0291
+    - UNSET0292
+    - UNSET0293
+    - UNSET0294
+    - UNSET0295
+    - UNSET0296
+    - UNSET0297
+    - UNSET0298
+    - UNSET0299
+    - UNSET0300
+    - UNSET0301
+    - UNSET0302
+    - UNSET0303
+    - UNSET0304
+    - UNSET0305
+    - UNSET0306
+    - UNSET0307
+    - UNSET0308
+    - UNSET0309
+    - UNSET0310
+    - UNSET0311
+    - UNSET0312
+    - UNSET0313
+    - UNSET0314
+    - UNSET0315
+    - UNSET0316
+    - UNSET0317
+    - UNSET0318
+    - UNSET0319
+    - UNSET0320
+    - UNSET0321
+    - UNSET0322
+    - UNSET0323
+    - UNSET0324
+    - UNSET0325
+    - UNSET0326
+    - UNSET0327
+    - UNSET0328
+    - UNSET0329
+    - UNSET0330
+    - UNSET0331
+    - UNSET0332
+    - UNSET0333
+    - UNSET0334
+    - UNSET0335
+    - UNSET0336
+    - UNSET0337
+    - UNSET0338
+    - UNSET0339
+    - UNSET0340
+    - UNSET0341
+    - UNSET0342
+    - UNSET0343
+    - UNSET0344
+    - UNSET0345
+    - UNSET0346
+    - UNSET0347
+    - UNSET0348
+    - UNSET0349
+    - UNSET0350
+    - UNSET0351
+    - UNSET0352
+    - UNSET0353
+    - UNSET0354
+    - UNSET0355
+    - UNSET0356
+    - UNSET0357
+    - UNSET0358
+    - UNSET0359
+    - UNSET0360
+    - UNSET0361
+    - UNSET0362
+    - UNSET0363
+    - UNSET0364
+    - UNSET0365
+    - UNSET0366
+    - UNSET0367
+    - UNSET0368
+    - UNSET0369
+    - UNSET0370
+    - UNSET0371
+    - UNSET0372
+    - UNSET0373
+    - UNSET0374
+    - UNSET0375
+    - UNSET0376
+    - UNSET0377
+    - UNSET0378
+    - UNSET0379
+    - UNSET0380
+    - UNSET0381
+    - UNSET0382
+    - UNSET0383
+    - UNSET0384
+    - UNSET0385
+    - UNSET0386
+    - UNSET0387
+    - UNSET0388
+    - UNSET0389
+    - UNSET0390
+    - UNSET0391
+    - UNSET0392
+    - UNSET0393
+    - UNSET0394
+    - UNSET0395
+    - UNSET0396
+    - UNSET0397
+    - UNSET0398
+    - UNSET0399
+    - UNSET0400
+    - UNSET0401
+    - UNSET0402
+    - UNSET0403
+    - UNSET0404
+    - UNSET0405
+    - UNSET0406
+    - UNSET0407
+    - UNSET0408
+    - UNSET0409
+    - UNSET0410
+    - UNSET0411
+    - UNSET0412
+    - UNSET0413
+    - UNSET0414
+    - UNSET0415
+    - UNSET0416
+    - UNSET0417
+    - UNSET0418
+    - UNSET0419
+    - UNSET0420
+    - UNSET0421
+    - UNSET0422
+    - UNSET0423
+    - UNSET0424
+    - UNSET0425
+    - UNSET0426
+    - UNSET0427
+    - UNSET0428
+    - UNSET0429
+    - UNSET0430
+    - UNSET0431
+    - UNSET0432
+    - UNSET0433
+    - UNSET0434
+    - UNSET0435
+    - UNSET0436
+    - UNSET0437
+    - UNSET0438
+    - UNSET0439
+    - UNSET0440
+    - UNSET0441
+    - UNSET0442
+    - UNSET0443
+    - UNSET0444
+    - UNSET0445
+    - UNSET0446
+    - UNSET0447
+    - UNSET0448
+    - UNSET0449
+    - UNSET0450
+    - UNSET0451
+    - UNSET0452
+    - UNSET0453
+    - UNSET0454
+    - UNSET0455
+    - UNSET0456
+    - UNSET0457
+    - UNSET0458
+    - UNSET0459
+    - UNSET0460
+    - UNSET0461
+    - UNSET0462
+    - UNSET0463
+    - UNSET0464
+    - UNSET0465
+    - UNSET0466
+    - UNSET0467
+    - UNSET0468
+    - UNSET0469
+    - UNSET0470
+    - UNSET0471
+    - UNSET0472
+    - UNSET0473
+    - UNSET0474
+    - UNSET0475
+    - UNSET0476
+    - UNSET0477
+    - UNSET0478
+    - UNSET0479
+    - UNSET0480
+    - UNSET0481
+    - UNSET0482
+    - UNSET0483
+    - UNSET0484
+    - UNSET0485
+    - UNSET0486
+    - UNSET0487
+    - UNSET0488
+    - UNSET0489
+    - UNSET0490
+    - UNSET0491
+    - UNSET0492
+    - UNSET0493
+    - UNSET0494
+    - UNSET0495
+    - UNSET0496
+    - UNSET0497
+    - UNSET0498
+    - UNSET0499
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: printenv-edge-repeated-name
+  # one name 2000 times over: 2000 lines, and exit 0 (§7 pitfall 3)
+    args:
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    - R
+    env:
+      R: r
+    expect:
+      stdout: |
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+        r
+      stderr: ''
+      code: 0
+  - id: printenv-edge-long-name
+  # a 1 KiB name: looked up like any other, and not found
+    args:
+    - NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: printenv-edge-long-value
+  # a 2000-byte value is printed as it is held, with no wrapping
+    args:
+    - BIG
+    env:
+      BIG: vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+    expect:
+      stdout: |
+        vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+      stderr: ''
+      code: 0
+  - id: printenv-edge-name-with-equals
+  # an operand with `=` in it (§7 pitfall 2). It is not split in two, and
+  # it never matches: the environment entry `A=B=v` is named `A`
+    args:
+    - A=B
+    env:
+      A=B: v
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: printenv-edge-name-with-newline
+  # a name that holds a newline is a name like any other; envp is NUL-
+  # separated, so it can be in the environment and be found
+    args:
+    - 'A
+
+      B'
+    env:
+      ? 'A
+
+        B'
+      : x
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0
+  - id: printenv-edge-name-with-space-and-dots
+  # `a b`, `.`, `..`, `./a`, `-`, `--`: only the last two are special,
+  # and after the operands began they are not special at all
+    args:
+    - a b
+    - .
+    - ..
+    - ./a
+    - '-'
+    - --
+    env:
+      a b: sp
+      .: dot
+      ..: dotdot
+      ./a: slash
+    expect:
+      stdout: |
+        sp
+        dot
+        dotdot
+        slash
+      stderr: ''
+      code: 1
+  - id: printenv-edge-non-ascii-name
+  # names outside ASCII, in the locale the suite runs in (`C.UTF-8`)
+    args:
+    - "\xDCn\xEFcode"
+    - "\u65E5\u672C\u8A9E"
+    env:
+      "\xDCn\xEFcode": "\u2713"
+      "\u65E5\u672C\u8A9E": 'yes'
+    expect:
+      stdout: |
+        ✓
+        yes
+      stderr: ''
+      code: 0
+  - id: printenv-edge-name-only-dashes
+  # `---` opens with a `-` and is not a name: getopt speaks, exit 2.
+  # `-0-` and `--0` never get an answer of their own
+    args:
+    - '---'
+    - -0-
+    - --0
+    env:
+      -0-: dashzero
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '---'
+        Try 'printenv --help' for more information.
+      code: 2
+  - id: printenv-edge-null-flag-cluster
+  # `-00` is the flag twice, which is the same as once
+    args:
+    - '-00'
+    - R
+    env:
+      R: r
+    expect:
+      stdout: "r\0"
+      stderr: ''
+      code: 0

@@ -1,0 +1,65 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. `pwd` prints a path, which is a different string in the
+# reference container than on the host — every case here therefore runs with
+# `PWD=/proc/self/cwd`, whose printed name is the same literal on both sides (see the
+# text suite header).
+applet: pwd
+suite: structured
+cases:
+  - id: pwd-describe  # card §4.1: `line` present, `lineno` absent, whatever the flags
+    describe: ["-L"]
+    skip_gnu: true
+    expect:
+      present: [line]
+      absent: [lineno]
+  - id: pwd-describe-operand
+    describe: ["x"]
+    skip_gnu: true
+    expect:
+      present: [line]
+      absent: [lineno]
+  - id: pwd-jsonl  # the one row, field `line` only, in field order
+    args: ["-L", "--emit", "jsonl"]
+    env: { PWD: /proc/self/cwd }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "/proc/self/cwd" }
+      code: 0
+  - id: pwd-jsonl-physical  # `-P` never consults `$PWD`; the name is the case directory,
+                            # which is why this one pins the JSON line by pattern only
+    args: ["-P", "--emit", "jsonl"]
+    env: { PWD: /proc/self/cwd }
+    skip_gnu: true
+    expect:
+      stdout_regex: '\{"line":"[^"]*/c[0-9]+"\}\n'
+      code: 0
+  - id: pwd-select  # the only field there is
+    args: ["-L", "--emit", "jsonl", "--select", "line"]
+    env: { PWD: /proc/self/cwd }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "/proc/self/cwd" }]
+      absent: [lineno]
+      code: 0
+  - id: pwd-sql-match  # `line` reads the printed name
+    args: ["-L", "--emit", "jsonl", "--sql", "WHERE line = '/proc/self/cwd'"]
+    env: { PWD: /proc/self/cwd }
+    skip_gnu: true
+    expect:
+      # double-quoted: YAML has to see a real newline here, and a single-quoted
+      # `\n` is the two characters `\` and `n` (regex fields take those, a literal
+      # `stdout` does not)
+      stdout: "{\"line\":\"/proc/self/cwd\"}\n"
+      code: 0
+  - id: pwd-sql-nomatch
+    args: ["-L", "--emit", "jsonl", "--sql", "WHERE line = '/nowhere'"]
+    env: { PWD: /proc/self/cwd }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 0
+  - id: pwd-unknown-field
+    args: ["--emit", "jsonl", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

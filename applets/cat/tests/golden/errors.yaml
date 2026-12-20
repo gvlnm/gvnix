@@ -1,0 +1,103 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden cat --record-from-gnu <id>`), except the gvnix-only auth and
+# actions cases (`skip_gnu: true`, reviewed by Claude).
+applet: cat
+suite: errors
+cases:
+  - id: cat-err-no-short-version  # GNU cat has `--version` only (0.1.1: clap's default added -V)
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'cat --help' for more information.
+      code: 1
+  - id: cat-err-missing-file
+    args: ["a.txt", "nope", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: |
+        A
+        B
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: cat-err-permission
+    args: ["locked", "a.txt"]
+    files:
+      a.txt: "A\n"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: cat-err-usage
+    args: ["-x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'cat --help' for more information.
+      code: 1
+  - id: cat-err-usage-long
+    args: ["--foo=1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--foo=1'
+        Try 'cat --help' for more information.
+      code: 1
+  - id: cat-err-ambiguous
+    args: ["--s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--s' is ambiguous; possibilities: '--squeeze-blank' '--show-nonprinting' '--show-ends' '--show-tabs' '--show-all'
+        Try 'cat --help' for more information.
+      code: 1
+  - id: cat-err-no-argument-allowed
+    args: ["--number=3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--number' doesn't allow an argument
+        Try 'cat --help' for more information.
+      code: 1
+  - id: cat-err-is-a-directory
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: cat-err-quoted-name
+    args: ["a b", "it's"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a b': No such file or directory
+        <prog>: "it's": No such file or directory
+      code: 1
+  - id: cat-auth-denied
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: cat-actions-1  # actions table row 1: always cat.read, Path(each operand), stdin skipped
+    actions: ["-n", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "cat.read", class: "Read", resources: [ { path: "a.txt" }, { path: "b c" } ] }
+  - id: cat-actions-stdin-only
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "cat.read", class: "Read", resources: [] }

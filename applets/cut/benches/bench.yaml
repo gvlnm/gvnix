@@ -1,0 +1,18 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. hyperfine discards stdout.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # spec card: cut -d, -f2 {corpus:csv-1m}. There is no million-row CSV in this tree's
+  # corpus (tests/corpus, xtask/src/corpus.rs); the same shape — field extraction over a
+  # million-plus lines, 100 MiB — is the word-line corpus with a blank delimiter, which
+  # exercises the same field path (splitting, range selection, output-delimiter choice).
+  - id: cut-1
+    args: ["-d", " ", "-f2", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # spec card: cut -c1-10 {corpus:random-1mib}x100 — the `x100` volume is the
+  # `random-1mib-x100` item, one file of the same bytes.
+  - id: cut-2
+    args: ["-c1-10", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

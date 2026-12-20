@@ -1,0 +1,93 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are written
+# here by hand, in the shape the spec card's Schema section defines, and reviewed
+# by Claude (`--record-from-gnu` never fills these).
+#
+# `paste`'s rows are the text schema gvnix.text@1 (card §4): `line` is one merged
+# output row (the columns already joined by the delimiter), `lineno` counts those
+# rows. Field activation is unconditional (card §4.1): both fields are present for
+# every argument vector; plan lowering is `opaque` and there is no pushdown (§4.2/§4.3).
+applet: paste
+suite: structured
+cases:
+  - id: paste-jsonl
+    args: ["--emit", "jsonl", "a.txt", "b.txt"]
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "1\tx", lineno: 1 }
+        - { line: "2\ty", lineno: 2 }
+        - { line: "3\t", lineno: 3 }
+      code: 0
+
+  - id: paste-describe
+    describe: ["-d", ",", "-z", "-s", "a.txt", "b.txt"]
+    expect:
+      present: [line, lineno]
+
+  - id: paste-sql-1  # the predicate on `lineno`; the kept rows are rendered as text
+    args: ["a.txt", "b.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect: { stdout: "2\ty\n3\t\n", code: 0 }
+
+  - id: paste-sql-2  # the predicate on `line`: it sees the merged row, not either input
+    args: ["-d", ",", "a.txt", "b.txt", "--sql", "WHERE line = '1,x'"]
+    files: { a.txt: "1\n2\n", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect: { stdout: "1,x\n", code: 0 }
+
+  - id: paste-select  # projection: only `line` is requested (no pushdown is declared:
+    # the fields are what the merge emits anyway), and the rows are kept to that field
+    args: ["a.txt", "b.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "1\n2\n", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "1\tx" }, { line: "2\ty" }]
+      absent: [lineno]
+
+  - id: paste-route  # rows split by a condition over `lineno` (04 §8 routing, api-0.32)
+    args: ["a.txt", "b.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "1\n2\n3\n", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "1\tx\n3\t\n"
+      files: { two.txt: "2\ty\n" }
+      code: 0
+
+  - id: paste-err-route  # the missing-file record carries errno and code, and routing
+    # takes it away from stderr (the review lesson: build every I/O error with `.io(&e)`)
+    args:
+      [
+        "nope.txt",
+        "a.txt",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: { a.txt: "1\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""  # parallel mode: the reference opens every operand first and exits
+      stderr: ""  # routed to the port: the record is not printed to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"paste","path":"nope.txt","errno":"ENOENT","code":2,"message":"nope.txt: No such file or directory","lineno":null}
+      code: 1
+
+  - id: paste-unknown-field  # plan-time error: a query over a field text rows do not have
+    args: ["a.txt", "b.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "1\n", b.txt: "x\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  - id: paste-structured-input  # an upstream row producer reaches paste as its text
+    # (InputKind::Either, 04 §2.2: a text applet never gets rows)
+    pipeline: "seq 9 11 | paste --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "9", lineno: 1 }
+        - { line: "10", lineno: 2 }
+        - { line: "11", lineno: 3 }
+      code: 0

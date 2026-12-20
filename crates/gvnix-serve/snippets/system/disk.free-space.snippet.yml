@@ -1,0 +1,6 @@
+version: 1
+id: disk.free-space
+title: Free space on each disk
+category: disk
+help: How full every mounted disk is, fullest first.
+command: df --sql 'WHERE size > 0 ORDER BY use_pct DESC' --select target,source,fstype,size,used,avail,use_pct

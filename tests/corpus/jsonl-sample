@@ -1,0 +1,3 @@
+{"name":"a.txt","size":1,"kind":"file"}
+{"name":"b c.txt","size":22,"kind":"file"}
+{"name":"d","size":4096,"kind":"dir"}

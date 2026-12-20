@@ -1,0 +1,583 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` below was recorded from the pinned
+# GNU tool in the reference container:
+#   cargo xtask golden comm --suite text --record-from-gnu all
+# Nothing here is typed by hand. `comm`'s cases always name two inputs: FILE1 and FILE2, of
+# which either may be `-` (the stage input).
+#
+# The three columns are the heart of these cases: a line only in FILE1 is printed
+# unindented, one only in FILE2 after one separator, one in both after two — and `-1`/`-2`/
+# `-3` suppress a column while moving the ones after it left (spec card §7.1).
+applet: comm
+suite: text
+cases:
+  # ---- the required cases of the spec card §8 ----
+  - id: comm-basic-stdin  # FILE1 is the stage input
+    args: ["-", "y.txt"]
+    files: { y.txt: "b\nc\nd\n" }
+    stdin: "a\nb\n"
+    expect:
+      stdout: "a\n\t\tb\n\tc\n\td\n"
+      stderr: ''
+      code: 0
+    tags: [operand:-]
+
+  # `-` for both operands: one stream, read by both sides in turn, as the reference's two
+  # `stdin` handles are. The reference then closes `stdin` twice and the second `fclose` fails
+  # (src/comm.c:388-391) — reproduced, and it comes after the last line and exits 1.
+  - id: comm-dash-dash-closes-stdin
+    args: ["-", "-"]
+    stdin: "a\nb\nc\n"
+    expect:
+      stdout: "a\n\tb\nc\n"
+      stderr: |
+        <prog>: -: Bad file descriptor
+      code: 1
+    tags: [operand:-]
+
+  - id: comm-dash-dash-total  # the close error exits before the summary: no total line
+    args: ["--total", "-", "-"]
+    stdin: "a\nb\nc\n"
+    expect:
+      stdout: "a\n\tb\nc\n"
+      stderr: |
+        <prog>: -: Bad file descriptor
+      code: 1
+    tags: [operand:-, flag:--total]
+
+  - id: comm-dash-dash-unsorted  # the per-input warning is inside the loop, so it appears;
+    stdin: "c\nb\na\n"        # the `input is not in sorted order` summary follows the
+    args: ["-", "-"]          # closes and does not
+    expect:
+      stdout: "\tb\n\ta\nc\n"
+      stderr: |
+        <prog>: file 2 is not in sorted order
+        <prog>: -: Bad file descriptor
+      code: 1
+    tags: [operand:-]
+
+  - id: comm-basic  # three columns
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    stdin: null
+    expect:
+      stdout: "a\n\t\tb\n\tc\n\t\td\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-12  # `-12`: only the lines in both
+    args: ["-12", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    stdin: null
+    expect:
+      stdout: |
+        b
+        d
+      stderr: ''
+      code: 0
+    tags: [flag:-1, flag:-2]
+
+  - id: comm-3  # `-3`: the lines unique to each input
+    args: ["-3", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    stdin: null
+    expect:
+      stdout: "a\n\tc\n"
+      stderr: ''
+      code: 0
+    tags: [flag:-3]
+
+  - id: comm-delim  # `--output-delimiter=,`
+    args: ["--output-delimiter=,", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    stdin: null
+    expect:
+      stdout: |
+        a
+        ,,b
+        ,c
+        ,,d
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter]
+
+  - id: comm-total  # `--total`: the summary line
+    args: ["--total", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    stdin: null
+    expect:
+      stdout: "a\n\t\tb\n\tc\n\t\td\n1\t1\t2\ttotal\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--total]
+
+  # ---- each column flag alone, and every combination (spec card §2) ----
+  - id: comm-1
+    args: ["-1", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "\tb\nc\n\td\n"
+      stderr: ''
+      code: 0
+    tags: [flag:-1]
+
+  - id: comm-2
+    args: ["-2", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "a\n\tb\n\td\n"
+      stderr: ''
+      code: 0
+    tags: [flag:-2]
+
+  - id: comm-13
+    args: ["-13", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        c
+      stderr: ''
+      code: 0
+    tags: [flag:-1, flag:-3]
+
+  - id: comm-23
+    args: ["-23", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        a
+      stderr: ''
+      code: 0
+    tags: [flag:-2, flag:-3]
+
+  - id: comm-123  # every column suppressed: no output at all
+    args: ["-123", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+    tags: [flag:-1, flag:-2, flag:-3]
+
+  - id: comm-flags-after-operands  # GNU's optstring has no `+`: options may follow
+    args: ["x.txt", "y.txt", "-12"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        b
+        d
+      stderr: ''
+      code: 0
+
+  - id: comm-flags-clustered  # a cluster in any order
+    args: ["-31", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        c
+      stderr: ''
+      code: 0
+
+  # ---- `--output-delimiter` in every spelling the reference accepts ----
+  - id: comm-delim-space  # the value as a separate word
+    args: ["--output-delimiter", "@@", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        a
+        @@@@b
+        @@c
+        @@@@d
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter]
+
+  - id: comm-delim-hyphen  # a value that starts with a hyphen is still a value
+    args: ["--output-delimiter", "-1", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        a
+        -1-1b
+        -1c
+        -1-1d
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter]
+
+  - id: comm-delim-empty  # an empty STR is the NUL byte (GNU writes the string's terminator)
+    args: ["--output-delimiter=", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "a\n\0\0b\n\0c\n\0\0d\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter]
+
+  - id: comm-delim-repeated-same  # the same value twice is not an error
+    args: ["--output-delimiter=word", "--output-delimiter=word", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        a
+        wordwordb
+        wordc
+        wordwordd
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter]
+
+  - id: comm-delim-tab-explicit  # the default spelled out
+    args: ["--output-delimiter=\t", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "a\n\t\tb\n\tc\n\t\td\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter]
+
+  - id: comm-delim-abbrev  # `--ou` is the unique abbreviation the reference resolves
+    args: ["--ou=|", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        a
+        ||b
+        |c
+        ||d
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter]
+
+  # ---- `--total` with the rest ----
+  - id: comm-total-suppressed  # the summary counts what was compared, not what was shown
+    args: ["--total", "-123", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "1\t1\t2\ttotal\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--total, flag:-1, flag:-2, flag:-3]
+
+  - id: comm-total-delim
+    args: ["--total", "--output-delimiter=:", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        a
+        ::b
+        :c
+        ::d
+        1:1:2:total
+      stderr: ''
+      code: 0
+    tags: [flag:--total, flag:--output-delimiter]
+
+  - id: comm-total-empty  # the summary of two empty inputs
+    args: ["--total", "e1.txt", "e2.txt"]
+    files: { e1.txt: "", e2.txt: "" }
+    expect:
+      stdout: "0\t0\t0\ttotal\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--total]
+
+  - id: comm-total-dup  # repeated lines are counted once each
+    args: ["--total", "x.txt", "y.txt"]
+    files: { x.txt: "a\na\nb\n", y.txt: "a\nb\nb\n" }
+    expect:
+      stdout: "\t\ta\na\n\t\tb\n\tb\n1\t1\t2\ttotal\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--total]
+
+  # ---- `-z`: NUL-terminated lines ----
+  - id: comm-z
+    args: ["-z", "x.bin", "y.bin"]
+    files:
+      x.bin: { hex: "610062006400" }
+      y.bin: { hex: "620063006400" }
+    expect:
+      stdout: "a\0\t\tb\0\tc\0\t\td\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z]
+
+  - id: comm-z-total  # the summary ends with a NUL too (spec card §7.2)
+    args: ["-z", "--total", "x.bin", "y.bin"]
+    files:
+      x.bin: { hex: "610062006400" }
+      y.bin: { hex: "620063006400" }
+    expect:
+      stdout: "a\0\t\tb\0\tc\0\t\td\01\t1\t2\ttotal\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z, flag:--total]
+
+  - id: comm-z-delim  # `-z` and `--output-delimiter` together
+    args: ["-z", "--output-delimiter=:", "x.bin", "y.bin"]
+    files:
+      x.bin: { hex: "610062006400" }
+      y.bin: { hex: "620063006400" }
+    expect:
+      stdout: "a\0::b\0:c\0::d\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z, flag:--output-delimiter]
+
+  - id: comm-z-newline-input  # newline-terminated input read as one line each
+    args: ["-z", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "a\nb\nd\n\0\tb\nc\nd\n\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z]
+
+  - id: comm-newline-in-z  # a newline inside a NUL-terminated line is data
+    args: ["-z", "x.nl", "y.nl"]
+    files:
+      x.nl: { hex: "610a62006300" }
+      y.nl: { hex: "610a62006400" }
+    expect:
+      stdout: "\t\ta\nb\0c\0\td\0"
+      stderr: ''
+      code: 0
+    tags: [flag:-z]
+
+  # ---- the order check (spec card §7.3) ----
+  - id: comm-check-order  # fatal: the run stops at the first disorder
+    args: ["--check-order", "u.txt", "y.txt"]
+    files: { u.txt: "e\nd\nb\na\n", y.txt: "e\nc\nb\na\n" }
+    expect:
+      stdout: "\t\te\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+      code: 1
+    tags: [flag:--check-order]
+
+  - id: comm-nocheck-order  # no check at all, and the exit status stays 0
+    args: ["--nocheck-order", "u.txt", "y.txt"]
+    files: { u.txt: "e\nd\nb\na\n", y.txt: "e\nc\nb\na\n" }
+    expect:
+      stdout: "\t\te\n\tc\n\tb\n\ta\nd\nb\na\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--nocheck-order]
+
+  - id: comm-order-flags-last-wins  # the reference lets the last of the pair win
+    args: ["--check-order", "--nocheck-order", "u.txt", "y.txt"]
+    files: { u.txt: "e\nd\nb\na\n", y.txt: "e\nc\nb\na\n" }
+    expect:
+      stdout: "\t\te\n\tc\n\tb\n\ta\nd\nb\na\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--check-order, flag:--nocheck-order]
+
+  - id: comm-order-flags-last-wins-check  # …in either order
+    args: ["--nocheck-order", "--check-order", "u.txt", "y.txt"]
+    files: { u.txt: "e\nd\nb\na\n", y.txt: "e\nc\nb\na\n" }
+    expect:
+      stdout: "\t\te\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+      code: 1
+    tags: [flag:--check-order, flag:--nocheck-order]
+
+  - id: comm-order-abbrev  # `--ch` and `--no` are the reference's abbreviations
+    args: ["--no", "u.txt", "y.txt"]
+    files: { u.txt: "e\nd\nb\na\n", y.txt: "e\nc\nb\na\n" }
+    expect:
+      stdout: "\t\te\n\tc\n\tb\n\ta\nd\nb\na\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-both-unsorted  # one warning per input, in the order they are found
+    args: ["u.txt", "v.txt"]
+    files: { u.txt: "3\n1\n0\n", v.txt: "3\n2\n0\n" }
+    expect:
+      stdout: "\t\t3\n1\n0\n\t2\n\t0\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+        <prog>: file 2 is not in sorted order
+        <prog>: input is not in sorted order
+      code: 1
+
+  - id: comm-unsorted-first-input  # only FILE1 is out of order
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "0\n3\n1\n", y.txt: "2\n3\n" }
+    expect:
+      stdout: "0\n\t2\n\t\t3\n1\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+        <prog>: input is not in sorted order
+      code: 1
+
+  - id: comm-unsorted-paired-end  # the disorder is only found at end of input
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "1\n3", y.txt: "3\n2" }
+    expect:
+      stdout: "1\n\t\t3\n\t2\n"
+      stderr: |
+        <prog>: file 2 is not in sorted order
+        <prog>: input is not in sorted order
+      code: 1
+
+  # ---- input shapes the reviews ask for (08 §2) ----
+  - id: comm-empty-inputs  # nothing in either
+    args: ["e1.txt", "e2.txt"]
+    files: { e1.txt: "", e2.txt: "" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: comm-one-empty  # every line of the other input is unique to it
+    args: ["e.txt", "y.txt"]
+    files: { e.txt: "", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "\tb\n\tc\n\td\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-one-empty-first  # …and the other way round
+    args: ["y.txt", "e.txt"]
+    files: { e.txt: "", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: |
+        b
+        c
+        d
+      stderr: ''
+      code: 0
+
+  - id: comm-no-trailing-newline  # a final line without a terminator gets one
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "a\nb", y.txt: "a\nb\nc" }
+    expect:
+      stdout: "\t\ta\n\t\tb\n\tc\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-no-trailing-newline-both
+    args: ["--total", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nc", y.txt: "a\nb\nc" }
+    expect:
+      stdout: "\t\ta\n\t\tb\n\t\tc\n0\t0\t3\ttotal\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-same-file  # an input compared with itself: no line is unpairable, so the
+    args: ["x.txt", "x.txt"] # default mode does not check the order at all
+    files: { x.txt: "e\nd\nb\na\n" }
+    expect:
+      stdout: "\t\te\n\t\td\n\t\tb\n\t\ta\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-same-file-check-order  # …but `--check-order` does
+    args: ["--check-order", "x.txt", "x.txt"]
+    files: { x.txt: "e\nd\nb\na\n" }
+    expect:
+      stdout: "\t\te\n"
+      stderr: |
+        <prog>: file 1 is not in sorted order
+      code: 1
+    tags: [flag:--check-order]
+
+  - id: comm-invalid-utf8  # bytes that are not UTF-8 compare and print as they are
+    args: ["x.bin", "y.bin"]
+    files:
+      x.bin: { hex: "fe0aff0a" }
+      y.bin: { hex: "ff0afe0a" }
+    expect:
+      stdout:
+        hex: fe0a0909ff0a09fe0a
+      stderr: |
+        <prog>: file 2 is not in sorted order
+        <prog>: input is not in sorted order
+      code: 1
+
+  - id: comm-nul-bytes  # a NUL inside a line (without `-z`) is data
+    args: ["x.bin", "y.bin"]
+    files:
+      x.bin: { hex: "6100620a630a" }
+      y.bin: { hex: "6100620a640a" }
+    expect:
+      stdout: "\t\ta\0b\nc\n\td\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-crlf  # CR is an ordinary byte: "a\r" sorts after "a"
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "a\r\nb\r\n", y.txt: "a\nb\r\n" }
+    expect:
+      stdout: "\ta\na\r\n\t\tb\r\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-utf8-multibyte  # multi-byte characters, byte order in C.UTF-8
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "café\nnaïve\n", y.txt: "naïve\n日本語\n" }
+    expect:
+      stdout: "café\n\t\tnaïve\n\t日本語\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-spaces-in-names  # operand names with spaces
+    args: ["a b.txt", "c d.txt"]
+    files: { "a b.txt": "1\n2\n", "c d.txt": "2\n3\n" }
+    expect:
+      stdout: "1\n\t\t2\n\t3\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-name-starting-with-dash  # after `--`, a hyphen word is an operand
+    args: ["--", "-x", "-y"]
+    files: { "-x": "1\n2\n", "-y": "2\n3\n" }
+    expect:
+      stdout: "1\n\t\t2\n\t3\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-long-line  # one line 4 KiB long: read in several chunks, printed as one
+    args: ["x.txt", "y.txt"]
+    files:
+      x.txt: { hex: "414243440a610a" }
+      y.txt: { hex: "610a424242420a" }
+    expect:
+      stdout: "ABCD\n\t\ta\n\tBBBB\n"
+      stderr: |
+        <prog>: file 2 is not in sorted order
+        <prog>: input is not in sorted order
+      code: 1
+
+  - id: comm-many-lines-total  # both inputs cross the core's read chunk: 1e6 lines, and
+    args: ["-123", "--total", "a.txt", "b.txt"] # only the summary is printed
+    files: { a.txt: { corpus: numbers-1e6 }, b.txt: { corpus: numbers-1e6 } }
+    expect:
+      stdout: "0\t0\t1000000\ttotal\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--total, flag:-1, flag:-2, flag:-3]
+
+  - id: comm-dup-lines  # duplicates pair one for one
+    args: ["x.txt", "y.txt"]
+    files: { x.txt: "a\na\na\nb\n", y.txt: "a\nb\nb\nb\n" }
+    expect:
+      stdout: "\t\ta\na\na\n\t\tb\n\tb\n\tb\n"
+      stderr: ''
+      code: 0
+
+  - id: comm-empty-delimiter-total  # NUL separators in the summary as well
+    args: ["--output-delimiter=", "--total", "x.txt", "y.txt"]
+    files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
+    expect:
+      stdout: "a\n\0\0b\n\0c\n\0\0d\n1\01\02\0total\n"
+      stderr: ''
+      code: 0
+    tags: [flag:--output-delimiter, flag:--total]
+
+  # `-` for both operands is a case of its own — `comm-dash-dash-closes-stdin`,
+  # `comm-dash-dash-total`, `comm-dash-dash-unsorted` — because the reference's second
+  # `fclose (stdin)` (EBADF, "comm: -: Bad file descriptor", exit 1, src/comm.c:388-391) is part
+  # of what that invocation prints, and we reproduce it. NOTES.md, "Known differences from GNU".

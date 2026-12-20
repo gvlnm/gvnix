@@ -1,0 +1,25 @@
+#!/bin/sh
+# test-runner: cargo's runner for this repository's Linux targets (.cargo/config.toml), so it
+# runs every test, `cargo run` and `cargo bench` binary: `test-runner BINARY ARGS...`.
+#
+# One process gets at most UBOX_TEST_MAX_DATA_MB of data (RLIMIT_DATA: heap and private
+# writable mappings; default 2048, owner 2026-11-29: a runaway sort test reached 60 GB and
+# the kernel killed the model server). Past it an allocation fails and the test panics or
+# aborts: a red gate, not a host out of memory. 0 turns the cap off for one run.
+# xtask is exempt: it starts cargo and rustc, which need more (they are bounded by the CI
+# service's MemoryMax instead).
+#
+# UBOX_TEST_MEM_LOG=FILE: append "<peak RSS KiB> <exit> <binary> <args>" per run (needs
+# /usr/bin/time), to measure what the tests really use before a cap is changed.
+case ${1##*/} in
+    xtask | xtask-*) exec "$@" ;;
+esac
+max=${UBOX_TEST_MAX_DATA_MB:-2048}
+if [ "$max" != 0 ]; then
+    ulimit -S -d $((max * 1024)) || exit 125
+fi
+if [ -n "${UBOX_TEST_MEM_LOG:-}" ] && [ -x /usr/bin/time ]; then
+    /usr/bin/time -a -o "$UBOX_TEST_MEM_LOG" -f "%M %x $*" "$@"
+    exit $?
+fi
+exec "$@"

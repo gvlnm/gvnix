@@ -1,0 +1,238 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU coreutils 9.4 `tr` and against us in the reference container, and stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `operand: false`, because `tr` has no file operands (spec card §7.1): `tr a b FILE` is an
+# `extra operand` error on both sides, which the last row of this matrix pins instead of
+# running every row twice with the same answer.
+#
+# The spec card's three groups are here: the golden set, `-c` with each of the twelve
+# character classes, and `-s` with each of them. Added to those: `-d` with each class (the
+# same membership tables on the delete side, and the `-c -d` pair the classes are easy to
+# get wrong with), the `[c*n]` count forms, the two warning paths, the set-language errors
+# whose *order* differs between upstream and the reference, and the option errors the core
+# owns. `--help`/`--version` are not rows: their text is gvnix's by design (08 §2) and G11
+# checks that the in-scope flags are listed. `-h`/`-V` are rows: the reference refuses them
+# (`tr`'s optstring is `+cdst`) and so do we, with the same text and status.
+applet: tr
+operand: false
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  # ---- the spec card's golden set
+  - []  # no SET at all
+  - ["-d", ""]
+  - ["a-z", "A-Z"]
+  - ["[:lower:]", "[:upper:]"]
+  # classes paired position by position, in both directions
+  - ["[:lower:][:upper:]", "[:upper:][:lower:]"]
+  - ["[:upper:]", "[:lower:]"]
+  - ["-d", "0-9"]
+  - ["-s", " "]
+  - ["-ds", "a", "b"]
+  - ["-cd", '[:alnum:]\n']
+  - ["-t", "abc", "xy"]
+  # `-t` is only significant when translating: with `-d` it must not truncate SET1
+  - ["-td", "abc", "x"]
+  - ["-ts", "abc", "x"]
+  - ["a-z", "[x*]"]
+  - ['\101', "x"]
+  # ---- -c with each class (spec card §9)
+  - ["-c", "[:alnum:]", "x"]
+  - ["-c", "[:alpha:]", "x"]
+  - ["-c", "[:blank:]", "x"]
+  - ["-c", "[:cntrl:]", "x"]
+  - ["-c", "[:digit:]", "x"]
+  - ["-c", "[:graph:]", "x"]
+  - ["-c", "[:lower:]", "x"]
+  - ["-c", "[:print:]", "x"]
+  - ["-c", "[:punct:]", "x"]
+  - ["-c", "[:space:]", "x"]
+  - ["-c", "[:upper:]", "x"]
+  - ["-c", "[:xdigit:]", "x"]
+  # ---- -s with each class (spec card §9)
+  - ["-s", "[:alnum:]"]
+  - ["-s", "[:alpha:]"]
+  - ["-s", "[:blank:]"]
+  - ["-s", "[:cntrl:]"]
+  - ["-s", "[:digit:]"]
+  - ["-s", "[:graph:]"]
+  - ["-s", "[:lower:]"]
+  - ["-s", "[:print:]"]
+  - ["-s", "[:punct:]"]
+  - ["-s", "[:space:]"]
+  - ["-s", "[:upper:]"]
+  - ["-s", "[:xdigit:]"]
+  # ---- the same classes on the delete and complement-squeeze side
+  - ["-d", "[:alnum:]"]
+  - ["-d", "[:alpha:]"]
+  - ["-d", "[:cntrl:]"]
+  - ["-d", "[:graph:]"]
+  - ["-d", "[:print:]"]
+  - ["-d", "[:punct:]"]
+  - ["-d", "[:space:]"]
+  - ["-d", "[:xdigit:]"]
+  - ["-d", "-c", "[:print:]"]
+  - ["-d", "-c", "[:graph:]"]
+  - ["-sc", "[:lower:]"]
+  - ["-sc", "[:space:]"]
+  # ---- the rest of the set language
+  - ['\0-\377', "x"]
+  - ["[=a=]", "x"]
+  # an equivalence class may be negated with `!` or `^`; `[.foo.]` is not a construct
+  - ["[^=a=]", "x"]
+  - ["[!=a=]", "x"]
+  - ["a\\-z", "y"]
+  - ["a-\\z", "y"]
+  - ["[a*3]", "q"]
+  - ["[a*3]b", "qr"]
+  - ["abcd", '[b*010]']
+  - ["abcd", '[b* 3]']
+  - ["abcd", '[b*0]']
+  - ["abc", '[\0*]']  # a star of NUL pads with NUL bytes
+  - ["abcdefghij", "[x*]y"]
+  # A `[c*n]` count in SET1, at a size the reference can materialize (500 MB): its last
+  # position is what pairs with SET2. We answer the same without building it, and at counts
+  # the reference cannot materialize at all — that half is the `tr-huge-repeat-set1` golden
+  # case (`skip_gnu`) and a unit test, not a row here: the reference is killed by its own
+  # timeout at 9e18, so there is nothing to compare against.
+  - ["[a*100000000]", "xy"]
+  # the same pairing at a size both sides reach: the run's last position takes SET2's last
+  # character, so `a` *and* `b` come out `q` (the reference answers `qq`)
+  - ["[a*13]b", "pq"]
+  - ["[a*3]b", "pqr"]
+  - ["ab", "[x*9223372036854775807]"]
+  - ["-t", "[:digit:]", "X"]
+  - ["-c", "[:digit:]", "X"]
+  - ["-c", "[:digit:]", "[X*3]"]
+  - ["-c", "[:digit:]", "XY"]
+  - ["-c", "[:digit:]", "[:lower:]"]
+  - ["-ct", "[:digit:]", "X"]
+  - ["x[:lower:]", "[:upper:]"]
+  - ["[:lower:]x", "[:upper:]"]
+  - ["-ds", "a", "[:upper:]"]
+  - ["-ds", "abcdefghijklmnopqrstuvwxyzAB", "[:upper:]"]
+  - ["[:lower:]", "[:upper:]x"]
+  # ---- the two `validate` rules the applet did not have (Claude's review of fbd3a11,
+  # points 1 and 2). The order is the reference's: `[=c=]` in SET2 is refused before the
+  # restricted-class rule (tr.c:1455-1458) and before `validate_case_classes`, and "only
+  # one [c*]" is refused before the not-translating branch (tr.c:1449, 1492).
+  - ["ab", "[=a=]"]
+  - ["", "[=a=]"]
+  - ["-c", "a-f", "[=a=]"]
+  - ["[:alpha:]", "[:alpha:][=a=]"]  # this error, not the "only character classes" one
+  - ["-c", "[:alpha:]", "[:lower:][=a=]"]
+  - ["-s", "ab", "[=a=]"]  # `-s` with two SETs *is* translating
+  - ["-ds", "ab", "[=a=]"]  # … and `-ds` is not, so an equivalence class is legal here
+  - ["-ds", "b", "[x*]"]
+  - ["-ds", "b", "a[x*]"]
+  - ["-ds", "b", "[x*]y"]
+  - ["-ds", "b", '[x*0]']
+  - ["-ds", "b", "[x*][y*]"]  # the "only one [c*]" message comes first
+  - ["-s", "b", "[x*]"]  # translating, so the same construct is padded as normal
+  # ---- `validate_case_classes` is a walk that stops when either set runs out
+  # (tr.c:1162-1220), not a position match: the first two are misaligned, the middle two
+  # are accepted because SET1 ends before the class in SET2 is reached, and the last two
+  # are the messages the walk reaches before any length rule.
+  - ["[:alpha:]", "[:lower:][x*3]"]
+  - ["", "[x*3][:lower:]"]
+  - ["b", '\200-\377\000-\037[:lower:]']
+  - ["-ts", "a", '\377x[:lower:]']
+  - ["[:alpha:]", "[:upper:]"]
+  - ["[:alpha:]", "[:lower:]"]
+  - ["[:digit:]", "[:upper:]"]
+  # ---- a pair whose SET2 side is a case class skips both constructs (tr.c:1870-1875), so
+  # it maps only the class's first character and the rest keeps an earlier mapping. GNU's
+  # output, reproduced exactly (spec card §7); POSIX calls it undefined (tr.c:1159-1160).
+  - ["[:alpha:][:lower:]", "[x*][:lower:]"]
+  - ["[:lower:][:lower:]", "[:upper:][:lower:]"]
+  - ["b-d[:lower:]", "[x*][:lower:]"]
+  - ["[x*3][:lower:]", "b-d[:lower:]"]
+  - ["-t", "[:alpha:][:lower:]", "[x*][:lower:]"]
+  - ["-s", "[:alpha:][:lower:]", "[x*][:lower:]"]  # `-s` squeezes with the resulting SET2
+  - ["[:upper:]", "[:upper:]"]
+  - ["[:lower:]", "[:lower:]"]
+  # ---- a set's length and a `[c*n]` count are `uintmax_t`, bounded by
+  # `REPEAT_COUNT_MAXIMUM` = 2⁶⁴−2 (tr.c:46, 64, 802, 1300-1305). The first three are
+  # `too many characters in set`; the last two are ordinary counts the old `intmax_t`
+  # reading refused.
+  - ["ab", "[x*18446744073709551614]yz"]
+  - ["[a*18446744073709551614][b*5]", "x"]
+  - ["-d", "[a*9223372036854775807][b*9223372036854775807][c*9]"]
+  - ["a", "[x*9223372036854775808]"]
+  - ["a", "[x*18446744073709551614]"]
+  - ["ab", "[x*18446744073709551612]yz"]  # exactly the bound, and accepted
+  - ["a[x*][b*9223372036854775807][c*9223372036854775807]", "x"]  # length before `[c*]`
+  # ---- the classes whose members the reference walks in ascending byte order
+  # (tr.c:1057-1073), which is not the order uutils expands `[:graph:]`/`[:print:]` in.
+  # Where SET2 is shorter than the class, the order is observable.
+  - ["[:graph:]", "ABCD"]
+  - ["[:print:]", "ABCD"]
+  - ["-t", "[:print:]", "AB"]
+  # ---- the words GNU rejects, and the words the core rejects
+  - ["a-z"]  # one SET, translating
+  - ["-ds", "a-z"]
+  - ["a-z", "A-Z", "extra"]
+  - ["-d", "a-z", "A-Z"]
+  - ["a-z", "-d"]  # the `+` optstring: `-d` is SET2
+  - ["abc", "-d", "x"]  # … and three operands, so the third is reported
+  - ["z-a", "x"]
+  # a *printable* range endpoint is printed as itself, with no escaping (`make_printable_char`,
+  # tr.c:558-572); upstream's `range_endpoint_to_string` escapes the backslash and the quote,
+  # which fuzz.py caught. A non-printable one is an octal escape.
+  - ['\\-[a]', "x"]
+  - ["a-\\'", "x"]
+  - ["\\177-a", "x"]
+  - ["[:alpah:]", "x"]
+  - ["[::]", "x"]
+  - ["[==]", "x"]
+  - ["[=ab=]", "x"]
+  - ["[a*]", "b"]
+  - ["a", "[b*][c*]"]
+  - ["a", '[b*x]']
+  - ["a", '[b*18446744073709551615]']
+  - ["a", ""]  # empty SET2 without -t
+  - ["a\\", "x"]  # the trailing-backslash warning
+  - ['\400', "x"]  # the ambiguous-octal warning
+  - ["-h"]
+  - ["-V"]
+  - ["--bogus"]
+
+  # ---- follow-up 2 (rnd_sets.py's four causes) ----
+  #
+  # SET1 is parsed completely, then SET2, and only then validated (`tr.c:1764-1776`): the
+  # parse error in the second operand wins over `[c*]` in the first, and an operand that is
+  # never reached prints no escape warnings (the first six rows and the last four of the
+  # warning rows). The messages then quote `make_printable_str` of the *unquoted* bytes
+  # (tr.c:582-635) — the class name and the repeat count through `quote`, the equivalence
+  # operand not. And `-A` is the reference's undocumented no-op (tr.c:1699-1703); the
+  # `-A` rows here are the ones whose output does not depend on the locale's quoting.
+  - ["[x*]", "[:foo:]"]
+  - ["[x*]", "[=ab=]"]
+  - ["[x*]", "d-b"]
+  - ["[x*]", "[a*z]"]
+  - ["[x*]", "[x*][x*]"]
+  - ["[x*][:foo:]", "a"]
+  - ["[x*]d-b", "a"]
+  - ["-s", "[x*]", "[:foo:]"]
+  - ["-d", "[x*]", "[:foo:]"]
+  - ["-d", "[x*]", "a\\"]
+  - ["[:foo:]", "a\\"]
+  - ["[:foo:]", "\\400"]
+  - ["[:foo:]", "[:bar:]"]
+  - ["-d", "a\\", "[:foo:]"]
+  - ["a\\", "b\\"]
+  - ["a\\", "[:foo:]"]
+  - ["\\400", "[:foo:]"]
+  - ["[:\\0[:space:]", "x"]
+  - ["[:\\101[:space:]", "x"]
+  - ["[:\\377:]", "x"]
+  - ["[:a\\nb\\\\c:]", "x"]
+  - ["[:a\\tb:]", "x"]
+  - ["[=\\101\\102=]", "x"]
+  - ["[=\\t\\n=]", "x"]
+  - ["[=\\\\\\\\=]", "x"]
+  - ["[=a\\[=]", "x"]
+  - ["-A", "a-c", "x-z"]
+  - ["-cA", "a", "z"]
+  - ["-A"]
+  - ["-A", "-A", "-ds", "a", "z"]

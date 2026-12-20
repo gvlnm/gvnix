@@ -1,0 +1,485 @@
+# Golden cases, suite `errors` (G8). Expectations are recorded from the pinned reference
+# (`cargo xtask golden chown --record-from-gnu <id>`) except the `skip_gnu` ones (the
+# actions of spec card §5 and the auth-denied case), whose expectations are written by
+# hand from that table and 04 §4's auth contract.
+#
+# chown's usage errors exit **1**, not 2: every one of them is `usage (EXIT_FAILURE)`
+# (`src/chown.c:267-274`, and its `default:` in the option loop), which is
+# `AppletImpl::USAGE_EXIT = 1` in `src/lib.rs`.
+#
+# The cases whose `-v` line names the file's owner pin the two databases exactly as
+# `text.yaml` explains: `root` at 0, `ubuntu` at 1000.
+applet: chown
+suite: errors
+cases:
+  # ---- the card's §8 error set -------------------------------------------------
+  - id: chown-not-permitted  # card §8: only root may take another owner (card §7
+    # pitfall 2: everything here runs unprivileged)
+    args: ["-v", "0", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu to 0
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-not-permitted-group  # a group this user has no claim to: `changing group
+    # of`, because no owner was asked for (`chown-core.c:341-345`)
+    args: ["-v", ":65000", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change group of 'f' from ubuntu to 65000
+      stderr: |
+        <prog>: changing group of 'f': Operation not permitted
+      code: 1
+  - id: chown-not-permitted-owner-text  # the same for an owner named by name
+    args: ["-v", "root", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu to root
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-invalid-user  # card §8: a name that is not one, and not a number
+    args: ["nouser", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user: ‘nouser’
+      code: 1
+  - id: chown-invalid-user-several  # the spec is resolved before any file, so nothing is
+    # touched (`chown.c:281-283`)
+    args: ["-v", "nouser", "a", "b"]
+    files:
+      a: { content: "", mode: "0644" }
+      b: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user: ‘nouser’
+      code: 1
+  - id: chown-invalid-group  # `:GROUP` where the group is neither a name nor a number
+    args: [":nogroup-xyz", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘:nogroup-xyz’
+      code: 1
+  - id: chown-invalid-spec  # `OWNER:` needs a user to take a login group from
+    # (`userspec.c:160-166`)
+    args: ["{uid}:", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid spec: ‘{uid}:’
+      code: 1
+  - id: chown-invalid-user-from  # the same three for `--from`, named as its own value
+    args: ["--from=nouser", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user: ‘nouser’
+      code: 1
+  - id: chown-invalid-spec-from  # `--from=1000:`
+    args: ["--from={uid}:", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid spec: ‘{uid}:’
+      code: 1
+  - id: chown-invalid-group-colons  # `::` and `..`: the group part is nothing
+    args: ["::", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid group: ‘::’
+      code: 1
+  - id: chown-invalid-user-dot-dot  # GNU names the *first* failed attempt, the whole spec
+    # as a user (`userspec.c:262-263, 285`); upstream's `parse_spec` says `invalid group`
+    args: ["..", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user: ‘..’
+      code: 1
+  - id: chown-invalid-user-out-of-range  # `(uid_t) tmp != -1` rejects 4294967295, and
+    # MAXUID the values above it (`userspec.c:170-174`)
+    args: ["4294967295", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user: ‘4294967295’
+      code: 1
+  - id: chown-invalid-user-huge  # an endless number is no id, and no allocation either
+    # (08 §2: memory may not grow with a number)
+    args: ["18446744073709551615", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user: ‘18446744073709551615’
+      code: 1
+  - id: chown-err-missing-file  # card §8: an operand that is not there
+    args: ["{uid}:{gid}", "nope"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+  - id: chown-err-permission  # card §8: the entries cannot be statted, because their
+    # directory has no search bit; the listing still names them one by one
+    args: ["-R", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/no-x: { dir: true, mode: "0600" }
+      d/no-x/y: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: changing ownership of 'd/no-x/y': Permission denied
+      code: 1
+  - id: chown-err-permission-read-dir  # a directory that cannot be opened at all is
+    # never changed (`chown-core.c:352-357`)
+    args: ["-R", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/sub: { dir: true, mode: "0000" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot read directory 'd/sub': Permission denied
+      code: 1
+  - id: chown-err-directory-operand  # a directory named without `-R` is an ordinary file
+    # to `chown`: it is changed, and not descended into
+    args: ["{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: chown-err-usage  # card §8: a usage error — GNU's message, the Try line, exit 1
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-one-operand  # one operand: the spec, and no file
+    args: ["{uid}:{gid}"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘{uid}:{gid}’
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-reference  # `--reference` needs no spec, but still a file
+    args: ["--reference", "r"]
+    files:
+      r: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-option  # an option that is not in GNU's optstring `HLPRcfhv`
+    args: ["--bogus", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-short-q  # `-q` is not one of GNU's shorts, though `--quiet` is
+    args: ["-q", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'q'
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-short-capital-v  # `-V` is not one either (`chown.c:196`)
+    args: ["-V"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-ambiguous-r  # `--r`: glibc lists the possibilities in the order
+    # of GNU's `long_options` (`chown.c:53-67`)
+    args: ["--r", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--r' is ambiguous; possibilities: '--recursive' '--reference'
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-ambiguous-v  # `--v` reaches `--verbose` and `--version`
+    args: ["--v", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--v' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-ambiguous-n  # `--n` reaches the two `no-` options, in table order
+    args: ["--n", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--n' is ambiguous; possibilities: '--no-dereference' '--no-preserve-root'
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-from-no-value  # `--from` takes a required argument
+    args: ["--from"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--from' requires an argument
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-reference-no-value
+    args: ["{uid}:{gid}", "--reference"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--reference' requires an argument
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-usage-help-after-bad  # glibc checks options in order: the bad one
+    # first, so `--help` does not save it (`chown.c:227`)
+    args: ["-x", "--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'chown --help' for more information.
+      code: 1
+  - id: chown-err-r-dereference  # `-R --dereference` with nothing to traverse by: its
+    # own line, and **no Try line** (`chown.c:231-241`, `error (EXIT_FAILURE, 0, …)`)
+    args: ["-R", "--dereference", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -R --dereference requires either -H or -L
+      code: 1
+  - id: chown-err-r-dereference-before-operand-check  # the reference raises that one
+    # while it still parses options, so it comes before `missing operand`
+    args: ["-R", "--dereference"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -R --dereference requires either -H or -L
+      code: 1
+  - id: chown-err-reference-missing  # `--reference` of a name that is not there: one
+    # line, status 1, and no file is touched (`chown.c:276-280`)
+    args: ["--reference=nope", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to get attributes of 'nope': No such file or directory
+      code: 1
+  - id: chown-err-reference-directory-loop  # `--reference` on a name that cannot be
+    # statted because of a loop in it
+    args: ["-v", "--reference=l", "f"]
+    files:
+      l: { symlink: l }
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to get attributes of 'l': Too many levels of symbolic links
+      code: 1
+
+  # ---- G8.4: one case per row of the spec card's Actions table (§5) ------------
+  - id: chown-actions-1  # §5 row 1, the plain form: `chown.set_owner`, Admin,
+    # Path(each operand). `-` is a file named `-`, not the stage input.
+    actions: ["1000:50", "a", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chown.set_owner
+          class: Admin
+          resources:
+            - { path: "a" }
+            - { path: "-" }
+            - { path: "b c" }
+          attrs: { uid: 1000, gid: 50 }
+  - id: chown-actions-recursive  # §5 row 1 with `-R`: the `recursive` attribute
+    actions: ["-R", "1000", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chown.set_owner
+          class: Admin
+          resources:
+            - { path: "d" }
+          attrs: { uid: 1000, recursive: true }
+  - id: chown-actions-names  # a spec of names carries no id: the ids come from the user
+    # database, which `actions()` may not read (04 §2: it is pure, and `PlanCtx` reaches
+    # no services)
+    actions: ["-R", "root:staff", "d", "e"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chown.set_owner
+          class: Admin
+          resources:
+            - { path: "d" }
+            - { path: "e" }
+          attrs: { recursive: true }
+  - id: chown-actions-reference  # `--reference` takes its ids from a `stat`, so none are
+    # known here either
+    actions: ["--reference=r", "f", "g"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chown.set_owner
+          class: Admin
+          resources:
+            - { path: "f" }
+            - { path: "g" }
+  - id: chown-actions-group-only  # `:GROUP` alone asks for the group only
+    actions: [":50", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chown.set_owner
+          class: Admin
+          resources:
+            - { path: "f" }
+          attrs: { gid: 50 }
+  - id: chown-actions-flags  # the traversal and reporting flags change no action
+    actions: ["-R", "-L", "-h", "--preserve-root", "--from=1000", "-v", "-c", "-f", "1000:1000", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chown.set_owner
+          class: Admin
+          resources:
+            - { path: "d" }
+          attrs: { uid: 1000, gid: 1000, recursive: true }
+
+  # ---- G8.5: the test policy ---------------------------------------------------
+  - id: chown-auth-denied  # the test policy refuses the action; nothing is changed
+    args: ["-R", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: chown-auth-denied-verbose  # with `-v` the stage is refused all the same: it never
+    # runs, so no row and no report line
+    args: ["-Rv", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

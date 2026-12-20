@@ -1,0 +1,125 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from GNU
+# (`cargo xtask golden basename --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to review.
+# One usage case (`basename-err-help-ends-options`) keeps only the parts of what GNU printed
+# that are not the help text, whose wording is gvnix's (see the comment on that case).
+applet: basename
+suite: errors
+cases:
+  - id: basename-err-usage  # spec card §8: no operand at all
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-extra  # the single-name form rejects a third operand by name
+    args: ["a", "b", "c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘c’
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-suffix-value  # `-s` with nothing after it (glibc's wording)
+    args: ["-s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 's'
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-suffix-value-long
+    args: ["--suffix"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--suffix' requires an argument
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-suffix-value-abbrev  # glibc names the full option
+    args: ["--su"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--suffix' requires an argument
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-suffix-value-cluster  # `-s` at the end of a cluster
+    args: ["-as"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 's'
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-bad-option  # `-q` before any operand
+    args: ["-q", "/x/y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'q'
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-unknown-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-no-short-help  # GNU basename has no `-h`/`-V`
+    args: ["-h", "/x/y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-usage-no-short-version
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'basename --help' for more information.
+      code: 1
+  - id: basename-err-help-ends-options  # `--help` ends option processing (glibc order, api-0.4):
+    args: ["--help", "--definitely-invalid"]  # what follows is never looked at, so no error
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help *text* is
+    # gvnix's, not GNU's bytes (the first deviation in NOTES.md, and G11 asks for the
+    # option list, not GNU's wording) — `run::tests::help_and_version_go_to_stdout_with_exit_0`
+    # pins those bytes. What is GNU-recordable here, and what this case pins, is the rest of
+    # the behaviour: exit 0 and nothing at all on stderr, where the old core reported
+    # `unrecognized option '--definitely-invalid'` and exited 1.
+    expect:
+      stderr: ''
+      code: 0
+  - id: basename-err-value-after-operand  # after an operand there are only operands
+    args: ["x", "-q"]
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0
+
+  - id: basename-auth-denied  # the test policy denies the single Read action
+    args: ["/usr/bin/sort"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: basename-actions-1  # actions table row 1 (spec card §5): always basename.compute,
+    actions: ["-a", "-z", "-s", ".h", "a/b", "c/d"]  # class Read, no resources: it opens
+    skip_gnu: true  # nothing (spec card §7.4)
+    expect:
+      actions:
+        - { name: "basename.compute", class: "Read", resources: [] }
+  - id: basename-actions-no-flags  # the same action for the single-name form
+    actions: ["/usr/bin/sort", ".exe"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "basename.compute", class: "Read", resources: [] }

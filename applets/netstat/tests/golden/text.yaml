@@ -1,0 +1,406 @@
+# Golden cases, suite `text` (06 section 4). fixtures/net.txt was recorded with
+# `cargo xtask net-record applets/netstat/tests/fixtures/net.txt --expect netstat`; in the
+# same container run, net-tools 2.10's netstat printed every expectation below (the job's
+# exp-new/ capture). netstat there reads neither the recording nor a process table, so all
+# of these are skip_gnu; the live comparison is G5's netdiff (tests/netdiff.yaml).
+#
+# The recording carries `procunix` line, so the AF_UNIX table's RefCnt and
+# Flags are the kernel's own, and the `-p` case reads fixtures/proc, whose fd links point
+# at this recording's listener inodes (pids 31/32 are the container's socat, every run).
+# The flags card §3 puts out of scope (-s, -c, -g, -M, -o, -C, -Z, -w, -U, -N, and the
+# non-INET/UNIX families) have no text cases here; errors.yaml refuses them by name.
+applet: netstat
+suite: text
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  hosts: { content: { file: "../fixtures/hosts" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+x-proc-files: &proc-files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  services: { content: { file: "../fixtures/services" } }
+  hosts: { content: { file: "../fixtures/hosts" } }
+  cgroups: { content: { file: "../fixtures/cgroups" } }
+  proc: { tree: ../fixtures/proc }
+x-proc-env: &proc-env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_ETC_HOSTS: hosts
+  GVNIX_TEST_CGROUP: cgroups
+  GVNIX_TEST_PROC: proc
+  COLUMNS: "200"
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_ETC_SERVICES: services
+  GVNIX_TEST_ETC_HOSTS: hosts
+  GVNIX_TEST_CGROUP: cgroups
+  COLUMNS: "200"
+cases:
+  - id: netstat-4an
+    args: ["-4", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-4t
+    args: ["-4", "-t", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-6an
+    args: ["-6", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\nudp6       0      0 :::5353                 :::*                               \nudp6       0      0 :::5354                 :::*                               \n"
+      stderr: ""
+      code: 0
+  - id: netstat-6t
+    args: ["-6", "-t", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-Ainet6
+    args: ["-A", "inet6", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\nudp6       0      0 :::5353                 :::*                               \nudp6       0      0 :::5354                 :::*                               \n"
+      stderr: ""
+      code: 0
+  - id: netstat-Ainet
+    args: ["-A", "inet", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-Ainet-t
+    args: ["-A", "inet", "-t", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-t4an
+    args: ["-t", "-4", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-t6an
+    args: ["-t", "-6", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-tae
+    args: ["-t", "-a", "-e"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode     \ntcp        0      0 localhost:38906         localhost:ubtest        ESTABLISHED root       371051    \ntcp6       0      0 [::]:ubtest             [::]:*                  LISTEN      root       368295    \ntcp6       0      0 [::]:2223               [::]:*                  LISTEN      root       357292    \ntcp6       0      0 localhost:ubtest        localhost:38906         ESTABLISHED root       383679    \n"
+      stderr: ""
+      code: 0
+  - id: netstat-tal
+    args: ["-t", "-a", "-l"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 localhost:38906         localhost:ubtest        ESTABLISHED\ntcp6       0      0 [::]:ubtest             [::]:*                  LISTEN     \ntcp6       0      0 [::]:2223               [::]:*                  LISTEN     \ntcp6       0      0 localhost:ubtest        localhost:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-tan
+    args: ["-t", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-tanv
+    args: ["-t", "-a", "-n", "-v"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-ta
+    args: ["-t", "-a"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 localhost:38906         localhost:ubtest        ESTABLISHED\ntcp6       0      0 [::]:ubtest             [::]:*                  LISTEN     \ntcp6       0      0 [::]:2223               [::]:*                  LISTEN     \ntcp6       0      0 localhost:ubtest        localhost:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-taWn
+    args: ["-t", "-a", "-W", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-tl
+    args: ["-t", "-l"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 [::]:ubtest             [::]:*                  LISTEN     \ntcp6       0      0 [::]:2223               [::]:*                  LISTEN     \n"
+      stderr: ""
+      code: 0
+  - id: netstat-tn
+    args: ["-t", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (w/o servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-t
+    args: ["-t"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (w/o servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 localhost:38906         localhost:ubtest        ESTABLISHED\ntcp6       0      0 localhost:ubtest        localhost:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-tuan
+    args: ["-t", "-u", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\nudp6       0      0 :::5353                 :::*                               \nudp6       0      0 :::5354                 :::*                               \n"
+      stderr: ""
+      code: 0
+  - id: netstat-tun
+    args: ["-t", "-u", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (w/o servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED\ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-u4an
+    args: ["-u", "-4", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \n"
+      stderr: ""
+      code: 0
+  - id: netstat-u6an
+    args: ["-u", "-6", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \nudp6       0      0 :::5353                 :::*                               \nudp6       0      0 :::5354                 :::*                               \n"
+      stderr: ""
+      code: 0
+  - id: netstat-uane
+    args: ["-u", "-a", "-n", "-e"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode     \nudp6       0      0 :::5353                 :::*                                0          361748    \nudp6       0      0 :::5354                 :::*                                0          393182    \n"
+      stderr: ""
+      code: 0
+  - id: netstat-uan
+    args: ["-u", "-a", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \nudp6       0      0 :::5353                 :::*                               \nudp6       0      0 :::5354                 :::*                               \n"
+      stderr: ""
+      code: 0
+  - id: netstat-ua
+    args: ["-u", "-a"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \nudp6       0      0 [::]:mdns               [::]:*                             \nudp6       0      0 [::]:5354               [::]:*                             \n"
+      stderr: ""
+      code: 0
+  - id: netstat-ull
+    args: ["-u", "-l", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \nudp6       0      0 :::5353                 :::*                               \nudp6       0      0 :::5354                 :::*                               \n"
+      stderr: ""
+      code: 0
+  - id: netstat-ul
+    args: ["-u", "-l"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \nudp6       0      0 [::]:mdns               [::]:*                             \nudp6       0      0 [::]:5354               [::]:*                             \n"
+      stderr: ""
+      code: 0
+  - id: netstat-u
+    args: ["-u"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (w/o servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \n"
+      stderr: ""
+      code: 0
+  - id: netstat-W
+    args: ["-t", "-a", "-W"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 localhost:38906         localhost:ubtest        ESTABLISHED\ntcp6       0      0 [::]:ubtest             [::]:*                  LISTEN     \ntcp6       0      0 [::]:2223               [::]:*                  LISTEN     \ntcp6       0      0 localhost:ubtest        localhost:38906         ESTABLISHED\n"
+      stderr: ""
+      code: 0
+  - id: netstat-e
+    args: ["-t", "-a", "-n", "-e"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode     \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED 0          371051    \ntcp6       0      0 :::2222                 :::*                    LISTEN      0          368295    \ntcp6       0      0 :::2223                 :::*                    LISTEN      0          357292    \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED 0          383679    \n"
+      stderr: ""
+      code: 0
+  - id: netstat-tanee
+    args: ["-t", "-a", "-n", "-e", "-e"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (servers and established)\nProto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode     \ntcp        0      0 127.0.0.1:38906         127.0.0.1:2222          ESTABLISHED 0          371051    \ntcp6       0      0 :::2222                 :::*                    LISTEN      0          368295    \ntcp6       0      0 :::2223                 :::*                    LISTEN      0          357292    \ntcp6       0      0 127.0.0.1:2222          127.0.0.1:38906         ESTABLISHED 0          383679    \n"
+      stderr: ""
+      code: 0
+  - id: netstat-help
+    args: ["--help"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "usage: netstat [-vWeenNcCF] [<Af>] -r         netstat {-V|--version|-h|--help}\n       netstat [-vWnNcaeol] [<Socket> ...]\n       netstat { [-vWeenNac] -i | [-cnNe] -M | -s [-6tuw] }\n\n        -r, --route              display routing table\n        -i, --interfaces         display interface table\n        -g, --groups             display multicast group memberships\n        -s, --statistics         display networking statistics (like SNMP)\n        -M, --masquerade         display masqueraded connections\n\n        -v, --verbose            be verbose\n        -W, --wide               don't truncate IP addresses\n        -n, --numeric            don't resolve names\n        --numeric-hosts          don't resolve host names\n        --numeric-ports          don't resolve port names\n        --numeric-users          don't resolve user names\n        -N, --symbolic           resolve hardware names\n        -e, --extend             display other/more information\n        -p, --programs           display PID/Program name for sockets\n        -o, --timers             display timers\n        -c, --continuous         continuous listing\n\n        -l, --listening          display listening server sockets\n        -a, --all                display all sockets (default: connected)\n        -F, --fib                display Forwarding Information Base (default)\n        -C, --cache              display routing cache instead of FIB\n        -Z, --context            display SELinux security context for sockets\n\n  <Socket>={-t|--tcp} {-u|--udp} {-U|--udplite} {-S|--sctp} {-w|--raw}\n           {-x|--unix} --ax25 --ipx --netrom\n  <AF>=Use '-6|-4' or '-A <af>' or '--<af>'; default: inet\n  <AF>=long names, as this build accepts them: --inet, --inet6, --unix\n  List of possible address families (which support routing):\n"
+      stderr: "    inet (DARPA Internet) inet6 (IPv6) ax25 (AMPR AX.25) \n    netrom (AMPR NET/ROM) rose (AMPR ROSE) ipx (Novell IPX) \n    ddp (Appletalk DDP) x25 (CCITT X.25) \n"
+      code: 0
+  - id: netstat-bogus
+    args: ["--bogus"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ""
+      stderr: "<prog>: unrecognized option '--bogus'\nusage: netstat [-vWeenNcCF] [<Af>] -r         netstat {-V|--version|-h|--help}\n       netstat [-vWnNcaeol] [<Socket> ...]\n       netstat { [-vWeenNac] -i | [-cnNe] -M | -s [-6tuw] }\n\n        -r, --route              display routing table\n        -i, --interfaces         display interface table\n        -g, --groups             display multicast group memberships\n        -s, --statistics         display networking statistics (like SNMP)\n        -M, --masquerade         display masqueraded connections\n\n        -v, --verbose            be verbose\n        -W, --wide               don't truncate IP addresses\n        -n, --numeric            don't resolve names\n        --numeric-hosts          don't resolve host names\n        --numeric-ports          don't resolve port names\n        --numeric-users          don't resolve user names\n        -N, --symbolic           resolve hardware names\n        -e, --extend             display other/more information\n        -p, --programs           display PID/Program name for sockets\n        -o, --timers             display timers\n        -c, --continuous         continuous listing\n\n        -l, --listening          display listening server sockets\n        -a, --all                display all sockets (default: connected)\n        -F, --fib                display Forwarding Information Base (default)\n        -C, --cache              display routing cache instead of FIB\n        -Z, --context            display SELinux security context for sockets\n\n  <Socket>={-t|--tcp} {-u|--udp} {-U|--udplite} {-S|--sctp} {-w|--raw}\n           {-x|--unix} --ax25 --ipx --netrom\n  <AF>=Use '-6|-4' or '-A <af>' or '--<af>'; default: inet\n  <AF>=long names, as this build accepts them: --inet, --inet6, --unix\n  List of possible address families (which support routing):\n    inet (DARPA Internet) inet6 (IPv6) ax25 (AMPR AX.25) \n    netrom (AMPR NET/ROM) rose (AMPR ROSE) ipx (Novell IPX) \n    ddp (Appletalk DDP) x25 (CCITT X.25) \n"
+      code: 3
+  - id: netstat-ri
+    args: ["-r", "-i"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ""
+      stderr: "usage: netstat [-vWeenNcCF] [<Af>] -r         netstat {-V|--version|-h|--help}\n       netstat [-vWnNcaeol] [<Socket> ...]\n       netstat { [-vWeenNac] -i | [-cnNe] -M | -s [-6tuw] }\n\n        -r, --route              display routing table\n        -i, --interfaces         display interface table\n        -g, --groups             display multicast group memberships\n        -s, --statistics         display networking statistics (like SNMP)\n        -M, --masquerade         display masqueraded connections\n\n        -v, --verbose            be verbose\n        -W, --wide               don't truncate IP addresses\n        -n, --numeric            don't resolve names\n        --numeric-hosts          don't resolve host names\n        --numeric-ports          don't resolve port names\n        --numeric-users          don't resolve user names\n        -N, --symbolic           resolve hardware names\n        -e, --extend             display other/more information\n        -p, --programs           display PID/Program name for sockets\n        -o, --timers             display timers\n        -c, --continuous         continuous listing\n\n        -l, --listening          display listening server sockets\n        -a, --all                display all sockets (default: connected)\n        -F, --fib                display Forwarding Information Base (default)\n        -C, --cache              display routing cache instead of FIB\n        -Z, --context            display SELinux security context for sockets\n\n  <Socket>={-t|--tcp} {-u|--udp} {-U|--udplite} {-S|--sctp} {-w|--raw}\n           {-x|--unix} --ax25 --ipx --netrom\n  <AF>=Use '-6|-4' or '-A <af>' or '--<af>'; default: inet\n  <AF>=long names, as this build accepts them: --inet, --inet6, --unix\n  List of possible address families (which support routing):\n    inet (DARPA Internet) inet6 (IPv6) ax25 (AMPR AX.25) \n    netrom (AMPR NET/ROM) rose (AMPR ROSE) ipx (Novell IPX) \n    ddp (Appletalk DDP) x25 (CCITT X.25) \n"
+      code: 3
+  - id: netstat-V  # the core's text (08 §2, api-0.137), not net-tools' authors and build flags
+    args: ["-V"]
+    files: *files
+    env: *env
+    expect:
+      stderr: ''
+      code: 0
+      stdout: |
+        netstat 2.10 (gvnix, net-tools compatible)
+        Tested against net-tools 2.10; gvnix's own version: netstat --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+
+        Written for gvnix.
+  - id: netstat-version
+    args: ["--version"]
+    files: *files
+    env: *env
+    expect:
+      stderr: ''
+      code: 0
+      stdout: |
+        netstat 2.10 (gvnix, net-tools compatible)
+        Tested against net-tools 2.10; gvnix's own version: netstat --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+
+        Written for gvnix.
+  - id: netstat-tln
+    args: ["-t", "-l", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp6       0      0 :::2222                 :::*                    LISTEN     \ntcp6       0      0 :::2223                 :::*                    LISTEN     \n"
+      stderr: ""
+      code: 0
+  - id: netstat-tlnp
+    args: ["-t", "-l", "-n", "-p"]
+    files: *proc-files
+    env: *proc-env
+    expect:
+      stdout: "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name    \ntcp6       0      0 :::2222                 :::*                    LISTEN      31/socat            \ntcp6       0      0 :::2223                 :::*                    LISTEN      32/socat            \n"
+      stderr: ""
+      code: 0
+  - id: netstat-default
+    args: []
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active Internet connections (w/o servers)\nProto Recv-Q Send-Q Local Address           Foreign Address         State      \ntcp        0      0 localhost:38906         localhost:ubtest        ESTABLISHED\ntcp6       0      0 localhost:ubtest        localhost:38906         ESTABLISHED\nActive UNIX domain sockets (w/o servers)\nProto RefCnt Flags       Type       State         I-Node   Path\nunix  3      [ ]         DGRAM      CONNECTED     386655   \nunix  3      [ ]         DGRAM      CONNECTED     386654   \nunix  3      [ ]         STREAM     CONNECTED     368296   /tmp/u.sock\nunix  3      [ ]         STREAM     CONNECTED     386656   \nunix  3      [ ]         STREAM     CONNECTED     350099   \nunix  3      [ ]         DGRAM      CONNECTED     383676   \nunix  2      [ ]         STREAM     CONNECTED     350100   \nunix  3      [ ]         DGRAM      CONNECTED     361743   \nunix  3      [ ]         STREAM     CONNECTED     350092   \nunix  3      [ ]         DGRAM      CONNECTED     383677   \nunix  3      [ ]         DGRAM      CONNECTED     350091   \nunix  3      [ ]         DGRAM      CONNECTED     350096   \nunix  3      [ ]         STREAM     CONNECTED     350098   \nunix  3      [ ]         DGRAM      CONNECTED     361744   \nunix  3      [ ]         DGRAM      CONNECTED     357291   \nunix  2      [ ]         STREAM     CONNECTED     350094   \nunix  3      [ ]         DGRAM      CONNECTED     350090   \nunix  3      [ ]         DGRAM      CONNECTED     393180   \nunix  3      [ ]         DGRAM      CONNECTED     368291   \nunix  3      [ ]         DGRAM      CONNECTED     350097   \nunix  3      [ ]         STREAM     CONNECTED     350093   \nunix  3      [ ]         DGRAM      CONNECTED     371048   \nunix  3      [ ]         DGRAM      CONNECTED     357290   \nunix  3      [ ]         DGRAM      CONNECTED     368290   \nunix  3      [ ]         DGRAM      CONNECTED     371047   \nunix  3      [ ]         DGRAM      CONNECTED     393181   \n"
+      stderr: ""
+      code: 0
+  - id: netstat-xa
+    args: ["-x", "-a"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Active UNIX domain sockets (servers and established)\nProto RefCnt Flags       Type       State         I-Node   Path\nunix  3      [ ]         DGRAM      CONNECTED     386655   \nunix  3      [ ]         DGRAM      CONNECTED     386654   \nunix  3      [ ]         STREAM     CONNECTED     368296   /tmp/u.sock\nunix  3      [ ]         STREAM     CONNECTED     386656   \nunix  3      [ ]         STREAM     CONNECTED     350099   \nunix  2      [ ACC ]     STREAM     LISTENING     383678   /tmp/u.sock\nunix  3      [ ]         DGRAM      CONNECTED     383676   \nunix  2      [ ]         STREAM     CONNECTED     350100   \nunix  3      [ ]         DGRAM      CONNECTED     361743   \nunix  3      [ ]         STREAM     CONNECTED     350092   \nunix  3      [ ]         DGRAM      CONNECTED     383677   \nunix  3      [ ]         DGRAM      CONNECTED     350091   \nunix  3      [ ]         DGRAM      CONNECTED     350096   \nunix  3      [ ]         STREAM     CONNECTED     350098   \nunix  3      [ ]         DGRAM      CONNECTED     361744   \nunix  3      [ ]         DGRAM      CONNECTED     357291   \nunix  2      [ ]         STREAM     CONNECTED     350094   \nunix  3      [ ]         DGRAM      CONNECTED     350090   \nunix  3      [ ]         DGRAM      CONNECTED     393180   \nunix  3      [ ]         DGRAM      CONNECTED     368291   \nunix  3      [ ]         DGRAM      CONNECTED     350097   \nunix  3      [ ]         STREAM     CONNECTED     350093   \nunix  3      [ ]         DGRAM      CONNECTED     371048   \nunix  3      [ ]         DGRAM      CONNECTED     357290   \nunix  3      [ ]         DGRAM      CONNECTED     368290   \nunix  3      [ ]         DGRAM      CONNECTED     371047   \nunix  3      [ ]         DGRAM      CONNECTED     393181   \n"
+      stderr: ""
+      code: 0
+  - id: netstat-r
+    args: ["-r"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Kernel IP routing table\nDestination     Gateway         Genmask         Flags   MSS Window  irtt Iface\n10.9.0.0        0.0.0.0         255.255.255.0   U         0 0          0 d0\n10.10.0.0       0.0.0.0         255.255.255.252 U         0 0          0 v0\n10.10.0.0       0.0.0.0         255.255.255.252 U         0 0          0 v1\n192.0.2.0       10.9.0.254      255.255.255.0   UG        0 0          0 d0\n192.0.2.128     10.9.0.254      255.255.255.128 UG        0 0         80 d0\n198.18.0.0      10.9.0.254      255.254.0.0     UG        0 0          0 d0\n203.0.113.0     0.0.0.0         255.255.255.0   U         0 0          0 *\n"
+      stderr: ""
+      code: 0
+  - id: netstat-rn
+    args: ["-r", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Kernel IP routing table\nDestination     Gateway         Genmask         Flags   MSS Window  irtt Iface\n10.9.0.0        0.0.0.0         255.255.255.0   U         0 0          0 d0\n10.10.0.0       0.0.0.0         255.255.255.252 U         0 0          0 v0\n10.10.0.0       0.0.0.0         255.255.255.252 U         0 0          0 v1\n192.0.2.0       10.9.0.254      255.255.255.0   UG        0 0          0 d0\n192.0.2.128     10.9.0.254      255.255.255.128 UG        0 0         80 d0\n198.18.0.0      10.9.0.254      255.254.0.0     UG        0 0          0 d0\n203.0.113.0     0.0.0.0         255.255.255.0   U         0 0          0 *\n"
+      stderr: ""
+      code: 0
+  - id: netstat-rn6
+    args: ["-r", "-6", "-n"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Kernel IPv6 routing table\nDestination                    Next Hop                   Flag Met Ref  Use If\n2001:db8:9::/64                ::                         U    256 0      0 d0\n2001:db8:77::/48               2001:db8:9::fe             UG   1024 0      0 d0\n2001:db8:88::/48               2001:db8:9::fe             UG   1024 0      0 d0\n2001:db8:99::/48               2001:db8:9::fe             UG   1024 0      0 d0\n2001:db8:99::/48               fe80::ff:fe00:a1           UG   1024 0      0 v0\nfe80::/64                      ::                         U    256 0      0 d0\nfe80::/64                      ::                         U    256 0      0 v1\nfe80::/64                      ::                         U    256 0      0 v0\n::1/128                        ::                         Un   0   0      0 lo\n2001:db8:9::1/128              ::                         Un   0   0      0 d0\nfe80::ff:fe00:a0/128           ::                         Un   0   0      0 v0\nfe80::ff:fe00:a1/128           ::                         Un   0   0      0 v1\nfe80::ff:fe00:d0/128           ::                         Un   0   0      0 d0\nff00::/8                       ::                         U    256 0      0 d0\nff00::/8                       ::                         U    256 0      0 v1\nff00::/8                       ::                         U    256 0      0 v0\n"
+      stderr: ""
+      code: 0
+  - id: netstat-i
+    args: ["-i"]
+    files: *files
+    env: *env
+    expect:
+      stdout: "Kernel Interface table\nIface             MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg\nd0               1400        0      0      0 0             1      0      0      0 BORU\nd0:sec           1400      - no statistics available -                        BORU\nlo              65536        3      0      0 0             3      0      0      0 LRU\nv0               1500        4      0      0 0             4      0      0      0 BMRU\nv1               1500        4      0      0 0             4      0      0      0 BMRU\n"
+      stderr: ""
+      code: 0

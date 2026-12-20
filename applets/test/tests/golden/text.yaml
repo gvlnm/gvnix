@@ -1,0 +1,131 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU test 9.4 in the
+# reference container: `cargo xtask golden test --record-from-gnu <id>`.
+#
+# `test` prints nothing on both answers (card §7): every case here is its exit status,
+# so stdout is empty everywhere and no case carries non-id numbers (the literal flag
+# stays off). The ids of card §8 are the first group; the rest pin the same behaviours
+# one answer per run, because one argv can only carry one status.
+applet: test
+suite: text
+cases:
+  - id: test-empty  # pitfall 1: no operand is false
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: test-one-arg  # pitfall 1: `-n` alone is true
+    args: ["-n"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-strings  # = != -n -z joined; GNU precedence: ! > -a > -o, so this is
+    # (-n a AND -z y) OR (b = b): false OR true
+    args: ["-n", "a", "-a", "-z", "y", "-o", "b", "=", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-strings-false  # the same family, one false answer
+    args: ["a", "=", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: test-integers  # pitfall 3: big integers, leading blanks, leading zeros
+    args: ["9223372036854775807", "-eq", "9223372036854775807", "-a", " 42 ", "-eq", "42", "-a", "007", "-eq", "7"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-length  # pitfall 4: `-l STRING` is the string's length
+    args: ["-l", "abc", "-eq", "3", "-a", "-l", "x", "-ne", "3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-precedence  # pitfall 4: ! -a -o ( ) — ! binds tighter than -a, -a tighter than -o
+    args: ["a", "=", "a", "-a", "!", "b", "=", "b", "-o", "c"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-files  # file tests on a fixture tree (-f -d -L -s -nt; -ef in its own case)
+    args: ["-f", "f", "-a", "-d", "d", "-a", "-L", "l", "-a", "!", "-s", "e", "-a", "new", "-nt", "old"]
+    files:
+      f: { content: "hi\n" }
+      e: { content: "" }
+      d: { dir: true }
+      l: { symlink: f }
+      old: { content: "x", mtime: 1600000000 }
+      new: { content: "x", mtime: 1700000000 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-files-ot  # the other direction: an older file is `-ot` a newer one
+    args: ["old", "-ot", "new"]
+    files:
+      old: { content: "x", mtime: 1600000000 }
+      new: { content: "x", mtime: 1700000000 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-files-missing  # a missing FILE2 makes -nt true (GNU src/test.c; UPSTREAM.md 4)
+    args: ["f", "-nt", "nope"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-files-ef  # `-ef`: same file through two names
+    args: ["f", "-ef", "l"]
+    files:
+      f: { content: "hi\n" }
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-help-alone  # `--help` alone (card §8; the `--help x` form is below)
+    args: ["--help"]
+    files: {}
+    stdin: null
+    # GNU `test --help` prints nothing and exits 0 (POSIX silence: "test --help ... exit
+    # silently with status 0", src/test.c:826-836, measured). G12 round 1 (S1) chose the
+    # same silence for gvnix and waived G11 for `test` (NOTES.md); the help text stays
+    # in `args::help_text()` for the `[` applet, which GNU does honour the options on.
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: test-help-not-sole  # `test --help x` is an expression: "x" is no operator
+    args: ["--help", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing argument after ‘x’
+      code: 2

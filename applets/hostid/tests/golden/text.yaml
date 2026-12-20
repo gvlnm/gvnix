@@ -1,0 +1,71 @@
+# Golden cases, suite `text` (06 §4). `hostid`'s number belongs to the machine it runs on,
+# and the reference container has its own (`00000000` there: no `/etc/hostid`, and its host
+# name resolves to nothing — measured 2026-12-05, `cargo xtask gnu-run hostid`). So no case
+# here can be recorded from GNU: each one pins the identifier with `GVNIX_TEST_HOSTID`
+# (api-0.122) and is written out from the hook, tagged `[hook]`, for the reason 06 §4 allows
+# and `nproc`'s `text.yaml` documents: `skip_gnu` is not allowed in the `text` suite of an
+# applet with a GNU tool (xtask/src/golden.rs), which is correct — the cases *are* in scope,
+# they just have a different number to compare against.
+#
+# A `[hook]` case is not a weaker check than a recorded one: the bytes it asserts come from
+# the same two lines of `run.rs` as a recorded case would, and the hook values below span
+# every shape GNU can print (spec card §7 pitfall 1): all digits, the high bit alone, the
+# full width, a single digit, and leading zeros. What the hook cannot check — that the
+# *real* `gethostid` reaches `RunCtx::host_id()` — is GNU's own side of the differential
+# (`tests/gnu-diff.yaml` row `[]`, which runs both tools in the same container).
+applet: hostid
+suite: text
+cases:
+  - id: hostid-basic  # spec card §8: pitfall 1's shape, 127.0.1.1's identifier
+    args: []
+    env: { GVNIX_TEST_HOSTID: "7f0101" }
+    expect:
+      stdout: "007f0101\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook: GNU printed the container's own id
+
+  - id: hostid-zero  # spec card §8: no identifier at all is eight zeros
+    args: []
+    env: { GVNIX_TEST_HOSTID: "0" }
+    expect:
+      stdout: "00000000\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook
+
+  - id: hostid-full-width  # the high bit set: eight digits, no sign extension (10.0.2.100's
+    args: []  # neighbour: 10.0.2.128 is 8000020a; this is the whole width)
+    env: { GVNIX_TEST_HOSTID: "ffffffff" }
+    expect:
+      stdout: "ffffffff\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook
+
+  - id: hostid-high-bit  # only the top bit set: `%08x` prints it, not a negative number
+    args: []
+    env: { GVNIX_TEST_HOSTID: "80000000" }
+    expect:
+      stdout: "80000000\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook
+
+  - id: hostid-one-digit  # one hex digit is left-padded to eight
+    args: []
+    env: { GVNIX_TEST_HOSTID: "f" }
+    expect:
+      stdout: "0000000f\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook
+
+  - id: hostid-hook-leading-zeros  # leading zeros in the hook are the number
+    args: []
+    env: { GVNIX_TEST_HOSTID: "007f0101" }
+    expect:
+      stdout: "007f0101\n"
+      stderr: ''
+      code: 0
+    tags: [hook]  # written from the hook

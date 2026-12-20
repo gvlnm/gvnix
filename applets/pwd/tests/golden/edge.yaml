@@ -1,0 +1,114 @@
+# Golden cases, suite `edge` (06 §4.1). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden pwd --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+#
+# Why so many of these are `skip_gnu`: `pwd` prints the working directory, and the two
+# sides do not run in the same one — the reference runs in the golden container's case
+# directory, gvnix in the sandbox's (`/build/gvnix/applets/pwd/sbx/cN`). A case whose
+# stdout is that directory is pinned with `[^\n]*/c[0-9]+\n`, which both sides satisfy
+# but no recorded byte string can name, and the differential evidence for it is the
+# `gnu-diff` matrix (xtask/src/diff.rs mounts both sides' case directories at the same
+# `/work/cN`, so there the path *is* compared). The cases that print `$PWD` — a value
+# both sides are given — are recorded from GNU and are not skipped.
+applet: pwd
+suite: edge
+cases:
+  # §8 "Only options": a cluster of the same flag twice. -L is the mode that reads
+  # $PWD, so the case is fixed by the PWD both sides are given: recorded from GNU.
+  - id: pwd-cluster-ll
+    args: ["-LL"]
+    env: { PWD: /proc/self/cwd }
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /proc/self/cwd
+      code: 0
+
+  # §8 "Repeated flag": -P twice is still the physical mode; no warning, no error.
+  - id: pwd-repeated-physical
+    args: ["-P", "-P"]
+    files: {}
+    stdin: null
+    skip_gnu: true  # the physical name is each side's own working directory
+    expect:
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+      stderr: ''
+      code: 0
+
+  # §8 "Operand list": several operands and a separator, one warning for all of them
+  # (GNU warns once, measured 2026-12-07: `pwd x y -- -L` warns and stays physical).
+  - id: pwd-operand-long-list
+    args: ["x", "y", "--", "-L"]
+    files: {}
+    stdin: null
+    skip_gnu: true  # physical mode prints each side's own working directory
+    expect:
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+      stderr: |
+        <prog>: ignoring non-option arguments
+      code: 0
+
+  # §5.1 "PWD is relative": an absolute path is one of the conditions, so a relative
+  # $PWD is not reasonable and -L falls back to the physical name.
+  - id: pwd-logical-bad-pwd-relative
+    args: ["-L"]
+    env: { PWD: sub }
+    files: {}
+    stdin: null
+    skip_gnu: true  # the fallback prints each side's own working directory
+    expect:
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+      stderr: ''
+      code: 0
+
+  # §5.1 "PWD names the same directory as the physical one, under another name": here
+  # it does not, and the directory does not exist: not reasonable, physical again.
+  - id: pwd-logical-bad-pwd-missing
+    args: ["-L"]
+    env: { PWD: /nowhere-not-a-directory }
+    files: {}
+    stdin: null
+    skip_gnu: true  # the fallback prints each side's own working directory
+    expect:
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+      stderr: ''
+      code: 0
+
+  # the same for the default mode: `POSIXLY_CORRECT` makes the bare form logical, so a
+  # $PWD that names no directory is refused in silence and the physical name is what
+  # the user sees (spec card §5.1, "PWD is not a directory")
+  - id: pwd-posixly-correct-bad-pwd
+    args: []
+    env: { PWD: /nowhere-not-a-directory, POSIXLY_CORRECT: "1" }
+    files: {}
+    stdin: null
+    skip_gnu: true  # the fallback prints each side's own working directory
+    expect:
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+      stderr: ''
+      code: 0
+
+  # §8 "Empty stdin": the descriptor is open and has nothing in it. `pwd` never reads
+  # it, so the run is the plain one.
+  - id: pwd-stdin-empty
+    args: []
+    files: {}
+    stdin: ""
+    skip_gnu: true  # the physical name is each side's own working directory
+    expect:
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+      stderr: ''
+      code: 0
+
+  # §8 "Only separator": `--` with nothing behind it is not an operand, so there is no
+  # warning and the default (physical, without POSIXLY_CORRECT) stands.
+  - id: pwd-only-separator
+    args: ["--"]
+    files: {}
+    stdin: null
+    skip_gnu: true  # physical mode prints each side's own working directory
+    expect:
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+      stderr: ''
+      code: 0

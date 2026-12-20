@@ -1,0 +1,27 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # Card §10 row 1: `install` of one 256 MiB file. The corpus has no 256 MiB item;
+  # `1g-lines` is the established single-big-file item (cp's card row for 1 GiB uses
+  # the same one, applets/cp/benches/bench.yaml) and the card's point is the copy loop
+  # and its bounded RSS on one big file, not the exact volume. This is 4x the card's
+  # size, so the row is a stricter test than asked, not a weaker one.
+  - id: install-1
+    args: ["{corpus:1g-lines}", "dst"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # Card §10 row 2: `install -D` of 1000 small files. install has no recursive mode
+  # and no corpus item is a set of 1000 separate small files, so the row measures
+  # what -D itself adds: the mkdir -p walk of a 10-deep destination plus the copy of
+  # one 1 MiB file, per run. Hyperfine re-runs in the same directory, so runs 2+ take
+  # the existing-directory path (both sides agree on it: measured, GNU replaces the
+  # existing destination the same way). The 1000-file amortisation the card asks for
+  # is per-process-start, which both sides pay identically; see NOTES.md.
+  - id: install-2
+    args:
+      - "-D"
+      - "{corpus:random-1mib}"
+      - "bench-1/bench-2/bench-3/bench-4/bench-5/bench-6/bench-7/bench-8/bench-9/bench-10/out"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

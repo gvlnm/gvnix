@@ -1,0 +1,948 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU chown 9.4 in the
+# reference container: `cargo xtask golden chown --record-from-gnu <id>`.
+#
+# What makes `chown` text depend on where it runs is the two *names* it prints, not the
+# ids: the recording runs as uid/gid 1000 in the container, where that pair is called
+# `ubuntu`, and the live run as uid/gid 1000 on the host, where it is someone else. So
+# every case whose output can contain a name pins the two databases with the core's test
+# hooks (`GVNIX_TEST_PASSWD`/`GVNIX_TEST_GROUP`, 04 §0 row 0.46) to a file that says what
+# the reference's do: `root` at 0 and `ubuntu` at 1000. That is also what makes the
+# cases mean the same thing on any machine, which `applets/ls` gets round by listing
+# numbers instead (`applets/ls/tests/golden/text.yaml`).
+#
+# Names are not the only difference: the *groups a user belongs to* are, so no case asks
+# for a group the container cannot take — `:4` (adm) succeeds on the host and is EPERM in
+# the container, while `:0`/`:65000` are EPERM in both. Card §7 pitfall 2: the goldens
+# run unprivileged, so nothing here needs root.
+#
+# `chown` without `-v`/`-c` prints nothing at all, so the *effect* of such a run is not
+# comparable by bytes; the `-v` lines name the ids it read and the ids it asked for,
+# which is what the cases with those flags check.
+applet: chown
+suite: text
+cases:
+  # ---- the card's §8 set -------------------------------------------------------
+  - id: chown-self  # card §8: chown to the running user's own uid (1000 in both)
+    args: ["{uid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: chown-numeric  # card §8: numeric ids, `OWNER:GROUP`
+    args: ["{uid}:{gid}", "f", "g"]
+    files:
+      f: { content: "", mode: "0644" }
+      g: { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: chown-colon-group  # card §8: `:mygroup`
+    args: ["-v", ":ubuntu", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-colon-group-numeric  # `:1000`, the group asked as a number: the one form
+    # whose message names the group rather than the ownership (`chown.c:294-299` is why
+    # the named form above does not)
+    args: ["-v", ":{gid}", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        group of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-v  # card §8: `-v`, owner and group by name
+    args: ["-v", "ubuntu:ubuntu", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-R  # card §8: `-R` to our own ids; a directory is changed *after* what is
+    # under it (`chown-core.c:303-321`), which is the opposite order to `chmod -Rv`
+    args: ["-Rv", "{uid}:{gid}", "d"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+      d/s: { dir: true }
+      d/s/g: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/s/g' retained as ubuntu:ubuntu
+        ownership of 'd/s' retained as ubuntu:ubuntu
+        ownership of 'd/f' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-multi-operand  # card §8: more than one operand, all of them done
+    args: ["{uid}:{gid}", "a", "b", "c"]
+    files:
+      a: { content: "A", mode: "0644" }
+      b: { content: "B", mode: "0600" }
+      c: { content: "C", mode: "0666" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- the owner spec, in the forms card §2's first row lists -----------------
+  - id: chown-owner-only  # `OWNER` changes the owner and leaves the group alone, and the
+    # report names only the owner it found
+    args: ["-v", "ubuntu", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-login-group  # card §7 pitfall 1: `OWNER:` takes that user's login group
+    args: ["-v", "ubuntu:", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-login-group-unknown  # `1000:` has no login group to take: `invalid spec`,
+    # before any file is touched (`userspec.c:160-166`)
+    args: ["-v", "{uid}:", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid spec: ‘{uid}:’
+      code: 1
+  - id: chown-dot-separator  # `OWNER.GROUP` is a separator only after the whole-spec
+    # look-up fails, and then it is a warning, not an error (`userspec.c:266-281`)
+    args: ["-v", "ubuntu.ubuntu", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: |
+        <prog>: warning: '.' should be ':': ‘ubuntu.ubuntu’
+      code: 0
+  - id: chown-dot-numeric  # the same with numbers: `1000.1000` is no user name, so the
+    # dot is taken as the separator
+    args: ["-v", "{uid}.{gid}", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: |
+        <prog>: warning: '.' should be ':': ‘{uid}.{gid}’
+      code: 0
+  - id: chown-spec-nothing  # `:` asks for nothing at all: the one line with no owner
+    # named, and the run succeeds (`chown-core.c:189`)
+    args: ["-v", ":", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained
+      stderr: ''
+      code: 0
+  - id: chown-spec-dot-alone  # `.` alone: the warning and the same nothing
+    args: ["-v", ".", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained
+      stderr: |
+        <prog>: warning: '.' should be ':': ‘.’
+      code: 0
+  - id: chown-spec-plus  # a leading `+` skips the name look-up (`userspec.c:156`)
+    args: ["-v", "+{uid}", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-spec-leading-zeros  # `00001000` is a number, not octal (`userspec.c:170`)
+    args: ["-v", "0000{uid}", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-spec-hyphen-after-marker  # after `--` an operand is an operand, and `-R`
+    # is not a user name
+    args: ["--", "-R", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid user: ‘-R’
+      code: 1
+
+  # ---- verbosity --------------------------------------------------------------
+  - id: chown-c  # `-c` reports only a real change; there is none here, so nothing
+    args: ["-c", "{uid}:{gid}", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: chown-v-then-c  # the last of `-v`/`-c` wins: they write one variable
+    # (`chown.c:211-217`), and a failed `chown` is not a change, so `-c` says nothing
+    args: ["-v", "-c", "0", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-c-then-v  # …and the other way round reports the failure
+    args: ["-c", "-v", "0", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu to 0
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-f  # `-f` hides the diagnostics, not the status
+    args: ["-f", "0", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: chown-v-f  # `-f` with `-v`: the report line stays, the diagnostic goes
+    args: ["-v", "-f", "0", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu to 0
+      stderr: ''
+      code: 1
+  - id: chown-quiet-long  # `--quiet` and `--silent` are two names of `-f`
+    # (`chown.c:61-62`)
+    args: ["--quiet", "--silent", "0", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  # ---- symbolic links: -h, --dereference, -H, -L, -P --------------------------
+  - id: chown-h-symlink  # `-h` changes the link itself
+    args: ["-vh", "{uid}:{gid}", "l"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      target: { content: "T", mode: "0644" }
+      l: { symlink: target }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'l' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-dereference-symlink  # the default follows: the target is what changes, and
+    # the link's own name is what is reported
+    args: ["-v", "{uid}:{gid}", "l"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      target: { content: "T", mode: "0644" }
+      l: { symlink: target }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'l' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-R-implies-h  # `-R` with no `-H`/`-L` sets `dereference = 0`
+    # (`chown.c:231-240`): the links inside the tree are changed themselves
+    args: ["-Rv", "{uid}:{gid}", "d"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/target: { content: "T", mode: "0644" }
+      d/l: { symlink: target }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/target' retained as ubuntu:ubuntu
+        ownership of 'd/l' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-R-P  # `-P` says the same explicitly
+    args: ["-RPv", "{uid}:{gid}", "d"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/target: { content: "T", mode: "0644" }
+      d/l: { symlink: target }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/target' retained as ubuntu:ubuntu
+        ownership of 'd/l' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-R-L  # `-L` follows every link: the link to a directory is descended into,
+    # and its referent is changed and reported under the link's name
+    args: ["-RLv", "{uid}:{gid}", "d"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/sub: { dir: true }
+      d/sub/f: { content: "F", mode: "0644" }
+      d/ld: { symlink: sub }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/sub/f' retained as ubuntu:ubuntu
+        ownership of 'd/sub' retained as ubuntu:ubuntu
+        ownership of 'd/ld/f' retained as ubuntu:ubuntu
+        ownership of 'd/ld' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-R-H  # `-H` follows only a link named on the command line; here the operand
+    # is one, so it is walked, and the link inside `d` is not
+    args: ["-RHv", "{uid}:{gid}", "d", "d/ld"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/sub: { dir: true }
+      d/sub/f: { content: "F", mode: "0644" }
+      d/ld: { symlink: sub }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/sub/f' retained as ubuntu:ubuntu
+        ownership of 'd/sub' retained as ubuntu:ubuntu
+        ownership of 'd/ld' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+        ownership of 'd/ld/f' retained as ubuntu:ubuntu
+        ownership of 'd/ld' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-R-L-cycle  # a link back to an ancestor, with `-L`, is not descended into
+    # and says nothing about itself (`chown-core.c:359-365`, `lib/xfts.c:54-64`); the
+    # directory it points at is reached through its own name
+    args: ["-RLv", "{uid}:{gid}", "a"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      a: { dir: true }
+      a/b: { dir: true }
+      a/b/c: { dir: true }
+      a/b/c/up: { symlink: ".." }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'a/b/c/up' retained as ubuntu:ubuntu
+        ownership of 'a/b/c' retained as ubuntu:ubuntu
+        ownership of 'a/b' retained as ubuntu:ubuntu
+        ownership of 'a' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-h-dangling  # `-h` on a dangling link: the link is a file like any other
+    args: ["-vh", "{uid}:{gid}", "l"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      l: { symlink: nowhere }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'l' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-h-dangling-R  # …and in a tree, where `-R` means `-h` anyway
+    args: ["-Rv", "{uid}:{gid}", "d"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/l: { symlink: nowhere }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/l' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-R-L-dangling  # `-L` meets a dangling link in the tree: `fts` reports the
+    # link (`FTS_SLNONE`) and the request answers for its referent, which is not there
+    # (`chown-core.c:396-405`). No `-v`, because the reference's own report line there
+    # reads an uninitialized `struct stat` — see tests/gnu-diff.yaml.
+    args: ["-RL", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/l: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot dereference 'd/l': No such file or directory
+      code: 1
+  - id: chown-R-dereference-refused  # `-R --dereference` with nothing to traverse by
+    # (`chown.c:231-241`): its own line, no Try, status 1, no file touched
+    args: ["-R", "--dereference", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -R --dereference requires either -H or -L
+      code: 1
+  - id: chown-R-L-dereference  # with `-L` the same combination is allowed
+    args: ["-RLv", "--dereference", "{uid}:{gid}", "d"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/sub: { dir: true }
+      d/ld: { symlink: sub }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/sub' retained as ubuntu:ubuntu
+        ownership of 'd/ld' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+
+  # ---- --from and --reference --------------------------------------------------
+  - id: chown-from-user  # `--from=0` does not match this file: nothing is changed, and
+    # `-v` says `retained` with no diagnostic (`chown-core.c:425-431`)
+    args: ["-v", "--from=0", "{uid}:{gid}", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-from-match  # `--from=1000:1000` matches, so the change is asked for — and
+    # refused, because only root may take another owner
+    args: ["-v", "--from={uid}:{gid}", "0", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu to 0
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-from-group-only  # `--from=:1000` restricts the group only
+    args: ["-v", "--from=:{gid}", "0:{gid}", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu:ubuntu to 0:{gid}
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-from-login-group  # `--from=ubuntu:` takes that user's login group as the
+    # group to match (`userspec.c:180-189` applies to `--from` as it does to the spec)
+    args: ["-v", "--from=ubuntu:", "0", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu to 0
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-from-empty  # `--from=` matches every file (`userspec.c:124-142`)
+    args: ["-v", "--from=", "0", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of 'f' from ubuntu to 0
+      stderr: |
+        <prog>: changing ownership of 'f': Operation not permitted
+      code: 1
+  - id: chown-from-group-mismatch  # a `--from` group that does not match, in a tree
+    args: ["-Rv", "--from=:0", "{uid}:{gid}", "d"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/f' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-reference  # `--reference=RFILE` takes both ids and names both
+    # (`chown.c:276-286`)
+    args: ["-v", "--reference=r", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      r: { content: "R", mode: "0600" }
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-reference-is-a-link  # "RFILE is always dereferenced" (its own `--help`)
+    args: ["-v", "--reference=rl", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      r: { content: "R", mode: "0600" }
+      rl: { symlink: r }
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-reference-then-flags  # `--reference` takes the place of the spec operand,
+    # so the first operand is a file
+    args: ["-v", "--reference=r", "1000:1000", "f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      r: { content: "R", mode: "0600" }
+      "1000:1000": { content: "not a spec", mode: "0644" }
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      literal: true   # the operand is a file named 1000:1000, not the running user (docs/12 §2)
+      stdout: |
+        ownership of '1000:1000' retained as ubuntu:ubuntu
+        ownership of 'f' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+
+  # ---- --preserve-root ---------------------------------------------------------
+  - id: chown-preserve-root  # `-R --preserve-root` refuses `/` with its two lines
+    args: ["-R", "--preserve-root", "{uid}:{gid}", "/"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on '/'
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: chown-preserve-root-link  # `-L` reaches `/` through a link, which is named as it
+    # was spelled and says what it is the same as (`lib/root-dev-ino.h:33-45`)
+    args: ["-v", "-R", "-L", "--preserve-root", "{uid}:{gid}", "ld"]
+    files:
+      ld: { symlink: / }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on 'ld' (same as '/')
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: chown-preserve-root-p  # with `-P` the same link is only a link: it is changed,
+    # and `/` is never reached
+    args: ["-v", "-R", "-P", "--preserve-root", "{uid}:{gid}", "ld"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      ld: { symlink: / }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'ld' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-no-preserve-root  # the last of the pair wins, and `/` is not asked about
+    # without `-R` anyway
+    args: ["-R", "--preserve-root", "--no-preserve-root", "{uid}:{gid}", "d"]
+    files:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # ---- names, order, and what a walk says --------------------------------------
+  - id: chown-trailing-slash  # `fts` keeps an operand's spelling except that a run of
+    # trailing slashes becomes one
+    args: ["-Rv", "{uid}:{gid}", "d//"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/x: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/x' retained as ubuntu:ubuntu
+        ownership of 'd/' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-weird-names  # a space, a leading dash and a newline are quoted as
+    # `quoteaf` quotes them
+    args: ["-v", "{uid}:{gid}", "--", "a b", "-e", "c\nd"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      "a b": { content: "", mode: "0644" }
+      "-e": { content: "", mode: "0644" }
+      "c\nd": { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'a b' retained as ubuntu:ubuntu
+        ownership of '-e' retained as ubuntu:ubuntu
+        ownership of 'c'$'\n''d' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-empty-name  # an empty operand: `fts_open` answers ENOENT for it
+    args: ["-v", "{uid}:{gid}", ""]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        failed to change ownership of '' to {uid}:{gid}
+      stderr: |
+        <prog>: cannot access '': No such file or directory
+      code: 1
+  - id: chown-several-mixed  # every operand is tried after one fails, and the status is 1
+    args: ["-v", "{uid}:{gid}", "ok", "nope", "also-ok"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      ok: { content: "", mode: "0644" }
+      also-ok: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'ok' retained as ubuntu:ubuntu
+        failed to change ownership of 'nope' to {uid}:{gid}
+        ownership of 'also-ok' retained as ubuntu:ubuntu
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+  - id: chown-dash-operand  # `-` is a file named `-`, not the stage input
+    args: ["-v", "{uid}:{gid}", "-"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      "-": { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of '-' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0
+  - id: chown-options-after-operands  # glibc permutes: `-R` after an operand is still a
+    # flag, and the spec is still the first operand
+    args: ["{uid}:{gid}", "d", "-R", "-v"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      stdout: |
+        ownership of 'd/f' retained as ubuntu:ubuntu
+        ownership of 'd' retained as ubuntu:ubuntu
+      stderr: ''
+      code: 0

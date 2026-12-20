@@ -1,0 +1,31 @@
+# A mount table in /proc/self/mountinfo format (proc(5)), for the core's
+# `GVNIX_TEST_MOUNTINFO` fake (docs/04 §0 row 0.46). Every row here exists to test one rule
+# of `df.c`: the fields are `<major>:<minor>`, the root within the file system, the mount
+# point, and the source — the numbers of each are in `statfs` next to this file.
+#
+#   id parent major:minor root target options - fstype source super-options
+#
+# The last two rows are the two types Ubuntu's coreutils adds to `ME_DUMMY_0` with
+# `treat-devtmpfs-and-squashfs-as-dummy-filesystems.patch` (`df.c:1022` hides a `me_dummy`
+# row unless `-a` or a listed operand reaches it, `df.c:743` in the table loop): plain
+# `df` prints neither, `df -a` prints both, `df -t devtmpfs` answers
+# `no file systems processed` (`df.c:1849`), and an operand on one of them prints its row.
+1 0 8:1 / / rw,relatime - ext4 /dev/sda1 rw
+2 1 8:1 / /home rw - ext4 /dev/sda1 rw
+3 1 0:30 / /dev rw,nosuid - tmpfs tmpfs rw,size=64m
+4 3 0:31 / /dev/pts rw,nosuid,noexec - devpts devpts gid=5,mode=620
+5 1 0:32 / /proc rw,nosuid - proc proc rw
+6 1 0:33 / /sys rw,nosuid - sysfs sysfs rw
+7 1 0:40 / /mnt/nfs rw - nfs4 server:/export rw,vers=4.2
+8 1 8:2 / /mnt/empty rw - ext4 /dev/sdb1 rw
+9 1 8:3 / /opt rw - ext4 /dev/sdc1 rw
+10 1 8:3 / /opt rw - ext4 /dev/sdc9 rw
+11 1 8:5 /srv/data /mnt/bind rw,bind - none none rw
+12 1 8:6 / /media/My\040Disk rw - ext4 /dev/sde1 rw
+13 1 8:7 /srv/data /mnt/data rw,bind - ext4 /dev/sdd1 rw
+14 1 8:7 /srv /mnt/srv rw,bind - ext4 /dev/sdd1 rw
+15 6 0:34 / /sys/masked rw - sysfs sysfs rw
+16 1 0:41 / /mnt/a rw - nfs server:/one ro
+17 1 0:41 /mnt/b /mnt/b rw - nfs server:/two ro
+18 1 0:50 / /run/udev rw,nosuid,noexec - devtmpfs udev rw,size=12242652k,nr_inodes=3060663
+19 3 7:77 / /dev/shm ro,nodev - squashfs /dev/loop77 ro,errors=continue

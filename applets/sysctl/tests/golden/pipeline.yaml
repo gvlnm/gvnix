@@ -1,0 +1,178 @@
+# Golden cases, suite `pipeline` (06 §4). sysctl reads the fixture tree
+# (tests/fixtures/proc); a live run would differ from procps's in the host's /proc/sys
+# contents, so these are written by hand (skip_gnu) and reviewed by Claude — the live
+# comparison is tests/procdiff.yaml.
+#
+# What the suite shows for this applet: sysctl reads no input of its own, so a pipe into it
+# is drained and dropped (the middle-stage case), while its own text rows (one `key = value`
+# line per variable, or one bare value with -n) are what a downstream stage filters, sorts,
+# counts or closes early. --sql filters the rows on the key/value fields inside the applet
+# stage (the schema is gvnix.sysctl@1, {key, value}).
+applet: sysctl
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "ignored\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+cases:
+  - id: sysctl-middle-stage  # the file on its stdin is never read: sysctl walks /proc/sys,
+    # and its `-a` rows pass through `cat` unchanged
+    pipeline: 'cat a.txt | sysctl -a | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        dev.cdrom.info = CD-ROM information, Id: cdrom.c 3.20 2003/12/17
+        dev.cdrom.info = 
+        dev.cdrom.info = drive name:	
+        dev.cdrom.info = drive speed:	
+        dev.cdrom.info = drive # of slots:
+        dev.cdrom.info = Can close tray:	
+        dev.cdrom.info = Can open tray:	
+        dev.cdrom.info = Can lock tray:	
+        dev.cdrom.info = Can change speed:
+        dev.cdrom.info = Can select disk:
+        dev.cdrom.info = 
+        dev.cdrom.info = 
+        fs.binfmt_misc.llvm-18-runtime/binfmt = enabled
+        fs.binfmt_misc.python3/12 = enabled
+        fs.binfmt_misc.status = enabled
+        fs.overflowuid = 65534
+        kernel.hotplug = 
+        kernel.osrelease = 6.8.0
+        kernel.ostype = Linux
+        kernel.panic = 2
+        net.ipv4.neigh.default.base_reachable_time_ms = 30000
+        vm.dirty_ratio = 30
+        vm.swappiness = 0
+      code: 0
+  - id: sysctl-grep-stage  # the `-a` rows filtered by a downstream grep on the key
+    pipeline: 'sysctl -a | grep kernel'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        kernel.hotplug = 
+        kernel.osrelease = 6.8.0
+        kernel.ostype = Linux
+        kernel.panic = 2
+      code: 0
+  - id: sysctl-sort-stage  # the rows sorted by a downstream sort (lexicographic on the line)
+    pipeline: 'sysctl -a | sort'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        dev.cdrom.info = 
+        dev.cdrom.info = 
+        dev.cdrom.info = 
+        dev.cdrom.info = CD-ROM information, Id: cdrom.c 3.20 2003/12/17
+        dev.cdrom.info = Can change speed:
+        dev.cdrom.info = Can close tray:	
+        dev.cdrom.info = Can lock tray:	
+        dev.cdrom.info = Can open tray:	
+        dev.cdrom.info = Can select disk:
+        dev.cdrom.info = drive # of slots:
+        dev.cdrom.info = drive name:	
+        dev.cdrom.info = drive speed:	
+        fs.binfmt_misc.llvm-18-runtime/binfmt = enabled
+        fs.binfmt_misc.python3/12 = enabled
+        fs.binfmt_misc.status = enabled
+        fs.overflowuid = 65534
+        kernel.hotplug = 
+        kernel.osrelease = 6.8.0
+        kernel.ostype = Linux
+        kernel.panic = 2
+        net.ipv4.neigh.default.base_reachable_time_ms = 30000
+        vm.dirty_ratio = 30
+        vm.swappiness = 0
+      code: 0
+  - id: sysctl-head-early-close  # the downstream `head` takes the first row and closes:
+    # sysctl's remaining rows are never written, and no signal is tripped over
+    pipeline: 'sysctl -a | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        dev.cdrom.info = CD-ROM information, Id: cdrom.c 3.20 2003/12/17
+      code: 0
+  - id: sysctl-sql-key  # --sql filters the rows on the key field inside the applet stage;
+    # the surviving row is rendered as its one text line (§4.2: sysctl lowers to nothing)
+    pipeline: "sysctl -a --sql \"WHERE key = 'kernel.ostype'\" | cat"
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        kernel.ostype = Linux
+      code: 0
+  - id: sysctl-sql-value  # --sql on the value field: G12 round 3 — the value is the
+    # file's bytes with the final newline removed, so equality matches (round 2's
+    # `LIKE '65534%'` prefix was the un-stripped value leaking into the row)
+    pipeline: "sysctl -a --sql \"WHERE value = '65534'\" | cat"
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        fs.overflowuid = 65534
+      code: 0
+  - id: sysctl-select-value  # G12 round 3: a --select projection of `value` prints the
+    # value with no blank line after it — the row no longer carries the file's final
+    # newline, so the projection's own line ending is the only one
+    pipeline: 'sysctl kernel.ostype vm.swappiness --select value | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        Linux
+        0
+      code: 0
+  - id: sysctl-values-into-stage  # -n emits bare values; a downstream stage counts them
+    pipeline: 'sysctl -n kernel.ostype kernel.osrelease kernel.panic | wc -l'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "3\n"
+      code: 0
+  - id: sysctl-names-select-key # G12 round 4: `-N` listings are rows now (key set, value
+    # ABSENT) instead of formatter bytes, so a projection of `key` prints the names —
+    # `-N -a -r '^kernel.os' --select key` printed nothing when the listing was bytes
+    pipeline: "sysctl -N -a -r '^kernel.os' --select key | cat"
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        kernel.osrelease
+        kernel.ostype
+      code: 0
+  - id: sysctl-names-sql-key # …and `--sql` on the listing's `key` field selects one name;
+    # the surviving row renders through the formatter, the bare name as the text prints
+    pipeline: "sysctl -N -a --sql \"WHERE key = 'kernel.ostype'\" | cat"
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "kernel.ostype\n"
+      code: 0
+  - id: sysctl-bounded-mem  # 1 GiB offered to a stage that reads none of it: the rows are
+    # sysctl's own, the corpus is dropped, and nothing is buffered
+    pipeline: 'cat {corpus:1g-lines} | sysctl -n kernel.ostype | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: |
+          Linux

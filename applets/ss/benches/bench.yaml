@@ -1,0 +1,14 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: ss -tan
+  - id: ss-1
+    args: ["-tan"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: ss -tuxan
+  - id: ss-2
+    args: ["-tuxan"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,152 @@
+# Golden cases, suite `structured` (06 §4.1). All gvnix-only: `--emit`, `describe`, `--sql`,
+# `--select` and routing have no GNU equivalent, so every `expect:` here is written by hand
+# (never `null`, never recorded) and reviewed by Claude in G12. The field *values* are not
+# invented: each is the number the applet prints for the same bytes, measured with the
+# reference (`cargo xtask gnu-run sum -- …`) and confirmed against `gvnix-run`.
+#
+# `sum`'s schema is `file, hash, algo, size` (spec card §4). `file` is the row's identity and
+# is present exactly when an operand was given (spec card §4.1), so a stdin row carries no
+# `file`; `algo` is `bsd` or `sysv`, so a row says what it holds once the text form is not in
+# front of the reader; `size` is the block count in the chosen algorithm's units. A `--select`
+# projection drops `file` along with the rest (the core projects the rows, 04 §2.2).
+applet: sum
+suite: structured
+cases:
+  # ---- --emit ----
+  - id: sum-jsonl-bsd  # the default: `hash` is the BSD sum, `size` the 1024-byte block count
+    args: ["a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "16556"
+          algo: "bsd"
+          size: 1
+        - file: "b.txt"
+          hash: "00088"
+          algo: "bsd"
+          size: 1
+      code: 0
+  - id: sum-jsonl-sysv  # the same file, the other algorithm: 512-byte blocks
+    args: ["-s", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", hash: "294", algo: "sysv", size: 1 }
+      code: 0
+  - id: sum-jsonl-stdin  # the stage input without an operand: no `file` at all
+    args: ["--emit", "jsonl"]
+    files: {}
+    stdin: "hello\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { hash: "36979", algo: "bsd", size: 1 }
+      absent: [file]
+      code: 0
+  - id: sum-jsonl-order  # one row per operand, in operand order
+    args: ["b.txt", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "b.txt", hash: "00088", algo: "bsd", size: 1 }
+        - { file: "a.txt", hash: "16556", algo: "bsd", size: 1 }
+      code: 0
+
+  # ---- describe (spec card §4.1) ----
+  - id: sum-describe-operand  # an operand was given, so `file` is in the mask
+    describe: ["a.txt"]
+    skip_gnu: true
+    expect:
+      present: [file, hash, algo, size]
+  - id: sum-describe-stdin  # no operand: no `file` to present
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [hash, algo, size]
+  - id: sum-describe-sysv  # `-s` chooses an algorithm, not a mask: the same fields
+    describe: ["-s", "a.txt"]
+    skip_gnu: true
+    expect:
+      present: [file, hash, algo, size]
+
+  # ---- --sql on this applet's four fields (§4 schema) ----
+  - id: sum-sql-hash  # WHERE on the sum itself: the surviving row is our text line
+    args: ["a.txt", "b.txt", "--sql", "WHERE hash = '16556'"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "16556     1 a.txt\n"
+      code: 0
+  - id: sum-sql-size-none  # a WHERE that keeps nothing prints nothing (and exits 0)
+    args: ["a.txt", "--sql", "WHERE size > 1"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: sum-sql-algo  # WHERE on `algo`, which names the algorithm and the size's units
+    args: ["-s", "a.txt", "--sql", "WHERE algo = 'sysv'"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: "294 1 a.txt\n"
+      code: 0
+  - id: sum-sql-order  # ORDER BY is one sort over the whole input
+    args: ["b.txt", "a.txt", "--sql", "ORDER BY hash DESC"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "16556     1 a.txt\n00088     1 b.txt\n"
+      code: 0
+
+  # ---- --select / SELECT ----
+  - id: sum-select-size  # §4.3 declares no pushdown: the sum is still computed, and the
+    args: ["a.txt", "--select", "size", "--emit", "jsonl"]  # projection keeps only `size`
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows: [ { size: 1 } ]
+      absent: [file, hash, algo]
+      code: 0
+  - id: sum-select-rename  # `AS x` renames (05 G6.4)
+    args: ["a.txt", "--select", "hash AS sum", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows: [ { sum: "16556" } ]
+      absent: [file, hash, algo, size]
+      code: 0
+
+  # ---- routing (02 §6, api-0.32) ----
+  - id: sum-route-hash  # a row per condition: b.txt leaves stdout for the port
+    args: ["a.txt", "b.txt", "--out_Big=hash = '00088'", "--port", "Big=big.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "16556     1 a.txt\n"
+      files:
+        big.txt: "00088     1 b.txt\n"
+      code: 0
+
+  # ---- plan-time errors ----
+  - id: sum-unknown-field  # §8: the field list a bad name is answered with
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: file, hash, algo, size)
+      code: 1
+  - id: sum-select-file-on-stdin  # `file` is not a field of a stdin run (spec card §4.1)
+    args: ["--select", "file", "--emit", "jsonl"]
+    files: {}
+    stdin: "hello\n"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --select 'file': column 8: field 'file' is not computed by sum with these arguments
+      code: 1

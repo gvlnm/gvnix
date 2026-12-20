@@ -1,0 +1,40 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU coreutils 9.4 `fold` and against us in the reference container, and
+# stdout, normalized stderr and the exit code must be identical. `operand: true` runs each
+# row a second time with the corpus item passed as a FILE operand instead of on stdin,
+# which is the half of this interface that reads files.
+#
+# The spec card's four vectors (`-w 1/5/80`, `-s`, `-b`, `-bs`) are here, written out as
+# rows because a matrix row is a literal argument vector, plus the forms §2 names that
+# those rows do not produce: the obsolete `-N`, alone (`-20`), clustered with a flag
+# (`-b3`, `-s5`), and combined with a blank-break (`-s -w 40`). `fold` is byte-oriented in
+# the reference, so every corpus item is usable — `invalid-utf8` and `nul-bytes` included,
+# which is not the case for `rev`. `--help`/`--version` are not rows: their *text* is
+# gvnix's by design (08 §2), and G11 checks that the in-scope flags are listed. `-h`/`-V`
+# are rows: the reference refuses them and so do we, with the same text and status
+# (21 vectors x 8 inputs x {stdin, operand} = 336 cases).
+applet: fold
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - []
+  - ["-w", "1"]
+  - ["-w", "5"]
+  - ["-w", "80"]
+  - ["--width=9"]
+  - ["-s"]
+  - ["-b"]
+  - ["-bs"]
+  - ["-s", "-w", "40"]
+  - ["-b", "-s", "-w", "40"]
+  - ["-20"]
+  - ["-b3"]
+  - ["-s5"]
+  - ["-w", "0"]  # the width value error, not an option error
+  - ["-w", "x"]
+  - ["-w", "99999999999999999999999"]
+  - ["--", "-20"]  # after `--`, `-20` is a file name
+  - ["-h"]  # not in getopt's "bsw:0::…9::": no short help
+  - ["-V"]  # …nor a short version
+  - ["-z"]  # not in getopt's "bsw:0::…9::"
+  - ["--bogus"]

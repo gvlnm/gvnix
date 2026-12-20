@@ -1,0 +1,136 @@
+# Golden cases, suite `text` (06 §4). Every expectation here is the pinned GNU's, recorded
+# with `cargo xtask golden groups --record-from-gnu <id>` — none is written by hand —
+# except `groups-nameless-gid`, measured against GNU in the reference container the same
+# way (`setpriv`, comment on the case) because no fake-free container process has a
+# nameless group.
+#
+# `groups` answers from the running system's user and group databases, which are not the same
+# on the host that runs gvnix and in the reference container that ran GNU. So every case sets
+# the core's fakes — `GVNIX_TEST_IDS` for the four ids and the supplementary list,
+# `GVNIX_TEST_PASSWD`/`GVNIX_TEST_GROUP` for the two databases (spec card §6, docs/04 §0 row
+# 0.46) — and the fakes are **the reference container's own values**: the
+# `tests/fixtures/groups/{passwd,group}` files are its `/etc/passwd` and `/etc/group` copied
+# out verbatim (the same pair `id`'s goldens use), and `GVNIX_TEST_IDS` is what the container
+# reports for the uid/gid it runs the tests with (its user is `ubuntu`, 1000:1000, with no
+# supplementary groups). GNU ignores those variables and reads its own system, which is what
+# they mirror, so the recorded bytes and the replayed ones answer the same question on any
+# host.
+applet: groups
+suite: text
+cases:
+  - id: groups-self  # card §8; pitfall 1: no operand, the process's own list, no prefix
+    args: []
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: groups-users  # card §8; pitfall 2: two operands, one line each, in the order given
+    args: ["root", "ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        root : root
+        ubuntu : ubuntu adm dialout cdrom floppy sudo audio dip video plugdev
+      stderr: ''
+      code: 0
+
+  - id: groups-user-ubuntu  # one named operand: `getgrouplist` — the login group first,
+    # then the group file's order (`src/group-list.c:62`)
+    args: ["ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        ubuntu : ubuntu adm dialout cdrom floppy sudo audio dip video plugdev
+      stderr: ''
+      code: 0
+
+  - id: groups-user-root  # an operand whose list is its login group alone
+    args: ["root"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        root : root
+      stderr: ''
+      code: 0
+
+  - id: groups-user-daemon  # a user with no supplementary groups at all
+    args: ["daemon"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        daemon : daemon
+      stderr: ''
+      code: 0
+
+  - id: groups-many-users  # three operands, in order, and the operand echoed as typed
+    args: ["root", "daemon", "lp"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        root : root
+        daemon : daemon
+        lp : lp
+      stderr: ''
+      code: 0
+
+  - id: groups-dash-separator  # `--` ends the options and leaves no operands: the current
+    # process, as with no arguments at all
+    args: ["--"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  # Card §8; pitfall 4: a gid with no name prints the number, says so on the error port,
+  # and exits 1 (`print_group`, `src/group-list.c:88-113`). The reference container's user
+  # has no nameless group, so this is the one case here whose expectation is written from a
+  # measurement of GNU rather than from `--record-from-gnu` — the same way `id`'s
+  # `id-edge-Gn-no-names` was measured:
+  #   docker run --rm --entrypoint sh -u 0 -v …/applets/groups:/db:ro gvnix-gnu-ref:527c64ca5aa9 -c '
+  #     setpriv --reuid 1000 --regid 0 --groups=27,997 /usr/bin/groups'
+  # (the image's own /etc/passwd and /etc/group are the fixtures, verbatim).
+  #   → `root sudo 997` on stdout, `cannot find name for group ID 997` on stderr, exit 1.
+  # The ids here mirror that process: uid 1000, euid 0, real and effective gid 0,
+  # supplementary 27,997 — GNU's list is `root sudo 997` (`group-list.c:42-77`: the real
+  # gid, the effective one when it differs, then the rest without those), and 997 has no
+  # name in the database.
+  - id: groups-nameless-gid
+    args: []
+    env: { GVNIX_TEST_IDS: "1000 0 0 0 27,997", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      # the numbers are the fakes', not this run's ids: keep them as they are
+      literal: true
+      stdout: |
+        root sudo 997
+      stderr: |
+        <prog>: cannot find name for group ID 997
+      code: 1

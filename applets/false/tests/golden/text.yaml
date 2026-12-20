@@ -1,0 +1,152 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden false --suite text --record-from-gnu <id>`. Never write them by hand.
+#
+# The first six ids are the cases spec card §8 requires; the rest cover the §7 pitfalls
+# (`-h`/`-V` and the abbreviations are ignored, two long options cancel out) and spec card
+# §3: `false` is a `VERBATIM_ARGS` applet, so nothing before the `--gvnix` marker is an option
+# and every reserved-looking word is data.
+#
+# Every case here exits 1 — including `false-help` and `false-version`, which print and still
+# fail (spec card §2). That is the difference from `true`, and it is why the suite is worth
+# keeping whole rather than pointing at true's.
+#
+# `false-version` pins stderr and the exit code but not `stdout`: the version banner is
+# gvnix's (`args::version_text()`, as in every applet — `true`, `echo`, `dirname`, `head`), not
+# GNU's `false (GNU coreutils) 9.4 … Written by Jim Meyering.` NOTES.md, "Deliberate
+# deviations". `false --help` is GNU's text byte for byte, so its full stdout IS pinned.
+applet: false
+suite: text
+cases:
+  - id: false-plain  # no argument
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-ignores-args  # `a --bogus -x`
+    args: ["a", "--bogus", "-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-help  # `--help` alone
+    args: ["--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Usage: false [ignored command line arguments]
+          or:  false OPTION
+        Exit with a status code indicating failure.
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        NOTE: your shell may have its own version of false, which usually supersedes
+        the version described here.  Please refer to your shell's documentation
+        for details about the options it supports.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/false>
+        or available locally via: info '(coreutils) false invocation'
+      stderr: ''
+      code: 1
+  - id: false-version  # `--version` alone; the banner is gvnix's, so only "it failed" is pinned
+    args: ["--version"]
+    files: {}
+    stdin: null
+    # No `stdout`: we print the core's text (`false (gvnix, GNU coreutils compatible) 9.4`, `args::version_text()`), not
+    # the seven GNU lines recorded above on the first pass. NOTES.md, "Deliberate deviations";
+    # `run::tests::help_and_version_print_to_stdout_and_still_fail` pins our own first line.
+    expect:
+      stderr: ''
+      code: 1
+  - id: false-help-not-alone  # `--help --bogus`
+    args: ["--help", "--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-abbrev  # `--vers`
+    args: ["--vers"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  # spec card §7 pitfalls beyond the six required ids
+  - id: false-short-options  # `-h`/`-V` are not options of GNU false (§7, upstream's test_short_options)
+    args: ["-h", "-V"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-he-abbrev  # `--he` is no abbreviation either
+    args: ["--he"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-two-requests  # `--help --version`: neither is alone, so nothing prints
+    args: ["--help", "--version"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-only-dashdash  # a lone `--` is one of the ignored arguments
+    args: ["--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-empty-arg  # an empty argument is still an argument
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-after-dashdash  # `-- --help`: the word is an argument, not a request
+    args: ["--", "--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  # spec card §3: VERBATIM_ARGS — a reserved option spelling is data before `--gvnix`
+  - id: false-reserved-words-are-data  # `--emit jsonl` would be a core option elsewhere
+    args: ["--emit", "jsonl"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: false-reserved-word-alone  # `--sql` alone is one ignored argument, not a missing value
+    args: ["--sql"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1

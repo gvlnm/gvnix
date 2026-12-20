@@ -1,0 +1,454 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned
+# reference: `cargo xtask golden chmod --record-from-gnu <id>` — none is written by hand.
+#
+# A `chmod` run's real result is the mode of each file, which the harness can only see
+# through the program's own words, so the cases that need a mode report use `-v`/`-c`
+# (GNU's `describe_change` prints the old and the new bits, `src/chmod.c:151-199`).
+applet: chmod
+suite: text
+cases:
+  - id: chmod-multi-operand  # card §8: more than one operand
+    args: ["-v", "755", "a", "b", "nope"]
+    files:
+      a: { content: "", mode: "0600" }
+      b: { content: "", mode: "0640" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'a' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+        mode of 'b' changed from 0640 (rw-r-----) to 0755 (rwxr-xr-x)
+        'nope' could not be accessed
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+  - id: chmod-octal  # card §8: `755`
+    args: ["-v", "755", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-symbolic  # card §8: `u+x,go-w`
+    args: ["-v", "u+x,go-w", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0644 (rw-r--r--) to 0744 (rwxr--r--)
+      stderr: ''
+      code: 0
+  - id: chmod-plus-x-umask  # card §8: `+x` is applied through the run's umask (§7.1)
+    args: ["-v", "+x", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-X  # card §8: `a+X` on a directory and a file (§7.3)
+    args: ["-v", "a+X", "d", "f", "x"]
+    files:
+      d: { dir: true, mode: "0755" }
+      f: { content: "", mode: "0644" }
+      x: { content: "", mode: "0744" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'd' retained as 0755 (rwxr-xr-x)
+        mode of 'f' retained as 0644 (rw-r--r--)
+        mode of 'x' changed from 0744 (rwxr--r--) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-R  # card §8: `-R`; the walk leaves the symlinks alone (§7.2)
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["-Rv", "755", "d"]
+    files:
+      d: { dir: true, mode: "0777" }
+      d/inner: { dir: true, mode: "0700" }
+      d/file: { content: "", mode: "0600" }
+      d/out: { content: "", mode: "0600" }
+      d/link: { symlink: out }
+      d/dangling: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'd' changed from 0777 (rwxrwxrwx) to 0755 (rwxr-xr-x)
+        mode of 'd/inner' changed from 0700 (rwx------) to 0755 (rwxr-xr-x)
+        neither symbolic link 'd/dangling' nor referent has been changed
+        mode of 'd/out' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+        neither symbolic link 'd/link' nor referent has been changed
+        mode of 'd/file' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-c  # card §8: `-c` reports only a real change
+    args: ["-c", "u+x", "f", "g"]
+    files:
+      f: { content: "", mode: "0644" }
+      g: { content: "", mode: "0744" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0644 (rw-r--r--) to 0744 (rwxr--r--)
+      stderr: ''
+      code: 0
+  - id: chmod-v  # card §8: `-v` reports every file processed, changed or not
+    args: ["-v", "a-w", "f", "g"]
+    files:
+      f: { content: "", mode: "0644" }
+      g: { content: "", mode: "0444" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0644 (rw-r--r--) to 0444 (r--r--r--)
+        mode of 'g' retained as 0444 (r--r--r--)
+      stderr: ''
+      code: 0
+  - id: chmod-reference  # card §8: `--reference`
+    args: ["-v", "--reference", "ref", "f", "d"]
+    files:
+      ref: { content: "", mode: "0247" }
+      f: { content: "", mode: "0644" }
+      d: { dir: true, mode: "0755" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0644 (rw-r--r--) to 0247 (-w-r--rwx)
+        mode of 'd' changed from 0755 (rwxr-xr-x) to 0247 (-w-r--rwx)
+      stderr: ''
+      code: 0
+  - id: chmod-invalid  # card §8: invalid mode
+    args: ["999", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode: ‘999’
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-v-c-combined  # `-c -v`: GNU's `-v` wins (the last verbosity wins, -c sets
+    # `verbosity = V_changes_only` and -v `V_high`, in argument order)
+    args: ["-c", "-v", "a-w", "g"]
+    files:
+      g: { content: "", mode: "0444" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'g' retained as 0444 (r--r--r--)
+      stderr: ''
+      code: 0
+  - id: chmod-v-before-c  # the other order: `-c` wins
+    args: ["-v", "-c", "a-w", "g"]
+    files:
+      g: { content: "", mode: "0444" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  # The `new permissions are …` diagnosis GNU adds when an option-shaped mode was curtailed
+  # by the umask (`chmod.c:355-375`). It is recordable now that the harness runs both sides
+  # with the reference's umask 022 (api-0.55's xtask change, which answers
+  # CONTRACT_REQUEST.md 2): the gvnix side gets the same host umask as the container, so the
+  # words match. The mode `666` + `-w` is the case where the umask keeps a bit the clause
+  # asked to take away: `-w` reaches only the bits outside the umask, so group and other
+  # keep their write bit, and GNU calls that out and fails the run.
+  - id: chmod-umask-diagnosis
+    args: ["-w", "f"]
+    files:
+      f: { content: "", mode: "0666" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f: new permissions are r--rw-rw-, not r--r--r--
+      code: 1
+  # the same with `-v`: the note comes first and the diagnosis after it, in both streams
+  # (`describe_change` at `chmod.c:291-300`, the diagnosis at `302-324`)
+  - id: chmod-umask-diagnosis-verbose
+    args: ["-v", "-w", "f"]
+    files:
+      f: { content: "", mode: "0666" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0666 (rw-rw-rw-) to 0466 (r--rw-rw-)
+      stderr: |
+        <prog>: f: new permissions are r--rw-rw-, not r--r--r--
+      code: 1
+  # after `--` the mode is an ordinary operand and GNU does not diagnose: same bits, same
+  # result, no message, exit 0 (`run::the_umask_surprise` has the argument shapes)
+  - id: chmod-umask-no-diagnosis-after-double-dash
+    args: ["-v", "--", "-w", "f"]
+    files:
+      f: { content: "", mode: "0666" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0666 (rw-rw-rw-) to 0466 (r--rw-rw-)
+      stderr: ''
+      code: 0
+  - id: chmod-after-double-dash  # after `--` the mode is an ordinary operand
+    args: ["-v", "--", "-r", "f"]
+    files:
+      f: { content: "", mode: "0666" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0666 (rw-rw-rw-) to 0222 (-w--w--w-)
+      stderr: ''
+      code: 0
+  - id: chmod-dash-file  # `-` and `--` as file names (the upstream operand matrix)
+    args: ["-v", "755", "--", "-", "--", "-w"]
+    files:
+      "-": { content: "", mode: "0640" }
+      "--": { content: "", mode: "0640" }
+      "-w": { content: "", mode: "0640" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of '-' changed from 0640 (rw-r-----) to 0755 (rwxr-xr-x)
+        mode of '--' changed from 0640 (rw-r-----) to 0755 (rwxr-xr-x)
+        mode of '-w' changed from 0640 (rw-r-----) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-option-mode-then-file  # `chmod 644 -w`: the option-shaped mode wins, so the
+    # remaining operand is the file named `644`. `-w`, not `-r`: the umask limits what a
+    # clause with no `ugoa` part may take away, and that is the point of the row; both
+    # sides now run at the reference's umask 022, so it can be recorded from it.
+    args: ["-v", "644", "-w"]
+    files:
+      "644": { content: "", mode: "0666" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of '644' changed from 0666 (rw-rw-rw-) to 0466 (r--rw-rw-)
+      stderr: |
+        <prog>: 644: new permissions are r--rw-rw-, not r--r--r--
+      code: 1
+  - id: chmod-symlink-operand  # an operand that is a symbolic link is followed (fts
+    # COMFOLLOW), and named as the user wrote it
+    args: ["-v", "755", "l"]
+    files:
+      target: { content: "", mode: "0600" }
+      l: { symlink: target }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'l' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-R-symlink-dir-operand  # `-R` on a symbolic link to a directory: the
+    # directory is chmodded through the link and walked under the link's name
+    args: ["-Rv", "755", "ld"]
+    files:
+      d/inner: { dir: true, mode: "0777" }
+      d: { dir: true, mode: "0777" }
+      ld: { symlink: d }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'ld' changed from 0777 (rwxrwxrwx) to 0755 (rwxr-xr-x)
+        mode of 'ld/inner' changed from 0777 (rwxrwxrwx) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-R-trailing-slash  # the walk names itself from the operand; a run of
+    # trailing slashes becomes one (measured against the reference)
+    args: ["-Rv", "755", "d//"]
+    files:
+      d: { dir: true, mode: "0777" }
+      d/x: { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'd/' changed from 0777 (rwxrwxrwx) to 0755 (rwxr-xr-x)
+        mode of 'd/x' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-R-filename-spaces  # names with spaces and a leading dash are quoted
+    args: ["-Rv", "go+rwx", "a b"]
+    files:
+      "a b": { dir: true, mode: "0700" }
+      "a b/c d": { content: "", mode: "0600" }
+      "a b/-e": { content: "", mode: "0600" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'a b' changed from 0700 (rwx------) to 0777 (rwxrwxrwx)
+        mode of 'a b/c d' changed from 0600 (rw-------) to 0677 (rw-rwxrwx)
+        mode of 'a b/-e' changed from 0600 (rw-------) to 0677 (rw-rwxrwx)
+      stderr: ''
+      code: 0
+  - id: chmod-setuid  # setuid/setgid/sticky are printed as `s`/`t`/`S`/`T`
+    args: ["-v", "u+s,g+s,o+t", "f", "d"]
+    files:
+      f: { content: "", mode: "0755" }
+      d: { dir: true, mode: "0755" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0755 (rwxr-xr-x) to 7755 (rwsr-sr-t)
+        mode of 'd' changed from 0755 (rwxr-xr-x) to 7755 (rwsr-sr-t)
+      stderr: ''
+      code: 0
+  - id: chmod-directory-setgid  # an octal mode does not clear a directory's setgid
+    # unless it mentions it (gnulib's `omit_change`)
+    args: ["-v", "755", "d"]
+    files:
+      d: { dir: true, mode: "2755" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'd' retained as 2755 (rwxr-sr-x)
+      stderr: ''
+      code: 0
+  - id: chmod-failed-chmod  # `chmod` itself fails (EPERM on a file we do not own): the
+    # `changing permissions of` error, and under `-v` the `failed to change mode` line
+    args: ["-v", "755", "/etc/hostname"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        failed to change mode of '/etc/hostname' from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)
+      stderr: |
+        <prog>: changing permissions of '/etc/hostname': Operation not permitted
+      code: 1
+  - id: chmod-dangling-symlink  # an operand that dangles: its own message, and under
+    # `-v` the "could not be accessed" line
+    args: ["-v", "755", "dn"]
+    files:
+      dn: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: |
+        'dn' could not be accessed
+      stderr: |
+        <prog>: cannot operate on dangling symlink 'dn'
+      code: 1
+  - id: chmod-dangling-silent  # `-f` hides the error but not the failure, nor the `-v` line
+    args: ["-v", "-f", "755", "dn"]
+    files:
+      dn: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: |
+        'dn' could not be accessed
+      stderr: ''
+      code: 1
+  - id: chmod-unreadable-dir  # `-R` into a directory it cannot read: `cannot read
+    # directory`, after the directory itself was changed
+    args: ["-Rv", "a+w", "locked"]
+    files:
+      locked: { dir: true, mode: "0000" }
+      locked/inside: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'locked' changed from 0000 (---------) to 0222 (-w--w--w-)
+        'locked' could not be accessed
+      stderr: |
+        <prog>: cannot read directory 'locked': Permission denied
+      code: 1
+  - id: chmod-parent-no-search  # the stat fails because the parent cannot be searched:
+    # EACCES, not ENOENT
+    args: ["644", "locked/f"]
+    files:
+      locked: { dir: true, mode: "0000" }
+      locked/f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'locked/f': Permission denied
+      code: 1
+  - id: chmod-preserve-root  # `-R --preserve-root` on `/`: the two failsafe lines
+    args: ["-R", "--preserve-root", "755", "/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on '/'
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: chmod-preserve-root-slash-slash  # another spelling of the same directory
+    args: ["-R", "--preserve-root", "755", "//"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on '//' (same as '/')
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: chmod-preserve-root-no-r  # without `-R` the failsafe is not armed at all
+    args: ["--preserve-root", "u+s", "/etc/hostname"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: changing permissions of '/etc/hostname': Operation not permitted
+      code: 1
+  - id: chmod-empty-operand  # an empty name: ENOENT
+    args: ["-v", "755", ""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        '' could not be accessed
+      stderr: |
+        <prog>: cannot access '': No such file or directory
+      code: 1
+  - id: chmod-usage-bad-option  # `-Z` is not in GNU's optstring
+    args: ["-Z", "755", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-reference-and-mode  # `--reference` and a mode do not combine
+    args: ["--reference", "ref", "-w", "f"]
+    files:
+      ref: { content: "", mode: "0644" }
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot combine mode and --reference options
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-reference-missing  # RFILE is read before any operand is touched
+    args: ["-v", "--reference", "nope", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to get attributes of 'nope': No such file or directory
+      code: 1
+  - id: chmod-reference-is-a-symlink  # "RFILE is always dereferenced if a symbolic link"
+    args: ["-v", "--reference", "lref", "f"]
+    files:
+      real: { content: "", mode: "0247" }
+      lref: { symlink: real }
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'f' changed from 0644 (rw-r--r--) to 0247 (-w-r--rwx)
+      stderr: ''
+      code: 0

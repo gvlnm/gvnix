@@ -1,0 +1,28 @@
+[package]
+name = "applet-expr"
+version = "0.1.0"
+description = "gvnix applet `expr` (spec card: docs/applets/expr.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+# spec card §11: unbounded integers (GNU 9.4 is built with GMP); owner 2026-12-05, as basenc
+num-bigint = "=0.4.8"
+# spec card §11: fancy-regex only for patterns with a back-reference (card §1.1);
+# `leftmost_longest` keeps its engine GNU-leftmost-longest like the core's BRE
+# translation.
+fancy-regex = { version = "=0.20.2", features = ["leftmost_longest"] }
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,178 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned GNU with
+# `cargo xtask golden uname --record-from-gnu <id>` — none of them is written by hand.
+#
+# `uname` prints values that belong to the machine, so every case sets `GVNIX_TEST_UNAME` to
+# the system GNU was run on — five words in `uname -srvm` order, `"<sysname> <nodename>
+# <release> <version…> <machine>"` — which the core reads in place of `uname(2)` since
+# api-0.12 (spec card §7 pitfall 3). `-p`, `-i` and `-o` are then derived from those values
+# by this applet, exactly as on a real system. The expectation itself stays GNU's bytes,
+# recorded from the container; the hook only removes the dependence on which kernel the host
+# happens to run when the case is replayed.
+applet: uname
+suite: text
+cases:
+  - id: uname-default  # no flags: GNU prints the kernel name only
+    args: []
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux
+      stderr: ''
+      code: 0
+  - id: uname-a  # `-a`: all fields, in the fixed order (spec card §7 pitfall 1/2)
+    args: ["-a"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+      stderr: ''
+      code: 0
+  - id: uname-order  # `-mrs`: the field order, not the flag order
+    args: ["-mrs"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux 6.8.0-147-generic x86_64
+      stderr: ''
+      code: 0
+  - id: uname-o  # `-o`
+    args: ["-o"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        GNU/Linux
+      stderr: ''
+      code: 0
+
+  # every in-scope flag alone (spec card §2)
+  - id: uname-s  # `-s`
+    args: ["-s"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux
+      stderr: ''
+      code: 0
+  - id: uname-n  # `-n`
+    args: ["-n"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        40f08a73d9b1
+      stderr: ''
+      code: 0
+  - id: uname-r  # `-r`
+    args: ["-r"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        6.8.0-147-generic
+      stderr: ''
+      code: 0
+  - id: uname-v  # `-v`
+    args: ["-v"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026
+      stderr: ''
+      code: 0
+  - id: uname-m  # `-m`
+    args: ["-m"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        x86_64
+      stderr: ''
+      code: 0
+  - id: uname-p  # `-p` (non-portable; the reference GNU reports the machine)
+    args: ["-p"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        x86_64
+      stderr: ''
+      code: 0
+  - id: uname-i  # `-i` (non-portable; the reference GNU reports the machine)
+    args: ["-i"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        x86_64
+      stderr: ''
+      code: 0
+
+  # long forms, the obsolescent aliases, and combinations
+  - id: uname-all-long  # `--all`
+    args: ["--all"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+      stderr: ''
+      code: 0
+  - id: uname-alias-sysname  # `--sysname` (obsolescent, in GNU's long_options table)
+    args: ["--sysname"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux
+      stderr: ''
+      code: 0
+  - id: uname-alias-release  # `--release` (obsolescent, in GNU's long_options table)
+    args: ["--release"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        6.8.0-147-generic
+      stderr: ''
+      code: 0
+  - id: uname-combined  # one cluster, reversed field order
+    args: ["-i", "-p", "-s"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux x86_64 x86_64
+      stderr: ''
+      code: 0
+  - id: uname-repeat  # repeated flags do not repeat the field
+    args: ["-s", "-s", "-n"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux 40f08a73d9b1
+      stderr: ''
+      code: 0
+  - id: uname-a-p  # `-a` sets the whole mask, so an extra `-p` changes nothing
+    args: ["-a", "-p"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+      stderr: ''
+      code: 0
+  - id: uname-double-dash  # `--` ends options; with none, GNU is `-s`
+    args: ["--"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux
+      stderr: ''
+      code: 0
+  - id: uname-abbrev  # `--operating` is GNU's unambiguous abbreviation
+    args: ["--operating"]
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        GNU/Linux
+      stderr: ''
+      code: 0
+  - id: uname-stdin-ignored  # a source applet reads nothing
+    args: ["-s"]
+    stdin: "A\nB\n"
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    expect:
+      stdout: |
+        Linux
+      stderr: ''
+      code: 0

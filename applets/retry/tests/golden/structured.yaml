@@ -1,0 +1,81 @@
+# Golden cases, suite `structured` (06 §4). `retry` is gvnix-native: every case is
+# skip_gnu, written from the card (§4) and checked by running it. `started` is pinned by
+# GVNIX_TEST_NOW; `elapsed_ms` varies, so the cases select it away.
+applet: retry
+suite: structured
+cases:
+  - id: retry-rows  # one row per attempt; the last of a run out of tries is gave_up
+    args: ["--tries", "3", "--min-sleep", "0", "--emit", "jsonl", "--select", "attempt,slept_ms,status,ok,state,changed,error", "false"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { attempt: 1, slept_ms: 0, status: 1, ok: false, state: starting, changed: false, error: null }
+        - { attempt: 2, slept_ms: 0, status: 1, ok: false, state: starting, changed: false, error: null }
+        - { attempt: 3, slept_ms: 0, status: 1, ok: false, state: gave_up, changed: true, error: null }
+      code: 1
+  - id: retry-jsonl  # a first success: one row, healthy; started is the pinned clock
+    args: ["--emit", "jsonl", "--select", "attempt,started,status,ok,state,changed", "true"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { attempt: 1, started: 1796724005000000000, status: 0, ok: true, state: healthy, changed: true }
+      code: 0
+  - id: retry-describe
+    describe: ["true"]
+    expect:
+      present: [attempt, started, elapsed_ms, slept_ms, status, ok, state, changed, error]
+  - id: retry-sql-1  # WHERE on the attempts: the failed ones
+    args: ["--tries", "2", "--min-sleep", "0", "--sql", "SELECT attempt, state WHERE NOT ok", "--emit", "jsonl", "false"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { attempt: 1, state: starting }
+        - { attempt: 2, state: gave_up }
+      code: 1
+  - id: retry-sql-2  # the timed-out attempt has no status and says why
+    args: ["--tries", "1", "--attempt-timeout", "100ms", "--sql", "SELECT status, error WHERE status IS NULL", "--emit", "jsonl", "/bin/sh", "-c", "exec sleep 30"]
+    skip_gnu: true
+    timeout_ms: 20000
+    expect:
+      rows:
+        - { status: null, error: "timed out after 100ms" }
+      code: 1
+  - id: retry-select
+    args: ["--select", "state", "--emit", "jsonl", "true"]
+    skip_gnu: true
+    expect:
+      rows: [ { state: healthy } ]
+      absent: [attempt, started, elapsed_ms]
+  - id: retry-route  # watch: route the unhealthy transitions to a port (the alarm)
+    args: ["--every", "10ms", "--attempt-timeout", "10s", "--tries", "3", "--fail-after", "1", "--every-attempt", "--out_Down=state = 'unhealthy'", "--port", "Down=file:down.jsonl", "--emit", "jsonl", "--select", "attempt,state", "false"]
+    skip_gnu: true
+    expect:
+      stdout: "{\"attempt\":3,\"state\":\"stopped\"}\n"
+      files: { down.jsonl: "{\"attempt\":1,\"state\":\"unhealthy\"}\n{\"attempt\":2,\"state\":\"unhealthy\"}\n{\"attempt\":3,\"state\":\"unhealthy\"}\n" }
+      code: 1
+  - id: retry-jitter-seeded  # --seed makes the jitter repeatable (slept_ms of attempt 1)
+    args: ["--seed", "7", "--jitter", "1s", "--every", "10ms", "--attempt-timeout", "10s", "--tries", "1", "--emit", "jsonl", "--select", "attempt,slept_ms,state", "true"]
+    skip_gnu: true
+    expect:
+      stdout: "{\"attempt\":1,\"slept_ms\":18,\"state\":\"healthy\"}\n{\"attempt\":1,\"slept_ms\":0,\"state\":\"stopped\"}\n"
+      code: 0
+  - id: retry-stopped-row  # the row that ends a watch: no status, the reason in error
+    args: ["--every", "10ms", "--attempt-timeout", "10s", "--tries", "1", "--emit", "jsonl", "--select", "attempt,status,ok,state,changed,error", "true"]
+    skip_gnu: true
+    expect:
+      stdout: "{\"attempt\":1,\"status\":0,\"ok\":true,\"state\":\"healthy\",\"changed\":true,\"error\":null}\n{\"attempt\":1,\"status\":null,\"ok\":false,\"state\":\"stopped\",\"changed\":true,\"error\":\"out of tries\"}\n"
+      code: 0
+  - id: retry-unknown-field
+    args: ["--sql", "WHERE nope = 1", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: attempt, started, elapsed_ms, slept_ms, status, ok, state, changed, error)\n"
+      code: 1
+  - id: retry-structured-input  # retry reads no input: rows piped in are not its business
+    pipeline: "seq 3 --emit jsonl | retry --emit jsonl --select attempt,state true"
+    skip_gnu: true
+    expect:
+      rows: [ { attempt: 1, state: healthy } ]
+      code: 0

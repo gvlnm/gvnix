@@ -1,0 +1,33 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file (mounted in the reference
+# container, so both sides read the same bytes).
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The spec card writes `fold -w 40 {corpus:random-1mib}x10`. The runner has no repeat
+# syntax, so it is spelled out as the same file ten times: 10 MiB read, 10 fold states,
+# which is what `fold f f f …` does.
+benches:
+  # from the spec card: fold -w 40 {corpus:random-1mib}x10
+  - id: fold-1
+    args: ["-w", "40",
+           "{corpus:random-1mib}", "{corpus:random-1mib}", "{corpus:random-1mib}",
+           "{corpus:random-1mib}", "{corpus:random-1mib}", "{corpus:random-1mib}",
+           "{corpus:random-1mib}", "{corpus:random-1mib}", "{corpus:random-1mib}",
+           "{corpus:random-1mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # the `-s` path: it scans the pending line backwards for a blank on every width
+  # overflow, so it is the part of the algorithm that could be quadratic
+  - id: fold-2
+    args: ["-s", "-w", "500",
+           "{corpus:random-1mib}", "{corpus:random-1mib}", "{corpus:random-1mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # default mode (column counting with tab/backspace/CR) on a stream with no newlines at
+  # all: /dev/zero-like behaviour, where upstream's old read_until(NL) buffered forever
+  - id: fold-3
+    args: ["-w", "1000", "{corpus:long-line-64mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

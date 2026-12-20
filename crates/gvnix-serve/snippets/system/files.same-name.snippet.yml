@@ -1,0 +1,17 @@
+version: 1
+id: files.same-name
+title: Same file name in several folders
+category: files
+help: "File names that appear more than once: often copies of the same file."
+command: find {path} -type f --sql "SELECT name, count(*) AS copies, sum(size) AS size GROUP BY name HAVING count(*) > 1 ORDER BY copies DESC LIMIT {limit}"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

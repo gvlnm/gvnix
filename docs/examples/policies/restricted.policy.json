@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "audit": { "file": "/var/log/gvnix/audit-{uid}.jsonl" },
+  "deny": [
+    { "applets": ["ps", "pgrep", "pkill", "kill", "pidof", "pwdx", "pmap", "ss", "netstat", "ip"],
+      "except_uid": [0] },
+    { "paths": ["/proc/**", "/sys/**"], "class": "read", "except_uid": [0] },
+    { "actions": ["*.delete"], "paths": ["/etc/**", "/usr/**", "/var/lib/gvnix/**"] },
+    { "class": "admin", "except_uid": [0] },
+    { "actions": ["gvnix.install_links"], "except_uid": [0] },
+    { "net": ["link-local", "private", "cgnat", "loopback"] }
+  ]
+}

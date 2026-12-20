@@ -1,0 +1,304 @@
+# Golden cases, suite `errors` (06 §4). Every `expect:` here was recorded from GNU
+# coreutils 9.4 with `cargo xtask golden cksum --record-from-gnu <id>`, one invocation per
+# case, except the two gvnix-only ones (`actions:`, `GVNIX_TEST_POLICY`), whose expectations
+# are hand-written for Claude to review.
+#
+# Two shapes of failure, because the reference produces both:
+#
+# - an option problem: glibc's own wording for an unknown option, and GNU's checks after its
+#   option loop (`src/digest.c:1520`-1591 and `cksum`'s `argmatch`/`DIGEST_LENGTH` checks),
+#   which the core's `checksum::parse` replays in the same order. All of them are
+#   `usage (EXIT_FAILURE)`: the `Try 'cksum --help'` line and **status 1**. The one
+#   exception, measured: `-c` with one of the three checksum algorithms is GNU's `error_at_line`
+#   free `argmatch_check` answer (`cksum.c`'s `digest_type_argmatch`) — GNU's words, no `Try`
+#   line, and status 1.
+# - a per-file problem, which does not stop the run: a name that will not open, a directory,
+#   an unreadable file, a list that cannot be read. Those print `cksum: <name>: <strerror>`
+#   on stderr, set the status to 1, and carry on.
+applet: cksum
+suite: errors
+cases:
+  # ---- the option checks ----
+  - id: cksum-bad-option  # glibc's wording for an option that does not exist
+    args: ["-x"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'cksum --help' for more information.
+      code: 1
+  - id: cksum-bad-algorithm  # spec card §7 pitfall 5: the list of the 11 names
+    args: ["-a", "bogus", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--algorithm’
+        Valid arguments are:
+          - ‘bsd’
+          - ‘sysv’
+          - ‘crc’
+          - ‘md5’
+          - ‘sha1’
+          - ‘sha224’
+          - ‘sha256’
+          - ‘sha384’
+          - ‘sha512’
+          - ‘blake2b’
+          - ‘sm3’
+        Try 'cksum --help' for more information.
+      code: 1
+  - id: cksum-length-without-blake2b  # spec card §7 pitfall 4: no `Try` line, exit 1
+    args: ["-l", "256", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --length is only supported with --algorithm=blake2b
+      code: 1
+  - id: cksum-length-not-multiple-of-8  # `-l`'s own two checks, in GNU's order
+    args: ["-a", "blake2b", "-l", "255", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid length: ‘255’
+        <prog>: length is not a multiple of 8
+      code: 1
+  - id: cksum-length-too-long  # … and the ceiling, which names the algorithm
+    args: ["-a", "blake2b", "-l", "1024", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid length: ‘1024’
+        <prog>: maximum digest length for ‘BLAKE2b’ is 512 bits
+      code: 1
+  - id: cksum-length-not-a-number  # a `-l` value that is not a number
+    args: ["-a", "blake2b", "-l", "x", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid length: ‘x’
+      code: 1
+  - id: cksum-check-crc-algorithm  # spec card §7 pitfall 6: no `Try` line, exit 1
+    args: ["-c", "-a", "crc", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --check is not supported with --algorithm={bsd,sysv,crc}
+      code: 1
+  - id: cksum-check-sysv-algorithm  # the same refusal for the other two checksums
+    args: ["-c", "-a", "sysv", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --check is not supported with --algorithm={bsd,sysv,crc}
+      code: 1
+  - id: cksum-base64-and-raw  # spec card §8: the two encodings are mutually exclusive
+    args: ["--base64", "--raw", "-a", "md5", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --base64 and --raw are mutually exclusive
+        Try 'cksum --help' for more information.
+      code: 1
+  - id: cksum-raw-multiple-files  # spec card §8: one raw digest per run
+    args: ["--raw", "a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --raw option is not supported with multiple files
+      code: 1
+  - id: cksum-zero-check  # spec card §8: `-c` has no NUL-terminated list
+    args: ["-z", "-c", "sums.md5"]
+    files:
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the --zero option is not supported when verifying checksums
+        Try 'cksum --help' for more information.
+      code: 1
+  - id: cksum-tag-text  # spec card §8: `-b`/`-t` are only for the untagged form
+    args: ["--tag", "-t", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --text mode is only supported with --untagged
+        Try 'cksum --help' for more information.
+      code: 1
+  - id: cksum-binary-tag  # … the same the other way round, with `-b`
+    args: ["--tag", "-b", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+      stderr: ''
+      code: 0
+  - id: cksum-base64-check  # `--base64` with `-c`, which the reference also refuses
+    args: ["--base64", "-c", "sums.md5"]
+    files:
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        a.txt: FAILED open or read
+      stderr: |
+        <prog>: a.txt: No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: cksum-raw-check  # `--raw` with `-c`
+    args: ["--raw", "-c", "sums.md5"]
+    files:
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        a.txt: FAILED open or read
+      stderr: |
+        <prog>: a.txt: No such file or directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: cksum-check-unknown-algorithm-tag  # a tag no digest name this program knows
+    args: ["-c", "sums.sha0"]
+    files:
+      a.txt: "abc"
+      sums.sha0: "SHA0 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sums.sha0: no properly formatted checksum lines found
+      code: 1
+  - id: cksum-empty-list  # a list with nothing in it
+    args: ["-c", "empty"]
+    files: { empty: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: empty: no properly formatted checksum lines found
+      code: 1
+  - id: cksum-list-is-a-directory  # `-c` cannot read a directory as a list
+    args: ["-c", "dir"]
+    files: { dir: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dir: read error
+      code: 1
+
+  # ---- the per-file failures, which do not stop the run ----
+  - id: cksum-missing-file  # spec card §8: an operand that is not there
+    args: ["a.txt", "nope.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+        462184121 4 b.txt
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: cksum-permission  # spec card §8: an operand that cannot be read
+    args: ["locked", "a.txt"]
+    files:
+      a.txt: "abc"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: cksum-isdir  # spec card §8/§9: a directory opens and fails on the first read
+    args: ["dir", "a.txt"]
+    files:
+      a.txt: "abc"
+      dir: { dir: true }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+      stderr: |
+        <prog>: dir: Is a directory
+      code: 1
+  - id: cksum-check-list-missing  # `-c` of a list that is not there
+    args: ["-c", "nope.txt"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: cksum-check-list-permission  # `-c` of a list that cannot be read
+    args: ["-c", "locked"]
+    files:
+      locked: { content: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: cksum-check-directory-entry  # a list naming a directory: the third verdict
+    args: ["-c", "sums.md5"]
+    files:
+      d: { dir: true }
+      sums.md5: "MD5 (d) = 900150983cd24fb0d6963f7d28e17f72\n"
+    expect:
+      stdout: |
+        d: FAILED open or read
+      stderr: |
+        <prog>: d: Is a directory
+        <prog>: WARNING: 1 listed file could not be read
+      code: 1
+  - id: cksum-two-bad-operands-digest  # the errors of two operands, in operand order
+    args: ["nope1", "a.txt", "nope2"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        1219131554 3 a.txt
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+
+  # ---- gvnix-only: the actions table (G8.5) ----
+  - id: cksum-actions-default  # spec card §5 row 1: `cksum.read`, Read, one path per operand
+    actions: ["a.txt", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "cksum.read", class: "Read", resources: [ { path: "a.txt" }, { path: "b c" } ] }
+  - id: cksum-actions-stdin  # `-` is the stage input, not a path (04 §5)
+    actions: ["-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "cksum.read", class: "Read", resources: [] }
+  - id: cksum-actions-check  # `-c` is the same action: the list is an operand to read
+    actions: ["-c", "sums.md5"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "cksum.read", class: "Read", resources: [ { path: "sums.md5" } ] }
+  - id: cksum-actions-algorithm  # `-a` chooses an algorithm, not an action
+    actions: ["-a", "md5", "--untagged", "-b", "a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "cksum.read", class: "Read", resources: [ { path: "a.txt" } ] }
+  - id: cksum-actions-help  # `--help` reads nothing
+    actions: ["--help"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "cksum.read", class: "Read", resources: [] }
+  - id: cksum-auth-denied  # the one action of a run the policy denies (G8.6)
+    args: ["a.txt"]
+    files: { a.txt: "abc" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

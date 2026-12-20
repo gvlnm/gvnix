@@ -1,0 +1,54 @@
+# Golden cases, suite `structured` (06 §4): gvnix's row/emit/describe output over the fixture
+# tree. procps has none of these, so every case is `skip_gnu`, written by hand from the
+# applet's own output on the same fixture the text suite reads. `--emit` drops the side rows
+# (the header line, the trailer, the `-d`/`-X` lines do not keep the text formatter), so the
+# JSONL cases show only the card's schema rows.
+applet: pmap
+suite: structured
+cases:
+  - id: pmap-structured  # the card's schema rows as JSONL: --emit drops the side rows (the header line and the trailer do not keep the text formatter), so only the mappings remain
+    args: ["--emit", "jsonl", "1"]
+    skip_gnu: true
+    files:
+      proc: {'tree': '../fixtures/pmap/proc'}
+    env:
+      GVNIX_TEST_PROC: "proc"
+    expect:
+      rows:
+        - { pid: 1, address: 93824992231424, kbytes: 8, mode: "r----", mapping: "sh" }
+        - { pid: 1, address: 93824992239616, kbytes: 20, mode: "r-x--", mapping: "sh" }
+        - { pid: 1, address: 93824992260096, kbytes: 8, mode: "rw---", mapping: "sh" }
+        - { pid: 1, address: 140737353981952, kbytes: 8, mode: "r-x--", mapping: "ld-linux-x86-64.so.2" }
+        - { pid: 1, address: 140737488211968, kbytes: 8, mode: "rw---", mapping: "[ stack ]" }
+  - id: pmap-structured-x  # -x adds the rss and dirty fields to every row (card §4.1)
+    args: ["-x", "--emit", "jsonl", "1"]
+    skip_gnu: true
+    files:
+      proc: {'tree': '../fixtures/pmap/proc'}
+    env:
+      GVNIX_TEST_PROC: "proc"
+    expect:
+      rows:
+        - { pid: 1, address: 93824992231424, kbytes: 8, rss: 8, dirty: 0, mode: "r----", mapping: "sh" }
+        - { pid: 1, address: 93824992239616, kbytes: 20, rss: 20, dirty: 0, mode: "r-x--", mapping: "sh" }
+        - { pid: 1, address: 93824992260096, kbytes: 8, rss: 4, dirty: 4, mode: "rw---", mapping: "sh" }
+        - { pid: 1, address: 140737353981952, kbytes: 8, rss: 8, dirty: 0, mode: "r-x--", mapping: "ld-linux-x86-64.so.2" }
+        - { pid: 1, address: 140737488211968, kbytes: 8, rss: 2, dirty: 2, mode: "rw---", mapping: "[ stack ]" }
+  - id: pmap-describe  # describe with the default format: the present fields are the card §4 default mask
+    describe: ["1"]
+    skip_gnu: true
+    files:
+      proc: {'tree': '../fixtures/pmap/proc'}
+    env:
+      GVNIX_TEST_PROC: "proc"
+    expect:
+      present: [pid, address, kbytes, mode, mapping]
+  - id: pmap-describe-x  # describe with -x: rss and dirty join the present mask (card §4.1)
+    describe: ["-x", "1"]
+    skip_gnu: true
+    files:
+      proc: {'tree': '../fixtures/pmap/proc'}
+    env:
+      GVNIX_TEST_PROC: "proc"
+    expect:
+      present: [pid, address, kbytes, rss, dirty, mode, mapping]

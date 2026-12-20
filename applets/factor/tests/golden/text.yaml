@@ -1,0 +1,156 @@
+# Golden cases, suite `text` (06 §4). Recorded from GNU coreutils 9.4 with
+# `cargo xtask golden factor --record-from-gnu <id>`. `literal: true` keeps the factor
+# numbers as they are (they are not this run's ids or device; docs/12 §2).
+applet: factor
+suite: text
+cases:
+  - id: factor-basic  # `12 1 0 2 97` (pitfall 3)
+    args: ["12", "1", "0", "2", "97"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        12: 2 2 3
+        1:
+        0:
+        2: 2
+        97: 97
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-exponents  # `-h 1024 360 1` (pitfall 3, 7); the long form is in the unit tests
+    args: ["-h", "1024", "360", "1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1024: 2^10
+        360: 2^3 3^2 5
+        1:
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-u64-max  # the two largest u64 numbers (pitfall 1 boundary)
+    args: ["18446744073709551615", "18446744073709551557"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        18446744073709551615: 3 5 17 257 641 65537 6700417
+        18446744073709551557: 18446744073709551557
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-u128  # 2^64, 2^128 - 1 and 2^128 + 1 (pitfall 1)
+    args: ["18446744073709551616", "340282366920938463463374607431768211455", "340282366920938463463374607431768211457"]
+    files: {}
+    stdin: null
+    timeout_ms: 600000  # 2^128 + 1: GNU needs ~50 s; our rho ~16 s released, ~150 s in the
+    # debug build the golden suite runs (run.rs: cancellation_is_answered_during_factoring)
+    expect:
+      stdout: |
+        18446744073709551616: 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+        340282366920938463463374607431768211455: 3 5 17 257 641 65537 274177 6700417 67280421310721
+        340282366920938463463374607431768211457: 59649589127497217 5704689200685129054721
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-bignum  # the 60-digit number of pitfall 1 and -h of 2^128
+    args: ["-h", "123456789012345678901234567890123456789012345678901234567890", "340282366920938463463374607431768211456"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        123456789012345678901234567890123456789012345678901234567890: 2 3^3 5 7 13 31 37 61 101 211 241 2161 3541 3607 3803 9901 27961 2906161 4188901 39526741
+        340282366920938463463374607431768211456: 2^128
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-rho-256  # job 348 F1: 2^256 + 21 — above 192 bits with a composite cofactor, so
+    # the BigUint rho finishes it (before the fix this hung: the batch loop never stepped y).
+    # GNU 9.4: 47 ms. Our release build: well under 1 s; the golden suite runs the debug
+    # build, which takes a few seconds.
+    args: ["115792089237316195423570985008687907853269984665640564039457584007913129639957"]
+    files: {}
+    stdin: null
+    timeout_ms: 120000
+    expect:
+      stdout: |
+        115792089237316195423570985008687907853269984665640564039457584007913129639957: 37 439 53113 98893 100213 7469213659 1813206700101770737586682395155622856503930399533
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-rho-200  # job 348 F1: 1048583 (just above the trial-division limit) × nextprime(2^180):
+    # a product of two primes above 192 bits whose cofactor is composite, so the same rho.
+    # GNU 9.4: 159 ms.
+    args: ["1606948771727776336763970600770352654686488324956648136245353"]
+    files: {}
+    stdin: null
+    timeout_ms: 120000
+    expect:
+      stdout: |
+        1606948771727776336763970600770352654686488324956648136245353: 1048583 1532495540865888858358347027150309183618739122183602191
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-semiprime  # `1000000016000000063` = 1000000007 * 1000000009
+    args: ["1000000016000000063"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1000000016000000063: 1000000007 1000000009
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-stdin  # `printf '12 13\n  14\t15\n\n16'` (pitfall 6): blanks skipped, last token factored
+    args: []
+    files: {}
+    stdin:
+      bytes_hex: "313220330a202031340931350a0a3136"
+    expect:
+      stdout: |
+        12: 2 2 3
+        3: 3
+        14: 2 7
+        15: 3 5
+        16: 2 2 2 2
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-plus-leading  # `' +12' +12 012 00 +0` (pitfall 4): spaces and one `+` accepted, printed canonically
+    args: [" +12", "+12", "012", "00", "+0"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        12: 2 2 3
+        12: 2 2 3
+        12: 2 2 3
+        0:
+        0:
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-permute  # `8 -h` (pitfall 5): GNU permutes, the option still applies
+    args: ["8", "-h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        8: 2^3
+      stderr: ''
+      code: 0
+      literal: true
+  - id: factor-nul  # `printf '12\0003 5\n'` (pitfall 6): a NUL ends the token and drops the rest of it
+    args: []
+    files: {}
+    stdin:
+      bytes_hex: "3132003320350a"
+    expect:
+      stdout: |
+        12: 2 2 3
+        5: 5
+      stderr: ''
+      code: 0
+      literal: true

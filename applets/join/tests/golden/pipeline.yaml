@@ -1,0 +1,91 @@
+# Golden cases, suite `pipeline` (06 §4.2, G7). A case without `expect` is compared live
+# against the same pipeline run by `sh` with the GNU tools in the reference container;
+# the `skip_gnu` cases test gvnix-only behaviour and are reviewed by Claude.
+#
+# `join` has two inputs, so a middle stage means one of them arrives over the edge (`-`)
+# and the other is a file: the merge must read the two in turn, never one to its end before
+# the other (02 §2.4). The graph diamond — one source fanned out to both input ports —
+# needs the port syntax of F9, so the real two-port run is the Rust test in
+# `tests/diamond.rs` (04 §4, api-0.34); the case here is the same work by two paths.
+applet: join
+suite: pipeline
+cases:
+  - id: join-middle-stage  # FILE1 is the stage edge, FILE2 a file
+    pipeline: "cat x.txt | join - y.txt | cat"
+    files: {"x.txt": "1 a\n2 b\n3 c\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+
+  - id: join-middle-stage-flags  # options after the operands, as GNU parses them
+    pipeline: "cat x.txt | join - y.txt -a1 | cat"
+    files: {"x.txt": "1 a\n2 b\n3 c\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+
+  - id: join-middle-stage-z  # NUL-terminated lines through a pipe
+    pipeline: "cat x.bin | join -z - y.bin | cat"
+    files: {"x.bin": {hex: "3120610032206200"}, "y.bin": {hex: "31205800"}}
+
+  - id: join-early-close  # the reader takes one line; the merge stops reading at once
+    pipeline: "seq 1 30000000 | join --nocheck-order - first.txt | head -n 1"
+    files: {"first.txt": "1\n"}
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 2000 }
+
+  - id: join-bounded-mem  # 1 GiB through the merge: one group per side, and both sides read in turn
+    pipeline: "cat {corpus:1g-lines} | join --nocheck-order - zzz.txt > /dev/null"
+    files: {"zzz.txt": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n"}
+    skip_gnu: true
+    timeout_ms: 600000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  - id: join-pipefail  # a failing applet in the middle gives the right pipefail status
+    pipeline: "cat x.txt | join - nope.txt | cat"
+    files: {"x.txt": "1 a\n2 b\n3 c\n"}
+    skip_gnu: true
+    env: { GVNIX_PIPEFAIL: "1" }
+    expect:
+      stdout: ""
+      stderr: "<prog>: nope.txt: No such file or directory\n"
+      code: 1
+
+  - id: join-no-pipefail  # without pipefail the last stage’ status wins (sh semantics)
+    pipeline: "cat x.txt | join - nope.txt | cat"
+    files: {"x.txt": "1 a\n2 b\n3 c\n"}
+
+  - id: join-cancel  # SIGINT while the merge reads a long input
+    pipeline: "seq 1 1000000000 | join --nocheck-order - zzz.txt > /dev/null"
+    files: {"zzz.txt": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n"}
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  - id: join-panic-isolation  # a panic in the applet is an error
+    pipeline: "seq 1 1000 | join - y.txt | head -n 1"
+    files: {"y.txt": "1 X\n3 Z\n4 W\n"}
+    skip_gnu: true
+    env: { GVNIX_TEST_PANIC: join }
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  - id: join-diamond  # one source by two paths over 1e6 lines: neither side is drained first
+    pipeline: "cat {corpus:numbers-1e6} | join - {corpus:numbers-1e6} | tail -n 1"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      stdout: "1000000\n"
+      code: 0
+      max_rss_growth_mib: 64
+
+  - id: join-upstream-rows  # a row producer feeds FILE1: its text rendering is what is read
+    pipeline: "seq 1 5 | join - f.txt | cat"
+    files: {"f.txt": "2\n4\n6\n"}
+
+  - id: join-downstream-sql  # join’ rows through a query stage
+    pipeline: 'cat x.txt | join - y.txt --sql "WHERE lineno = 2" | cat'
+    files: {"x.txt": "1 a\n2 b\n3 c\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    skip_gnu: true
+    expect: { stdout: "3 c Z\n", code: 0 }
+
+  - id: join-reader-gone  # the reader closes after one byte
+    pipeline: "cat x.txt | join - y.txt | head -c 1"
+    files: {"x.txt": "1 a\n2 b\n3 c\n", "y.txt": "1 X\n3 Z\n4 W\n"}
+    skip_gnu: true
+    expect: { stdout: "1", code: 0 }
+

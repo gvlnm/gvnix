@@ -1,0 +1,6 @@
+version: 1
+id: system.my-account
+title: Your user account
+category: system
+help: Your user name, your numbers and the groups you belong to.
+command: id

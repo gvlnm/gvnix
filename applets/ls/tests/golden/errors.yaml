@@ -1,0 +1,548 @@
+# Golden cases, suite `errors` (06 §4). Recorded from GNU ls 9.4 in the reference container
+# (`--record-from-gnu`), except the `skip_gnu` cases (gvnix-only, reviewed by Claude).
+# ls's exit statuses (GNU): 2 for a command-line operand it cannot access or a usage error,
+# 1 for trouble below the command line (a subdirectory, an entry), 1 for an argmatch error.
+applet: ls
+suite: errors
+cases:
+  - id: ls-err-missing-file
+    args: ["nofile"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'nofile': No such file or directory
+      code: 2
+  - id: ls-err-missing-among-others  # the files that exist are still listed
+    args: ["a", "nofile", "d"]
+    files: { a: "", d/x: "" }
+    expect:
+      stdout: |
+        a
+      
+        d:
+        x
+      stderr: |
+        <prog>: cannot access 'nofile': No such file or directory
+      code: 2
+  - id: ls-err-permission  # a directory that cannot be read, on the command line: 2
+    args: ["locked"]
+    files: { locked: { dir: true, mode: "0000" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open directory 'locked': Permission denied
+      code: 2
+  - id: ls-err-permission-recursive  # below the command line: the header, then 1
+    args: ["-R", "d"]
+    files: { d/a: "", d/locked: { dir: true, mode: "0000" }, d/z: "" }
+    expect:
+      stdout: |
+        d:
+        a
+        locked
+        z
+      stderr: |
+        <prog>: cannot open directory 'd/locked': Permission denied
+      code: 1
+  - id: ls-err-usage
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-err-usage-short
+    args: ["-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-err-width
+    args: ["-w", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line width: ‘x’
+      code: 2
+  - id: ls-err-tabsize
+    args: ["-T", "-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid tab size: ‘-1’
+      code: 2
+  - id: ls-err-time-word
+    args: ["--time=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+          - ‘mtime’, ‘modification’
+          - ‘birth’, ‘creation’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-err-sort-word
+    args: ["--sort=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--sort’
+        Valid arguments are:
+          - ‘none’
+          - ‘time’
+          - ‘size’
+          - ‘extension’
+          - ‘version’
+          - ‘width’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-err-quoting-ambiguous
+    args: ["--quoting-style=shell-e"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘shell-e’ for ‘--quoting-style’
+        Valid arguments are:
+          - ‘literal’
+          - ‘shell’
+          - ‘shell-always’
+          - ‘shell-escape’
+          - ‘shell-escape-always’
+          - ‘c’
+          - ‘c-maybe’
+          - ‘escape’
+          - ‘locale’
+          - ‘clocale’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-err-classify-word
+    args: ["--classify=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--classify’
+        Valid arguments are:
+          - ‘always’, ‘yes’, ‘force’
+          - ‘never’, ‘no’, ‘none’
+          - ‘auto’, ‘tty’, ‘if-tty’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-err-time-style
+    args: ["-l", "--time-style=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘time style’
+        Valid arguments are:
+          - [posix-]full-iso
+          - [posix-]long-iso
+          - [posix-]iso
+          - [posix-]locale
+          - +FORMAT (e.g., +%H:%M) for a 'date'-style format
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-err-time-style-format-lines
+    args: ["-l", "--time-style=+a\nb\nc"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time style format ‘a\nb\nc’
+      code: 2
+  # --- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) -------------
+  # glibc reports a getopt error when its loop reaches the option, and `decode_switches` refuses
+  # most option values inside that same loop: ls.c:2023-2027 (`case 'w'`, `invalid line width`),
+  # ls.c:2102-2104 (`case 'T'`, `xnumtoumax` → `invalid tab size`), and the `XARGMATCH` calls
+  # at ls.c:2055 (`--classify`), ls.c:2135 (`--sort`), ls.c:2143 (`--time`), ls.c:2160
+  # (`--color`), ls.c:2193 (`--quoting-style`). So the value is the error, and glibc's own
+  # message for a later option never appears. Two checks are after the loop and lose to it:
+  # `--time-style`, stored at ls.c:2198-2199 and decoded at ls.c:2393-2448, and the pilot's
+  # refusal of an out-of-scope option, which `ls.c`'s loop simply accepts (ls.c:2030
+  # `case 'x'`, ls.c:2038 `case 'B'`, ls.c:2146 `case FORMAT_OPTION`). Recorded from GNU
+  # with `cargo xtask golden ls --suite errors --record-from-gnu <id>`.
+  - id: ls-order-width-missing-value  # bad value, then a value-taking option with no value
+    args: ["-w", "x", "-T"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line width: ‘x’
+      code: 2
+  - id: ls-order-width-unknown-short  # bad value, then an unknown short option
+    args: ["-w", "x", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line width: ‘x’
+      code: 2
+  - id: ls-order-width-unknown-long  # bad value, then an unknown long option
+    args: ["-w", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line width: ‘x’
+      code: 2
+  - id: ls-order-width-after-operand  # an operand first: glibc permutes, the value wins
+    args: ["f.txt", "-w", "x", "-y"]
+    files: { f.txt: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line width: ‘x’
+      code: 2
+  - id: ls-order-getopt-wins-width  # the bad value comes after the getopt error
+    args: ["-y", "-w", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-tabsize-missing-value
+    args: ["-T", "x", "-w"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid tab size: ‘x’
+      code: 2
+  - id: ls-order-tabsize-unknown-short
+    args: ["-T", "x", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid tab size: ‘x’
+      code: 2
+  - id: ls-order-tabsize-unknown-long
+    args: ["-T", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid tab size: ‘x’
+      code: 2
+  - id: ls-order-getopt-wins-tabsize
+    args: ["-y", "-T", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-classify-missing-value
+    args: ["--classify=x", "-I"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--classify’
+        Valid arguments are:
+          - ‘always’, ‘yes’, ‘force’
+          - ‘never’, ‘no’, ‘none’
+          - ‘auto’, ‘tty’, ‘if-tty’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-classify-unknown-short
+    args: ["--classify=x", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--classify’
+        Valid arguments are:
+          - ‘always’, ‘yes’, ‘force’
+          - ‘never’, ‘no’, ‘none’
+          - ‘auto’, ‘tty’, ‘if-tty’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-classify-unknown-long
+    args: ["--classify=x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--classify’
+        Valid arguments are:
+          - ‘always’, ‘yes’, ‘force’
+          - ‘never’, ‘no’, ‘none’
+          - ‘auto’, ‘tty’, ‘if-tty’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-getopt-wins-classify
+    args: ["-y", "--classify=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-color-missing-value
+    args: ["--color=x", "-I"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--color’
+        Valid arguments are:
+          - ‘always’, ‘yes’, ‘force’
+          - ‘never’, ‘no’, ‘none’
+          - ‘auto’, ‘tty’, ‘if-tty’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-color-unknown-short
+    args: ["--color=x", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--color’
+        Valid arguments are:
+          - ‘always’, ‘yes’, ‘force’
+          - ‘never’, ‘no’, ‘none’
+          - ‘auto’, ‘tty’, ‘if-tty’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-color-unknown-long
+    args: ["--color=x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--color’
+        Valid arguments are:
+          - ‘always’, ‘yes’, ‘force’
+          - ‘never’, ‘no’, ‘none’
+          - ‘auto’, ‘tty’, ‘if-tty’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-getopt-wins-color
+    args: ["-y", "--color=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-sort-missing-value
+    args: ["--sort", "x", "-I"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--sort’
+        Valid arguments are:
+          - ‘none’
+          - ‘time’
+          - ‘size’
+          - ‘extension’
+          - ‘version’
+          - ‘width’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-sort-unknown-short
+    args: ["--sort=x", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--sort’
+        Valid arguments are:
+          - ‘none’
+          - ‘time’
+          - ‘size’
+          - ‘extension’
+          - ‘version’
+          - ‘width’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-sort-unknown-long
+    args: ["--sort", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--sort’
+        Valid arguments are:
+          - ‘none’
+          - ‘time’
+          - ‘size’
+          - ‘extension’
+          - ‘version’
+          - ‘width’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-getopt-wins-sort
+    args: ["-y", "--sort", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-time-missing-value
+    args: ["--time", "x", "-I"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+          - ‘mtime’, ‘modification’
+          - ‘birth’, ‘creation’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-time-unknown-short
+    args: ["--time=x", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+          - ‘mtime’, ‘modification’
+          - ‘birth’, ‘creation’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-time-unknown-long
+    args: ["--time=x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘ctime’, ‘status’
+          - ‘mtime’, ‘modification’
+          - ‘birth’, ‘creation’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-getopt-wins-time
+    args: ["--bogus", "--time=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-quoting-missing-value
+    args: ["--quoting-style", "x", "-I"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--quoting-style’
+        Valid arguments are:
+          - ‘literal’
+          - ‘shell’
+          - ‘shell-always’
+          - ‘shell-escape’
+          - ‘shell-escape-always’
+          - ‘c’
+          - ‘c-maybe’
+          - ‘escape’
+          - ‘locale’
+          - ‘clocale’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-quoting-unknown-short
+    args: ["--quoting-style=x", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--quoting-style’
+        Valid arguments are:
+          - ‘literal’
+          - ‘shell’
+          - ‘shell-always’
+          - ‘shell-escape’
+          - ‘shell-escape-always’
+          - ‘c’
+          - ‘c-maybe’
+          - ‘escape’
+          - ‘locale’
+          - ‘clocale’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-quoting-unknown-long
+    args: ["--quoting-style=x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--quoting-style’
+        Valid arguments are:
+          - ‘literal’
+          - ‘shell’
+          - ‘shell-always’
+          - ‘shell-escape’
+          - ‘shell-escape-always’
+          - ‘c’
+          - ‘c-maybe’
+          - ‘escape’
+          - ‘locale’
+          - ‘clocale’
+        Try 'ls --help' for more information.
+      code: 1
+  - id: ls-order-getopt-wins-quoting
+    args: ["-y", "--quoting-style=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-time-style-argmatch  # post-loop (ls.c:2435): the getopt error wins
+    args: ["-l", "--time-style=x", "-I"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'I'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-time-style-format  # post-loop (ls.c:2418): the getopt error wins
+    args: ["-l", "--time-style=+a\nb\nc", "-y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-unsupported-then-getopt  # `-x` is accepted by the loop; glibc's error wins
+    args: ["-x", "-T"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'T'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-order-color-always-then-getopt  # an accepted `--color` value: the refusal is not
+    args: ["--color=always", "-I"]
+    #   a loop check either
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'I'
+        Try 'ls --help' for more information.
+      code: 2
+  - id: ls-err-dangling-L  # -lL: the dangling link is listed with ? fields, status 1
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["-lLn", "d"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/ok: { content: "", mtime: 1766658600 }, d/bad: { symlink: missing, mtime: 1766658600 } }
+    expect:
+      stdout: |
+        total 0
+        l????????? ? ?    ?    ?            ? bad
+        -rw-r--r-- 1 {uid} {gid} 0 Dec 25 10:30 ok
+      stderr: |
+        <prog>: cannot access 'd/bad': No such file or directory
+      code: 1
+  - id: ls-auth-denied
+    args: ["."]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: ls-actions-1  # actions table row 1: ls.read on every operand (`.` without any)
+    actions: ["a", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: ls.read, class: Read, resources: [{ path: a }, { path: b }] }
+  - id: ls-actions-2  # actions table row 2: -R adds recursive=true
+    actions: ["-R"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: ls.read, class: Read, resources: [{ path: "." }], attrs: { recursive: true } }

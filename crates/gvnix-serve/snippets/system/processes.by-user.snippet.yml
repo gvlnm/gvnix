@@ -1,0 +1,13 @@
+version: 1
+id: processes.by-user
+title: Memory use per user
+category: processes
+help: How many programs each user runs and how much memory they use together.
+command: ps -e --sql 'SELECT user, COUNT(*) AS programs, SUM(rss)/1M AS memory_mib GROUP BY user ORDER BY memory_mib DESC LIMIT {limit}'
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 10
+    min: 1
+    max: 1000

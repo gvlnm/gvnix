@@ -1,0 +1,1 @@
+Test-only TLS material for the fake S3 (crate tests). Not secret, trusted nowhere: the CA key was deleted after signing.

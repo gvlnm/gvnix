@@ -1,0 +1,161 @@
+# `cargo xtask locatediff locate` (05 §G5, card §9): plocate 1.1.19 and gvnix `locate` on the
+# same tree, each reading the database its own `updatedb` built from it (the formats differ,
+# so this is the only place the two can be compared on one file list). `differ` must be 0.
+#
+# The tree is `xtask/src/locatediff.rs`'s `TREE`: plain names, case variants (`src/main.rs`,
+# `src/Main.RS`, `Z`, `_u`, `B/z`), glob characters in names (`star*name`, `q?mark`,
+# `br[ack]et`), a backslash, a space, a newline in a name, non-ASCII (`Ünï/fïlé`), a hidden
+# entry, prunable directories (`.git/objects`, `node_modules`), a deep chain, a symlink to a
+# directory, a dangling symlink, and a `chmod 000` directory. The paths the databases hold
+# start with `/work/t`, so they are the same bytes on both sides.
+#
+# Output is captured through a pipe, so §7.3's quoting of odd names is part of every case that
+# prints them; `-N` and `-0` say what that quoting is worth.
+#
+# Started from the core's draft (`tests/locatediff/locate.yaml`, card §9), then every flag
+# alone and in pairs, the glob and regex forms, the tree's odd names and the error cases.
+cases:
+  # --- plain patterns: substring, and the glob form the metacharacters switch on -------
+  - { id: plain, args: ["main"] }
+  - { id: case, args: ["MAIN"] }
+  - { id: two-patterns, args: ["src", "main"] }
+  - { id: three-patterns, args: ["s", "main", "rs"] }
+  - { id: patterns-no-match, args: ["src", "nomatch"] }
+  - { id: empty-pattern, args: [""] }
+  - { id: count-empty-pattern, args: ["-c", ""] }
+  - { id: order, args: ["/work/t/"] }
+  - { id: nomatch, args: ["nomatch"] }
+  - { id: full-path, args: ["/work/t/src/main.rs"] }
+  - { id: leading-slash-only, args: ["/"] }
+
+  # --- glob forms (§2: with `*?[` the pattern must match the whole path) ----------------
+  - { id: glob, args: ["*.rs"] }
+  - { id: glob-basename, args: ["-b", "*.rs"] }
+  - { id: glob-anchored, args: ["Docs/*"] }
+  - { id: glob-class, args: ["*/[A-Z]"] }
+  - { id: glob-class-lower, args: ["*/[a-z]"] }
+  - { id: glob-star-crosses-slash, args: ["*rs"] }
+  - { id: glob-question, args: ["q?mark"] }
+  - { id: glob-brackets, args: ["br[ack]et"] }
+  - { id: glob-deep, args: ["*/deep/*"] }
+  - { id: glob-trailing, args: ["src/"] }
+  - { id: glob-none-matches, args: ["*nomatch*"] }
+
+  # --- the tree's odd names -------------------------------------------------------------
+  - { id: literal-star, args: ["star*name"] }
+  - { id: literal-backslash, args: ["back\\slash"] }
+  - { id: literal-space, args: ["a b"] }
+  - { id: newline, args: ["line"] }
+  - { id: newline-pattern, args: ["new\nline"] }
+  - { id: quoted-names, args: ["t/"] }
+  - { id: literal-flag, args: ["-N", "star"] }
+  - { id: null-quoted, args: ["-0", "star*name"] }
+  - { id: hidden, args: [".hidden"] }
+  - { id: nonascii, args: ["fïlé"] }
+  - { id: nonascii-dir, args: ["Ünï"] }
+  - { id: upper-bound, args: ["Z"] }
+  - { id: underscore, args: ["_u"] }
+  - { id: deep, args: ["deep/a/b/c"] }
+  - { id: symlink-dir, args: ["link-to-src"] }
+  - { id: existing, args: ["-e", "dangling"] }
+  - { id: dangling-regex, args: ["-r", "dangling$"] }
+
+  # --- -b / -w ---------------------------------------------------------------------------
+  - { id: basename, args: ["-b", "src"] }
+  - { id: wholename, args: ["-w", "src"] }
+  - { id: wholename-explicit-glob, args: ["-w", "*.rs"] }
+  - { id: basename-main, args: ["-b", "main.rs"] }
+  - { id: basename-slash, args: ["-b", "/"] }
+  - { id: basename-order, args: ["-b", "docs"] }
+
+  # --- -i --------------------------------------------------------------------------------
+  - { id: icase, args: ["-i", "MAIN"] }
+  - { id: icase-glob, args: ["-i", "*.RS"] }
+  - { id: icase-nonascii, args: ["-i", "ÜNÏ"] }
+  - { id: icase-class, args: ["-i", "*/[A-Z]"] }
+  - { id: icase-basename, args: ["-b", "-i", "MAIN.RS"] }
+  - { id: icase-count, args: ["-i", "-c", "readme"] }
+  - { id: case-class, args: ["[A-Z]"] }
+
+  # --- -c, -l, -0 ------------------------------------------------------------------------
+  - { id: count, args: ["-c", "src"] }
+  - { id: limit, args: ["-l", "2", "t"] }
+  - { id: limit-count, args: ["-c", "-l", "2", "t"] }
+  - { id: count-then-limit, args: ["-l", "2", "-c", "t"] }
+  - { id: limit-one, args: ["-l", "1", "main"] }
+  - { id: limit-over, args: ["-l", "100000", "main"] }
+  - { id: limit-basename, args: ["-b", "-l", "2", "s"] }
+  - { id: null, args: ["-0", "lib"] }
+  - { id: null-count, args: ["-c", "-0", "src"] }
+  - { id: null-limit, args: ["-0", "-l", "3", "t"] }
+  - { id: null-newline, args: ["-0", "line"] }
+
+  # --- -r (BRE) and --regex (ERE) --------------------------------------------------------
+  - { id: bre, args: ["-r", "main\\.rs$"] }
+  - { id: ere, args: ["--regex", "(lib|main)\\.rs$"] }
+  - { id: bre-anchor, args: ["-r", "^/work/t/Z$"] }
+  - { id: bre-anchor-miss, args: ["-r", "^Z$"] }
+  - { id: ere-alt, args: ["--regex", "(Z|_u)$"] }
+  - { id: bre-dot, args: ["-r", "mai."] }
+  - { id: bre-star-first, args: ["-r", "*main"] }
+  - { id: bre-interval, args: ["-r", "main\\{1\\}"] }
+  - { id: ere-interval, args: ["--regex", "ma[n]{2}"] }
+  - { id: bre-bad, args: ["-r", "[a"] }
+  - { id: ere-bad, args: ["--regex", "(a"] }
+  - { id: regex-empty, args: ["--regex", ""] }
+  - { id: regex-two, args: ["-r", "main", "-r", "rs"] }
+  - { id: regex-basename, args: ["-b", "-r", "^main"] }
+  - { id: regex-icase, args: ["-i", "--regex", "MAIN\\.RS$"] }
+  - { id: regex-count, args: ["-r", "\\.rs$", "-c"] }
+  - { id: regex-glob-mixed, args: ["-r", "m*n"] }
+  - { id: regex-newline-anchored, args: ["-r", "line$"] }
+
+  # --- -e --------------------------------------------------------------------------------
+  - { id: existing-glob, args: ["-e", "*.rs"] }
+  - { id: existing-count, args: ["-e", "-c", "src"] }
+  - { id: existing-plain, args: ["-e", "nomatch"] }
+
+  # --- long options, clusters, `--` ------------------------------------------------------
+  - { id: long-opts, args: ["--count", "--ignore-case", "READ"] }
+  - { id: long-limit, args: ["--limit=2", "t"] }
+  - { id: long-null, args: ["--null", "lib"] }
+  - { id: long-basename-glob, args: ["--basename", "--regexp", "^main"] }
+  - { id: cluster, args: ["-cib", "SRC"] }
+  - { id: cluster-limit, args: ["-l2", "t"] }
+  - { id: separator, args: ["-c", "--", "src"] }
+  - { id: dash-pattern, args: ["--", "-x"] }
+  # `--help` and `--version` are not here: their texts are gvnix's by card §2 (the `-d` default
+  # is a gvnix week, and the version line names gvnix), so they can never be byte-equal to
+  # plocate's. §2's in-scope option list is G11's business, and the two flags' *behaviour* —
+  # they print and leave, with the option loop's status — is pinned in tests/golden/errors.yaml.
+
+  # --- the error cases (§7.2) ------------------------------------------------------------
+  - { id: err-nopattern, args: [] }
+  - { id: err-option, args: ["-Z", "x"] }
+  - { id: err-limit, args: ["-l", "0", "x"] }
+  - { id: err-limit-word, args: ["-l", "abc", "x"] }
+  - { id: err-limit-negative, args: ["-l", "-1", "x"] }
+  - { id: err-limit-empty, args: ["-l", "", "x"] }
+  - { id: err-limit-huge, args: ["-l", "99999999999999999999", "x"] }
+  - { id: err-limit-noarg, args: ["-l"] }
+  - { id: err-database-noarg, args: ["-d"] }
+  # A directory as the database: plocate is `pread`ing its own SQLite file, so the line is that
+  # read's `perror` and names no file at all. Our reader answers with SQLite's words and the
+  # applet works the shape out from the path instead (run.rs's `database_error`).
+  - { id: err-dir, args: ["-d", "/work/t", "foo"] }
+  # In a `:` list the failure abandons the rest: plocate's `catch` returns out of the whole
+  # loop, so the readable element after the directory is never searched. Ours is the same loop.
+  - { id: err-dir-then-file, args: ["-d", "/work/t:/work/g0.db", "foo"] }
+  - { id: err-long-unknown, args: ["--nope", "x"] }
+  - { id: err-statistics, args: ["-S", "x"] }
+  - { id: err-verbose, args: ["-v", "x"] }
+  - { id: err-wholename-and-basename, args: ["-w", "-b", "src"] }
+
+  # --- what `updatedb` left out, seen from `locate` (card §9: the two sides' databases are
+  #     built from the same flags, so a prune that differs between them shows here) --------
+  - { id: prune-names, updatedb: ["-n", ".git node_modules"], args: ["objects"] }
+  - { id: prune-paths, updatedb: ["-e", "/work/t/deep"], args: ["leaf"] }
+  - { id: prune-names-glob, updatedb: ["-n", "*.rs"], args: ["main"] }
+  - { id: prune-path-and-name, updatedb: ["-n", ".git", "-e", "/work/t/Docs"], args: ["t/"] }
+  - { id: prune-all, updatedb: ["-e", "/work/t"], args: ["t"] }
+  - { id: prune-count, updatedb: ["-n", ".git node_modules"], args: ["-c", "t/"] }

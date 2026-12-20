@@ -1,0 +1,242 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden mkdir --record-from-gnu <id>` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+#
+# The paths are relative, as the reference sees them: the case directory is mounted at
+# `/work` in the container and is the working directory of the live run, so the same bytes
+# come out of both. `-m` modes are not in the output of any case (GNU prints nothing for a
+# successful `mkdir`); they are checked against the reference in
+# `src/run.rs::mode_matrix_is_the_reference` and in the ported upstream tests
+# (`tests/uutils.rs`), where the test can `stat` the directory.
+applet: mkdir
+suite: text
+cases:
+  - id: mkdir-basic  # one dir (card §8)
+    args: ["d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-basic-several  # two operands, in order
+    args: ["a", "b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-p  # `-p a/b/c` (card §8)
+    args: ["-p", "a/b/c"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-p-exists  # `-p` on an existing dir is not an error and is not reported
+    args: ["-p", "ex"]
+    files:
+      ex: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-p-slash-run  # one `mkdir(2)` per component, cut at the first slash of a run
+    args: ["-pv", "b//c"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'b'
+        mkdir: created directory 'b//c'
+      stderr: ''
+      code: 0
+  - id: mkdir-p-dots  # `.` components are neither made nor reported (mkancesdirs.c:98)
+    args: ["-pv", "d/././e"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'd'
+        mkdir: created directory 'd/././e'
+      stderr: ''
+      code: 0
+  - id: mkdir-p-final-dot  # `x/.` makes `x`; the trailing `.` is not a new directory
+    args: ["-pv", "x/."]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'x'
+      stderr: ''
+      code: 0
+  - id: mkdir-p-final-dotdot  # `y/..` makes `y`; `..` is not made (lines 110-112)
+    args: ["-pv", "y/.."]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'y'
+      stderr: ''
+      code: 0
+  - id: mkdir-p-trailing-slash  # the last component with its slash is the target
+    args: ["-pv", "t/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 't/'
+      stderr: ''
+      code: 0
+  - id: mkdir-p-dotdot-component  # `..` in the middle: the target is reported as typed
+    args: ["-pv", "p1/p2/../p3"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'p1'
+        mkdir: created directory 'p1/p2'
+        mkdir: created directory 'p1/p2/../p3'
+      stderr: ''
+      code: 0
+  - id: mkdir-p-root  # `/` exists: `-p` is silent and succeeds
+    args: ["-p", "/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-p-existing-parent  # only the missing part is made and reported
+    args: ["-pv", "ex/n"]
+    files:
+      ex: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'ex/n'
+      stderr: ''
+      code: 0
+  - id: mkdir-m  # `-m 700` (card §8): nothing is printed; the mode is checked in the tests
+    args: ["-m", "700", "x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-m-symbolic  # `-m u=rwx,go=` (card §8)
+    args: ["-m", "u=rwx,go=", "y"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-p-m  # card §7 pitfall 2: `-m` is the last component only
+    args: ["-p", "-m", "700", "M/N/O"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-m-hyphen-value  # `-m -w`: glibc takes a hyphen value for `m:`
+    args: ["-m", "-w", "hw"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-v  # `-pv a/b` (card §8)
+    args: ["-pv", "a/b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'a'
+        mkdir: created directory 'a/b'
+      stderr: ''
+      code: 0
+  - id: mkdir-v-existing-parent  # one line per directory *made*, not per component asked
+    args: ["-pv", "ex/q/r"]
+    files:
+      ex: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'ex/q'
+        mkdir: created directory 'ex/q/r'
+      stderr: ''
+      code: 0
+  - id: mkdir-v-space  # the announce quotes with shell-escape-always (`quoteaf`)
+    args: ["-pv", "we'ird/x y"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory "we'ird"
+        mkdir: created directory "we'ird/x y"
+      stderr: ''
+      code: 0
+  - id: mkdir-v-newline  # a control byte in a name: GNU's `$'\n'` form
+    args: ["-pv", "nl\nname/sub"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'nl'$'\n''name'
+        mkdir: created directory 'nl'$'\n''name/sub'
+      stderr: ''
+      code: 0
+  - id: mkdir-v-abbrev-long  # abbreviated long options, and a repeated one
+    args: ["--paren", "--verbose", "--verbose", "l1/l2"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'l1'
+        mkdir: created directory 'l1/l2'
+      stderr: ''
+      code: 0
+  - id: mkdir-v-after-operand  # GNU's optstring has no `+`: options may follow operands
+    args: ["o1", "-v"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'o1'
+      stderr: ''
+      code: 0
+  - id: mkdir-dash-after-dashdash  # `--` ends the options: `-p` names a directory
+    args: ["--", "-p"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-name-dots  # leading and trailing dots are ordinary name bytes
+    args: ["-p", ".hidden", "test.", "...test", "test "]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: mkdir-deep  # 100 levels: the walk is iterative, not recursive
+    args:
+      [
+        "-p",
+        "n1/n2/n3/n4/n5/n6/n7/n8/n9/n10/n11/n12/n13/n14/n15/n16/n17/n18/n19/n20/n21/n22/n23/n24/n25/n26/n27/n28/n29/n30/n31/n32/n33/n34/n35/n36/n37/n38/n39/n40/n41/n42/n43/n44/n45/n46/n47/n48/n49/n50/n51/n52/n53/n54/n55/n56/n57/n58/n59/n60/n61/n62/n63/n64/n65/n66/n67/n68/n69/n70/n71/n72/n73/n74/n75/n76/n77/n78/n79/n80/n81/n82/n83/n84/n85/n86/n87/n88/n89/n90/n91/n92/n93/n94/n95/n96/n97/n98/n99/n100",
+      ]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

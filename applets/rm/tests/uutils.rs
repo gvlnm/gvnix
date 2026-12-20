@@ -1,0 +1,1640 @@
+// upstream: tests/by-util/test_rm.rs@dc1efd89948a9ca4c78c3a4b9a6ac891019a8c69
+//! Upstream tests ported from uutils (08 §4 step 9.2). Every test of that file appears
+//! here under its upstream name, except the ones listed under "Excluded upstream tests"
+//! in UPSTREAM.md with the reason.
+//!
+//! The ports are verbatim except for the imports (`uutests` → `gvnix_test`) and the places
+//! where upstream's expectation is not the pinned GNU's. Each such place is marked
+//! `// gvnix:` with the measured reference behaviour (`cargo xtask gnu-run rm -- …`); the
+//! list is in UPSTREAM.md under "Upstream bugs found".
+//!
+//! Run with `cargo xtask uutils-tests rm` (it sets `GVNIX_TEST_BIN` to a binary that links
+//! every applet in the tree, which is what `TestScenario` runs as `rm`).
+
+// This file is part of the uutils coreutils package.
+//
+// For the full copyright and license information, please view the LICENSE
+// file that was distributed with this source code.
+
+#![allow(clippy::stable_sort_primitive)]
+
+use gvnix_test::at_and_ucmd;
+use gvnix_test::new_ucmd;
+#[allow(unused_imports)]
+use gvnix_test::util::TestScenario;
+#[allow(unused_imports)]
+use gvnix_test::util_name;
+use std::process::Stdio;
+
+#[test]
+fn test_invalid_arg() {
+    new_ucmd!().arg("--definitely-invalid").fails_with_code(1);
+}
+
+#[test]
+fn test_one_file() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let file = "test_rm_one_file";
+
+    at.touch(file);
+
+    ucmd.arg(file).succeeds().no_stderr();
+
+    assert!(!at.file_exists(file));
+}
+
+#[test]
+fn test_failed() {
+    let file = "test_rm_one_file"; // Doesn't exist
+
+    new_ucmd!()
+        .arg(file)
+        .fails()
+        .stderr_contains(format!("cannot remove '{file}': No such file or directory"));
+}
+
+#[test]
+fn test_multiple_files() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let file_a = "test_rm_multiple_file_a";
+    let file_b = "test_rm_multiple_file_b";
+
+    at.touch(file_a);
+    at.touch(file_b);
+
+    ucmd.arg(file_a).arg(file_b).succeeds().no_stderr();
+
+    assert!(!at.file_exists(file_a));
+    assert!(!at.file_exists(file_b));
+}
+
+#[test]
+fn test_interactive() {
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+
+    let file_a = "test_rm_interactive_file_a";
+    let file_b = "test_rm_interactive_file_b";
+
+    at.touch(file_a);
+    at.touch(file_b);
+    assert!(at.file_exists(file_a));
+    assert!(at.file_exists(file_b));
+
+    scene
+        .ucmd()
+        .arg("-i")
+        .arg(file_a)
+        .arg(file_b)
+        .pipe_in("n")
+        .succeeds();
+
+    assert!(at.file_exists(file_a));
+    assert!(at.file_exists(file_b));
+
+    scene
+        .ucmd()
+        .arg("-i")
+        .arg(file_a)
+        .arg(file_b)
+        .pipe_in("Yesh") // spell-checker:disable-line
+        .succeeds();
+
+    assert!(!at.file_exists(file_a));
+    assert!(at.file_exists(file_b));
+}
+
+#[test]
+fn test_force() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let file_a = "test_rm_force_a";
+    let file_b = "test_rm_force_b";
+
+    at.touch(file_a);
+    at.touch(file_b);
+    assert!(at.file_exists(file_a));
+    assert!(at.file_exists(file_b));
+
+    ucmd.arg("-f")
+        .arg(file_a)
+        .arg(file_b)
+        .succeeds()
+        .no_stderr();
+
+    assert!(!at.file_exists(file_a));
+    assert!(!at.file_exists(file_b));
+}
+
+#[test]
+fn test_force_multiple() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let file_a = "test_rm_force_a";
+    let file_b = "test_rm_force_b";
+
+    at.touch(file_a);
+    at.touch(file_b);
+    assert!(at.file_exists(file_a));
+    assert!(at.file_exists(file_b));
+
+    ucmd.arg("-f")
+        .arg("-f")
+        .arg("-f")
+        .arg(file_a)
+        .arg(file_b)
+        .succeeds()
+        .no_stderr();
+
+    assert!(!at.file_exists(file_a));
+    assert!(!at.file_exists(file_b));
+}
+
+#[test]
+fn test_empty_directory() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_empty_directory";
+
+    at.mkdir(dir);
+
+    ucmd.arg("-d").arg(dir).succeeds().no_stderr();
+
+    assert!(!at.dir_exists(dir));
+}
+
+#[test]
+fn test_empty_directory_verbose() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_empty_directory_verbose";
+
+    at.mkdir(dir);
+
+    ucmd.arg("-d")
+        .arg("-v")
+        .arg(dir)
+        .succeeds()
+        .stdout_only(format!("removed directory '{dir}'\n"));
+
+    assert!(!at.dir_exists(dir));
+}
+
+#[test]
+fn test_non_empty_directory() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_non_empty_dir";
+    let file_a = &format!("{dir}/test_rm_non_empty_file_a");
+
+    at.mkdir(dir);
+    at.touch(file_a);
+
+    #[cfg(windows)]
+    let expected = "rm: cannot remove 'test_rm_non_empty_dir': The directory is not empty.\n";
+    #[cfg(not(windows))]
+    let expected = "rm: cannot remove 'test_rm_non_empty_dir': Directory not empty\n";
+    ucmd.arg("-d").arg(dir).fails().stderr_only(expected);
+    assert!(at.file_exists(file_a));
+    assert!(at.dir_exists(dir));
+}
+
+#[test]
+fn test_recursive() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_recursive_directory";
+    let file_a = "test_rm_recursive_directory/test_rm_recursive_file_a";
+    let file_b = "test_rm_recursive_directory/test_rm_recursive_file_b";
+
+    at.mkdir(dir);
+    at.touch(file_a);
+    at.touch(file_b);
+
+    ucmd.arg("-r").arg(dir).succeeds().no_stderr();
+
+    assert!(!at.dir_exists(dir));
+    assert!(!at.file_exists(file_a));
+    assert!(!at.file_exists(file_b));
+}
+
+#[test]
+fn test_one_file_system_same_device() {
+    // Cross-device skipping needs a mount point (root privileges), so here we
+    // only guard the single-device case: the whole tree must still be removed.
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_one_file_system_dir";
+    let subdir = format!("{dir}/subdir");
+    let file = format!("{subdir}/file");
+
+    at.mkdir(dir);
+    at.mkdir(&subdir);
+    at.touch(&file);
+
+    ucmd.arg("--one-file-system")
+        .arg("-rf")
+        .arg(dir)
+        .succeeds()
+        .no_stderr();
+
+    assert!(!at.file_exists(&file));
+    assert!(!at.dir_exists(&subdir));
+    assert!(!at.dir_exists(dir));
+}
+
+#[test]
+fn test_preserve_root_all_same_device() {
+    // Refusing to cross a device boundary needs a mount point (root
+    // privileges); without one, --preserve-root=all must remove the tree as
+    // usual since it stays on a single device.
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_preserve_root_all_dir";
+    let subdir = format!("{dir}/subdir");
+    let file = format!("{subdir}/file");
+
+    at.mkdir(dir);
+    at.mkdir(&subdir);
+    at.touch(&file);
+
+    ucmd.arg("--preserve-root=all")
+        .arg("-rf")
+        .arg(dir)
+        .succeeds()
+        .no_stderr();
+
+    assert!(!at.dir_exists(dir));
+}
+
+#[test]
+fn test_preserve_root_rejects_unknown_value() {
+    // gvnix: upstream asks clap for the value list and prints clap's own text
+    // (`invalid value 'bogus'`). The reference answers GNU's
+    // `unrecognized --preserve-root argument: 'bogus'` with exit 1 and no "Try …" line
+    // (src/rm.c:272-274, measured: `cargo xtask gnu-run rm -- --preserve-root=bogus x`).
+    // Recorded as the golden case `rm-err-preserve-root-value`.
+    new_ucmd!()
+        .arg("--preserve-root=bogus")
+        .arg("-rf")
+        .arg("anything")
+        .fails_with_code(1)
+        .stderr_only("rm: unrecognized --preserve-root argument: 'bogus'\n");
+}
+
+#[test]
+fn test_recursive_multiple() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_recursive_directory";
+    let file_a = "test_rm_recursive_directory/test_rm_recursive_file_a";
+    let file_b = "test_rm_recursive_directory/test_rm_recursive_file_b";
+
+    at.mkdir(dir);
+    at.touch(file_a);
+    at.touch(file_b);
+
+    ucmd.arg("-r")
+        .arg("-r")
+        .arg("-r")
+        .arg(dir)
+        .succeeds()
+        .no_stderr();
+
+    assert!(!at.dir_exists(dir));
+    assert!(!at.file_exists(file_a));
+    assert!(!at.file_exists(file_b));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn test_recursive_long_filepath() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_recursive_directory";
+    let mkdir = "test_rm_recursive_directory/".repeat(35);
+    let file_a = mkdir.clone() + "test_rm_recursive_file_a";
+    assert!(file_a.len() > 1000);
+
+    at.mkdir_all(&mkdir);
+    at.touch(&file_a);
+
+    ucmd.arg("-r").arg(dir).succeeds().no_stderr();
+
+    assert!(!at.dir_exists(dir));
+    assert!(!at.file_exists(file_a));
+}
+
+#[test]
+fn test_directory_without_flag() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_directory_without_flag_dir";
+
+    at.mkdir(dir);
+
+    ucmd.arg(dir)
+        .fails()
+        .stderr_contains(format!("cannot remove '{dir}': Is a directory"));
+}
+
+#[test]
+#[cfg(windows)]
+// https://github.com/uutils/coreutils/issues/3200
+// gvnix: Windows-only (a trailing `\`). The same shape with `/` is pinned by
+// `test_trailing_slash_*` here and by the golden cases `rm-trailing-slash` and
+// `rm-trailing-slashes-many`, which the reference records.
+fn test_directory_with_trailing_backslash() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "dir";
+
+    at.mkdir(dir);
+
+    ucmd.arg(".\\dir\\").arg("-rf").succeeds();
+    assert!(!at.dir_exists(dir));
+}
+
+#[test]
+fn test_verbose() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let file_a = "test_rm_verbose_file_a";
+    let file_b = "test_rm_verbose_file_b";
+
+    at.touch(file_a);
+    at.touch(file_b);
+
+    ucmd.arg("-v")
+        .arg(file_a)
+        .arg(file_b)
+        .succeeds()
+        .stdout_only(format!("removed '{file_a}'\nremoved '{file_b}'\n"));
+}
+
+// Regression test for issue #10551: `rm -v` must report a verbose output
+// write failure on stderr and exit 1 instead of panicking.
+#[test]
+#[cfg(target_os = "linux")]
+fn test_verbose_write_error_does_not_panic() {
+    use std::fs::OpenOptions;
+
+    let (at, mut ucmd) = at_and_ucmd!();
+    let file = "test_rm_verbose_write_error_file";
+
+    at.touch(file);
+
+    let dev_full = OpenOptions::new().write(true).open("/dev/full").unwrap();
+
+    ucmd.arg("-v")
+        .arg(file)
+        .set_stdout(dev_full)
+        .fails()
+        .code_is(1)
+        .stderr_contains("No space left on device")
+        .stderr_does_not_contain("panicked");
+
+    assert!(!at.file_exists(file));
+}
+
+// Directory variant of the #10551 regression test.
+//
+// gvnix: not ported — see UPSTREAM.md "Excluded upstream tests". With stdout full, the
+// core's `Flow::Stop` ends the stage (04 §6), so the directory itself is not reached;
+// GNU keeps unlinking. The *first* half of what this test asks (no panic, exit 1, the
+// failed entry gone) is the case above.
+
+// A broken standard output must be reported once, not once per removed entry.
+//
+// gvnix: not ported for the same reason; the "once" half holds for us by construction —
+// the write failure is reported by the core once, when the stage ends (04 §4).
+
+#[test]
+#[cfg(not(windows))]
+// on unix symlink_dir is a file
+fn test_symlink_dir() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    let dir = "test_rm_symlink_dir_directory";
+    let link = "test_rm_symlink_dir_link";
+
+    at.mkdir(dir);
+    at.symlink_dir(dir, link);
+
+    ucmd.arg(link).succeeds();
+}
+
+#[test]
+fn test_invalid_symlink() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let link = "test_rm_invalid_symlink";
+
+    at.symlink_file(link, link);
+
+    ucmd.arg(link).succeeds();
+}
+
+#[test]
+fn test_force_no_operand() {
+    new_ucmd!().arg("-f").succeeds().no_stderr();
+}
+
+#[test]
+fn test_no_operand() {
+    new_ucmd!().fails().usage_error("missing operand");
+}
+
+#[test]
+fn test_verbose_slash() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir = "test_rm_verbose_slash_directory";
+    let file_a = &format!("{dir}/test_rm_verbose_slash_file_a");
+
+    at.mkdir(dir);
+    at.touch(file_a);
+
+    // gvnix: upstream prints its own normalized path, which drops the trailing slashes
+    // entirely. The reference keeps one of them (it prints `fts_path`, and `fts_open`
+    // only collapses a run of two or more: `lib/fts.c:469-478`), so the directory's own
+    // line names `d/` — measured (`cargo xtask gnu-run rm -- -rv 'd///'`), and recorded
+    // as the golden case `rm-trailing-slashes-many`.
+    ucmd.arg("-r")
+        .arg("-f")
+        .arg("-v")
+        .arg(format!("{dir}///"))
+        .succeeds()
+        .stdout_only(format!("removed '{file_a}'\nremoved directory '{dir}/'\n"));
+
+    assert!(!at.dir_exists(dir));
+    assert!(!at.file_exists(file_a));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_fifo_removal() {
+    use std::time::Duration;
+
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+    at.mkfifo("some_fifo");
+
+    scene
+        .ucmd()
+        .arg("some_fifo")
+        .timeout(Duration::from_secs(2))
+        .succeeds();
+}
+#[test]
+fn test_interactive_never() {
+    // gvnix: there is no `chmod` feature switch in an applet crate; `scene.ccmd("chmod")`
+    // is `at.set_mode`, as in `test_remove_inaccessible_dir`.
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+    let file = "a";
+
+    for arg in ["never", "no", "none"] {
+        at.touch(file);
+        at.set_mode(file, 0);
+
+        scene
+            .ucmd()
+            .arg(format!("--interactive={arg}"))
+            .arg(file)
+            .succeeds()
+            .no_output();
+
+        assert!(!at.file_exists(file));
+    }
+}
+
+#[test]
+fn test_interactive_always() {
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+
+    let file_a = "a";
+    let file_b = "b";
+
+    for arg in [
+        "-i",
+        "--interactive",
+        "--interactive=always",
+        "--interactive=yes",
+    ] {
+        at.touch(file_a);
+        at.touch(file_b);
+
+        scene
+            .ucmd()
+            .arg(arg)
+            .arg(file_a)
+            .arg(file_b)
+            .pipe_in("y\ny")
+            .succeeds()
+            .no_stdout();
+
+        assert!(!at.file_exists(file_a));
+        assert!(!at.file_exists(file_b));
+    }
+}
+
+#[test]
+fn test_interactive_once_prompt() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    let file1 = "test_rm_interactive_once_recursive_prompt_file1";
+    let file2 = "test_rm_interactive_once_recursive_prompt_file2";
+    let file3 = "test_rm_interactive_once_recursive_prompt_file3";
+    let file4 = "test_rm_interactive_once_recursive_prompt_file4";
+
+    at.touch(file1);
+    at.touch(file2);
+    at.touch(file3);
+    at.touch(file4);
+
+    ucmd.arg("--interactive=once")
+        .arg(file1)
+        .arg(file2)
+        .arg(file3)
+        .arg(file4)
+        .pipe_in("y")
+        .succeeds()
+        .stderr_contains("remove 4 arguments?");
+
+    assert!(!at.file_exists(file1));
+    assert!(!at.file_exists(file2));
+    assert!(!at.file_exists(file3));
+    assert!(!at.file_exists(file4));
+}
+
+#[test]
+fn test_interactive_once_recursive_prompt() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    let file1 = "test_rm_interactive_once_recursive_prompt_file1";
+
+    at.touch(file1);
+
+    ucmd.arg("--interactive=once")
+        .arg("-r")
+        .arg(file1)
+        .pipe_in("y")
+        .succeeds()
+        .stderr_contains("remove 1 argument recursively?");
+
+    assert!(!at.file_exists(file1));
+}
+
+#[test]
+fn test_descend_directory() {
+    // This test descends into each directory and deletes the files and folders inside of them
+    // This test will have the rm process asks 6 question and us answering Y to them will delete all the files and folders
+
+    // Needed for talking with stdin on platforms where CRLF or LF matters
+    const END_OF_LINE: &str = if cfg!(windows) { "\r\n" } else { "\n" };
+
+    let yes = format!("y{END_OF_LINE}");
+
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+
+    let file_1 = "a/at.txt";
+    let file_2 = "a/b/bt.txt";
+
+    at.mkdir_all("a/b/");
+    at.touch(file_1);
+    at.touch(file_2);
+
+    let mut child = scene
+        .ucmd()
+        .set_stdin(Stdio::piped())
+        .arg("-ri")
+        .arg("a")
+        .run_no_wait();
+    child.try_write_in(yes.as_bytes()).unwrap();
+    child.try_write_in(yes.as_bytes()).unwrap();
+    child.try_write_in(yes.as_bytes()).unwrap();
+    child.try_write_in(yes.as_bytes()).unwrap();
+    child.try_write_in(yes.as_bytes()).unwrap();
+    child.try_write_in(yes.as_bytes()).unwrap();
+
+    child.wait().unwrap();
+
+    assert!(!at.dir_exists("a/b"));
+    assert!(!at.dir_exists("a"));
+    assert!(!at.file_exists(file_1));
+    assert!(!at.file_exists(file_2));
+}
+
+#[test]
+fn test_prompts() {
+    use std::io::Write;
+
+    // Needed for talking with stdin on platforms where CRLF or LF matters
+    const END_OF_LINE: &str = if cfg!(windows) { "\r\n" } else { "\n" };
+
+    let mut answers = [
+        "rm: descend into directory 'a'?",
+        "rm: remove write-protected regular empty file 'a/empty-no-write'?",
+        "rm: remove symbolic link 'a/slink'?",
+        "rm: remove symbolic link 'a/slink-dot'?",
+        "rm: remove write-protected regular file 'a/f-no-write'?",
+        "rm: remove regular empty file 'a/empty'?",
+        "rm: remove directory 'a/b'?",
+        "rm: remove write-protected directory 'a/b-no-write'?",
+        "rm: remove directory 'a'?",
+    ];
+
+    answers.sort();
+
+    let yes = format!("y{END_OF_LINE}");
+
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+
+    at.mkdir("a/");
+
+    let file_1 = "a/empty";
+    let file_2 = "a/empty-no-write";
+    let file_3 = "a/f-no-write";
+
+    at.touch(file_1);
+    at.touch(file_2);
+    at.make_file(file_3)
+        .write_all(b"not-empty")
+        .expect("Couldn't write to a/f-no-write");
+
+    at.symlink_dir("a/empty-f", "a/slink");
+    at.symlink_dir(".", "a/slink-dot");
+
+    let dir_1 = "a/b/";
+    let dir_2 = "a/b-no-write/";
+
+    at.mkdir(dir_1);
+    at.mkdir(dir_2);
+
+    // gvnix: `scene.ccmd("chmod")` → `at.set_mode`.
+    at.set_mode(file_3, 0o444);
+    at.set_mode(dir_2, 0o555);
+    at.set_mode(file_2, 0o444);
+
+    let mut child = scene
+        .ucmd()
+        .set_stdin(Stdio::piped())
+        .arg("-ri")
+        .arg("a")
+        .run_no_wait();
+    for _ in 0..9 {
+        child.try_write_in(yes.as_bytes()).unwrap();
+    }
+
+    let result = child.wait().unwrap();
+
+    let mut trimmed_output = Vec::new();
+    for string in result.stderr_str().split("rm: ") {
+        if !string.is_empty() {
+            let trimmed_string = format!("rm: {string}").trim().to_string();
+            trimmed_output.push(trimmed_string);
+        }
+    }
+
+    trimmed_output.sort();
+
+    assert_eq!(trimmed_output.len(), answers.len());
+
+    for (i, checking_string) in trimmed_output.iter().enumerate() {
+        assert_eq!(checking_string, answers[i]);
+    }
+
+    assert!(!at.dir_exists("a"));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_prompts_no_tty() {
+    // This test ensures InteractiveMode.PromptProtected proceeds silently with
+    // non-interactive stdin.
+    //
+    // gvnix: `scene.ccmd("chmod")` → `at.set_mode` (see `test_remove_inaccessible_dir`).
+    // This is the case that pins the whole prompting question for us: `rm` reads no port
+    // (spec card §1), so there is no stage stdin to prompt on, and GNU does not prompt
+    // either when its stdin is not a tty (`x->stdin_tty`, src/rm.c:207, and
+    // `prompt`, src/remove.c:213-221). The `-i`/`-I`/`--interactive` forms of that code
+    // path are out of scope (card §3).
+    use std::io::Write;
+
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    at.mkdir("a/");
+
+    let file_1 = "a/empty";
+    let file_2 = "a/empty-no-write";
+    let file_3 = "a/f-no-write";
+
+    at.touch(file_1);
+    at.touch(file_2);
+    at.make_file(file_3)
+        .write_all(b"not-empty")
+        .expect("Couldn't write to a/f-no-write");
+
+    at.symlink_dir("a/empty-f", "a/slink");
+    at.symlink_dir(".", "a/slink-dot");
+
+    let dir_1 = "a/b/";
+    let dir_2 = "a/b-no-write/";
+
+    at.mkdir(dir_1);
+    at.mkdir(dir_2);
+
+    at.set_mode(file_3, 0o444);
+    at.set_mode(dir_2, 0o555);
+    at.set_mode(file_2, 0o444);
+
+    ucmd.args(&["-r", "a"]).succeeds().no_output();
+
+    assert!(!at.dir_exists("a"));
+}
+
+#[test]
+fn test_force_prompts_order() {
+    // Needed for talking with stdin on platforms where CRLF or LF matters
+    const END_OF_LINE: &str = if cfg!(windows) { "\r\n" } else { "\n" };
+
+    let yes = format!("y{END_OF_LINE}");
+
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+
+    let empty_file = "empty";
+
+    at.touch(empty_file);
+
+    // This should cause rm to prompt to remove regular empty file
+    let mut child = scene
+        .ucmd()
+        .set_stdin(Stdio::piped())
+        .arg("-fi")
+        .arg(empty_file)
+        .run_no_wait();
+    child.try_write_in(yes.as_bytes()).unwrap();
+
+    let result = child.wait().unwrap();
+    result.stderr_only("rm: remove regular empty file 'empty'? ");
+
+    assert!(!at.file_exists(empty_file));
+
+    at.touch(empty_file);
+
+    // This should not cause rm to prompt to remove regular empty file
+    scene
+        .ucmd()
+        .arg("-if")
+        .arg(empty_file)
+        .succeeds()
+        .no_stderr();
+    assert!(!at.file_exists(empty_file));
+}
+
+#[test]
+fn test_recursive_interactive() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("a");
+    at.mkdir("a/b");
+    #[cfg(windows)]
+    let expected =
+        "rm: descend into directory 'a'? rm: remove directory 'a\\b'? rm: remove directory 'a'? ";
+    #[cfg(not(windows))]
+    let expected =
+        "rm: descend into directory 'a'? rm: remove directory 'a/b'? rm: remove directory 'a'? ";
+    ucmd.args(&["-i", "-r", "a"])
+        .pipe_in("y\ny\ny\n")
+        .succeeds()
+        .stderr_only(expected);
+    assert!(!at.dir_exists("a/b"));
+    assert!(!at.dir_exists("a"));
+}
+
+// Avoid an infinite recursion due to a symbolic link to the current directory.
+#[test]
+fn test_recursive_symlink_loop() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("d");
+    at.relative_symlink_file(".", "d/link");
+    #[cfg(windows)]
+    let expected = "rm: descend into directory 'd'? rm: remove symbolic link 'd\\link'? rm: remove directory 'd'? ";
+    #[cfg(not(windows))]
+    let expected = "rm: descend into directory 'd'? rm: remove symbolic link 'd/link'? rm: remove directory 'd'? ";
+    ucmd.args(&["-i", "-r", "d"])
+        .pipe_in("y\ny\ny\n")
+        .succeeds()
+        .stderr_only(expected);
+    assert!(!at.symlink_exists("d/link"));
+    assert!(!at.dir_exists("d"));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_only_first_error_recursive() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("a");
+    at.mkdir("a/b");
+    at.touch("a/b/file");
+    // Make the inner directory not writable.
+    at.set_mode("a/b", 0o0555);
+
+    // To match the behavior of GNU `rm`, print an error message for
+    // the file in the non-writable directory, but don't print the
+    // error messages that would have appeared when trying to remove
+    // the directories containing the file.
+    ucmd.args(&["-r", "-f", "a"])
+        .fails()
+        .stderr_only("rm: cannot remove 'a/b/file': Permission denied\n");
+    assert!(at.file_exists("a/b/file"));
+    assert!(at.dir_exists("a/b"));
+    assert!(at.dir_exists("a"));
+    // gvnix: restore the mode before the test ends. The fixture is a `tempfile::TempDir`,
+    // its own cleanup cannot walk a directory it cannot write or read, and the fixture
+    // would be left in /tmp (review round 1, finding 4: no scratch of ours stays there).
+    at.set_mode("a/b", 0o0755);
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_unreadable_and_nonempty_dir() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir_all("a/b");
+    at.set_mode("a", 0o0333);
+
+    ucmd.args(&["-r", "-f", "a"])
+        .fails()
+        .stderr_only("rm: cannot remove 'a': Permission denied\n");
+    assert!(at.dir_exists("a/b"));
+    assert!(at.dir_exists("a"));
+    // gvnix: restore the mode before the test ends. The fixture is a `tempfile::TempDir`,
+    // its own cleanup cannot walk a directory it cannot write or read, and the fixture
+    // would be left in /tmp (review round 1, finding 4: no scratch of ours stays there).
+    at.set_mode("a", 0o0755);
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_recursive_remove_unreadable_subdir() {
+    // Regression test for https://github.com/uutils/coreutils/issues/10966
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir_all("foo/bar");
+    at.touch("foo/bar/baz");
+    at.set_mode("foo/bar", 0o0000);
+
+    let result = ucmd.args(&["-r", "-f", "foo"]).fails();
+    result.stderr_contains("Permission denied");
+    result.stderr_contains("foo/bar");
+
+    at.set_mode("foo/bar", 0o0755);
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_inaccessible_dir() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("dir");
+    at.set_mode("dir", 0o0333);
+    ucmd.args(&["-d", "dir"]).succeeds().no_output();
+    assert!(!at.dir_exists("dir"));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_inaccessible_dir_nonempty() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("dir");
+    at.touch("dir/f");
+    at.set_mode("dir", 0o0333);
+    // gvnix: upstream expects `Directory not empty`. The reference could not read the
+    // directory either, and reports the *listing's* errno (src/remove.c:421-429):
+    // `rm: cannot remove 'dir': Permission denied` (measured:
+    // `cargo xtask gnu-run rm -- -d dir` after `chmod 333 dir; touch dir/f`). The same
+    // reasoning is upstream's own in `test_unreadable_and_nonempty_dir` above.
+    ucmd.args(&["-d", "dir"])
+        .fails()
+        .stderr_only("rm: cannot remove 'dir': Permission denied\n");
+    assert!(at.file_exists("dir/f"));
+    assert!(at.dir_exists("dir"));
+    // gvnix: restore the mode before the test ends. The fixture is a `tempfile::TempDir`,
+    // its own cleanup cannot walk a directory it cannot write or read, and the fixture
+    // would be left in /tmp (review round 1, finding 4: no scratch of ours stays there).
+    at.set_mode("dir", 0o0755);
+}
+
+#[test]
+fn test_inaccessible_dir_interactive() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("dir");
+    at.set_mode("dir", 0);
+    ucmd.args(&["-i", "-d", "dir"])
+        .pipe_in("y\n")
+        .succeeds()
+        .stderr_only("rm: attempt removal of inaccessible directory 'dir'? ");
+    assert!(!at.dir_exists("dir"));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_inaccessible_dir_recursive() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir("a");
+    at.mkdir("a/unreadable");
+    at.set_mode("a/unreadable", 0o0333);
+    ucmd.args(&["-r", "-f", "a"]).succeeds().no_output();
+    assert!(!at.dir_exists("a/unreadable"));
+    assert!(!at.dir_exists("a"));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_remove_inaccessible_dir() {
+    // gvnix: `scene.ccmd("chmod")` needs a `chmod` binary on the PATH; `at.set_mode` is
+    // the gvnix-test way (as in applets/ls/tests/uutils.rs:258). Upstream's name for this
+    // test is kept.
+    let (at, mut ucmd) = at_and_ucmd!();
+    let dir_1 = "test_rm_protected";
+
+    at.mkdir(dir_1);
+    at.set_mode(dir_1, 0o0000);
+
+    ucmd.args(&["-rf", dir_1]).succeeds();
+    assert!(!at.dir_exists(dir_1));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn test_current_or_parent_dir_rm4() {
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+
+    at.mkdir("d");
+
+    let file_1 = "file1";
+    let file_2 = "d/file2";
+
+    at.touch(file_1);
+    at.touch(file_2);
+
+    let answers = [
+        "rm: refusing to remove '.' or '..' directory: skipping 'd/.'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd/./'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd/./'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd/..'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd/../'",
+        "rm: refusing to remove '.' or '..' directory: skipping '.'",
+        "rm: refusing to remove '.' or '..' directory: skipping './'",
+        "rm: refusing to remove '.' or '..' directory: skipping '../'",
+        "rm: refusing to remove '.' or '..' directory: skipping '..'",
+    ];
+    let std_err_str = ts
+        .ucmd()
+        .arg("-rf")
+        .arg("d/.")
+        .arg("d/./")
+        .arg("d/.////")
+        .arg("d/..")
+        .arg("d/../")
+        .arg(".")
+        .arg("./")
+        .arg("../")
+        .arg("..")
+        .fails()
+        .stderr_move_str();
+
+    for (idx, line) in std_err_str.lines().enumerate() {
+        assert_eq!(line, answers[idx]);
+    }
+    // checks that no file was silently removed
+    assert!(at.dir_exists("d"));
+    assert!(at.file_exists(file_1));
+    assert!(at.file_exists(file_2));
+}
+
+#[test]
+#[cfg(windows)]
+// gvnix: Windows-only (backslash spellings); see the note on
+// `test_directory_with_trailing_backslash`.
+fn test_current_or_parent_dir_rm4_windows() {
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+
+    at.mkdir("d");
+
+    let file_1 = "file1";
+    let file_2 = "d/file2";
+
+    at.touch(file_1);
+    at.touch(file_2);
+
+    let answers = [
+        "rm: refusing to remove '.' or '..' directory: skipping 'd\\.'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd\\.\\'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd\\.\\'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd\\..'",
+        "rm: refusing to remove '.' or '..' directory: skipping 'd\\..\\'",
+        "rm: refusing to remove '.' or '..' directory: skipping '.'",
+        "rm: refusing to remove '.' or '..' directory: skipping '.\\'",
+        "rm: refusing to remove '.' or '..' directory: skipping '..'",
+        "rm: refusing to remove '.' or '..' directory: skipping '..\\'",
+    ];
+    let std_err_str = ts
+        .ucmd()
+        .arg("-rf")
+        .arg("d\\.")
+        .arg("d\\.\\")
+        .arg("d\\.\\\\\\\\")
+        .arg("d\\..")
+        .arg("d\\..\\")
+        .arg(".")
+        .arg(".\\")
+        .arg("..")
+        .arg("..\\")
+        .fails()
+        .stderr_move_str();
+
+    for (idx, line) in std_err_str.lines().enumerate() {
+        assert_eq!(line, answers[idx]);
+    }
+
+    // checks that no file was silently removed
+    assert!(at.dir_exists("d"));
+    assert!(at.file_exists(file_1));
+    assert!(at.file_exists(file_2));
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "wasi"))]
+fn test_non_utf8_paths() {
+    use std::ffi::OsStr;
+    #[cfg(target_os = "linux")]
+    use std::os::unix::ffi::OsStrExt;
+    #[cfg(target_os = "wasi")]
+    use std::os::wasi::ffi::OsStrExt;
+
+    let scene = TestScenario::new(util_name!());
+    let at = &scene.fixtures;
+
+    // Create a test file with non-UTF-8 bytes in the name
+    let non_utf8_bytes = b"test_\xFF\xFE.txt";
+    let non_utf8_name = OsStr::from_bytes(non_utf8_bytes);
+
+    // Create the actual file
+    at.touch(non_utf8_name);
+    assert!(at.file_exists(non_utf8_name));
+
+    // Test that rm handles non-UTF-8 file names without crashing
+    scene.ucmd().arg(non_utf8_name).succeeds();
+
+    // The file should be removed
+    assert!(!at.file_exists(non_utf8_name));
+
+    // Test with directory
+    let non_utf8_dir_bytes = b"test_dir_\xFF\xFE";
+    let non_utf8_dir_name = OsStr::from_bytes(non_utf8_dir_bytes);
+
+    at.mkdir(non_utf8_dir_name);
+    assert!(at.dir_exists(non_utf8_dir_name));
+
+    scene.ucmd().args(&["-r"]).arg(non_utf8_dir_name).succeeds();
+
+    assert!(!at.dir_exists(non_utf8_dir_name));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn test_rm_recursive_long_path_safe_traversal() {
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+
+    let mut deep_path = String::from("rm_deep");
+    at.mkdir(&deep_path);
+
+    for i in 0..12 {
+        let long_dir_name = format!("{}{i}", "z".repeat(80));
+        deep_path = format!("{deep_path}/{long_dir_name}");
+        at.mkdir_all(&deep_path);
+    }
+
+    at.write("rm_deep/test1.txt", "content1");
+    at.write(&format!("{deep_path}/test2.txt"), "content2");
+
+    ts.ucmd().arg("-rf").arg("rm_deep").succeeds();
+
+    // Verify the directory is completely removed
+    assert!(!at.dir_exists("rm_deep"));
+}
+
+// A hierarchy thousands of levels deep: `rm -r` used to recurse in Rust until the stack
+// ran out. Ported as written (the depth is the point) with one difference, marked below:
+// `nix` comes from `gvnix_test`, since the applet itself has no such dependency
+// (card §11). It runs here: the ext4 of this machine takes the full 32 768 levels, and
+// `rm -rf deep` is done in 2.3 s — well under the 60 s the review set. What makes it pass
+// is the walk by handle (`DirHandle::{open_dir_at, remove_at}`, api-0.53): the deepest
+// entries have no path an applet could name.
+#[test]
+#[cfg(target_os = "linux")]
+fn test_rm_recursive_very_deep_hierarchy() {
+    const DEPTH: u32 = 32 * 1024;
+
+    use std::time::Duration;
+
+    use gvnix_test::nix::errno::Errno;
+    use gvnix_test::nix::fcntl::{AT_FDCWD, OFlag, openat};
+    use gvnix_test::nix::sys::stat::{Mode, mkdirat};
+
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+
+    // The path of the deepest directory is far longer than PATH_MAX, so it has
+    // to be built one level at a time with openat/mkdirat.
+    at.mkdir("deep");
+    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY;
+    let mut fd = openat(AT_FDCWD, &at.plus("deep"), flags, Mode::empty()).unwrap();
+    // The recursion only ran out of stack around 5000 levels unoptimized and
+    // 20000 optimized, so a shallower tree would not test anything. Some
+    // filesystems resolve the whole path internally and refuse to go past
+    // PATH_MAX, which caps the depth near 2000: there is nothing to test on
+    // those, so give up rather than pretend.
+    let mut depth = 0;
+    while depth < DEPTH {
+        match mkdirat(&fd, "a", Mode::from_bits_truncate(0o755)) {
+            Ok(()) => {}
+            Err(Errno::ENAMETOOLONG) => break,
+            Err(e) => panic!("mkdirat at depth {depth} failed: {e}"),
+        }
+        fd = match openat(&fd, "a", flags, Mode::empty()) {
+            Ok(fd) => fd,
+            Err(Errno::ENAMETOOLONG) => break,
+            Err(e) => panic!("openat at depth {depth} failed: {e}"),
+        };
+        depth += 1;
+    }
+
+    // Release the deepest descriptor, so nothing holds the tree open while rm
+    // walks it.
+    drop(fd);
+
+    if depth < DEPTH {
+        println!("this filesystem stops nesting at {depth} levels; skipping");
+        // Still tear the tree down here: the harness cleanup recurses too.
+        // gvnix: on such a filesystem the deepest names are unreachable by path, so this
+        // half is not expected to pass here; it is unreachable on Linux/ext4, which is
+        // where the test is enabled.
+        ts.ucmd()
+            .arg("-rf")
+            .arg("deep")
+            .timeout(Duration::from_secs(240))
+            .succeeds();
+        return;
+    }
+
+    // 32768 levels are 65536 metadata operations; the default 30s is not much
+    // once the binary under test is built with coverage instrumentation.
+    ts.ucmd()
+        .arg("-rf")
+        .arg("deep")
+        .timeout(Duration::from_secs(240))
+        .succeeds()
+        .no_output();
+
+    assert!(!at.dir_exists("deep"));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn test_rm_directory_not_executable() {
+    // Test removing files with specific permission scenarios
+    // Exercise code paths when directories have no execute permission
+    // gvnix: `scene.ccmd("chmod")` → `at.set_mode` (see `test_remove_inaccessible_dir`).
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    // Create directory structure: a/0, a/1/2, a/2, a/3, b/3
+    at.mkdir_all("a/0");
+    at.mkdir_all("a/1/2");
+    at.mkdir("a/2");
+    at.mkdir("a/3");
+    at.mkdir_all("b/3");
+
+    // Remove execute permission from a/1 and b
+    at.set_mode("a/1", 0o555);
+    at.set_mode("b", 0o555);
+
+    // Try to remove both directories recursively - this should fail
+    let result = ucmd.args(&["-rf", "a", "b"]).fails();
+
+    // Check for expected error messages
+    // When directories don't have execute permission, we get "Permission denied"
+    // when trying to access subdirectories
+    let stderr = result.stderr_str();
+    assert!(stderr.contains("rm: cannot remove 'a/1/2': Permission denied"));
+    assert!(stderr.contains("rm: cannot remove 'b/3': Permission denied"));
+
+    // Check which directories still exist
+    assert!(!at.dir_exists("a/0")); // Should be removed
+    assert!(at.dir_exists("a/1")); // Should still exist (no execute permission)
+    assert!(!at.dir_exists("a/2")); // Should be removed
+    assert!(!at.dir_exists("a/3")); // Should be removed
+
+    // Restore execute permission to check b/3
+    at.set_mode("b", 0o755);
+    assert!(at.dir_exists("b/3")); // Should still exist
+    // gvnix: restore the mode before the test ends. The fixture is a `tempfile::TempDir`,
+    // its own cleanup cannot walk a directory it cannot write or read, and the fixture
+    // would be left in /tmp (review round 1, finding 4: no scratch of ours stays there).
+    at.set_mode("a/1", 0o0755);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn test_rm_directory_not_writable() {
+    // Test basic recursive removal
+    // Exercise code paths when directories have no write permission
+    // gvnix: `scene.ccmd("chmod")` → `at.set_mode` (see `test_remove_inaccessible_dir`).
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    // Create directory structure: b/a/p, b/c, b/d
+    at.mkdir_all("b/a/p");
+    at.mkdir("b/c");
+    at.mkdir("b/d");
+
+    // Remove write permission from b/a
+    at.set_mode("b/a", 0o555);
+
+    // Try to remove b recursively - this should fail
+    let result = ucmd.args(&["-rf", "b"]).fails();
+
+    // Check for expected error message
+    // When the parent directory (b/a) doesn't have write permission,
+    // we get "Permission denied" when trying to remove the subdirectory.
+    // The error tracking must be correct so we don't attempt to remove the parent
+    // directory after child failure (which would produce extra "Directory not empty" errors).
+    result.stderr_only("rm: cannot remove 'b/a/p': Permission denied\n");
+
+    // Check which directories still exist
+    assert!(at.dir_exists("b/a/p")); // Should still exist (parent not writable)
+    assert!(!at.dir_exists("b/c")); // Should be removed
+    assert!(!at.dir_exists("b/d")); // Should be removed
+    // gvnix: restore the mode before the test ends. The fixture is a `tempfile::TempDir`,
+    // its own cleanup cannot walk a directory it cannot write or read, and the fixture
+    // would be left in /tmp (review round 1, finding 4: no scratch of ours stays there).
+    at.set_mode("b/a", 0o0755);
+}
+
+#[test]
+fn no_preserve_root_may_not_be_abbreviated() {
+    let (at, _ucmd) = at_and_ucmd!();
+    let file = "test_file_123";
+
+    at.touch(file);
+
+    for arg in ["--n", "--no-pre", "--no-preserve-ro"] {
+        new_ucmd!()
+            .arg(arg)
+            .arg(file)
+            .fails()
+            .stderr_contains("you may not abbreviate the --no-preserve-root option");
+    }
+
+    assert!(at.file_exists(file));
+}
+
+/// Test that --preserve-root properly detects symlinks pointing to root.
+#[cfg(unix)]
+#[test]
+fn test_preserve_root_symlink_to_root() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    // Create a symlink pointing to the root directory
+    at.symlink_dir("/", "rootlink");
+
+    // Attempting to recursively delete through this symlink should fail
+    // because it resolves to the same device/inode as "/"
+    ucmd.arg("-rf")
+        .arg("--preserve-root")
+        .arg("rootlink/")
+        .fails()
+        .stderr_contains("it is dangerous to operate recursively on")
+        .stderr_contains("(same as '/')");
+
+    // The symlink itself should still exist (we didn't delete it)
+    assert!(at.symlink_exists("rootlink"));
+}
+
+/// Test that --preserve-root properly detects nested symlinks pointing to root.
+#[cfg(unix)]
+#[test]
+fn test_preserve_root_nested_symlink_to_root() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    // Create a symlink pointing to the root directory
+    at.symlink_dir("/", "rootlink");
+    // Create another symlink pointing to the first symlink
+    at.symlink_dir("rootlink", "rootlink2");
+
+    // Attempting to recursively delete through nested symlinks should also fail
+    ucmd.arg("-rf")
+        .arg("--preserve-root")
+        .arg("rootlink2/")
+        .fails()
+        .stderr_contains("it is dangerous to operate recursively on")
+        .stderr_contains("(same as '/')");
+}
+
+/// Test that removing the symlink itself (not the target) still works.
+#[cfg(unix)]
+#[test]
+fn test_preserve_root_symlink_removal_without_trailing_slash() {
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    // Create a symlink pointing to the root directory
+    at.symlink_dir("/", "rootlink");
+
+    // Removing the symlink itself (without trailing slash) should succeed
+    // because we're removing the link, not traversing through it
+    ucmd.arg("--preserve-root").arg("rootlink").succeeds();
+
+    assert!(!at.symlink_exists("rootlink"));
+}
+
+// `--preserve-root` must refuse a bind mount of `/`.
+//
+// gvnix: not ported — it needs `unshare --user --map-root-user --mount` and a
+// `mount --rbind /`, and it drives the removal with `-ri` (spec card §3, refused). The
+// rule it pins, that the failsafe compares `(st_dev, st_ino)` rather than a name, is
+// pinned here by `test_preserve_root_symlink_to_root` and
+// `test_preserve_root_nested_symlink_to_root`, and in `src/upstream/rm.rs::is_root_path`.
+
+/// Test that literal "/" is still properly protected.
+#[test]
+fn test_preserve_root_literal_root() {
+    new_ucmd!()
+        .arg("-rf")
+        .arg("--preserve-root")
+        .arg("/")
+        .fails()
+        .stderr_contains("it is dangerous to operate recursively on '/'")
+        .stderr_contains("use --no-preserve-root to override this failsafe");
+}
+
+// Regression tests for Issue #9749: rm -rf ./ and variants silently delete
+// current directory contents
+
+/// Test edge cases for dot/dotdot protection with multiple slashes
+#[test]
+#[cfg(not(windows))]
+fn test_dot_protection_multiple_slashes() {
+    // Test various patterns with multiple slashes - each in a fresh scenario
+    let test_cases = ["./", ".//", ".///", ".//./", "../", "..//", "..//../"];
+
+    for case in &test_cases {
+        let ts = TestScenario::new(util_name!());
+        let at = &ts.fixtures;
+
+        at.mkdir("d");
+        at.touch("file1");
+        at.touch("d/file2");
+
+        let result = ts.ucmd().arg("-rf").arg(case).fails();
+
+        // Verify error message - either dot protection or root protection
+        // depending on temp directory structure
+        let stderr = result.stderr_str();
+        assert!(
+            stderr.contains("refusing to remove") || stderr.contains("dangerous to operate"),
+            "Expected error message for rm -rf {case}, got: {stderr}"
+        );
+
+        // CRITICAL: Verify no files were silently deleted (the #9749 bug)
+        assert!(
+            at.dir_exists("d"),
+            "Directory 'd' should exist after rm -rf {case}"
+        );
+        assert!(
+            at.file_exists("file1"),
+            "file1 should exist after rm -rf {case}"
+        );
+        assert!(
+            at.file_exists("d/file2"),
+            "d/file2 should exist after rm -rf {case}"
+        );
+    }
+}
+
+/// Test dot/dotdot protection in deeply nested paths
+#[test]
+#[cfg(not(windows))]
+fn test_dot_protection_nested_paths() {
+    let test_cases = [
+        "a/b/c/.",
+        "a/b/c/./",
+        "a/b/c/..",
+        "a/b/c/../",
+        "a/b/.",
+        "a/b/../",
+    ];
+
+    for case in &test_cases {
+        let ts = TestScenario::new(util_name!());
+        let at = &ts.fixtures;
+
+        at.mkdir_all("a/b/c");
+        at.touch("a/b/c/file");
+        at.touch("rootfile");
+
+        let result = ts.ucmd().arg("-rf").arg(case).fails();
+        result.stderr_contains("refusing to remove");
+
+        // Verify structure is intact
+        assert!(
+            at.dir_exists("a/b/c"),
+            "a/b/c should exist after rm -rf {case}"
+        );
+        assert!(
+            at.file_exists("a/b/c/file"),
+            "a/b/c/file should exist after rm -rf {case}"
+        );
+        assert!(
+            at.file_exists("rootfile"),
+            "rootfile should exist after rm -rf {case}"
+        );
+    }
+}
+
+/// Test that normal files/directories with dots in names are NOT protected
+#[test]
+fn test_normal_files_with_dots_not_protected() {
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+
+    at.touch(".hidden");
+    at.touch("..double_hidden");
+    at.touch("file.txt");
+    at.mkdir("dir.with.dots");
+    at.touch("dir.with.dots/file");
+
+    // These should succeed (not be blocked)
+    ts.ucmd().arg("-f").arg(".hidden").succeeds();
+    ts.ucmd().arg("-f").arg("..double_hidden").succeeds();
+    ts.ucmd().arg("-f").arg("file.txt").succeeds();
+    ts.ucmd().arg("-rf").arg("dir.with.dots").succeeds();
+
+    assert!(!at.file_exists(".hidden"));
+    assert!(!at.file_exists("..double_hidden"));
+    assert!(!at.file_exists("file.txt"));
+    assert!(!at.dir_exists("dir.with.dots"));
+}
+
+/// Test mixed valid and invalid arguments
+///
+/// When rm encounters a dot/directory protection error, it should:
+/// 1. Process arguments in order
+/// 2. Continue with remaining arguments after reporting the error
+/// 3. Report the error
+#[test]
+#[cfg(not(windows))]
+fn test_mixed_valid_and_dot_arguments() {
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+
+    at.mkdir("deleteme");
+    at.touch("deleteme/file");
+    at.mkdir("d"); // Create directory for dot test
+    at.touch("keepme");
+
+    let result = ts
+        .ucmd()
+        .arg("-rf")
+        .arg("deleteme")
+        .arg("d/.") // This should be refused (in a subdir)
+        .arg("keepme")
+        .fails();
+
+    // Should have deleted deleteme
+    assert!(!at.dir_exists("deleteme"));
+
+    // Should have refused to remove d/.
+    result.stderr_contains("refusing to remove");
+
+    // keepme should also be deleted (rm continues after errors)
+    assert!(!at.file_exists("keepme"));
+}
+
+/// Test Windows-specific edge cases
+#[test]
+#[cfg(windows)]
+// gvnix: Windows-only; see the note on `test_directory_with_trailing_backslash`.
+fn test_dot_protection_windows_edge_cases() {
+    // Test Windows backslash patterns - each in a fresh scenario
+    let test_cases = [".\\", ".\\\\", "..\\", "..\\\\", "d\\.\\", "d\\..\\"];
+
+    for case in &test_cases {
+        let ts = TestScenario::new(util_name!());
+        let at = &ts.fixtures;
+
+        at.mkdir("d");
+        at.touch("file1");
+        at.touch("d\\file2");
+
+        let result = ts.ucmd().arg("-rf").arg(case).fails();
+        result.stderr_contains("refusing to remove");
+
+        // Verify no files were deleted
+        assert!(
+            at.dir_exists("d"),
+            "Directory 'd' should exist after rm -rf {case}",
+        );
+        assert!(
+            at.file_exists("file1"),
+            "file1 should exist after rm -rf {case}",
+        );
+    }
+}
+
+/// Test symlink targets that resolve to . or ..
+///
+/// Note: Symlinks to . or .. are handled differently than direct paths.
+/// The symlink itself is removed, but the target (current or parent dir) is not.
+/// This test verifies symlinks can be removed without affecting the actual directories.
+#[cfg(unix)]
+#[test]
+fn test_symlink_to_dot_protection() {
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+
+    at.mkdir("subdir");
+    at.touch("subdir/file");
+    at.touch("topfile");
+
+    // Create symlinks pointing to . and ..
+    at.symlink_dir(".", "subdir/dot_link");
+    at.symlink_dir("..", "subdir/dotdot_link");
+
+    // Remove the symlinks themselves (without trailing slash they are just links)
+    ts.ucmd().arg("-f").arg("subdir/dot_link").succeeds();
+    ts.ucmd().arg("-f").arg("subdir/dotdot_link").succeeds();
+
+    // Verify symlinks are gone but directories still exist
+    assert!(!at.symlink_exists("subdir/dot_link"));
+    assert!(!at.symlink_exists("subdir/dotdot_link"));
+    assert!(at.dir_exists("subdir"));
+    assert!(at.file_exists("subdir/file"));
+    assert!(at.file_exists("topfile"));
+}
+
+/// A read-only directory whose own removal is not attempted after a child fails.
+///
+/// gvnix: upstream marks this `#[ignore = "issue #3722"]`; we run it, because the order it
+/// describes is GNU's (`mark_ancestor_dirs`, src/remove.c:375-384) and ours, and the
+/// reference answers exactly these three things for the same tree (measured with
+/// `cargo xtask gnu-run rm -- -rf b` in a scratch directory).
+#[test]
+#[cfg(not(windows))]
+fn test_directory_rights_rm1() {
+    // gvnix: upstream marks this test `#[ignore = "issue #3722"]`; it is run here because
+    // the ancestor marking follows `mark_ancestor_dirs` (src/remove.c:375-384) and the
+    // reference passes it (measured, same tree, `rm -rf b`).
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.mkdir_all("b/a/p");
+    at.mkdir_all("b/c");
+    at.mkdir_all("b/d");
+    at.set_mode("b/a", 0o555);
+    ucmd.args(&["-rf", "b"])
+        .fails()
+        .stderr_contains("Permission denied");
+    assert!(at.dir_exists("b/a/p"));
+    assert!(!at.dir_exists("b/c"));
+    assert!(!at.dir_exists("b/d"));
+    at.set_mode("b/a", 0o755);
+}
+
+// The leading-dash hint: `diagnose_leading_hyphen` (src/rm.c:101-122), which api-0.53's
+// `AppletImpl::usage_note` lets the applet add between the option error and the "Try
+// --help" line. Ported as written; the expectations are the reference's own output
+// (`cargo xtask gnu-run rm -- -z` with a file `-z`, and with `-a<TAB>b'c`).
+#[test]
+fn test_dash_hint_shown_for_existing_dash_file() {
+    // A dash-prefixed name that exists is parsed as an option; rm should point
+    // the user at the `./` workaround instead of silently failing.
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    at.touch("-z");
+    let result = ucmd.arg("-z").fails_with_code(1);
+    result.stderr_contains("./-z' to remove the file '-z'.");
+    result.stderr_contains("--help' for more information.");
+    assert!(at.file_exists("-z"));
+}
+
+#[test]
+fn test_dash_hint_absent_without_matching_file() {
+    // When no such file is on disk there is nothing to suggest, so the hint
+    // line must be omitted entirely.
+    new_ucmd!()
+        .arg("-q")
+        .fails_with_code(1)
+        .stderr_does_not_contain("to remove the file");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_dash_hint_is_shell_escaped() {
+    // Awkward characters in the name (here a tab and a quote) must be escaped so
+    // the printed command can be pasted into a shell verbatim.
+    let (at, mut ucmd) = at_and_ucmd!();
+
+    let name = "-a\tb'c";
+    at.touch(name);
+    ucmd.arg(name)
+        .fails_with_code(1)
+        .stderr_contains("./'-a'$'\\t''b'\\''c'' to remove the file '-a'$'\\t''b'\\''c'.");
+}

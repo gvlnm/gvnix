@@ -1,0 +1,53 @@
+# Golden cases, suite `edge` (06 §4): the boundary values of the numeric options, each
+# refused before any packet goes out, so every case is recordable from GNU (the reference
+# rejects them the same way, measured 2026-12-03). The overflow case is the interesting
+# one: strtol's ERANGE prints glibc's strerror text ("Numerical result out of range"),
+# not the "out of range: min <= value <= max" the in-range-but-too-big values get.
+applet: ping
+suite: edge
+cases:
+  - id: ping-edge-count-overflow  # 2^63: strtol's ERANGE, not the range message
+    args: ["-c", "9223372036854775808", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid argument: '9223372036854775808': Numerical result out of range
+      code: 1
+  - id: ping-edge-ttl-256  # -t's max is 255 (an IPv4 TTL / IPv6 hop limit)
+    args: ["-t", "256", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid argument: '256': out of range: 0 <= value <= 255
+      code: 1
+  - id: ping-edge-size-overflow  # -s's max is 2147483647 (2^31 - 1)
+    args: ["-s", "2147483648", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid argument: '2147483648': out of range: 0 <= value <= 2147483647
+      code: 1
+  - id: ping-edge-interval-negative  # -i below 0: the strtod path, exit 2 (ping.c:443-446)
+    args: ["-i", "-0.5", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: bad timing interval: -0.5
+      code: 2
+  - id: ping-edge-linger-negative  # -w below 0: strtol_or_err's range message, exit 1
+    args: ["-w", "-1", "127.0.0.1"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid argument: '-1': out of range: 0 <= value <= 2147483647
+      code: 1

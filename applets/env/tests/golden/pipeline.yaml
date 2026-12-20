@@ -1,0 +1,169 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with the
+# same pipeline run by `sh` and the GNU tools in the reference container; the `skip_gnu` cases
+# test gvnix-only behaviour and their expectations are hand-written for Claude to review.
+#
+# Three notes on what `env` is as a stage:
+# - It reads no input (spec card §2, `Input: None`), so as a middle stage it *drops* what
+#   comes to it — exactly what a shell does with `cat F | env | cat`, which is why those
+#   cases can be compared live with GNU. The bytes both sides print come from the case's own
+#   `NAME=VALUE` operands, never from the environment the runner passed (see the text suite's
+#   header).
+# - A `COMMAND` is the other half of the applet, and it *does* read the stage's input
+#   (`ExternalChild::run_with`, `RunCtx::run_applet`), so the `| env -i cat` cases below check
+#   that a stage which consumes nothing and a stage that hands its input to a command agree.
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case keeps the shape (a 1 GiB edge a stage never reads must not become a
+#   buffer in the runner) and adds the case where 1 GiB really does pass through: `env` with a
+#   command that writes it.
+applet: env
+suite: pipeline
+cases:
+  - id: env-middle-stage  # env drops a file's bytes and prints its own assignments
+    pipeline: 'cat a.txt | env -i A=1 B=2 | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: env-first-stage  # as the first stage it feeds two stages that read their own input
+    pipeline: 'env -i A=1 | cat | cat'
+  - id: env-middle-stage-cluster  # one cluster, and a flag on the *next* stage
+    pipeline: 'cat a.txt | env -iS"echo clustered" | cat -n | cat'
+    files: { a.txt: "ignored\n" }
+  - id: env-command-passthrough  # a command reads the stage's input and its output goes on
+    pipeline: 'cat a.txt | env -i /bin/cat | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: env-command-applet  # the same through `run_applet`, in this stage
+    pipeline: 'cat a.txt | env -i cat | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: env-command-not-a-substitution  # the command's arguments are data, not a shell line
+    pipeline: 'env -i /bin/echo "a b" | cat'
+  - id: env-S-in-a-pipeline  # `-S` splits before the runner sees anything
+    pipeline: 'env -S "echo a b" | cat'
+
+  # G7.2: early close. The downstream stops after one line; `env` must stop writing, and a
+  # command it runs must not keep producing into a closed port.
+  - id: env-early-close  # 3M lines through a command, one read: both sides finish at once
+    pipeline: 'env -i /usr/bin/seq 1 3000000 | head -n 1'
+    timeout_ms: 5000
+  - id: env-early-close-applet  # the same with a gvnix applet running in the stage
+    pipeline: 'env -i seq 1 3000000 | head -n 1'
+    timeout_ms: 5000
+  - id: env-early-close-entries  # the printed entries stop too, with an upstream never read
+    pipeline: 'seq 1 3000000 | env -i A=1 B=2 | head -n 1'
+    timeout_ms: 5000
+
+  # G7.3: bounded memory
+  - id: env-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | env -i A=1 | cat > out.txt'  # the bytes go to a file,
+    skip_gnu: true  # so the case can check them as well as the memory
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "A=1\n"
+  - id: env-bounded-mem-command  # 1 GiB *through* env, from a command it runs, to a reader
+    pipeline: 'env -i /bin/cat {corpus:1g-lines} | head -c 1024 > out.txt'  # that stops early
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+
+  # G7.4: a failing stage's status propagates with pipefail
+  - id: env-pipefail  # env's own status is the command's: 3
+    pipeline: 'env -i /usr/bin/sh -c "exit 3" | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 3
+  - id: env-pipefail-not-found  # and so is 127 for a command that was not found
+    pipeline: 'env -i nosuchcommand-xyz | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stderr: "<prog>: ‘nosuchcommand-xyz’: No such file or directory\n"
+      code: 127
+  - id: env-pipefail-middle  # a command that fails between two that do not
+    pipeline: 'cat a.txt | env -i /usr/bin/sh -c "echo out; exit 4" | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "out\n"
+      code: 4
+  - id: env-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'env -i /usr/bin/sh -c "exit 3" | cat'
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+
+  # G7.5: SIGINT during a run stops within a second
+  - id: env-cancel  # a gvnix applet run in the stage (spec card §2)
+    pipeline: 'env -i sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: env-cancel-external  # an external command: the stage must not sit in a blocking read
+    pipeline: 'env -i /usr/bin/sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: env-cancel-while-printing  # cancelled between two entries
+    pipeline: 'env -i A=1 B=2 | sleep 30'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+
+  # G7.6: a panic inside the stage is reported as an error (the runner's `EX_SOFTWARE`, 70),
+  # the pipeline ends, and no command of ours is left writing into it
+  - id: env-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'env -i A=1 | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: env }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+  - id: env-panic-while-command-runs  # a stage that would have handed its input to a
+    pipeline: 'env -i /bin/cat | head -n 1'  # command: the panic ends it all the same
+    env: { GVNIX_TEST_PANIC: env }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  # What api-0.62 changed for a command: it ends with the child, its streams are the stage's
+  # own when they are OS files, and a write that fails is `env`'s failure with 125.
+  # `env-stdin-open` is the pipeline case with a timeout the review asked for. Its input is
+  # one that never ends (`/dev/zero`) offered to a command that reads nothing: what it pins is
+  # api-0.62's other half — the child is given the stage's own OS file, and the stage ends
+  # with the child, so nothing is read, buffered or waited for (0.0 s, and `max_ms` keeps it
+  # that way).
+  #
+  # The *hang* the review measured is not expressible as a golden pipeline: its input is a
+  # pipe that stays open without data (`env true < <(sleep 6)`), and `gvnix run` waits for
+  # every stage of a pipeline, so `sleep 30 | env -i /bin/true` waits 30 s on both sides —
+  # that is the runner's wait, not the applet's. It is shown instead by the two binaries, in
+  # PR.md: 6.0 s at 364b3f1, 0.0 s here, against GNU's 0.0 s.
+  - id: env-stdin-open
+    pipeline: 'env -i /bin/true < /dev/zero'
+    timeout_ms: 5000
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      max_ms: 2000
+  # A name that is a gvnix applet runs the applet whatever `PATH` says (spec card §2): GNU
+  # answers 127 for the same line, which is why this is `skip_gnu` (NOTES.md, "A gvnix applet
+  # name wins over PATH").
+  - id: env-path-applet
+    pipeline: 'env PATH= echo hi'
+    skip_gnu: true
+    expect:
+      stdout: |
+        hi
+      stderr: ''
+      code: 0
+  # A write that fails: `initialize_exit_failure (EXIT_CANCELED)` (`env.c:762`) is what
+  # api-0.62's `FAILURE_EXIT` stands for. Compared live with the reference, whose wording
+  # and status this matches byte for byte.
+  - id: env-full
+    pipeline: 'env -i A=1 > /dev/full'

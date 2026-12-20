@@ -1,0 +1,103 @@
+# Golden cases, suite `errors` (06 §4.3). Expectations are recorded from GNU:
+# `cargo xtask golden true --record-from-gnu <id>`. Only the two gvnix-only cases (the actions
+# table and the auth policy) are hand-written, which is what `skip_gnu` is for here.
+#
+# `true` has no error path of its own (spec card §2, §7.4): it takes no operands, so there is
+# no missing file, no refusal and no usage error to record — GNU `true` never exits 2. What
+# this suite pins is that: the three runs the card's §8 asks for all leave exit status 0 and
+# stderr empty, whatever is on stdin, and the two gvnix-only cases show what the core does
+# around an applet that can never fail.
+applet: true
+suite: errors
+cases:
+  - id: true-err-plain  # spec card §8: the bare run is not an error
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-err-help  # spec card §8: `--help` alone is not an error either
+    args: ["--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Usage: true [ignored command line arguments]
+          or:  true OPTION
+        Exit with a status code indicating success.
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        NOTE: your shell may have its own version of true, which usually supersedes
+        the version described here.  Please refer to your shell's documentation
+        for details about the options it supports.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/true>
+        or available locally via: info '(coreutils) true invocation'
+      stderr: ''
+      code: 0
+  - id: true-err-ignores-args  # spec card §8: `a --bogus -x`
+    args: ["a", "--bogus", "-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-err-bogus-option  # spec card §7.4: GNU `true` never reports an option error
+    args: ["--bogus", "-Z", "--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-err-stdin-ignored  # Input: None — bytes on stdin change nothing (spec card §9)
+    args: []
+    files: {}
+    stdin: "some bytes that true never reads\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-err-stdin-no-newline  # nor does a truncated last line on a stream it never reads
+    args: ["x"]
+    files: {}
+    stdin: "no trailing newline"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # The actions table, one case per row (spec card §5: exactly one row, always).
+  - id: true-actions-1
+    actions: []
+    expect:
+      actions:
+        - { name: true.run, class: Read, resources: [] }
+    skip_gnu: true
+  - id: true-actions-1-with-args  # the same row for a run that prints the help text
+    actions: ["--help"]
+    expect:
+      actions:
+        - { name: true.run, class: Read, resources: [] }
+    skip_gnu: true
+  - id: true-auth-denied  # the one thing that can stop `true` is the core's auth gate (§5).
+    # The message is the core's, not the applet's: measured with
+    # `GVNIX_TEST_POLICY=deny ./target/debug/gvnix-dev true` → `true: permission denied by
+    # policy: true.run`, and the same shape as every other applet's (`dirname: permission
+    # denied by policy: dirname.compute`); the golden harness writes the program name as
+    # `<prog>`. `true` prints
+    # nothing of its own, so this is the only non-zero exit the applet can be part of.
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: permission denied by policy: true.run\n"  # the harness normalizes the program name
+      code: 126

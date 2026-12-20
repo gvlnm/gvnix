@@ -1,0 +1,284 @@
+# Golden cases, suite `errors` (06 §4).
+applet: sysctl
+suite: errors
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+cases:
+  - id: sysctl-missing  # pitfall 3: nonexistent variable
+    args: ["no.such"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat /proc/sys/no/such: No such file or directory
+      code: 1
+  - id: sysctl-write-refused  # §3: writing is out of scope
+    args: ["-w"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: setting parameters is not supported yet\n"
+      code: 1
+  - id: sysctl-mixed-dot-slash  # a `.` before a `/` flips EVERY separator in the stat
+    # path (G12 round 2 item 4): the slash after `random` becomes a dot, so the stat is
+    # /proc/sys/kernel/random.uuid (measured in 4.0.4, exit 1)
+    args: ["kernel.random/uuid"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: cannot stat /proc/sys/kernel/random.uuid: No such file or directory\n"
+      code: 1
+  - id: sysctl-dot-finally-slash  # same flip: the trailing `/` of `kernel.ostype/`
+    # becomes the trailing dot
+    args: ["kernel.ostype/"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: cannot stat /proc/sys/kernel/ostype.: No such file or directory\n"
+      code: 1
+  - id: sysctl-binary-select-refused  # G12 round 4 finding 2: `-b` prints raw value
+    # bytes, not rows, so it refuses `--select` up front (the bytes would be lost on the
+    # rows port), usage-error style, before reading anything
+    args: ["-b", "kernel.ostype", "--select", "key"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: -b prints raw values; it cannot be combined with --sql/--select/--emit\n"
+      code: 1
+  - id: sysctl-binary-sql-refused  # …and `--sql`, the same refusal
+    args: ["-b", "kernel.ostype", "--sql", "WHERE key = 'kernel.ostype'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: -b prints raw values; it cannot be combined with --sql/--select/--emit\n"
+      code: 1
+  - id: sysctl-dotdot-note-first  # `..` inside /proc/sys: the note prints first, then
+    # the stat failure of the unresolved path (G12 round 2 item 5; measured in 4.0.4)
+    args: ["kernel/../ostype"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: separators should not be repeated: /../ostype
+        <prog>: cannot stat /proc/sys/kernel/../ostype: No such file or directory
+      code: 1
+  # Release sweep 12a (job 365): the six option-parsing rows, recorded from the
+  # reference container (procps-ng 4.0.4). procps prints every option-table error with
+  # its message on stderr and the whole usage text on stdout, exit 0, and with no Try
+  # line (the core's `USAGE_ON_STDOUT`, api-0.146).
+  - id: sysctl-dep-refused  # B-1: `--de` = `--deprecated`, then `-r` and no operand
+    args: ["--de", "-r", "^vm\\.swappiness$"]
+    skip_gnu: true  # reads nothing either side; recorded from 4.0.4 by hand (job 365)
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no variables specified
+        Try `sysctl --help' for more information.
+      code: 1
+  - id: sysctl-dr-read  # B-2: `--dr` = `--dry-run`, a plain read in procps (NOTES.md)
+    args: ["--dr", "kernel.ostype"]
+    files: *files
+    env: *env
+    expect:
+      stdout: |
+        kernel.ostype = Linux
+      stderr: ''
+      code: 0
+  - id: sysctl-d-ambiguous  # B-3: `--d` is ambiguous; the usage text follows on stdout
+    args: ["--d"]
+    expect:
+      stdout: |2
+      
+        Usage:
+         sysctl [options] [variable[=value] ...]
+      
+        Options:
+          -a, --all            display all variables
+          -A                   alias of -a
+          -X                   alias of -a
+              --deprecated     include deprecated parameters to listing
+              --dry-run        Print the key and values but do not write
+          -b, --binary         print value without new line
+          -e, --ignore         ignore unknown variables errors
+          -N, --names          print variable names without values
+          -n, --values         print only values of the given variable(s)
+          -p, --load[=<file>]  read values from file
+          -f                   alias of -p
+              --system         read values from all system directories
+          -r, --pattern <expression>
+                               select setting that match expression
+          -q, --quiet          do not echo variable set
+          -w, --write          enable writing a value to variable
+          -o                   does nothing
+          -x                   does nothing
+          -d                   alias of -h
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see sysctl(8).
+      stderr: |
+        <prog>: option '--d' is ambiguous; possibilities: '--deprecated' '--dry-run'
+      code: 0
+  - id: sysctl-du-unrecognized  # B-4: `--du` is unknown; no Try line, usage on stdout
+    args: ["--du", "kernel.ostype"]
+    files: *files
+    env: *env
+    expect:
+      stdout: |2
+      
+        Usage:
+         sysctl [options] [variable[=value] ...]
+      
+        Options:
+          -a, --all            display all variables
+          -A                   alias of -a
+          -X                   alias of -a
+              --deprecated     include deprecated parameters to listing
+              --dry-run        Print the key and values but do not write
+          -b, --binary         print value without new line
+          -e, --ignore         ignore unknown variables errors
+          -N, --names          print variable names without values
+          -n, --values         print only values of the given variable(s)
+          -p, --load[=<file>]  read values from file
+          -f                   alias of -p
+              --system         read values from all system directories
+          -r, --pattern <expression>
+                               select setting that match expression
+          -q, --quiet          do not echo variable set
+          -w, --write          enable writing a value to variable
+          -o                   does nothing
+          -x                   does nothing
+          -d                   alias of -h
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see sysctl(8).
+      stderr: |
+        <prog>: unrecognized option '--du'
+      code: 0
+  - id: sysctl-v-ambiguous  # B-5: `--v`; the possibilities in glibc's order
+    args: ["--v"]
+    expect:
+      stdout: |2
+      
+        Usage:
+         sysctl [options] [variable[=value] ...]
+      
+        Options:
+          -a, --all            display all variables
+          -A                   alias of -a
+          -X                   alias of -a
+              --deprecated     include deprecated parameters to listing
+              --dry-run        Print the key and values but do not write
+          -b, --binary         print value without new line
+          -e, --ignore         ignore unknown variables errors
+          -N, --names          print variable names without values
+          -n, --values         print only values of the given variable(s)
+          -p, --load[=<file>]  read values from file
+          -f                   alias of -p
+              --system         read values from all system directories
+          -r, --pattern <expression>
+                               select setting that match expression
+          -q, --quiet          do not echo variable set
+          -w, --write          enable writing a value to variable
+          -o                   does nothing
+          -x                   does nothing
+          -d                   alias of -h
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see sysctl(8).
+      stderr: |
+        <prog>: option '--v' is ambiguous; possibilities: '--values' '--version'
+      code: 0
+  - id: sysctl-r-missing-argument  # B-6: `-r` with nothing after it
+    args: ["-r"]
+    expect:
+      stdout: |2
+      
+        Usage:
+         sysctl [options] [variable[=value] ...]
+      
+        Options:
+          -a, --all            display all variables
+          -A                   alias of -a
+          -X                   alias of -a
+              --deprecated     include deprecated parameters to listing
+              --dry-run        Print the key and values but do not write
+          -b, --binary         print value without new line
+          -e, --ignore         ignore unknown variables errors
+          -N, --names          print variable names without values
+          -n, --values         print only values of the given variable(s)
+          -p, --load[=<file>]  read values from file
+          -f                   alias of -p
+              --system         read values from all system directories
+          -r, --pattern <expression>
+                               select setting that match expression
+          -q, --quiet          do not echo variable set
+          -w, --write          enable writing a value to variable
+          -o                   does nothing
+          -x                   does nothing
+          -d                   alias of -h
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see sysctl(8).
+      stderr: |
+        <prog>: option requires an argument -- 'r'
+      code: 0
+  - id: sysctl-Q-invalid  # the unknown short option, the same rendering
+    args: ["-Q"]
+    expect:
+      stdout: |2
+      
+        Usage:
+         sysctl [options] [variable[=value] ...]
+      
+        Options:
+          -a, --all            display all variables
+          -A                   alias of -a
+          -X                   alias of -a
+              --deprecated     include deprecated parameters to listing
+              --dry-run        Print the key and values but do not write
+          -b, --binary         print value without new line
+          -e, --ignore         ignore unknown variables errors
+          -N, --names          print variable names without values
+          -n, --values         print only values of the given variable(s)
+          -p, --load[=<file>]  read values from file
+          -f                   alias of -p
+              --system         read values from all system directories
+          -r, --pattern <expression>
+                               select setting that match expression
+          -q, --quiet          do not echo variable set
+          -w, --write          enable writing a value to variable
+          -o                   does nothing
+          -x                   does nothing
+          -d                   alias of -h
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see sysctl(8).
+      stderr: |
+        <prog>: invalid option -- 'Q'
+      code: 0

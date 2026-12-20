@@ -1,0 +1,242 @@
+# Golden cases, suite `structured` (06 §4): the row schema of spec card §4.
+# The reference is procps, a text-only tool with no such schema, so these cases
+# are reviewed by hand against the spec card (`skip_gnu: true`); the text
+# golden suite keeps every byte compared against the reference.
+#
+# G12 round 3: the row's `value` is the file's bytes with ONE trailing `\n`
+# removed — exactly the bytes the text formatter splits into `key = line`
+# lines — so a file holding only `\n` (`kernel.hotplug`) carries `""`, and a
+# 0-byte file (`kernel.sched_energy_aware`) has no line at all: a plain read
+# emits no row (procps prints nothing for it).
+#
+# G12 round 4: every `-N` row — named keys, `-a`, directory operands —
+# carries `key` with `value` null: `-N` never opens the file (procps'
+# ReadSetting prints the name before it opens), so there is no value to
+# carry, and the row (not raw bytes) is what `--emit`, `--select` and
+# `--sql` see. `-b` is the raw value bytes, not rows, so it refuses the
+# structured combinations up front.
+applet: sysctl
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+cases:
+  - id: sysctl-structured # card §4/§8: `sysctl kernel.ostype` emits one row
+    args: ["kernel.ostype", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        - key: kernel.ostype
+          # the value is the file's bytes with the final newline removed (G12
+          # round 3): the formatter splits it into the `key = line` lines
+          value: "Linux"
+      code: 0
+
+  - id: sysctl-structured-a # card §8 `sysctl-all` as rows: every variable, sorted
+    args: ["-a", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        - key: dev.cdrom.info
+          # the file ends `disk:\n\n\n`: the inner and trailing blank lines stay
+          # (minus the final newline the row drops), so the value ends `\n\n`
+          value: "CD-ROM information, Id: cdrom.c 3.20 2003/12/17\n\ndrive name:\t\ndrive speed:\t\ndrive # of slots:\nCan close tray:\t\nCan open tray:\t\nCan lock tray:\t\nCan change speed:\nCan select disk:\n\n"
+        - key: fs.binfmt_misc.llvm-18-runtime/binfmt
+          value: "enabled"
+        - key: fs.binfmt_misc.python3/12
+          value: "enabled"
+        - key: fs.binfmt_misc.status
+          value: "enabled"
+        - key: fs.overflowuid
+          value: "65534"
+        - key: kernel.hotplug
+          # the file holds only `\n`: one trailing newline removed leaves `""`
+          value: ""
+        - key: kernel.osrelease
+          value: "6.8.0"
+        - key: kernel.ostype
+          value: "Linux"
+        - key: kernel.panic
+          value: "2"
+        # `kernel.sched_energy_aware` (0 bytes) has no row here: a plain read of
+        # a file with no line reports nothing (see sysctl-structured-empty).
+        - key: net.ipv4.neigh.default.base_reachable_time_ms
+          value: "30000"
+        - key: vm.dirty_ratio
+          value: "30"
+        - key: vm.swappiness
+          value: "0"
+      code: 0
+
+  - id: sysctl-structured-hotplug # G12 round 3: the `\n`-only file's row carries ""
+    args: ["kernel.hotplug", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        - key: kernel.hotplug
+          value: ""
+      code: 0
+
+  - id: sysctl-structured-empty # G12 round 3: a 0-byte file has no line, so a plain
+    # read emits no row (procps prints nothing for it, exit 0)
+    args: ["kernel.sched_energy_aware", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: sysctl-structured-empty-names # G12 round 3 + 4: `-N` lists the key — the row is
+    # there with the key set — and round 4 gives it no value at all: `-N` never opens
+    # the file, so `value` is null (not computed) like every `-N` row
+    args: ["-N", "kernel.sched_energy_aware", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        # the value is not computed: `-N` never opened the file (round 4), so the
+        # present field carries no value
+        - key: kernel.sched_energy_aware
+          value: null
+      code: 0
+
+  - id: sysctl-structured-sql-value # G12 round 3: `value` is the value, so equality
+    # matches (round 2's `LIKE '65534%'` prefix hack is gone); the surviving row is
+    # rendered by the formatter, byte for byte as the text suite prints it
+    args: ["-a", "--sql", "WHERE value = 'Linux'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "kernel.ostype = Linux\n"
+      code: 0
+
+  - id: sysctl-structured-names # G12 round 4: `-N` never opens the file (procps' stat →
+    # mode → pattern → NameOnly → open order), so the row carries `key` with `value`
+    # null — no value is computed, and round 3's `{"key":…,"value":"Linux"}` is gone
+    args: ["-N", "kernel.ostype", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        - key: kernel.ostype
+          value: null
+      code: 0
+
+  - id: sysctl-structured-names-list # G12 round 4 finding 2: `-N -a` emits a row per
+    # name (key set, value null) instead of formatter bytes, so `--emit jsonl` lists
+    # the tree; the key set is the `-a` listing's, deprecated keys hidden, sorted
+    args: ["-N", "-a", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        - key: dev.cdrom.info
+          value: null
+        - key: fs.binfmt_misc.llvm-18-runtime/binfmt
+          value: null
+        - key: fs.binfmt_misc.python3/12
+          value: null
+        - key: fs.binfmt_misc.status
+          value: null
+        - key: fs.overflowuid
+          value: null
+        - key: kernel.hotplug
+          value: null
+        - key: kernel.osrelease
+          value: null
+        - key: kernel.ostype
+          value: null
+        - key: kernel.panic
+          value: null
+        - key: kernel.sched_energy_aware
+          value: null
+        - key: net.ipv4.neigh.default.base_reachable_time_ms
+          value: null
+        - key: vm.dirty_ratio
+          value: null
+        - key: vm.swappiness
+          value: null
+      code: 0
+
+  - id: sysctl-structured-names-dir # a directory operand under `-N` too: one row per
+    # name of the subtree
+    args: ["-N", "kernel", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        - key: kernel.hotplug
+          value: null
+        - key: kernel.osrelease
+          value: null
+        - key: kernel.ostype
+          value: null
+        - key: kernel.panic
+          value: null
+        - key: kernel.sched_energy_aware
+          value: null
+      code: 0
+
+  - id: sysctl-structured-names-sql # `--sql` on the `-N` rows' `key` field filters the
+    # listing (the reviewer's `-N kernel.random --sql "WHERE key = …"` on the fixture
+    # tree): the surviving row is the formatter's text, the bare name
+    args: ["-N", "kernel", "--sql", "WHERE key = 'kernel.ostype'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "kernel.ostype\n"
+      code: 0
+
+  - id: sysctl-structured-binary-refused # G12 round 4 finding 2: `-b` prints raw value
+    # bytes, not rows, so it refuses the structured combinations before reading anything
+    # (here `--emit jsonl`), with a usage error's message and exit 1 — the alternative
+    # was bytes silently lost on the rows port (round 4's `""` exit 0)
+    args: ["-b", "kernel.ostype", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      stderr: "<prog>: -b prints raw values; it cannot be combined with --sql/--select/--emit\n"
+      code: 1
+
+  - id: sysctl-structured-missing # card §8 `sysctl-missing`: no row, a
+    # diagnostic on stderr, exit 1
+    args: ["no.such", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      stderr: "<prog>: cannot stat /proc/sys/no/such: No such file or directory\n"
+      code: 1
+
+  - id: sysctl-structured-count # card §8 `sysctl-values`: two rows, one per operand
+    args: ["kernel.ostype", "fs.overflowuid", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      rows:
+        - key: kernel.ostype
+          value: "Linux"
+        - key: fs.overflowuid
+          value: "65534"
+      code: 0

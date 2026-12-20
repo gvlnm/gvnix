@@ -1,0 +1,431 @@
+# Golden cases, suite `errors` (06 §4). The file, option and usage cases are recorded
+# from the pinned reference (`cargo xtask golden rm --record-from-gnu <id>`); the actions
+# and auth cases are gvnix-only (`skip_gnu: true`) and their expectations are hand-written
+# for Claude to review.
+#
+# `rm` reports every usage error with exit code **1** (`usage (EXIT_FAILURE)`,
+# src/rm.c:337, and `error (0, …)` + `usage (EXIT_FAILURE)` at src/rm.c:325-326), so
+# `AppletImpl::USAGE_EXIT` keeps its default and each case below pins code 1. Messages
+# quote the operand as it was given (GNU's `quoteaf`), which is why these use relative
+# names and no directory of the run appears in an expectation.
+applet: rm
+suite: errors
+cases:
+  # ---- the errors spec card §8 asks for -----------------------------------------------
+  - id: rm-missing  # card §8: an absent name, without -f
+    args: ["nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'nope': No such file or directory
+      code: 1
+  - id: rm-err-missing-file  # card §8: the same name through the harness's own id
+    args: ["nope", "f", "nope2"]  # every operand is tried; the status is 1
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'nope': No such file or directory
+        <prog>: cannot remove 'nope2': No such file or directory
+      code: 1
+  - id: rm-dir-no-r  # card §8: a directory without -r or -d is EISDIR
+    args: ["d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'd': Is a directory
+      code: 1
+  - id: rm-d-nonempty  # card §8: `-d` on a non-empty directory is ENOTEMPTY
+    args: ["-d", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'd': Directory not empty
+      code: 1
+  - id: rm-err-permission  # card §8: a directory that cannot be written
+    args: ["-r", "ro"]
+    files:
+      ro/x: "1"
+      ro: { dir: true, mode: "0555" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'ro/x': Permission denied
+      code: 1
+  - id: rm-root  # card §8: `rm -r /` refused (nothing of `/` is touched, so this is safe
+    args: ["-r", "/"]  # to run in any sandbox)
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: it is dangerous to operate recursively on '/'
+        <prog>: use --no-preserve-root to override this failsafe
+      code: 1
+  - id: rm-dot  # card §8: `rm -r .` refused
+    args: ["-r", "."]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: refusing to remove '.' or '..' directory: skipping '.'
+      code: 1
+  - id: rm-dotdot  # `rm ..` without -r is the plain EISDIR (measured)
+    args: [".."]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove '..': Is a directory
+      code: 1
+  - id: rm-parent-of-operand  # `d/..` is `.` under another name, and is refused with -r
+    args: ["-r", "d/.."]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: refusing to remove '.' or '..' directory: skipping 'd/..'
+      code: 1
+
+  # ---- `-f` and the errors it does not silence ----------------------------------------
+  - id: rm-f-dir-no-r  # -f ignores missing names, not an EISDIR (spec card §7)
+    args: ["-f", "d"]
+    files:
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'd': Is a directory
+      code: 1
+  - id: rm-f-permission  # -f does not silence a permission failure either
+    args: ["-f", "-r", "ro"]
+    files:
+      ro/x: "1"
+      ro: { dir: true, mode: "0555" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'ro/x': Permission denied
+      code: 1
+
+  # ---- usage errors (exit 1, with GNU's "Try 'rm --help'" line) ----------------------
+  - id: rm-err-usage  # card §8: an unknown long option
+    args: ["--definitely-invalid"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-usage-short  # an unknown short option (GNU's optstring is "dfirvIR")
+    args: ["-x", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-usage-h  # GNU has no -h or -V for rm
+    args: ["-h"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-leading-hyphen  # card §8: `rm -x` with a file `-x`: `diagnose_leading_hyphen`
+    args: ["-x"]
+    files:
+      "-x": "1"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'rm ./-x' to remove the file '-x'.
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-usage-no-operand  # no operand at all (src/rm.c:321-327)
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-usage-flags-only  # options without an operand are still `missing operand`
+    args: ["-r", "-v"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-f-no-operand  # src/rm.c:321-324: with `-f` and no operand there is nothing to
+    args: ["-f"]  # do, and the status is 0 — not a usage error
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-fr-no-operand  # the same through a cluster
+    args: ["-rf", "--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: rm-err-usage-only-marker  # `--` leaves nothing
+    args: ["--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-usage-ambiguous  # glibc lists the possibilities in its long_opts order
+    args: ["--v"]  # (src/rm.c:63-79): --verbose before --version
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--v' is ambiguous; possibilities: '--verbose' '--version'
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-usage-cluster  # the bad letter inside a cluster (src/rm.c:223)
+    args: ["-ry", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'y'
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-usage-verbose-value  # `-v` takes no argument
+    args: ["--verbose=1", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--verbose' doesn't allow an argument
+        Try 'rm --help' for more information.
+      code: 1
+
+  # ---- rm's own option errors (src/rm.c:259-276) -------------------------------------
+  - id: rm-err-no-preserve-root-abbrev  # `you may not abbreviate …`, exit 1, no Try line
+    args: ["--no-preserve", "/"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you may not abbreviate the --no-preserve-root option
+      code: 1
+  - id: rm-err-preserve-root-value  # `unrecognized --preserve-root argument: 'bogus'`
+    args: ["--preserve-root=bogus", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized --preserve-root argument: 'bogus'
+      code: 1
+  - id: rm-err-preserve-root-empty-value  # the empty value is not `all` either
+    args: ["--preserve-root=", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized --preserve-root argument: ''
+      code: 1
+  # GNU's advice for `-foo` when such a file exists (`diagnose_leading_hyphen`,
+  # src/rm.c:96-112) is a second "Try 'rm ./-foo' …" line before the usage one. The core
+  # writes the usage error and its "Try '<prog> --help'" line (04 §2), and
+  # `AppletImpl::usage_hint()` is static, so an applet cannot answer with the name the
+  # user typed: CONTRACT_REQUEST.md, and NOTES.md keeps the measured difference. There is
+  # no case here to weaken.
+
+  # ---- `-i`, `-I` and `--interactive` are in scope (card §2): what is refused is a
+  # bad WHEN, and that is gnulib's own message (`argmatch_invalid` + `argmatch_valid`,
+  # lib/argmatch.c:141-150, then `ARGMATCH_DIE = usage (EXIT_FAILURE)`, src/rm.c:33-35:
+  # status 1 *with* the "Try" line). Recorded from the reference, whose locale in the
+  # container is C.UTF-8 (`xtask/src/exec.rs:118`) and therefore quotes with
+  # `locale_quoting_style`, as `ARGMATCH_QUOTING_STYLE` asks (lib/argmatch.c:43-45).
+  - id: rm-err-interactive-when  # an unknown WHEN
+    args: ["--interactive=bogus", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--interactive’
+        Valid arguments are:
+          - ‘never’, ‘no’, ‘none’
+          - ‘once’
+          - ‘always’, ‘yes’
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-interactive-when-empty  # the empty WHEN prefixes every value
+    args: ["--interactive=", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--interactive’
+        Valid arguments are:
+          - ‘never’, ‘no’, ‘none’
+          - ‘once’
+          - ‘always’, ‘yes’
+        Try 'rm --help' for more information.
+      code: 1
+  - id: rm-err-interactive-when-order  # the option errors come as getopt reaches them
+    args: ["--preserve-root=x", "--interactive=bogus", "f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized --preserve-root argument: 'x'
+      code: 1
+  - id: rm-i-missing  # `-i` does not make a missing name acceptable (`-i` clears `-f`)
+    args: ["-i", "nope"]
+    files: {}
+    stdin: "y\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot remove 'nope': No such file or directory
+      code: 1
+  - id: rm-i-declined-then-missing  # a declined name is not an error; a missing one is
+    args: ["-i", "f", "nope"]
+    files:
+      f: "x"
+    stdin: "n\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: remove regular file 'f'? rm: cannot remove 'nope': No such file or directory
+      code: 1
+  - id: rm-i-once-no  # `-I` answered no: nothing is touched and the status is 0
+    args: ["-I", "a", "b", "c", "d"]
+    files:
+      a: "1"
+      b: "2"
+      c: "3"
+      d: "4"
+    stdin: "n\n"
+    expect:
+      stdout: ''
+      stderr: '<prog>: remove 4 arguments? '
+      code: 0
+
+  # ---- G8.5: the policy refuses the action -------------------------------------------
+  - id: rm-auth-denied  # with DenyAll nothing is removed and the exit is 126
+    args: ["-rv", "d"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 126
+
+  # ---- G8.4: every row of the Actions table (spec card §5) --------------------------
+  - id: rm-actions-1  # row 1: `rm.delete`, Delete, Path(each operand), attrs recursive
+    actions: ["-r", "d", "-", "b c"]  # and force
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rm.delete
+          class: Delete
+          resources:
+            - { path: "d" }
+            - { path: "-" }
+            - { path: "b c" }
+          attrs: { recursive: true, force: false }
+  - id: rm-actions-1-default  # the same action with its default attributes
+    actions: ["f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rm.delete
+          class: Delete
+          resources:
+            - { path: "f" }
+          attrs: { recursive: false, force: false }
+  - id: rm-actions-1-force  # `-f` is an attribute of the same action
+    actions: ["-f", "nope"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rm.delete
+          class: Delete
+          resources:
+            - { path: "nope" }
+          attrs: { recursive: false, force: true }
+  - id: rm-actions-2  # row 2: `--no-preserve-root` adds the Admin action on `/`
+    actions: ["--no-preserve-root", "-r", "/"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rm.delete
+          class: Delete
+          resources:
+            - { path: "/" }
+          attrs: { recursive: true, force: false }
+        - name: rm.delete_root
+          class: Admin
+          resources:
+            - { path: "/" }
+  - id: rm-actions-2-not-by-default  # `--preserve-root` (the default) does not add it
+    actions: ["--preserve-root", "-r", "/"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: rm.delete
+          class: Delete
+          resources:
+            - { path: "/" }
+          attrs: { recursive: true, force: false }

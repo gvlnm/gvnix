@@ -1,0 +1,95 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# Three notes on this applet (the first two are the same ones accepted for `echo` and
+# `dirname`, its source-applet siblings):
+# - `sleep` reads no port and writes nothing, so as a middle stage it *drops* its input and
+#   the stage behind it sees an empty stream. That is exactly what a shell does with
+#   `cat F | sleep 0.05 | cat`, which is why those cases can be compared live with GNU.
+# - G7.3 asks for 1 GiB streamed through the applet. A stage that reads nothing cannot
+#   stream it, but the shape is still worth testing: the 1 GiB case below checks that an
+#   unread upstream edge does not turn into a buffer in the runner (bounded RSS), and the
+#   argument-vector case is the volume a source applet really can carry.
+# - What makes `sleep` different is that its effect is *time*. `ctx.sleep` is the only
+#   interruptible wait an applet has (spec card §7.1), so the two `sleep-cancel` cases are
+#   the real G7.5 test: SIGINT during a 30 s and during an endless (`inf`) interval must
+#   stop the pipeline within a second with 130.
+applet: sleep
+suite: pipeline
+cases:
+  - id: sleep-middle-stage  # sleep drops a file's bytes; both sides print nothing
+    pipeline: 'cat a.txt | sleep 0.05 | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: sleep-first-stage  # as the first stage it feeds two stages that read their own file
+    pipeline: 'sleep 0.05 | cat a.txt | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: sleep-middle-stage-many-operands  # the sum of several operands, in a chain
+    pipeline: 'cat a.txt | sleep 0.01 0.01 0.01 | cat'
+    files: { a.txt: "A\n" }
+  - id: sleep-early-close  # the downstream is not waiting for us, and the upstream is
+    pipeline: 'seq 1 3000000 | sleep 0.05 | cat'  # never read: both sides finish at once
+  - id: sleep-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | sleep 0.01 | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: sleep-many-operands  # 265 operands in one invocation: the argument vector is the
+    pipeline: 'sleep 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 | cat > /dev/null'
+    skip_gnu: true
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: sleep-pipefail  # a failing stage behind a stage that succeeded
+    pipeline: 'sleep 0.01 | cat - nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: sleep-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'sleep 0.01 | cat - nope | cat'
+  - id: sleep-cancel  # SIGINT in the middle of the delay: `ctx.sleep` is cancellable
+    pipeline: 'sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sleep-cancel-infinite  # the same during an endless interval (`inf`)
+    pipeline: 'sleep inf | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  # The other accepted spellings of infinity are endless too, so they can only be shown by
+  # cancelling them: a case that let them run would never end, and the `inf` row of
+  # gnu-diff.yaml is the one place that pays two 30 s timeouts for it.
+  - id: sleep-cancel-infinity-upper  # `INFINITY`: any case for the word
+    pipeline: 'sleep INFINITY | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sleep-cancel-infinity-suffix  # `infinityh`: word in any case, suffix lower case
+    pipeline: 'sleep infinityh | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sleep-cancel-plus-inf  # `+inf`: a signed positive infinity is valid (and endless)
+    pipeline: 'sleep +inf | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sleep-cancel-upstream  # SIGINT with an unread upstream edge still producing bytes
+    pipeline: 'seq 1 3000000 | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: sleep-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'sleep 30 | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: sleep }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

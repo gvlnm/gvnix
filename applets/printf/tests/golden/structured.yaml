@@ -1,0 +1,59 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `printf` sets VERBATIM_ARGS (spec card §6.1), so its gvnix options
+# follow the `--gvnix` marker: `printf '%s\n' a b --gvnix --emit jsonl`.
+applet: printf
+suite: structured
+cases:
+  - id: printf-jsonl  # one row per output line; no lineno (spec card §4.1)
+    args: ['%s\n', a, b, "--gvnix", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a" }
+        - { line: "b" }
+      absent: [lineno]
+      code: 0
+  - id: printf-jsonl-format  # the FORMAT is data: a `\n` escape splits rows
+    args: ['a\nb\n', "--gvnix", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a" }
+        - { line: "b" }
+      absent: [lineno]
+      code: 0
+  - id: printf-describe
+    describe: ['%d', "1"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: printf-describe-flags  # no flag changes the mask (spec card §4.1)
+    describe: ['%-5.2f', "1"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: printf-sql-1
+    args: ['%s\n', "a b", "--gvnix", "--sql", "WHERE line LIKE 'a%'"]
+    skip_gnu: true
+    expect: { stdout: "a b\n", code: 0 }
+  - id: printf-sql-2
+    args: ['%s\n', "a b", "--gvnix", "--sql", "WHERE line = 'no'"]
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: printf-select  # projection: only the asked-for field is computed
+    args: ['%s\n', "a", "--gvnix", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "a" }]
+      absent: [lineno]
+  - id: printf-route
+    args: ['%s\n', "a", "b", "--gvnix", "--out_Two=line = 'b'", "--port", "Two=file:two.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "a\n"
+      files: { two.txt: "b\n" }
+      code: 0
+  - id: printf-unknown-field
+    args: ['%s\n', "a", "--gvnix", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

@@ -1,0 +1,63 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `basename` is not a VERBATIM_ARGS applet (04 §8), so the gvnix options
+# are recognized anywhere in its arguments — no `--gvnix` marker needed.
+#
+# G6 is skipped until the core has SQL (M3) and routing (M4); the cases are here so that
+# they run the moment it does, and they are what `describe`/`emit` support was written for:
+# `basename` declares the text schema with only `line` present (spec card §4.1), so `lineno`
+# must never appear in a row.
+applet: basename
+suite: structured
+cases:
+  - id: basename-jsonl  # one row per NAME; no lineno (spec card §4.1)
+    args: ["/x/y.txt", "y.txt", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "y.txt" }  # GNU strips no suffix equal to the whole name
+      absent: [lineno]
+      code: 0
+  - id: basename-jsonl-multiple  # `-a`/`-s` produce one row per name, in order
+    args: ["-a", "-s", ".h", "a/h.h", "b/h.h", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "h" }
+        - { line: "h" }
+      absent: [lineno]
+      code: 0
+  - id: basename-describe
+    describe: ["-a", "-s", ".h", "a.h"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: basename-describe-z  # no flag changes the mask (spec card §4.1)
+    describe: ["-z", "--zero", "/x/y"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: basename-sql-1
+    args: ["-a", "/x/y", "/p/q", "--sql", "WHERE line = 'y'"]
+    skip_gnu: true
+    expect: { stdout: "y\n", code: 0 }
+  - id: basename-sql-2
+    args: ["-a", "/x/y", "/p/q", "--sql", "WHERE line LIKE 'q%'"]
+    skip_gnu: true
+    expect: { stdout: "q\n", code: 0 }
+  - id: basename-select  # projection: only the asked-for field is computed
+    args: ["/x/y", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "y" }]
+      absent: [lineno]
+  - id: basename-route
+    args: ["-a", "/x/y", "/p/q", "--out_Two=line = 'q'", "--port", "Two=file:two.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "y\n"
+      files: { two.txt: "q\n" }
+      code: 0
+  - id: basename-unknown-field
+    args: ["/x/y", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

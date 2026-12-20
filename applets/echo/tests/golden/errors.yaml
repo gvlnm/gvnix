@@ -1,0 +1,37 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden echo --record-from-gnu <id>`), except the gvnix-only auth and actions
+# cases (`skip_gnu: true`, reviewed by Claude).
+applet: echo
+suite: errors
+cases:
+  - id: echo-err-usage  # GNU echo has NO usage errors: an unknown option is data, exit 0.
+    args: ["--not-an-option", "-x", "y"]  # (05 G8 item 3 pins GNU's exact code: 0)
+    expect:
+      stdout: |
+        --not-an-option -x y
+      stderr: ''
+      code: 0
+  - id: echo-err-usage-long-abbrev  # `--ver`/`--he` are not abbreviations of --version/--help
+    args: ["--ver", "--he"]
+    expect:
+      stdout: |
+        --ver --he
+      stderr: ''
+      code: 0
+  - id: echo-auth-denied
+    args: ["hi"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: echo-actions-1  # actions table row 1: always echo.print, class Read, no resources
+    actions: ["-n", "a", "--", "b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "echo.print", class: "Read", resources: [] }
+  - id: echo-actions-no-args  # the same action with no arguments at all
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "echo.print", class: "Read", resources: [] }

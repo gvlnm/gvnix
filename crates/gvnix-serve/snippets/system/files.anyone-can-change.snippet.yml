@@ -1,0 +1,17 @@
+version: 1
+id: files.anyone-can-change
+title: Files anyone can change
+category: files
+help: "Files every user of this computer may write to: usually a mistake."
+command: find {path} -type f -perm -o+w --sql 'ORDER BY path LIMIT {limit}' --select path,owner,mode,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 100
+    min: 1
+    max: 10000

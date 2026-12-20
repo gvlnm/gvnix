@@ -1,0 +1,34 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` is recorded from GNU 9.4 with
+# `cargo xtask golden pathchk --record-from-gnu <id>`; nothing here was typed by hand.
+#
+# The card §8 cases: a good name is silent (the file exists or it does not — either way
+# nothing is printed), `-p` checks a portable name silently, and `-P a//b` is fine (the
+# double slash is a separator, not an empty component: GNU, measured).
+applet: pathchk
+suite: text
+cases:
+  - id: pathchk-ok  # card §8: `a/b/c`, an existing file: no output, exit 0
+    args: ["a/b/c"]
+    files:
+      "a/b/c": ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: pathchk-p-ok  # card §8: `-p` on a portable name
+    args: ["-p", "a/b/c"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: pathchk-P-double-slash  # card §8: `-P a//b`: fine
+    args: ["-P", "a//b"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

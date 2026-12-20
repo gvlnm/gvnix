@@ -1,0 +1,55 @@
+# Golden cases, suite `structured` (G6, 06 §4.1). All are `skip_gnu`: they test gvnix
+# features around the applet, which GNU has no equivalent of, and every expectation is
+# written by hand from what the core does with the card's §4 description (the text schema
+# `gvnix.text@1` with `line` always present, and no rows ever).
+#
+# `link` is a `VERBATIM_ARGS` applet (04 §8), so the reserved options are recognized
+# anywhere in its arguments: no `--gvnix` marker is needed.
+applet: link
+suite: structured
+cases:
+  - id: link-jsonl  # the link is made; no row is emitted, so the output is empty
+    args: ["a", "b", "--emit", "jsonl"]
+    files:
+      a: { content: "x\n" }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+  - id: link-describe  # card §4.1: `line` is present whatever the arguments
+    describe: ["a", "b"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: link-sql-1  # filtering a stream with no rows is empty; the link is still made
+    args: ["a", "b", "--sql", "WHERE line = 'x'"]
+    files:
+      a: { content: "x\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: link-sql-2  # a query over a stage that computes no field: no rows
+    args: ["a", "b", "--sql", "SELECT line"]
+    files:
+      a: { content: "x\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: link-select  # projection of the one present field: the stream stays empty
+    args: ["a", "b", "--select", "line", "--emit", "jsonl"]
+    files:
+      a: { content: "x\n" }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+  - id: link-route  # routing has nothing to route: the port file stays empty
+    args: ["a", "b", "--out_One=line = 'x'", "--port", "One=file:one.txt"]
+    files:
+      a: { content: "x\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: link-unknown-field  # a field that is not in the schema at all: a plan-time error
+    args: ["a", "b", "--sql", "WHERE nope = 1"]
+    files:
+      a: { content: "x\n" }
+    skip_gnu: true
+    expect: { code: 1 }

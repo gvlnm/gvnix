@@ -1,0 +1,66 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude (written 2026-11-10; the merged scaffold had `expect: null`, which kept
+# main's ci-full red). This build reports the capabilities `run actions auth describe help`,
+# so the `--emit`/`--sql`/`--select`/`--out_` cases are skipped by the runner until M3 (SQL)
+# and M4 (routing); the `describe` case runs today.
+#
+# fold's rows are the text schema (spec card §4): `line` is a line fold *prints* (one piece of
+# a folded input line), and `lineno` counts the lines it prints, as for cut and tr.
+applet: fold
+suite: structured
+cases:
+  - id: fold-jsonl
+    args: ["-w", "4", "--emit", "jsonl", "a.txt"]
+    files: { a.txt: "abcdefgh\nij\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "abcd", lineno: 1 }
+        - { line: "efgh", lineno: 2 }
+        - { line: "ij", lineno: 3 }
+      code: 0
+  - id: fold-describe
+    describe: ["-s", "-w", "4"]
+    expect:
+      present: [line, lineno]
+  - id: fold-sql-1  # lineno counts output lines: the second piece of the first input line
+    args: ["-w", "4", "a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "abcdefgh\nij\n" }
+    skip_gnu: true
+    expect: { stdout: "efgh\nij\n", code: 0 }
+  - id: fold-sql-2  # the predicate sees the folded piece, not the input line
+    args: ["-w", "4", "a.txt", "--sql", "WHERE line = 'efgh'"]
+    files: { a.txt: "abcdefgh\n" }
+    skip_gnu: true
+    expect: { stdout: "efgh\n", code: 0 }
+  - id: fold-select
+    args: ["-w", "4", "a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "abcdefgh\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "abcd" }, { line: "efgh" } ]
+      absent: [lineno]
+  - id: fold-route
+    args: ["-w", "2", "a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "abcdef\n" }
+    skip_gnu: true
+    expect:
+      stdout: "ab\nef\n"
+      files: { two.txt: "cd\n" }
+      code: 0
+  - id: fold-unknown-field  # spec card §7.5: a plan-time error
+    args: ["-w", "4", "a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "ab\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: fold-structured-input  # seq's rows reach a text consumer as their text
+    pipeline: "seq 9 11 | fold -w 1 --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "9", lineno: 1 }
+        - { line: "1", lineno: 2 }
+        - { line: "0", lineno: 3 }
+        - { line: "1", lineno: 4 }
+        - { line: "1", lineno: 5 }
+      code: 0

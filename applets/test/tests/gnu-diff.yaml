@@ -1,0 +1,37 @@
+# GNU differential matrix (G5, spec card §9: "the golden set"). Each `matrix` row is run
+# against the pinned GNU 9.4 in the reference container and against gvnix; stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `operand: true` and `operand_first: true`: `test` reads no port (card: Input = None), so
+# the row runs twice per input — once with the input on stdin (which the applet never
+# reads; the shell pipeline drops it) and once with the corpus item as the operand, named
+# `input`, placed first so the rows can be file tests between it and a fixture below.
+# The fixture `a` has a pinned mtime (2020-09-13), so `-nt`/`-ot` answers do not depend
+# on when the run happens; the operand keeps the corpus item's own mtime, which is newer.
+#
+# Rows that are syntax errors are rows too: GNU and gvnix must print the same message
+# (U+2018 quoting) and exit 2. The grammar itself is pinned by the golden set recorded
+# from the same reference (tests/golden/) and by the ported uutils tests.
+applet: test
+operand: true
+operand_first: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+files:
+  a: { content: "x", mtime: 1600000000 }
+matrix:
+  # a single operand: a literal, its negation, and the file tests on the operand itself
+  - []
+  - ["-f"]
+  - ["-s"]
+  - ["-d"]
+  - ["-e"]
+  - ["!", "-f"]
+  # the file comparisons against the pinned-mtime fixture
+  - ["-nt", "a"]
+  - ["-ot", "a"]
+  - ["-ef", "input"]
+  # string comparison against a word, and a lone integer test (the operand is the word)
+  - ["=", "x"]
+  - ["1", "-eq"]
+  # -t takes a number; fd 1 is not a terminal in either container run
+  - ["-t", "1"]

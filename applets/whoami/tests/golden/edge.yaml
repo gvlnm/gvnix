@@ -1,0 +1,37 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden whoami --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+#
+# `whoami` reads no input and takes no operand (spec card §input None, §7 pitfall 2), so
+# like the other source applets (`uname`, `env`) the generated rows have nothing to bite
+# on: stdin is never read (its rows are in the text suite, `whoami-stdin-ignored`), and an
+# operand is always the same `extra operand` error the errors suite pins. The two cases
+# below are edges of the identity databases rather than of an input: the effective user
+# whose name is not the container's, and a `passwd` the hook names but that is not there.
+# GNU cannot be asked either (it runs as uid 1000 and prints `ubuntu`), so both are
+# `skip_gnu`, with GNU's rule (`getpwuid (geteuid ())`, `whoami.c`) applied to ids the
+# container is not given.
+applet: whoami
+suite: edge
+cases:
+  - id: whoami-edge-effective-root  # the byte-for-byte pitfall 3 (spec card §7): with
+    args: []  # `1000 0 100 5` the name is uid 0's. The text suite's `whoami-effective`
+    env: { GVNIX_TEST_IDS: "1000 0 100 5", GVNIX_TEST_PASSWD: passwd }  # pins the same
+    files:  # question with ids the reference can be recorded against; this is the same
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }  # rule applied to ids
+    skip_gnu: true  # the container is not given (it runs as 1000 and prints `ubuntu`),
+    expect:  # and says so: GNU's rule is `getpwuid (geteuid ())` (`whoami.c`).
+      stdout: |
+        root
+      stderr: ''
+      code: 0
+
+  - id: whoami-edge-passwd-missing  # the database the hook names is not there: no name
+    args: []  # anywhere, GNU's message, status 1 (getpwuid answers null for both; the
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: "passwd-missing" }
+    skip_gnu: true  # container runs as 1000 and prints `ubuntu`; as in the errors suite,
+    expect:  # the message and status are GNU's rule (spec card §7 pitfall 1) applied to
+      stdout: ''  # an input the reference is not given
+      stderr: |
+        <prog>: cannot find name for user ID 1000
+      code: 1

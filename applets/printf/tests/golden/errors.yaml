@@ -1,0 +1,296 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from GNU
+# (`cargo xtask golden printf --record-from-gnu <id>`), except the gvnix-only auth and
+# actions cases (`skip_gnu: true`, reviewed by Claude).
+applet: printf
+suite: errors
+cases:
+  - id: printf-invalid-num  # an argument no conversion can take
+    args: ['%d', x]
+    expect:
+      stdout: '0'
+      stderr: |
+        <prog>: ‘x’: expected a numeric value
+      code: 1
+  - id: printf-err-usage  # no operand at all: `missing operand`, exit 2
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'printf --help' for more information.
+      code: 1
+  - id: printf-err-not-converted  # trailing junk after a number
+    args: ['%d|%d', '5x', '0x1fz']
+    expect:
+      stdout: 5|31
+      stderr: |
+        <prog>: ‘5x’: value not completely converted
+        <prog>: ‘0x1fz’: value not completely converted
+      code: 1
+  - id: printf-err-range  # the value is out of range for the type
+    args: ['%d', 9223372036854775808]
+    expect:
+      stdout: '9223372036854775807'
+      stderr: |
+        <prog>: ‘9223372036854775808’: Numerical result out of range
+      code: 1
+  - id: printf-err-float-range  # overflow and underflow of a long double
+    args: ['%f|%a', 1e4933, 1e-4932]
+    expect:
+      stdout: inf|0x2.61247c8f29357fp-16385
+      stderr: |
+        <prog>: ‘1e4933’: Numerical result out of range
+        <prog>: ‘1e-4932’: Numerical result out of range
+      code: 1
+  - id: printf-err-invalid-spec  # `%n` and a flag that makes a conversion invalid
+    args: ['%n']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: %n: invalid conversion specification
+      code: 1
+  - id: printf-err-invalid-spec-2  # `#` on `%d`
+    args: ['%#d', 1]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: %#d: invalid conversion specification
+      code: 1
+  - id: printf-err-field-width  # a `*` width outside the range of `int`
+    args: ['%*d', 9223372036854775807, 1]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field width: ‘9223372036854775807’
+      code: 1
+  - id: printf-err-precision  # a `*` precision outside the range of `int`
+    args: ['%.*f', 9223372036854775807, 1]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid precision: ‘9223372036854775807’
+      code: 1
+  - id: printf-err-escape  # `\x` with no digits
+    args: ['a\xy']
+    expect:
+      stdout: a
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-warn-char-const  # the character-constant warning, exit 0
+    args: ['%d', "'AB"]
+    expect:
+      stdout: '65'
+      stderr: |
+        <prog>: warning: B: character(s) following character constant have been ignored
+      code: 0
+  - id: printf-warn-excess  # more arguments than the reused format can use
+    args: ['%s', a, b]
+    expect:
+      stdout: ab
+      stderr: ''
+      code: 0
+  - id: printf-err-no-conv-output  # a fatal directive still prints what came before it
+    args: ['ok%n']
+    expect:
+      stdout: ok
+      stderr: |
+        <prog>: %n: invalid conversion specification
+      code: 1
+  - id: printf-auth-denied
+    args: ['%s', hi]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: printf-spec-positional  # `%1$` is an upstream extension of the grammar; GNU 9.4
+    # rejects the directive and echoes it as far as it parsed (the excluded upstream test
+    # `positional_format_specifiers`, UPSTREAM.md)
+    args: ['%1$d%d-', 5, 10]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: %1$: invalid conversion specification
+      code: 1
+  - id: printf-actions-1  # actions table row 1: always printf.print, class Read, no resources
+    actions: ['%s', 'a', '--', 'b']
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "printf.print", class: "Read", resources: [] }
+  - id: printf-actions-no-args  # the same action with a format and no arguments
+    actions: ['%d']
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "printf.print", class: "Read", resources: [] }
+  # review follow-up 1, point 4: a hex operand out of range through its exponent is inf
+  # with ERANGE, exactly as a decimal one is.
+  - id: printf-err-hex-point-overflow
+    args: ['%La\n', '0x5.p16384']
+    expect:
+      stdout: |
+        inf
+      stderr: |
+        <prog>: ‘0x5.p16384’: Numerical result out of range
+      code: 1
+  # review follow-up 1, point 2: an inexact subnormal conversion reports the range error,
+  # an exact one does not.
+  - id: printf-err-subnormal-hex-lowbits
+    args: ['%La\n', '0x79d74c45.p-16447']
+    expect:
+      stdout: |
+        0x0.00000001e75d311p-16385
+      stderr: |
+        <prog>: ‘0x79d74c45.p-16447’: Numerical result out of range
+      code: 1
+  - id: printf-err-subnormal-decimal
+    args: ['%La;%La\n', '4e-4950', '1e-4940']
+    expect:
+      stdout: |
+        0x0.00000000000000bp-16385;0x0.000000663278e62p-16385
+      stderr: |
+        <prog>: ‘4e-4950’: Numerical result out of range
+        <prog>: ‘1e-4940’: Numerical result out of range
+      code: 1
+  - id: printf-err-subnormal-exact-quiet
+    args: ['%La;%La\n', '0x1p-16445', '0x1p-16383']
+    expect:
+      stdout: |
+        0x0.000000000000001p-16385;0x4p-16385
+      stderr: ''
+      code: 0
+  # review follow-up 1, point 7: a `\c` leaves main through exit (EXIT_SUCCESS), so the
+  # status is 0 even though a conversion reported something.
+  - id: printf-err-c-stop-status
+    args: ['%d\c', 'x']
+    expect:
+      stdout: '0'
+      stderr: |
+        <prog>: ‘x’: expected a numeric value
+      code: 0
+  - id: printf-err-c-stop-through-b
+    args: ['%d%b', 'x', '\c']
+    expect:
+      stdout: '0'
+      stderr: |
+        <prog>: ‘x’: expected a numeric value
+      code: 0
+  # r2 part A (Claude's second review round): an escape error in a `%b` ARGUMENT. The C runs
+  # the argument through print_esc_string (src/printf.c:518, 322-328) → print_esc, which
+  # reports through error (EXIT_FAILURE, 0, …) at :268 (`\x` with no digits), :295 (a short
+  # \u/\U) and :302 (a surrogate). The bytes decoded before the error are printed and the
+  # process ends there: nothing after it, no format reuse, no excess-arguments warning.
+  # Before this fix we printed the rest of the format, said nothing, and exited 0.
+  - id: printf-err-b-argument-hex-empty
+    args: ['%b|\n', '\x']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-hex-empty-mid-format
+    args: ['A%bB', '\x', 'ok']
+    expect:
+      stdout: A
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-hex-not-hex
+    args: ['%b|\n', '\xg']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-universal-short
+    args: ['%b|\n', '\u']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-universal-two
+    args: ['%b|\n', '\u12']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-universal-two-zero
+    args: ['%b|\n', '\u00']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-universal-long-none
+    args: ['%b|\n', '\U']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-universal-long-short
+    args: ['%b|\n', '\U1234']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-universal-long-zero
+    args: ['%b|\n', '\U0000004']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-surrogate-low
+    args: ['%b|\n', '\ud800']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid universal character name \ud800
+      code: 1
+  - id: printf-err-b-argument-surrogate-high
+    args: ['%b|\n', '\uDFFF']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid universal character name \udfff
+      code: 1
+  - id: printf-err-b-argument-surrogate-long
+    args: ['%b|\n', '\U0000D800']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid universal character name \U0000d800
+      code: 1
+  - id: printf-err-b-argument-half-decoded
+    args: ['%b|\n', '\x41\x']
+    expect:
+      stdout: A
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-then-string
+    args: ['%b%s', '\x', 'y']
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-after-string
+    args: ['%s%b', 'y', '\x']
+    expect:
+      stdout: y
+      stderr: |
+        <prog>: missing hexadecimal number in escape
+      code: 1
+  - id: printf-err-b-argument-after-numeric-report
+    args: ['%d%b', 'x', '\x']
+    expect:
+      stdout: '0'
+      stderr: |
+        <prog>: ‘x’: expected a numeric value
+        <prog>: missing hexadecimal number in escape
+      code: 1

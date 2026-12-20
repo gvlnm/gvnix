@@ -1,0 +1,41 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2.0x GNU + 8 MiB.
+#
+# The card names `{corpus:sorted-a-1e6}` and `{corpus:sorted-b-1e6}`; `xtask corpus` has no
+# such items (its list is `empty, one-line, no-trailing-nl, crlf, utf8-multibyte,
+# invalid-utf8, nul-bytes, csv-sample, jsonl-sample, random-1mib, random-1mib-x100,
+# numbers-1e6, jsonl-1e6, long-line-64mib, 1g-lines, tree, tree-10k, dir-100k`). The two
+# shapes it asks for are 1e6 sorted lines on both sides with an overlap and without, so the
+# generated `numbers-1e6` (sorted, 1..1000000) is used against itself (every line pairs) and
+# against `jsonl-1e6` (nothing pairs: every line is printed once in column 1 and once in
+# column 2, which is also the largest output). NOTES.md records it for the review; `join`'s
+# card names the same two missing items.
+benches:
+  # from the card: comm {corpus:sorted-a-1e6} {corpus:sorted-b-1e6}, fully overlapping
+  - id: comm-1
+    args: ["{corpus:numbers-1e6}", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the same sizes with nothing in common: both inputs are printed in full. `--nocheck-order`
+  # because neither generated file is in text order, and hyperfine needs a command that
+  # succeeds — the reference would exit 1 on the order check alone.
+  - id: comm-2
+    args: ["--nocheck-order", "{corpus:numbers-1e6}", "{corpus:jsonl-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the suppressed form: no output at all, the merge alone
+  - id: comm-3
+    args: ["-123", "{corpus:numbers-1e6}", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the whole run with the summary enabled
+  - id: comm-4
+    args: ["--total", "{corpus:numbers-1e6}", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # `-z` over the same bytes: one line, and the delimiter scan
+  - id: comm-5
+    args: ["-z", "{corpus:random-1mib}", "{corpus:random-1mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

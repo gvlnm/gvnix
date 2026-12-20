@@ -1,0 +1,323 @@
+# Golden cases, suite `errors` (06 §4). The cases the reference can run are recorded from
+# GNU (`cargo xtask golden wc --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to review.
+#
+# `wc`'s usage errors exit **1** (GNU's `usage (EXIT_FAILURE)`), so `USAGE_EXIT` keeps its
+# default. Two shapes of failure are distinguished here because the reference produces both:
+#
+# - an option or operand complaint, which carries the `Try 'wc --help' for more
+#   information.` line — that is what a `UsageError` from `parse()` does (04 §2), and it is
+#   how `--total`'s refused value, the combination of operands with `--files0-from`, and
+#   every unknown or valueless option are reported;
+# - a per-input failure, which is a soft error on the error port and does **not** stop the
+#   run: a name that will not open, an input that fails while being read (a directory), a
+#   zero-length name in a list, a name of `-` in a list read from the standard input. Those
+#   set the exit status to 1 and leave the other inputs counted.
+#
+# The order is pinned too, because the reference's is: option problems in the order the
+# arguments are written (`--total=x --help` is an error, `--help --total=x` is the help),
+# and among inputs, one report per input exactly where that input is reached.
+applet: wc
+suite: errors
+cases:
+  - id: wc-err-missing-file  # spec card §8: an operand that is not there
+    args: ["-l", "nope.txt", "a.txt"]
+    files: { a.txt: "one\ntwo\n" }
+    expect:
+      stdout: |
+        2 a.txt
+        2 total
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: wc-err-permission  # §8: an operand that cannot be read
+    args: ["-l", "locked", "a.txt"]
+    files:
+      a.txt: "one\n"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |2
+         1 a.txt
+         1 total
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: wc-err-usage  # §8: an option that is not wc's
+    args: ["-x", "a.txt"]
+    files: { a.txt: "one\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-auth-denied  # the test policy denies the one Read action: nothing is read
+    args: ["a.txt"]
+    files: { a.txt: "one\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: wc-actions-1  # actions table row 1 (spec card §5): wc.read, Path per operand and
+    actions: ["-l", "a.txt", "-", "b c"]  # for the --files0-from list, never for `-`
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "wc.read"
+          class: "Read"
+          resources: [ { path: "a.txt" }, { path: "b c" } ]
+  - id: wc-actions-files0  # the list file is a resource: its names come from that file
+    actions: ["--files0-from=list"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: "wc.read"
+          class: "Read"
+          resources: [ { path: "list" } ]
+  - id: wc-actions-stdin-only  # no operand, no list: the stage input needs no path
+    actions: ["-lwmcL"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "wc.read", class: "Read", resources: [] }
+
+  # ---- the option loop, in glibc's wording ----
+  - id: wc-err-total-invalid  # --total's value is checked by argmatch, not by clap
+    args: ["--total=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--total’
+        Valid arguments are:
+          - ‘auto’
+          - ‘always’
+          - ‘only’
+          - ‘never’
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-total-ambiguous  # `a` is a prefix of two of the four names
+    args: ["--total=a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘a’ for ‘--total’
+        Valid arguments are:
+          - ‘auto’
+          - ‘always’
+          - ‘only’
+          - ‘never’
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-total-empty-value  # an empty value is a prefix of all four
+    args: ["--total="]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--total’
+        Valid arguments are:
+          - ‘auto’
+          - ‘always’
+          - ‘only’
+          - ‘never’
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-total-value-looks-like-option  # getopt takes the next word as the value
+    args: ["--total", "-l"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘-l’ for ‘--total’
+        Valid arguments are:
+          - ‘auto’
+          - ‘always’
+          - ‘only’
+          - ‘never’
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-total-needs-value
+    args: ["--total"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--total' requires an argument
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-files0-needs-value
+    args: ["--files0-from"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--files0-from' requires an argument
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-total-before-help  # the option loop answers in the order it reads
+    args: ["--total=x", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--total’
+        Valid arguments are:
+          - ‘auto’
+          - ‘always’
+          - ‘only’
+          - ‘never’
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-unknown-long  # an option of no tool at all
+    args: ["--bogus-option"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus-option'
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-trim-led-is-not-in-9.4  # version pin: `--trim-led`/`--print0` are 9.5+
+    args: ["--trim-led", "a.txt"]
+    files: { a.txt: "one\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--trim-led'
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-print0-is-not-in-9.4
+    args: ["--print0", "-l", "a.txt"]
+    files: { a.txt: "one\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--print0'
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-files0-name-needs-quotes  # a stream read as one name is quoted as one name
+    args: ["--files0-from=-"]
+    stdin: "one two\nthree\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'one two'$'\n''three'$'\n': No such file or directory
+      code: 1
+  - id: wc-err-h-is-not-help  # wc.c's optstring has no `h`
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-v-is-not-version  # nor `V`
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-invalid-short-in-cluster  # `-l` is fine, `-x` is not
+    args: ["-lx"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'wc --help' for more information.
+      code: 1
+  - id: wc-err-operands-with-files0  # the combination wc.c refuses, naming the first operand
+    args: ["--files0-from=list", "a.txt", "b.txt"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'a.txt'
+        file operands cannot be combined with --files0-from
+        Try 'wc --help' for more information.
+      code: 1
+
+  # ---- per-input failures: reported where they happen, and the run goes on ----
+  - id: wc-err-directory-operand  # §7.1: opening a directory succeeds, reading it does not,
+    args: ["-l", "d", "a.txt"]  # and the row of zeros is still written after the error
+    files: { d: { dir: true }, a.txt: "one\n" }
+    expect:
+      stdout: |2
+              0 d
+              1 a.txt
+              1 total
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: wc-err-all-operands-bad  # every operand fails: the total of nothing is still written
+    args: ["-l", "nope1", "nope2"]
+    expect:
+      stdout: |
+        0 total
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+  - id: wc-err-files0-missing-list  # without the list there is nothing to read at all
+    args: ["-l", "--files0-from=nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'nope' for reading: No such file or directory
+      code: 1
+  - id: wc-err-files0-list-is-a-directory  # the list opens, the read of it fails
+    args: ["-l", "--files0-from=d"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'd' for reading: No such file or directory
+      code: 1
+  - id: wc-err-files0-dash-name  # a `-` in a list that came from the standard input
+    args: ["-l", "--files0-from=-"]
+    stdin: { hex: "2d00 2d00" }
+    expect:
+      stdout: |
+        0 total
+      stderr: |
+        <prog>: when reading file names from stdin, no file name of '-' allowed
+        <prog>: when reading file names from stdin, no file name of '-' allowed
+      code: 1
+  - id: wc-err-files0-zero-name  # the list's own position in the message
+    args: ["-l", "--files0-from=-"]
+    stdin: { hex: "6100 00 6200" }
+    expect:
+      stdout: |
+        0 total
+      stderr: |
+        <prog>: a: No such file or directory
+        <prog>: -:2: invalid zero-length file name
+        <prog>: b: No such file or directory
+      code: 1
+  - id: wc-err-files0-name-missing-file  # names from the list are opened like operands
+    args: ["-l", "--files0-from=-"]
+    stdin: { hex: "6e6f706500" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: wc-err-stdout-full  # a failed write: the reference's words, no errno text, status 1
+    pipeline: 'wc a.txt > /dev/full'
+    files: { a.txt: "one two\nthree\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error
+      code: 1
+  - id: wc-err-operand-is-a-dangling-symlink  # not stat-able, not open-able: one message
+    args: ["-l", "dangling"]
+    files:
+      dangling: { symlink: "nowhere" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dangling: No such file or directory
+      code: 1
+  - id: wc-err-then-counted-input  # a name that will not open comes before the next row
+    args: ["-c", "nope.txt", "a.txt"]
+    files: { a.txt: "abc\n" }
+    expect:
+      stdout: |
+        4 a.txt
+        4 total
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1

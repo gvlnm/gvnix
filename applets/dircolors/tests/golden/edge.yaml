@@ -1,0 +1,83 @@
+# Golden cases, suite `edge` (06 §4). Expectations are recorded from the pinned GNU with
+# `cargo xtask golden dircolors --record-from-gnu <id>` — none of them is written by hand.
+#
+# `dircolors` reads a *config*, so its edge surface is the config grammar: comments,
+# blank lines, whitespace of every kind, the `#`-cut argument, `TERM` sections that
+# later cancel themselves, extension and glob keywords, the ignored `OPTIONS`/`COLOR`/
+# `EIGHTBIT` lines, and the shapes the corpus feeds it (no trailing newline, CRLF,
+# bytes that are not text).
+applet: dircolors
+suite: edge
+cases:
+  - id: dircolors-edge-comments  # blank and comment lines are skipped without a word
+    args: ["-b", "-"]
+    stdin: " # c\n\n\tDIR 01;34#c\n  \nDIR\t01;32 # more\n"
+    env: { TERM: "xterm-256color" }
+    expect:
+      stdout: |
+        LS_COLORS='di=01;34:di=01;32:';
+        export LS_COLORS
+      stderr: ''
+      code: 0
+
+  - id: dircolors-edge-cancel  # a later TERM line cancels a matched section: the entries
+    args: ["-b", "-"]  # before it stay, the ones after it do not apply
+    stdin: "TERM *\nDIR 01;34\nTERM nomatch\nDIR 01;32\n"
+    expect:
+      stdout: |
+        LS_COLORS='di=01;34:';
+        export LS_COLORS
+      stderr: ''
+      code: 0
+
+  - id: dircolors-edge-globs  # extension keywords become `*.ext`, `*` keywords stay,
+    args: ["-b", "-"]  # and the three ignored keywords are ignored
+    stdin: "OPTIONS enable\nCOLOR none\nEIGHTBIT 1\n*.tar 01;31\nORPHAN 40;31;01\n"
+    expect:
+      stdout: |
+        LS_COLORS='*.tar=01;31:or=40;31;01:';
+        export LS_COLORS
+      stderr: ''
+      code: 0
+
+  - id: dircolors-edge-no-trailing-nl  # the last line has no newline: it still parses
+    args: ["-b", "-"]
+    stdin: "DIR 01;34"
+    expect:
+      stdout: |
+        LS_COLORS='di=01;34:';
+        export LS_COLORS
+      stderr: ''
+      code: 0
+
+  - id: dircolors-edge-crlf  # CRLF input: `\r` is whitespace to GNU, so the value is clean
+    args: ["-b", "-"]
+    stdin: "DIR 01;34\r\nTERM xterm\r\n.c 01;32\r\n"
+    env: { TERM: "xterm" }
+    expect:
+      stdout: |
+        LS_COLORS='di=01;34:*.c=01;32:';
+        export LS_COLORS
+      stderr: ''
+      code: 0
+
+  - id: dircolors-edge-lowercase  # keywords are case-insensitive (c_strcasecmp): both
+    args: ["-b", "-"]  # spellings map to `di`, in the order they appear
+    stdin: "dir 01;34\nDir 01;32\n"
+    expect:
+      stdout: |
+        LS_COLORS='di=01;34:di=01;32:';
+        export LS_COLORS
+      stderr: ''
+      code: 0
+
+  - id: dircolors-edge-empty-file  # an empty config: no entries, `LS_COLORS=''`
+    args: ["-b", "cfg"]
+    files: { cfg: "" }
+    expect:
+      stdout: |
+        LS_COLORS='';
+        export LS_COLORS
+      stderr: ''
+      code: 0
+

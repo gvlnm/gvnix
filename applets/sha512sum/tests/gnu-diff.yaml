@@ -1,0 +1,100 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin and, because `operand: true`, again with
+# the item as the FILE operand named `input`; stdout, normalized stderr and the exit code
+# must be identical (06 §3).
+#
+# What the matrix is for, beyond "every option once":
+#
+#   * the digest rows over the whole corpus pin that the marker byte, `--tag` and `-z`
+#     change only the line, never the digest — including for `nul-bytes`, `invalid-utf8` and
+#     `crlf`, where a tool that touched the bytes on the way in would differ;
+#   * the check rows read each corpus item *as a checksum list* (`-c` with no operand takes
+#     the stage input, as GNU does), so every line of every item — a 1 MiB of random bytes,
+#     NULs, invalid UTF-8, a CRLF file, an unterminated last line — has to be classified
+#     the same way by both, and the reporting trio has to agree on what is printed;
+#   * the combination rows pin the parts of GNU's option loop that a per-option test cannot
+#     see: `-b`/`-t`/`--tag` sharing one value, `--status`/`-w`/`--quiet` each clearing the
+#     other two, and the order of the nine checks after the loop.
+#
+# The card's §9 lines are rows 1-3 below ("the golden set" is the plain digest run, which
+# every suite already records; `-c --quiet` and `-c --strict` with bad lines are here and in
+# the golden cases `sha512sum-c-quiet`, `sha512sum-c-strict`, `sha512sum-c-warn-strict`).
+applet: sha512sum
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes,
+         csv-sample, jsonl-sample, random-1mib]
+matrix:
+  # ---- the golden set: the plain digest run ----
+  - []
+  # ---- one option at a time ----
+  - ["-b"]
+  - ["--binary"]
+  - ["-t"]
+  - ["--text"]
+  - ["--tag"]
+  - ["-z"]
+  - ["--zero"]
+  - ["-c"]
+  - ["--check"]
+  # ---- the mode marker, combined ----
+  - ["-b", "-t"]
+  - ["-t", "-b"]
+  - ["-tb"]
+  - ["-bt"]
+  - ["-b", "-b"]
+  - ["--text", "--tag"]
+  - ["--tag", "-b"]
+  - ["-b", "--tag"]
+  - ["--tag", "--tag"]
+  # ---- -z with the rest of the compute mode ----
+  - ["-z", "-b"]
+  - ["-z", "--tag"]
+  - ["-z", "-t", "--binary"]
+  - ["-zz"]
+  # ---- -c and the reporting options, alone and together ----
+  - ["-c", "--quiet"]
+  - ["-c", "--status"]
+  - ["-c", "-w"]
+  - ["-c", "--warn"]
+  - ["-c", "--strict"]
+  - ["-c", "--ignore-missing"]
+  - ["-c", "--quiet", "--strict"]
+  - ["-c", "--status", "--quiet"]
+  - ["-c", "--quiet", "--status"]
+  - ["-c", "-w", "--strict"]
+  - ["-c", "--strict", "-w"]
+  - ["-c", "--ignore-missing", "--quiet"]
+  - ["-c", "--ignore-missing", "--status"]
+  - ["-c", "--ignore-missing", "--strict", "-w"]
+  - ["-c", "-w", "--quiet"]
+  - ["-c", "--status", "-w"]
+  - ["-c", "-c"]
+  - ["--check", "--quiet", "--strict", "--ignore-missing", "-w"]
+  # ---- option problems (glibc's wording and GNU's nine checks) ----
+  - ["--tag", "--text"]
+  - ["-z", "-c"]
+  - ["-c", "-z"]
+  - ["-c", "--tag"]
+  - ["--tag", "-c"]
+  - ["-c", "-b"]
+  - ["-c", "-t"]
+  - ["--ignore-missing"]
+  - ["--status"]
+  - ["-w"]
+  - ["--quiet"]
+  - ["--strict"]
+  - ["--tag", "--text", "-z", "-c"]
+  - ["-x"]
+  - ["--bogus"]
+  - ["--s"]
+  - ["--st"]
+  - ["--t"]
+  - ["--ta"]
+  - ["--check=1"]
+  - ["-cx"]
+  - ["-h"]
+  - ["--"]
+  - ["--", "-"]
+  - ["--help"]
+  # `--version` names gvnix, not GNU coreutils (NOTES.md "Deliberate deviations"), so it is
+  # not in this matrix; the golden case `sha512sum-help` pins `--help`, which is GNU's text.

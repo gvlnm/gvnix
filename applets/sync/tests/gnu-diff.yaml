@@ -1,0 +1,65 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the (empty) input both on stdin and as a FILE operand against the pinned GNU 9.4 and
+# against us in the reference container; stdout, normalized stderr and the exit code must
+# be identical.
+#
+# `stdin: true` and `operand: true`: `sync` reads no port (card: Input = none), so the
+# stdin rows pin that the input is ignored (`sync -d` on stdin is the "needs at least one
+# argument" row — the operand is *not* the stdin input), and the operand rows pin the
+# flush of the corpus file itself. One empty input keeps it fast.
+#
+# `--help` and `--version` are deliberately *not* rows: the text they print is gvnix's, not
+# GNU's (see NOTES.md). Their exit code and the fact that they end option processing are
+# pinned by the errors suite and by `src/args.rs` tests. The usage errors that *are*
+# GNU's own text (`unrecognized option`, `invalid option`, the two `die()`s) are rows
+# below — the core renders clap's errors that way (crates/gvnix-applet-api/src/registry.rs).
+#
+# `timeout_ms`: the no-FILE rows run `sync(2)`, which flushes every file system on the
+# machine — minutes are possible on a busy host, so the rows get a generous timeout
+# instead of the 30 s default. No row is endless.
+applet: sync
+operand: true
+stdin: true
+inputs: [empty]
+timeout_ms: 120000
+files:
+  f: ""
+  d: { dir: true }
+matrix:
+  # the four argument shapes of the card's §2 table, with and without the operand
+  - []
+  - ["-d"]  # the stdin shape is the "needs at least one argument" row (pitfall 2)
+  - ["-f"]  # the stdin shape is `sync(2)` again (pitfall 1)
+  # `-d` and `-f` together: refused before the operands (pitfall 3)
+  - ["-d", "-f"]
+  # a file, a directory, both (pitfall 1), with and without the operand
+  - ["f"]
+  - ["d"]
+  - ["f", "d"]
+  - ["-d", "f"]
+  - ["-f", "f"]
+  - ["-f", "d"]
+  # repeated flags are the flags (`sync -d -d f` is `-d f`)
+  - ["-d", "-d", "f"]
+  - ["-f", "-f", "f"]
+  # a missing FILE (pitfall 4): named as typed, the other operands still flushed
+  - ["nosuch"]
+  - ["f", "nosuch", "d"]
+  - ["nodir/x"]
+  # an empty FILE operand
+  - [""]
+  # names: quoting, spaces, a `'`, a newline — bytes all the way through the message
+  - ["na me"]
+  - ["we'ird"]
+  - ["nl\nname"]
+  - ["--", "-d"]  # after `--`, `-d` is a FILE name
+  - ["f", "-d"]  # GNU's optstring has no `+`: options may follow operands
+  # the usage paths: GNU's own error text, compared on both sides
+  - ["-x"]
+  - ["-h"]
+  - ["-V"]
+  - ["--definitely-invalid"]
+  - ["--d"]
+  - ["--f"]
+  - ["--data"]  # the long shape of the "needs at least one argument" row
+  - ["--file-system"]

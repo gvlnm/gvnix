@@ -1,0 +1,366 @@
+# Golden cases, suite `errors` (G8, 06 §4). Expectations are recorded from the pinned
+# reference (`--record-from-gnu`) except the `skip_gnu` ones: the card's section 3 refusals
+# (a `-d` form outside the `parse_gnu_date` pilot), the action tables and the auth-denied
+# run have no GNU equivalent, and their bytes are written by hand from the core's own
+# wording. `touch`'s usage exit is GNU's: `usage (EXIT_FAILURE)` (`touch.c:522`), **1**,
+# not 2 — every usage case says so.
+applet: touch
+suite: errors
+cases:
+  - id: touch-bad-date  # card §8: `-d` a date the parser rejects (`touch.c:112-114`)
+    args: ["-d", "2005-43-21", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘2005-43-21’
+      code: 1
+  - id: touch-err-missing-file  # `-r` a file that is not there (`touch.c:445-452`)
+    args: ["-r", "nosuch", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to get attributes of 'nosuch': No such file or directory
+      code: 1
+  - id: touch-err-permission  # the parent directory is not writable: the open's errno wins
+    args: ["d/f"]
+    files:
+      d: { dir: true, mode: "0500" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot touch 'd/f': Permission denied
+      code: 1
+  - id: touch-err-usage  # an unknown option: glibc's message, then the Try line, exit 1
+    args: ["-Q", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-no-operand  # `missing file operand` (`touch.c:521-524`)
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-time-word  # `XARGMATCH` (`touch.c:320-322`): the argument table is GNU's
+    args: ["--time=x", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘mtime’, ‘modify’
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-time-empty  # an empty `--time` value is *ambiguous*, not invalid
+    args: ["--time=", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ambiguous argument ‘’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘mtime’, ‘modify’
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-stamp-then-unknown  # OPTIONS_IN_ORDER (api-0.80): the `-t` value is refused
+      # inside the getopt loop (`touch.c:309-318`), so `-Q` is never reached
+    args: ["-t", "bad", "-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘bad’
+      code: 1
+  - id: touch-err-unknown-then-stamp  # the other order: glibc's option error comes first
+    args: ["-Q", "-t", "bad"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-time-then-stamp  # both values bad: the one the loop reaches first wins
+    args: ["--time=x", "-t", "bad", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘x’ for ‘--time’
+        Valid arguments are:
+          - ‘atime’, ‘access’, ‘use’
+          - ‘mtime’, ‘modify’
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-stamp-then-time  # ...and the same with the options the other way round
+    args: ["-t", "bad", "--time=x", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘bad’
+      code: 1
+  - id: touch-err-two-sources  # `-t` with `-r` (`touch.c:445-449`)
+    args: ["-t", "202001011200", "-r", "ref", "f"]
+    files:
+      ref: { content: "" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot specify times from more than one source
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-two-sources-date  # `-t` with `-d`: the same usage error
+    args: ["-t", "202001011200", "-d", "@0", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot specify times from more than one source
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-stamp-out-of-range  # `-t` a date `mktime` will not round-trip (`posixtm.c:180-205`)
+    args: ["-t", "202602300000", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘202602300000’
+      code: 1
+  - id: touch-err-stamp-month  # month 13: the pair is out of range before any calendar
+    args: ["-t", "13010100", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘13010100’
+      code: 1
+  - id: touch-err-stamp-secs-61  # a 61st second is refused; `.60` is the leap second (`:196-205`)
+    args: ["-t", "202001011200.61", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘202001011200.61’
+      code: 1
+  # Far dates the reference's *parser*, not the file system, refuses: a stamp with a
+  # five-digit year (`posixtm.c` takes the century and year as two pairs, so `19999` is
+  # not a year), and an `@` or a relative item outside the arithmetic. Same message as
+  # any other invalid date, no Try line (`touch.c:112-114`).
+  - id: touch-err-stamp-year-5digits
+    args: ["-t", "1999912312359", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘1999912312359’
+      code: 1
+  - id: touch-err-date-seconds-over-i64
+    args: ["-d", "@99999999999999999999", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘@99999999999999999999’
+      code: 1
+  - id: touch-err-date-seconds-under-i64
+    args: ["-d", "@-99999999999999999999", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘@-99999999999999999999’
+      code: 1
+  - id: touch-err-date-relative-overflow  # the arithmetic overflows: the same refusal
+    args: ["-d", "99999999999999999999999 days", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘99999999999999999999999 days’
+      code: 1
+  # A relative item is read against the current time (`touch.c:366-367`), so its verdict
+  # belongs to the clock: this one fits over the epoch and overflows against any
+  # 21st-century clock, which is where the reference refuses it. `parse()` asks at the
+  # stage's clock (`ParseCtx::now()`, api-0.95) and so answers before the operand count
+  # (`touch.c:521-524`) — the case with no file named, recorded from GNU with the
+  # container's clock pinned as every golden here is.
+  - id: touch-err-date-relative-no-operand
+    args: ["-d", "9223372036854775807 seconds"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘9223372036854775807 seconds’
+      code: 1
+  # A local time that the run's zone does not have: the spring-forward hour in New York
+  # on 2026-03-08. `posixtime`'s `mktime` and its comparison of the fields back
+  # (`lib/posixtm.c:168-208`) and gnulib's parser both refuse it, with the same message
+  # as any other invalid date; the zone comes from the pinned `TZDIR` (api-0.92).
+  - id: touch-err-stamp-dst-gap
+    args: ["-t", "202603080230", "f"]
+    files: {}
+    stdin: null
+    env: { TZ: America/New_York }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘202603080230’
+      code: 1
+  - id: touch-err-date-dst-gap
+    args: ["-d", "2026-03-08 02:30", "f"]
+    files: {}
+    stdin: null
+    env: { TZ: America/New_York }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘2026-03-08 02:30’
+      code: 1
+  # The same gap reached by a stamp that leaves the year out. `posixtime` completes the year
+  # from `time (NULL)` and `localtime` (`lib/posixtm.c:71-79`), so with the clock pinned
+  # below it is 2025 *in New York* — and 2025-03-09 02:30 is that year's spring-forward
+  # hour, which `mktime` and the comparison of the fields back (`:168-208`) refuse. The year
+  # is the zone's, not UTC's: text suite, `touch-t-short-year-from-zone`.
+  - id: touch-err-stamp-short-dst-gap
+    args: ["-t", "03090230", "f"]
+    files: {}
+    stdin: null
+    env: { TZ: America/New_York, GVNIX_TEST_NOW: "2026-01-01T00:00:00Z" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘03090230’
+      code: 1
+  # `posixtime` runs in the option loop, calendar check included (`lib/posixtm.c:168-208`),
+  # so a stamp naming a day that does not exist is refused before the operand count and
+  # before any later option is read — and with `error (EXIT_FAILURE, …)`, which prints no
+  # "Try" line (measured against the reference; NOTES.md, "the order of the option loop").
+  - id: touch-err-stamp-no-operand
+    args: ["-t", "202602301200"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘202602301200’
+      code: 1
+  - id: touch-err-stamp-before-bad-option
+    args: ["-t", "202602301200", "--bogus", "f"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘202602301200’
+      code: 1
+  # The same order for a stamp that leaves the year out. `posixtime` completes it from
+  # `time (NULL)` and `localtime` inside the same call that runs the calendar check
+  # (`lib/posixtm.c:71-79`, `:168-208`), so the answer belongs to the option loop; the
+  # year is the stage's clock, pinned here on both sides (`GVNIX_TEST_NOW` for gvnix, and the
+  # container's `FAKETIME` is taken from the same value, `xtask/src/exec.rs:560-580`), which
+  # makes February 30th a day that does not exist (api-0.95).
+  - id: touch-err-stamp-short-no-operand
+    args: ["-t", "02301200"]
+    files: {}
+    stdin: null
+    env: { GVNIX_TEST_NOW: "2026-01-01T00:00:00Z" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘02301200’
+      code: 1
+  - id: touch-err-stamp-short-before-bad-option
+    args: ["-t", "02301200", "--bogus", "f"]
+    files: {}
+    stdin: null
+    env: { GVNIX_TEST_NOW: "2026-01-01T00:00:00Z" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid date format ‘02301200’
+      code: 1
+  - id: touch-err-date-unsupported  # card §3: a `-d` form outside the pilot subset (month names)
+    # is refused with the core's `UsageError::unsupported`, which carries the Try line
+    args: ["-d", "Jan 2", "f"]
+    files: {}
+    stdin: null
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-d Jan 2' is not supported by gvnix yet
+        Try 'touch --help' for more information.
+      code: 1
+  - id: touch-err-dash-no-create  # `touch -c - >&-` is not diagnosed (`touch.c:170-175`)
+    args: ["-c", "-"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: touch-auth-denied  # G8.5: the test policy refuses the actions; nothing is created
+    args: ["f"]
+    files: {}
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: touch-actions-1  # §5 row 1: `touch.write`, Write, Path(each operand); attr no_create
+    actions: ["-c", "-a", "f", "g"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: touch.write
+          class: Write
+          resources:
+            - { path: "f" }
+            - { path: "g" }
+          attrs: { no_create: true }
+  - id: touch-actions-2  # §5 row 2: `-r` adds `touch.read`, Read, Path(reference)
+    actions: ["-r", "ref", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: touch.write
+          class: Write
+          resources:
+            - { path: "f" }
+        - name: touch.read
+          class: Read
+          resources:
+            - { path: "ref" }

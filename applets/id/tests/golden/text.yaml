@@ -1,0 +1,371 @@
+# Golden cases, suite `text` (06 §4). Every expectation here is the pinned GNU's, recorded
+# with `cargo xtask golden id --record-from-gnu <id>` — none is written by hand.
+#
+# `id` answers from the running system's user and group databases, which are not the same on
+# the host that runs gvnix and in the reference container that ran GNU. So every case sets
+# the core's fakes — `GVNIX_TEST_IDS` for the four ids and the supplementary list,
+# `GVNIX_TEST_PASSWD`/`GVNIX_TEST_GROUP` for the two databases (spec card §7 pitfall 2,
+# docs/04 §0 row 0.46) — and the fakes are **the reference container's own values**: the
+# `tests/fixtures/id/{passwd,group}` files are its `/etc/passwd` and `/etc/group` copied
+# out verbatim, and `GVNIX_TEST_IDS` is what the container reports for the uid/gid it runs
+# the tests with (its user is `ubuntu`, 1000:1000, with no supplementary groups). GNU
+# ignores those variables and reads its own system, which is what they mirror, so the
+# recorded bytes and the replayed ones answer the same question on any host.
+#
+# A case with ids the container does not have — an euid different from the uid, a
+# supplementary list, a user with no name — cannot be recorded from GNU at all; those are
+# the `skip_gnu` cases of the `structured` and `edge` suites, and `src/run.rs`'s unit tests.
+applet: id
+suite: text
+cases:
+  - id: id-default  # no flags: the default format (card §8; §7 pitfall 1)
+    args: []
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu)
+      stderr: ''
+      code: 0
+
+  - id: id-u  # card §8: `-u`
+    args: ["-u"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000
+      stderr: ''
+      code: 0
+
+  - id: id-un  # card §8: `-un` — a name instead of a number
+    args: ["-un"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: id-g  # `-g`
+    args: ["-g"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000
+      stderr: ''
+      code: 0
+
+  - id: id-gn  # `-gn`
+    args: ["-gn"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: id-G  # card §8: `-G`
+    args: ["-G"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000
+      stderr: ''
+      code: 0
+
+  - id: id-Gn  # card §8: `-Gn`
+    args: ["-Gn"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: id-ur  # `-ur`: the real uid; here it is the effective one
+    args: ["-ur"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000
+      stderr: ''
+      code: 0
+
+  - id: id-gr  # `-gr`
+    args: ["-gr"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000
+      stderr: ''
+      code: 0
+
+  - id: id-Gr  # `-Gr`: `-r` does not change the list (`group-list.c:49-83`)
+    args: ["-Gr"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000
+      stderr: ''
+      code: 0
+
+  - id: id-uz  # `-z` with `-u`: the value ends with a NUL
+    args: ["-uz"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: "1000\0"
+      stderr: ''
+      code: 0
+
+  - id: id-gz  # `-z` with `-g`
+    args: ["-gz"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: "1000\0"
+      stderr: ''
+      code: 0
+
+  - id: id-z  # card §8: `-Gz` — NUL-delimited list, NUL line end
+    args: ["-Gz"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: "1000\0"
+      stderr: ''
+      code: 0
+
+  - id: id-a  # `-a` is accepted and ignored (`id.c:141-143`)
+    args: ["-a"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu)
+      stderr: ''
+      code: 0
+
+  - id: id-a-u  # `-a` with a real flag
+    args: ["-a", "-u"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000
+      stderr: ''
+      code: 0
+
+  - id: id-long  # long spellings of `-un`
+    args: ["--user", "--name"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: id-abbrev  # unambiguous abbreviations (`id.c:73-85`)
+    args: ["--use", "--nam"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: id-user  # card §8: `id root`
+    args: ["root"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=0(root) gid=0(root) groups=0(root)
+      stderr: ''
+      code: 0
+
+  - id: id-user-numeric  # a numeric USER operand: the same user by id
+    args: ["0"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=0(root) gid=0(root) groups=0(root)
+      stderr: ''
+      code: 0
+
+  - id: id-user-ubuntu  # a named USER: `getgrouplist` — the login group, then the group file's order
+    args: ["ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu),4(adm),20(dialout),24(cdrom),25(floppy),27(sudo),29(audio),30(dip),44(video),46(plugdev)
+      stderr: ''
+      code: 0
+
+  - id: id-user-1000  # the same user as a number: the *process's* `getgroups()` instead (`id.c:388-391`)
+    args: ["1000"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu),4(adm),20(dialout),24(cdrom),25(floppy),27(sudo),29(audio),30(dip),44(video),46(plugdev)
+      stderr: ''
+      code: 0
+
+  - id: id-user-un  # `-un` of a USER operand
+    args: ["-un", "ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        ubuntu
+      stderr: ''
+      code: 0
+
+  - id: id-user-Gn  # `-Gn` of a named USER
+    args: ["-Gn", "ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        ubuntu adm dialout cdrom floppy sudo audio dip video plugdev
+      stderr: ''
+      code: 0
+
+  - id: id-user-G-numeric  # `-G` of a numeric USER operand: the list of the user the number
+    # resolved to, NOT this process's `getgroups()`. `id.c:252-253` sets `pw_name` from the
+    # entry a numeric operand matched, so `xgetgroups` is called with that name and answers
+    # with `getgrouplist` (see `src/run.rs::xgetgroups`). Compare `id-user-Gn`
+    # (`id -Gn ubuntu`), which is the same list spelled with names, and `id-G` (no operand),
+    # which under these fakes has no supplementary group at all.
+    args: ["-G", "1000"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        1000 4 20 24 25 27 29 30 44 46
+      stderr: ''
+      code: 0
+
+  - id: id-user-lp  # a user whose group has the same number as its name
+    args: ["lp"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=7(lp) gid=7(lp) groups=7(lp)
+      stderr: ''
+      code: 0
+
+  - id: id-user-daemon  # a user with no supplementary groups at all
+    args: ["daemon"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=1(daemon) gid=1(daemon) groups=1(daemon)
+      stderr: ''
+      code: 0
+
+  - id: id-two-users  # two USER operands: one record each, in order
+    args: ["root", "ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=0(root) gid=0(root) groups=0(root)
+        uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu),4(adm),20(dialout),24(cdrom),25(floppy),27(sudo),29(audio),30(dip),44(video),46(plugdev)
+      stderr: ''
+      code: 0
+
+  - id: id-Gz-two-users  # `-Gz` with several users ends each record with two NULs (`id.c:451-455`)
+    args: ["-Gz", "root", "ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: "0\0\01000\04\020\024\025\027\029\030\044\046\0\0"
+      stderr: ''
+      code: 0
+
+  - id: id-many-users  # three USER operands
+    args: ["root", "daemon", "lp"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=0(root) gid=0(root) groups=0(root)
+        uid=1(daemon) gid=1(daemon) groups=1(daemon)
+        uid=7(lp) gid=7(lp) groups=7(lp)
+      stderr: ''
+      code: 0

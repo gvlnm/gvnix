@@ -1,0 +1,201 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden chmod --record-from-gnu <id>`) except the `skip_gnu`
+# ones (actions, auth), whose expectations are written by hand from the spec card's
+# Actions table (§5) and 04 §4's auth contract.
+applet: chmod
+suite: errors
+cases:
+  - id: chmod-err-missing-file  # card §8: a name that is not there
+    args: ["755", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+  - id: chmod-err-missing-several  # every operand is still tried; the status is 1
+    args: ["-v", "u+x", "a", "nope", "b"]
+    files:
+      a: { content: "", mode: "0644" }
+      b: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        mode of 'a' changed from 0644 (rw-r--r--) to 0744 (rwxr--r--)
+        'nope' could not be accessed
+        mode of 'b' changed from 0644 (rw-r--r--) to 0744 (rwxr--r--)
+      stderr: |
+        <prog>: cannot access 'nope': No such file or directory
+      code: 1
+  - id: chmod-err-permission  # the entry cannot be statted: its parent has no search
+    # bit (upstream's `test_permission_denied`)
+    args: ["-R", "o=r", "d"]
+    files:
+      d: { dir: true, mode: "0755" }
+      d/no-x: { dir: true, mode: "0600" }
+      d/no-x/y: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'd/no-x/y': Permission denied
+      code: 1
+  - id: chmod-err-permission-dangling-chain  # a link loop is a dangling operand
+    args: ["755", "l1"]
+    files:
+      l1: { symlink: l2 }
+      l2: { symlink: l1 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot access 'l1': Too many levels of symbolic links
+      code: 1
+  - id: chmod-err-silent  # `-f` hides the messages, not the failure
+    args: ["-f", "755", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: chmod-err-usage  # card §8: a usage error: GNU's message, the Try line, exit 1
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-err-usage-one-operand  # one operand: the mode, and no file
+    args: ["755"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand after ‘755’
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-err-usage-option  # an option that is not in GNU's optstring
+    args: ["--bogus", "755", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-err-usage-ambiguous  # `--r`: glibc lists the possibilities in the order
+    # of GNU's `long_options` (`chmod.c:100-111`)
+    args: ["--r", "755", "f"]
+    files:
+      f: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--r' is ambiguous; possibilities: '--recursive' '--reference'
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-err-usage-reference-no-value  # `--reference` needs an argument
+    args: ["--reference"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--reference' requires an argument
+        Try 'chmod --help' for more information.
+      code: 1
+  - id: chmod-setuid-action  # card §8: the actions case for `u+s` (§5 row 2)
+    actions: ["u+s", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chmod.set_mode
+          class: Write
+          resources:
+            - { path: "f" }
+        - name: chmod.set_special
+          class: Admin
+          resources:
+            - { path: "f" }
+  - id: chmod-actions-1  # §5 row 1: always `chmod.set_mode`, Write, Path(each operand),
+    # attr recursive with `-R`; `-` is a file named `-`, not the stage input
+    actions: ["-R", "755", "a", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chmod.set_mode
+          class: Write
+          resources:
+            - { path: "a" }
+            - { path: "-" }
+            - { path: "b c" }
+          attrs: { recursive: true }
+        - name: chmod.recursive_root
+          class: Admin
+          resources:
+            - { path: "/" }
+  - id: chmod-actions-2  # §5 row 2 with another special-bit mode: an octal one
+    actions: ["4755", "f", "g"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chmod.set_mode
+          class: Write
+          resources:
+            - { path: "f" }
+            - { path: "g" }
+        - name: chmod.set_special
+          class: Admin
+          resources:
+            - { path: "f" }
+            - { path: "g" }
+  - id: chmod-actions-3  # §5 row 3: `--no-preserve-root` with `-R` asks for `/`
+    actions: ["-R", "--no-preserve-root", "755", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chmod.set_mode
+          class: Write
+          resources:
+            - { path: "d" }
+          attrs: { recursive: true }
+        - name: chmod.recursive_root
+          class: Admin
+          resources:
+            - { path: "/" }
+  - id: chmod-actions-no-special  # a mode that adds no special bit asks for nothing else
+    actions: ["755", "f"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chmod.set_mode
+          class: Write
+          resources:
+            - { path: "f" }
+  - id: chmod-actions-preserve-root  # `-R --preserve-root` does not ask for `/`
+    actions: ["-R", "--preserve-root", "755", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: chmod.set_mode
+          class: Write
+          resources:
+            - { path: "d" }
+          attrs: { recursive: true }
+  - id: chmod-auth-denied  # G8.5: the test policy refuses the actions; nothing changes
+    args: ["-R", "755", "d"]
+    files:
+      d: { dir: true, mode: "0700" }
+      d/f: { content: "", mode: "0700" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

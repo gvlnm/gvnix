@@ -1,0 +1,500 @@
+# Golden cases, suite `structured` (G6, 06 §4.1): gvnix-only, so `skip_gnu: true` and
+# every expectation is written by hand from the spec card's §4/§4.1 — and then checked
+# against what the binary really prints (each one was run; the `rows:`/`present:`/
+# `absent:`/`files:` forms are the harness's, as in applets/tr/tests/golden/
+# structured.yaml and applets/chmod/tests/golden/structured.yaml). There is no
+# `expect: null` here.
+#
+# What is specific to `chown`: the four fields exist only to be reported, so `-v` or `-c`
+# activates all four and nothing else does — a query naming `path` without them is a
+# plan-time error (04 §2.2). There is no pushdown (card §4.3), so a query never widens
+# the mask. The two owner fields carry the strings GNU builds for `describe_change`
+# (`chown-core.c:120-137`), each part of them left out when the request does not touch
+# it, and nothing else: `new_owner` is GNU's `spec` byte for byte, so `chown :4 f` and
+# `chown 4 f` both leave `4` (`chown-core.c:120-137` prints the group that way) and the
+# line that distinguishes them comes from the request, not the row — `src/schema.rs` and
+# `text.rs::parts_of_request`. A null in either owner field means "this row did not read
+# the file's ids", which is how a row for a file that could not be statted says so.
+#
+# Names come from the two pinned databases, as `text.yaml` explains.
+applet: chown
+suite: structured
+cases:
+  - id: chown-jsonl  # card §8: `-v` rows as JSONL, one per file processed, in GNU's
+    # order; the file that is not there carries no ids and changed=null
+    args: ["-v", "{uid}:{gid}", "a", "nope", "--emit", "jsonl"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      a: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a"
+          old_owner: "ubuntu:ubuntu"
+          new_owner: "{uid}:{gid}"
+          changed: false
+        - path: "nope"
+          old_owner: null
+          new_owner: "{uid}:{gid}"
+          changed: null
+      code: 1
+
+  - id: chown-jsonl-shapes  # every shape of the request, and the string each one leaves
+    # in `new_owner`: `OWNER`, `OWNER:GROUP`, `:GROUP` (a named group with no owner keeps
+    # the `:` — that is GNU's own `spec`, `chown-core.c:120-137`), the bare number of a
+    # group asked by number (below), and `null` for nothing at all
+    args:
+      ["-v", ":ubuntu", "f1", "--emit", "jsonl"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f1: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f1"
+          old_owner: "ubuntu:ubuntu"
+          new_owner: ":ubuntu"
+          changed: false
+      code: 0
+
+  - id: chown-jsonl-group-number  # `:1000`: the group asked as a number. The row carries
+    # exactly what GNU prints for it — the bare number, `chown-core.c:120-137` — and so the
+    # same string as `1000` below; the line the two print (`group of 'f' …` against
+    # `ownership of 'f' …`) follows the request, not the row. `old_owner` names only the
+    # part the request touches.
+    args: ["-v", ":{gid}", "f", "--emit", "jsonl"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_owner: "ubuntu"
+          new_owner: "{gid}"
+          changed: false
+      code: 0
+
+  - id: chown-jsonl-owner-number  # `1000`: the owner only, and `old_owner` the owner
+    # alone — the pair whose `new_owner` is the same string as the case above
+    args: ["-v", "{uid}", "f", "--emit", "jsonl"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_owner: "ubuntu"
+          new_owner: "{uid}"
+          changed: false
+      code: 0
+
+  - id: chown-jsonl-nothing-asked  # `:` asks for neither part: no strings at all
+    args: ["-v", ":", "f", "--emit", "jsonl"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_owner: null
+          new_owner: null
+          changed: false
+      code: 0
+
+  - id: chown-jsonl-refused  # a `chown` the system refused: the ids it read, the ids it
+    # asked for, and changed=null
+    args: ["-v", "0", "f", "--emit", "jsonl"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_owner: "ubuntu"
+          new_owner: "0"
+          changed: null
+      code: 1
+
+  - id: chown-jsonl-no-verbose  # without `-v`/`-c` the stage emits nothing at all (§4.1)
+    args: ["{uid}:{gid}", "f", "--emit", "jsonl"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: chown-jsonl-walk  # `-R`: every file the walk reaches is a row, in the walk's
+    # order — the contents first and the directory last — and a symbolic link inside the
+    # tree is a row for the link itself (`chown.c:231-240`)
+    args: ["-Rv", "{uid}:{gid}", "d", "--emit", "jsonl"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/a: { content: "", mode: "0644" }
+      d/b: { symlink: a }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      unordered: true   # the walk's order is the file system's (docs/12 §2 rule 1b)
+      rows:
+        - path: "d/a"
+          old_owner: "ubuntu:ubuntu"
+          new_owner: "{uid}:{gid}"
+          changed: false
+        - path: "d/b"
+          old_owner: "ubuntu:ubuntu"
+          new_owner: "{uid}:{gid}"
+          changed: false
+        - path: "d"
+          old_owner: "ubuntu:ubuntu"
+          new_owner: "{uid}:{gid}"
+          changed: false
+      code: 0
+
+  - id: chown-jsonl-unreadable-dir  # a directory the walk cannot open is never changed:
+    # that row has no ids and changed=null (`chown-core.c:352-357`)
+    args: ["-Rv", "{uid}:{gid}", "d", "--emit", "jsonl"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      d: { dir: true }
+      d/sub: { dir: true, mode: "0000" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d/sub"
+          old_owner: null
+          new_owner: "{uid}:{gid}"
+          changed: null
+        - path: "d"
+          old_owner: "ubuntu:ubuntu"
+          new_owner: "{uid}:{gid}"
+          changed: false
+      code: 1
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: chown-describe  # card §8: no -v/-c: no field present
+    describe: ["{uid}:{gid}", "f"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: chown-describe-verbose  # -v: all four fields
+    describe: ["-v", "{uid}", "f"]
+    skip_gnu: true
+    expect:
+      present: [path, old_owner, new_owner, changed]
+
+  - id: chown-describe-changes  # -c activates the same four (§4.1 lists them together)
+    describe: ["-c", ":ubuntu", "f"]
+    skip_gnu: true
+    expect:
+      present: [path, old_owner, new_owner, changed]
+
+  - id: chown-describe-flags  # -R, -h, -H, -L, -P, -f, --from, --reference and
+    # --preserve-root activate nothing
+    describe:
+      ["-R", "-h", "-L", "-f", "--from={uid}", "--reference=r", "--preserve-root", "{uid}", "d"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  # G6.3: `--sql` over the schema's fields, matching and not matching
+  - id: chown-sql-1  # card §8: a predicate on the Bool field — a group that cannot be
+    # taken, so the one row is the failed one
+    args: ["-v", ":65000", "f", "--emit", "jsonl", "--sql", "WHERE changed IS NULL"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_owner: "ubuntu"
+          new_owner: "65000"
+          changed: null
+      code: 1
+
+  - id: chown-sql-2  # card §8: a second fragment, over the Str fields: `SELECT` and
+    # `ORDER BY`
+    args:
+      [
+        "-v",
+        "{uid}:{gid}",
+        "b",
+        "a",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT path, new_owner ORDER BY path",
+      ]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      a: { content: "", mode: "0644" }
+      b: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "a"
+          new_owner: "{uid}:{gid}"
+        - path: "b"
+          new_owner: "{uid}:{gid}"
+      code: 0
+
+  - id: chown-sql-like  # a LIKE over the owner string: which rows were asked to change
+    # their group
+    args:
+      ["-v", ":ubuntu", "f", "--emit", "jsonl", "--sql", "WHERE new_owner LIKE ':%'"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "f"
+          old_owner: "ubuntu:ubuntu"
+          new_owner: ":ubuntu"
+          changed: false
+      code: 0
+
+  - id: chown-sql-count  # an aggregate over the rows
+    args:
+      [
+        "-Rv",
+        "{uid}:{gid}",
+        "d",
+        "--emit",
+        "jsonl",
+        "--sql",
+        "SELECT count(*) AS n WHERE changed = false",
+      ]
+    files:
+      d: { dir: true }
+      d/a: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - n: 2
+      code: 0
+
+  - id: chown-select  # G6.4: projection: the two reported fields, in the order asked
+    args: ["-Rv", "{uid}:{gid}", "d", "--emit", "jsonl", "--select", "path,changed"]
+    files:
+      d: { dir: true }
+      d/a: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - path: "d/a"
+          changed: false
+        - path: "d"
+          changed: false
+      absent: [old_owner, new_owner]
+      code: 0
+
+  - id: chown-select-rename  # `AS` renames the column, and text rendering follows
+    args: ["-v", "{uid}", "f", "--select", "path AS file,changed"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: "f\tfalse\n"
+      code: 0
+
+  - id: chown-select-no-verbose  # `path` is not computed without -v/-c: a plan error
+    args: ["{uid}:{gid}", "f", "--select", "path"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'path': column 8: field 'path' is not computed by chown with these arguments\n"
+      code: 1
+
+  - id: chown-sql-no-verbose  # the same through --sql
+    args: ["{uid}:{gid}", "f", "--sql", "WHERE path = 'f'"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE path = 'f'\": column 7: field 'path' is not computed by chown with these arguments\n"
+      code: 1
+
+  - id: chown-route  # G6.5: the matching rows go to the named port, the rest to stdout
+    args:
+      [
+        "-v",
+        "0",
+        "f",
+        "nope",
+        "--emit",
+        "jsonl",
+        "--out_Refused=old_owner IS NOT NULL",
+        "--port",
+        "Refused=file:refused.jsonl",
+      ]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "", mode: "0644" }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"path":"nope","old_owner":null,"new_owner":"0","changed":null}
+      files:
+        refused.jsonl: |
+          {"path":"f","old_owner":"ubuntu","new_owner":"0","changed":null}
+      code: 1
+
+  - id: chown-err-route  # the error record carries errno and code (04 §8, api-0.32), and
+    # routing it to a port takes it away from stderr
+    args:
+      [
+        "{uid}:{gid}",
+        "nope",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:missing.jsonl?format=jsonl",
+      ]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""  # routed to the port: the record is not printed to stderr as well
+      files:
+        missing.jsonl: |
+          {"applet":"chown","path":"nope","errno":"ENOENT","code":2,"message":"cannot access 'nope': No such file or directory","lineno":null}
+      code: 1
+
+  - id: chown-err-route-eacces  # a permission error carries EACCES
+    args:
+      [
+        "-R",
+        "{uid}:{gid}",
+        "d",
+        "--err_Denied=errno = 'EACCES'",
+        "--port",
+        "Denied=file:denied.jsonl?format=jsonl",
+      ]
+    files:
+      d: { dir: true }
+      d/no-x: { dir: true, mode: "0600" }
+      d/no-x/y: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        denied.jsonl: |
+          {"applet":"chown","path":"d/no-x/y","errno":"EACCES","code":13,"message":"changing ownership of 'd/no-x/y': Permission denied","lineno":null}
+      code: 1
+
+  - id: chown-err-route-not-permitted  # and EPERM, the error this command gives most
+    # often when it is not root
+    args:
+      [
+        "0",
+        "f",
+        "--err_Denied=errno = 'EPERM'",
+        "--port",
+        "Denied=file:denied.jsonl?format=jsonl",
+      ]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        denied.jsonl: |
+          {"applet":"chown","path":"f","errno":"EPERM","code":1,"message":"changing ownership of 'f': Operation not permitted","lineno":null}
+      code: 1
+
+  - id: chown-unknown-field  # G6.7: a field this schema does not have, at plan time
+    args: ["-v", "{uid}", "f", "--emit", "jsonl", "--sql", "WHERE nope = 'x'"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE nope = 'x'\": column 7: unknown field 'nope' (fields: path, old_owner, new_owner, changed)\n"
+      code: 1
+
+  - id: chown-route-by-unknown-field  # a route on a field that does not exist is too
+    args: ["-v", "{uid}", "f", "--out_X=nope = 'y'", "--port", "X=file:x.jsonl"]
+    files:
+      f: { content: "", mode: "0644" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --out_X=\"nope = 'y'\": column 1: unknown field 'nope' (fields: path, old_owner, new_owner, changed)\n"
+      code: 1

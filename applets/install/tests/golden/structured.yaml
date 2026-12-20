@@ -1,0 +1,130 @@
+# Golden cases, suite `structured` (06 §4.1): gvnix-only, so `skip_gnu: true`, and every
+# expectation is written by hand from the spec card §4/§4.1 and then checked against what
+# the binary really prints (the `rows:`/`present:` forms are the harness's, as in
+# applets/mkdir/tests/golden/structured.yaml).
+#
+# What is specific to `install` is that **one flag** activates the three fields: `-v`
+# (or `--debug`) makes `source`/`dest`/`action` present, and without it nothing is computed,
+# so a query naming them without `-v` is a plan-time error (04 §2.2). `action` is how the
+# rows tell the kinds apart — a copied file (`copy`), a directory `-d`/`-D` made (`mkdir`),
+# a backup taken (`backup`), and a destination an existing one was unlinked for (`removed`,
+# the one value the card's list does not have, as `cp`'s `removed` op is). A `-d` row carries
+# no source (null); the `backup` row carries the original destination in `source` and the
+# backup path in `dest`. No pushdown is declared (card §4.3), so a query never widens the
+# mask.
+applet: install
+suite: structured
+cases:
+  - id: install-jsonl  # card §8: the -v rows as JSONL, one per copy, in copy order
+    args: ["-v", "a", "b", "--emit", "jsonl"]
+    files:
+      a: { content: "A\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - source: "a"
+          dest: "b"
+          action: "copy"
+      code: 0
+
+  - id: install-jsonl-no-verbose  # without -v the stage emits nothing at all (§4.1)
+    args: ["a", "b", "--emit", "jsonl"]
+    files:
+      a: { content: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      rows: []
+      code: 0
+
+  - id: install-jsonl-dirs  # `-d` rows: a `mkdir` action per component, no source
+    args: ["-vd", "d1/d2", "--emit", "jsonl"]
+    files: {}
+    skip_gnu: true
+    expect:
+      rows:
+        - source: null
+          dest: "d1"
+          action: "mkdir"
+        - source: null
+          dest: "d1/d2"
+          action: "mkdir"
+      code: 0
+
+  - id: install-jsonl-backup  # `-b` over an existing destination: a `backup` row, then `copy`
+    args: ["-v", "-b", "a", "h", "--emit", "jsonl"]
+    files:
+      a: { content: "A\n" }
+      h: { content: "H\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - source: "h"
+          dest: "h~"
+          action: "backup"
+        - source: "a"
+          dest: "h"
+          action: "copy"
+      code: 0
+
+  - id: install-jsonl-removed  # overwriting an existing destination unlinks it first: `removed`
+    args: ["-v", "a", "b", "--emit", "jsonl"]
+    files:
+      a: { content: "A\n" }
+      b: { content: "B\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - source: null
+          dest: "b"
+          action: "removed"
+        - source: "a"
+          dest: "b"
+          action: "copy"
+      code: 0
+
+  # G6.2: the mask `describe` announces, for each row of the activation table (§4.1)
+  - id: install-describe  # card §8: no -v: no field present
+    describe: ["a", "b"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: install-describe-verbose  # -v: the three fields
+    describe: ["-v", "a", "b"]
+    skip_gnu: true
+    expect:
+      present: [source, dest, action]
+
+  # G6.3: `--sql` over the schema's fields, matching and not matching
+  - id: install-sql  # a predicate that keeps only the copy row of a `-b` run
+    args: ["-v", "-b", "a", "h", "--emit", "jsonl", "--sql", "WHERE action = 'copy'"]
+    files:
+      a: { content: "A\n" }
+      h: { content: "H\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - source: "a"
+          dest: "h"
+          action: "copy"
+      code: 0
+
+  - id: install-sql-no-verbose  # `action` is not computed without -v: a plan-time error (04 §2.2)
+    args: ["a", "b", "--sql", "WHERE action = 'copy'"]
+    files:
+      a: { content: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql \"WHERE action = 'copy'\": column 7: field 'action' is not computed by install with these arguments\n"
+      code: 1
+
+  - id: install-select  # projection: the field is passed through, unchanged
+    args: ["-v", "a", "b", "--select", "dest"]
+    files:
+      a: { content: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: "b\n"
+      code: 0

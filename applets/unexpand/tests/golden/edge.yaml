@@ -1,0 +1,215 @@
+# Golden cases, suite `edge` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden unexpand --suite edge --record-from-gnu all`.
+#
+# The odd corners of the argument grammar and of the byte loop: a list made only of
+# separators, the obsolete `-N` form, a directory operand, names that look like flags,
+# backspace at column 0, and a tab stop far enough out to be worth timing. No case here
+# needs a huge amount of work from either side — the ones that would (`-t 18446744073709551615`,
+# which the reference accepts and then dies of `memory exhausted` because it preallocates
+# the pending-blank buffer) are left out and called out in NOTES.md instead.
+applet: unexpand
+suite: edge
+cases:
+  - id: unexpand-operand-is-a-directory
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "  a\n" }
+    expect:
+      stdout: |2
+          a
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: unexpand-operand-is-a-directory-needs-quoting
+    args: ["d d", "a.txt"]
+    files: { "d d": { dir: true }, a.txt: "  a\n" }
+    expect:
+      stdout: |2
+          a
+      stderr: |
+        <prog>: 'd d': Is a directory
+      code: 1
+  - id: unexpand-operand-named-dashdash-number  # `-- -4`: a file name, not the obsolete flag
+    args: ["--", "-4"]
+    files: { "-4": "  x\n" }
+    expect:
+      stdout: |2
+          x
+      stderr: ''
+      code: 0
+  - id: unexpand-operand-named-like-a-flag  # `-- -t`: a file called `-t`
+    args: ["--", "-t"]
+    files: { "-t": "  y\n" }
+    expect:
+      stdout: |2
+          y
+      stderr: ''
+      code: 0
+  - id: unexpand-operand-named-dash  # `-` is standard input
+    args: ["-"]
+    stdin: "  a\n"
+    expect:
+      stdout: |2
+          a
+      stderr: ''
+      code: 0
+  - id: unexpand-operand-dash-twice  # the same stage input twice: the second read is at EOF
+    args: ["-", "-"]
+    stdin: "b \n"
+    expect:
+      stdout: "b \n"
+      stderr: ''
+      code: 0
+
+  # ---- list grammar that is not an error
+  - id: unexpand-empty-list  # `-t ""` leaves the default of 8
+    args: ["-t", ""]
+    stdin: "a\tb\n"
+    expect:
+      stdout: "a\tb\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-comma-only-list  # `-t ","` has no number in it at all
+    args: ["-t", ","]
+    stdin: "a\tb\n"
+    expect:
+      stdout: "a\tb\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-blank-only-list
+    args: ["-t", " "]
+    stdin: "a\tb\n"
+    expect:
+      stdout: "a\tb\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-leading-comma-list  # the empty field before 5 is dropped
+    args: ["-t", ",5"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: "a\tb\tc\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-trailing-comma-list
+    args: ["-t", "5,"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: "a\tb\tc\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-trailing-specifier-without-a-number  # `4,+/` sets no increment
+    args: ["-t", "4,+/"]
+    stdin: "a\tb\tc\n"
+    expect:
+      stdout: "a\tb\tc\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-repeated-all  # `-a` twice is still `-a`
+    args: ["-a", "-a"]
+    stdin: "        a\n"
+    expect:
+      stdout: "\ta\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-repeated-t-single  # the same repeat distance twice is not ascending
+    args: ["-t", "8", "-t", "8"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: tab sizes must be ascending
+      code: 1
+
+  # ---- the obsolete `-N` spelling
+  - id: unexpand-obsolete-40  # `-40`, one token, one number
+    args: ["-40"]
+    stdin: "        a\n"
+    expect:
+      stdout: |2
+                a
+      stderr: ''
+      code: 0
+  - id: unexpand-obsolete-list  # `-4,8`: the comma separates the obsolete value's list
+    args: ["-4,8"]
+    stdin: "a  b     c\n"
+    expect:
+      stdout: |
+        a  b     c
+      stderr: ''
+      code: 0
+  - id: unexpand-obsolete-two-digits-clustered  # `-a4` then `-8`: the lists append
+    args: ["-a4", "-8"]
+    stdin: "        a\tb\n"
+    expect:
+      stdout: "        a\tb\n"
+      stderr: ''
+      code: 0
+
+  # ---- the byte loop's corners
+  - id: unexpand-backspace-at-column-zero  # `\b` moves the column back but emits nothing
+    args: ["-t", "4"]
+    stdin: "    \bx\n\b\ta\n"
+    expect:
+      stdout: "\t\bx\n\b\ta\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-backspace-between-operands  # the column counter is shared across operands
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "aaaa\b", b.txt: "\tb\n" }
+    expect:
+      stdout: "aaaa\b\tb\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-cr-only  # a line of nothing but carriage returns
+    args: ["-t", "4"]
+    stdin: "\r\r\r\tx\n"
+    expect:
+      stdout: "\r\r\r\tx\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-nul-only-line  # a line of NUL bytes, then a tab
+    args: ["-t", "4"]
+    stdin: { hex: "00 00 00 09 58 0a" }
+    expect:
+      stdout: "\0\0\0\tX\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-high-bytes  # undecodable bytes around a blank run and a tab
+    args: ["-a"]
+    stdin: { hex: "20 c3 28 09 61 ff 20 20 09 62 0a" }
+    expect:
+      stdout:
+        hex: 20c3280961ff09620a
+      stderr: ''
+      code: 0
+  - id: unexpand-tab-last-byte-no-newline  # the input ends with a tab and no newline
+    args: []
+    stdin: "abc\t"
+    expect:
+      stdout: "abc\t"
+      stderr: ''
+      code: 0
+  - id: unexpand-blank-run-at-eof  # leading blanks, then EOF without a newline
+    args: []
+    stdin: "    "
+    expect:
+      stdout: '    '
+      stderr: ''
+      code: 0
+
+  # ---- a far tab stop: the input is the output, so this must stay bounded
+  - id: unexpand-huge-stop-without-blanks  # `-t 1000000000`, a line with no blanks
+    args: ["-t", "1000000000"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abcdefgh
+      stderr: ''
+      code: 0
+  - id: unexpand-huge-stop-with-blanks  # a run that never reaches the stop stays blank
+    args: ["-a", "-t", "1000000000"]
+    stdin: "  ab\n"
+    expect:
+      stdout: |2
+          ab
+      stderr: ''
+      code: 0

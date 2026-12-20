@@ -1,0 +1,32 @@
+[package]
+name = "gvnix-s3"
+description = "gvnix S3 client for s3 ports (02 §7.1, release 0.1 preview): SigV4, streamed GET, multipart PUT; connections through the caller's connector (net.connect policy)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-http.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+httparse.workspace = true
+secrecy.workspace = true
+
+# TLS on Linux only in 0.1: ring's build script needs a C compiler for the target, and
+# G1/ci check Windows and macOS without one. Elsewhere an https endpoint is refused.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustls.workspace = true
+rustls-native-certs.workspace = true
+
+[features]
+# the in-process fake S3 (tests of the runner and the CLI)
+fake = []
+# TLS on macOS (gvnix-http's)
+mac = ["gvnix-http/mac"]
+
+[dev-dependencies]
+
+[lints]
+workspace = true

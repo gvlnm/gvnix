@@ -1,0 +1,143 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` with a body was recorded from GNU
+# coreutils 9.4 with `cargo xtask golden sum --record-from-gnu <id>`, one invocation per
+# case; nothing was typed by hand. Each case is marked `literal: true`: the numbers on the
+# line are the checksum and the block count, not this user's ids or this disk's device, so
+# they must be compared byte for byte (docs/12 §2).
+#
+# The shapes these cases pin, all of them measured against the reference:
+#
+#   * the default algorithm is BSD and its line is `<sum> <blocks> <name>` — sum `%05u`, a
+#     space, the 1024-byte block count `%5u`, then the name only when the command line named
+#     files: `sum a.txt` names, `sum < f` does not, `sum -` names the stage input `-`
+#     (spec card §7 pitfalls 1 and 2);
+#   * `-s`/`--sysv` prints `<sum> <blocks> <name>` with no width on either number and 512-byte
+#     blocks (`sum.c`'s `output_sysv`);
+#   * an empty input is `00000     0` for BSD and `0 0` for System V;
+#   * the last of `-r` and `-s` wins: `-sr` is BSD, `-rs` is System V (spec card §7 pitfall 3).
+applet: sum
+suite: text
+cases:
+  # ---- the default: BSD ----
+  - id: sum-bsd  # spec card §8: one file, default (`36979     1 h`-shaped line)
+    args: ["a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        16556     1 a.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-bsd-multi  # spec card §8: two files, one line per operand, in operand order
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        16556     1 a.txt
+        00088     1 b.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-file-and-stdin  # an operand and the stage input in one run: the operand is named,
+    args: ["a.txt", "-"]    # `-` is named `-`, and the bare stage input would not be
+    files: { a.txt: "abc" }
+    stdin: "x\ny\n"
+    expect:
+      stdout: |
+        16556     1 a.txt
+        00088     1 -
+      stderr: ''
+      code: 0
+      literal: true
+
+  # ---- System V ----
+  - id: sum-sysv  # spec card §8: `-s` over two files, `<sum> <blocks>` with no widths
+    args: ["-s", "a.txt", "b.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    expect:
+      stdout: |
+        294 1 a.txt
+        261 1 b.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-sysv-long  # `--sysv` is the same flag as `-s`
+    args: ["--sysv", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        294 1 a.txt
+      stderr: ''
+      code: 0
+      literal: true
+
+  # ---- the stage input, with and without the `-` operand (pitfall 2) ----
+  - id: sum-stdin  # spec card §8: no operand, the default algorithm, no name on the line
+    args: []
+    files: {}
+    stdin: "hello\n"
+    expect:
+      stdout: |
+        36979     1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-stdin-sysv  # … and the same input under System V, still nameless
+    args: ["-s"]
+    files: {}
+    stdin: "hello\n"
+    expect:
+      stdout: |
+        542 1
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-dash  # spec card §8: `-` as the operand names the stage input `-`
+    args: ["-"]
+    files: {}
+    stdin: "hello\n"
+    expect:
+      stdout: |
+        36979     1 -
+      stderr: ''
+      code: 0
+      literal: true
+
+  # ---- the last of `-r`/`-s` wins (pitfall 3) ----
+  - id: sum-last-wins  # spec card §8: `-sr` is BSD (the last character is `r`)
+    args: ["-sr", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        16556     1 a.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-last-wins-rs  # … and `-rs` is System V (the last character is `s`)
+    args: ["-rs", "a.txt"]
+    files: { a.txt: "abc" }
+    expect:
+      stdout: |
+        294 1 a.txt
+      stderr: ''
+      code: 0
+      literal: true
+
+  # ---- empty inputs ----
+  - id: sum-empty  # spec card §8: an empty file, the default algorithm: `00000     0`
+    args: ["e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |
+        00000     0 e.txt
+      stderr: ''
+      code: 0
+      literal: true
+  - id: sum-empty-sysv  # … and System V prints `0 0`
+    args: ["-s", "e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: |
+        0 0 e.txt
+      stderr: ''
+      code: 0
+      literal: true

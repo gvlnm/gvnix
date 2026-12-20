@@ -1,0 +1,145 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden true --record-from-gnu <id>`. Never write them by hand.
+#
+# The first six ids are the cases spec card §8 requires; the rest cover the §7 pitfalls
+# (`-h`/`-V` and the abbreviations are ignored, two long options cancel out) and spec card
+# §3: `true` is a `VERBATIM_ARGS` applet, so nothing before the `--gvnix` marker is an option
+# and every reserved-looking word is data.
+#
+# `true-version` pins stderr and the exit code but not `stdout`: the version banner is
+# gvnix's (`args::version_text()`, as in every applet — `echo`, `dirname`, `head`, `cut`),
+# not GNU's `true (GNU coreutils) 9.4 … Written by Jim Meyering.` NOTES.md, "Deliberate
+# deviations". `true --help` is GNU's text byte for byte, so its full stdout IS pinned.
+applet: true
+suite: text
+cases:
+  - id: true-plain  # no argument
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-ignores-args  # `a --bogus -x`
+    args: ["a", "--bogus", "-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-help  # `--help` alone
+    args: ["--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        Usage: true [ignored command line arguments]
+          or:  true OPTION
+        Exit with a status code indicating success.
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        NOTE: your shell may have its own version of true, which usually supersedes
+        the version described here.  Please refer to your shell's documentation
+        for details about the options it supports.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/true>
+        or available locally via: info '(coreutils) true invocation'
+      stderr: ''
+      code: 0
+  - id: true-version  # `--version` alone; the banner is gvnix's, so only "no error" is pinned
+    args: ["--version"]
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+  - id: true-help-not-alone  # `--help --bogus`
+    args: ["--help", "--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-abbrev  # `--vers`
+    args: ["--vers"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # spec card §7 pitfalls beyond the six required ids
+  - id: true-short-options  # `-h`/`-V` are not options of GNU true (§7.1)
+    args: ["-h", "-V"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-he-abbrev  # `--he` is no abbreviation either (§7.2)
+    args: ["--he"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-two-requests  # `--help --version`: neither is alone, so nothing prints
+    args: ["--help", "--version"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-only-dashdash  # a lone `--` is one of the ignored arguments
+    args: ["--"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-empty-arg  # an empty argument is still an argument
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-after-dashdash  # `-- --help`: the word is an argument, not a request
+    args: ["--", "--help"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # spec card §3: VERBATIM_ARGS — a reserved option spelling is data before `--gvnix`
+  - id: true-reserved-words-are-data  # `--emit jsonl` would be a core option elsewhere
+    args: ["--emit", "jsonl"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: true-reserved-word-alone  # `--sql` alone is one ignored argument, not a missing value
+    args: ["--sql"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

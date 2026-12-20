@@ -1,0 +1,779 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden cp --record-from-gnu <id>`) except the `skip_gnu` ones
+# (the out-of-scope options, actions, auth), whose expectations are written by hand from
+# the spec card's Actions table and 04 §4's auth contract.
+applet: cp
+suite: errors
+cases:
+  - id: cp-same-file  # pitfall 2 (card §8)
+    args: ["-v", "a.txt", "a.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a.txt' and 'a.txt' are the same file
+      code: 1
+
+  - id: cp-same-file-via-dir  # the same file named two ways: `.` is resolved away
+    args: ["-v", "a.txt", "./a.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a.txt' and './a.txt' are the same file
+      code: 1
+
+  - id: cp-same-file-link  # `-l` onto the same file is a no-op, not an error
+    args: ["-v", "-l", "a.txt", "a.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: cp-dir-no-r  # pitfall 1 (card §8)
+    args: ["-v", "d", "out"]
+    files:
+      d: { dir: true }
+      d/f.txt: "f\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -r not specified; omitting directory 'd'
+      code: 1
+
+  - id: cp-err-missing-file  # card §8: a source that is not there
+    args: ["-v", "nope.txt", "out.txt"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 'nope.txt': No such file or directory
+      code: 1
+
+  - id: cp-err-permission  # card §8: a source that cannot be opened
+    args: ["-v", "noread.txt", "out.txt"]
+    files:
+      noread.txt: { content: "secret\n", mode: "0000" }
+    stdin: null
+    expect:
+      stdout: |
+        'noread.txt' -> 'out.txt'
+      stderr: |
+        <prog>: cannot open 'noread.txt' for reading: Permission denied
+      code: 1
+
+  - id: cp-err-usage  # card §8: an option the reference does not know either
+    args: ["--bogus", "a.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-no-operand  # `cp` with nothing at all
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing file operand
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-one-operand  # one operand, no `-t`
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing destination file operand after 'a.txt'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-n-no-dest  # `-n` with one operand: the option loop prints its warning while it
+    args: ["-n", "s/a"]  # reads `-n`, and only then does `do_copy` miss the operand
+    files: { s/a: "A\n" } # (round-2 review finding 2: the warning comes first)
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+        <prog>: missing destination file operand after 's/a'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-rn-no-dest  # the same through a cluster: `-r` does not change the order
+    args: ["-rn", "s/a"]
+    files: { s/a: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+        <prog>: missing destination file operand after 's/a'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-extra-operand  # `-T` with three operands
+    args: ["-T", "a.txt", "b.txt", "c.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand 'c.txt'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-t-T  # `-t` and `-T` together: a `die()`, no "Try" line
+    args: ["-t", "d", "-T", "a.txt"]
+    files:
+      a.txt: "A\n"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot combine --target-directory (-t) and --no-target-directory (-T)
+      code: 1
+
+  - id: cp-err-l-s  # `-l` and `-s` together
+    args: ["-l", "-s", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot make both hard and symbolic links
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-preserve-bad  # `--preserve` with an unknown attribute
+    args: ["--preserve=bogus", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--preserve’
+        Valid arguments are:
+          - ‘mode’
+          - ‘timestamps’
+          - ‘ownership’
+          - ‘links’
+          - ‘context’
+          - ‘xattr’
+          - ‘all’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-preserve-context  # `--preserve=context` without SELinux
+    args: ["--preserve=context", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot preserve security context without an SELinux-enabled kernel
+      code: 1
+
+  - id: cp-err-update-bad  # `--update` with an unknown mode
+    args: ["--update=bogus", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--update’
+        Valid arguments are:
+          - ‘all’
+          - ‘none’
+          - ‘older’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-parents-no-dir  # `--parents` with no target directory
+    args: ["--parents", "s/a.txt", "out.txt"]
+    files:
+      s: { dir: true }
+      s/a.txt: "A\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: with --parents, the destination must be a directory
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-target-not-dir  # several sources, last operand is a file
+    args: ["-v", "a.txt", "b.txt", "f.txt"]
+    files:
+      a.txt: "A\n"
+      b.txt: "B\n"
+      f.txt: "F\n"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'f.txt': Not a directory
+      code: 1
+
+  - id: cp-err-dest-is-dir  # one source, destination is a directory that cannot be entered
+    args: ["-v", "a.txt", "d/x.txt"]
+    files:
+      a.txt: "A\n"
+      d: { dir: true }
+      d/x.txt: { content: "x\n", mode: "0444" }
+    stdin: null
+    expect:
+      stdout: |
+        'a.txt' -> 'd/x.txt'
+      stderr: |
+        <prog>: cannot create regular file 'd/x.txt': Permission denied
+      code: 1
+
+  # Spec card §3: out of scope, listed in `--help` and refused. The reference accepts all
+  # of these, so the cases are `skip_gnu`.
+  # --- option values in GNU's order (api-0.80, `OPTIONS_IN_ORDER`) ------------------
+  # glibc's getopt reports an error when its loop *reaches* the option, and cp.c checks
+  # several option values *inside* that same loop (cp.c:915 via decode_preserve_arg at
+  # 1078/1088, 999, 1007, 1123-1125, 1139). With a bad value before an option the core
+  # cannot parse, the value's message is what the reference prints. The `cp-order-post-*`
+  # rows pin the other half: a check the reference runs *after* its loop (cp.c:1213-1258)
+  # stays behind getopt's message. NOTES.md, "In-loop and post-loop checks".
+
+  - id: cp-order-preserve-unknown-short  # `--preserve=BAD` is checked in the loop (cp.c:1088)
+    args: ["--preserve=bogus", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--preserve’
+        Valid arguments are:
+          - ‘mode’
+          - ‘timestamps’
+          - ‘ownership’
+          - ‘links’
+          - ‘context’
+          - ‘xattr’
+          - ‘all’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-preserve-unknown-long  # the same, with an unknown long option after it
+    args: ["--preserve=bogus", "--bogus", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--preserve’
+        Valid arguments are:
+          - ‘mode’
+          - ‘timestamps’
+          - ‘ownership’
+          - ‘links’
+          - ‘context’
+          - ‘xattr’
+          - ‘all’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-preserve-neg-value  # `--no-preserve=BAD` too (cp.c:1078)
+    args: ["--no-preserve=bogus", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--no-preserve’
+        Valid arguments are:
+          - ‘mode’
+          - ‘timestamps’
+          - ‘ownership’
+          - ‘links’
+          - ‘context’
+          - ‘xattr’
+          - ‘all’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-update-unknown-short  # `--update=BAD` is checked in the loop (cp.c:1139)
+    args: ["--update=bogus", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--update’
+        Valid arguments are:
+          - ‘all’
+          - ‘none’
+          - ‘older’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-update-after-n  # `-n` first: the reference still reads the value (measured)
+    args: ["-n", "--update=bogus", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+        <prog>: invalid argument ‘bogus’ for ‘--update’
+        Valid arguments are:
+          - ‘all’
+          - ‘none’
+          - ‘older’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-err-n-update-bad  # the same value error with no cut: the reference still
+    # prints its -n warning first (the option loop prints it while reading -n)
+    args: ["-n", "--update=bogus", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+        <prog>: invalid argument ‘bogus’ for ‘--update’
+        Valid arguments are:
+          - ‘all’
+          - ‘none’
+          - ‘older’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-sparse-unknown-short  # `--sparse` is out of scope, its value is checked in
+    args: ["--sparse=bogus", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--sparse’
+        Valid arguments are:
+          - ‘never’
+          - ‘auto’
+          - ‘always’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-reflink-unknown-short  # likewise `--reflink` (cp.c:1006-1008)
+    args: ["--reflink=bogus", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bogus’ for ‘--reflink’
+        Valid arguments are:
+          - ‘auto’
+          - ‘always’
+          - ‘never’
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-two-target-directories  # the second `-t` ends the run in the loop (cp.c:1123-1125)
+    args: ["-t", "d", "-t", "d2", "-Q"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple target directories specified
+      code: 1
+
+  - id: cp-order-post-links-conflict  # `-l` with `-s` is checked after the loop (cp.c:1213-1214)
+    args: ["-l", "-s", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-post-preserve-context  # the SELinux refusal is after the loop (cp.c:1255-1258)
+    args: ["--preserve=context", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-post-sparse-valid  # a *good* `--sparse` value: the reference's loop accepted it
+    args: ["--sparse=never", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-order-post-unsupported-flag  # an option we refuse: the reference's loop accepted it
+    args: ["-i", "-Q", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-flags  # every refused option, one case per flag group
+    args: ["-i", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-i' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-backup
+    args: ["-b", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-b' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-reflink
+    args: ["--reflink=auto", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--reflink' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-sparse
+    args: ["--sparse=always", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--sparse' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-attributes-only
+    args: ["--attributes-only", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--attributes-only' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-x
+    args: ["-x", "-r", "s", "d"]
+    files:
+      s: { dir: true }
+      s/a.txt: "A\n"
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-x' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-Z
+    args: ["-Z", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-Z' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-context
+    args: ["--context", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--context' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-copy-contents
+    args: ["--copy-contents", "-r", "s", "d"]
+    files:
+      s: { dir: true }
+      s/a.txt: "A\n"
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--copy-contents' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  - id: cp-unsupported-strip-slashes
+    args: ["--strip-trailing-slashes", "s/", "d"]
+    files:
+      s: { dir: true }
+      s/a.txt: "A\n"
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--strip-trailing-slashes' is not supported by gvnix yet
+        Try 'cp --help' for more information.
+      code: 1
+
+  # G8.5: the test policy denies the actions; the applet must not touch the file system.
+  - id: cp-auth-denied  # card §8
+    args: ["-v", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: cp-auth-denied-recursive  # the same with `-r`: the walk is denied at its start
+    args: ["-rv", "s", "d"]
+    files:
+      s: { dir: true }
+      s/a.txt: "A\n"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # Card §5, one case per row. `gvnix actions cp …` prints the actions of the invocation.
+  # `cp.read` carries every operand: `cp` decides later which of them are sources and which
+  # is the destination (and with `-r` it opens sub-paths as the walk reaches them, which
+  # `AuthFs` checks itself). Row 2 is "always" too, so `cp.write` names the last operand.
+  - id: cp-actions-1  # row 1: `cp.read` always, Path(each source)
+    actions: ["a.txt", "-", "b c", "out"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: cp.read
+          class: Read
+          resources:
+            - { path: "a.txt" }
+            - { path: "-" }
+            - { path: "b c" }
+            - { path: "out" }
+        - name: cp.write
+          class: Write
+          resources:
+            - { path: "out" }
+  - id: cp-actions-2  # row 2: `cp.write` with the destination operand
+    actions: ["-t", "dir", "a.txt", "b.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: cp.read
+          class: Read
+          resources:
+            - { path: "a.txt" }
+            - { path: "b.txt" }
+        - name: cp.write
+          class: Write
+          resources:
+            - { path: "dir" }
+  - id: cp-actions-3  # row 3: `-f` / `--remove-destination` add `cp.overwrite` (Delete)
+    actions: ["--remove-destination", "a.txt", "b.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: cp.read
+          class: Read
+          resources:
+            - { path: "a.txt" }
+            - { path: "b.txt" }
+        - name: cp.write
+          class: Write
+          resources:
+            - { path: "b.txt" }
+        - name: cp.overwrite
+          class: Delete
+          resources:
+            - { path: "b.txt" }
+  - id: cp-actions-4  # row 4: `-p`/`-a` with ownership add `cp.preserve_owner` (Admin)
+    actions: ["-p", "a.txt", "b.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: cp.read
+          class: Read
+          resources:
+            - { path: "a.txt" }
+            - { path: "b.txt" }
+        - name: cp.write
+          class: Write
+          resources:
+            - { path: "b.txt" }
+        - name: cp.preserve_owner
+          class: Admin
+          resources:
+            - { path: "b.txt" }
+  - id: cp-actions-5  # row 5: `-r`/`-R`/`-a` put `recursive` on the `cp.read` action
+    actions: ["-a", "s", "d"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: cp.read
+          class: Read
+          resources:
+            - { path: "s" }
+            - { path: "d" }
+          attrs: { recursive: true }
+        - name: cp.write
+          class: Write
+          resources:
+            - { path: "d" }
+        - name: cp.preserve_owner
+          class: Admin
+          resources:
+            - { path: "d" }
+
+  # --- an empty operand. The core refuses `""` with ENOENT in every `AuthFs` call
+  # (api-0.63), and `cp` passes the operand through unchanged in every position except
+  # one: the destination *lookup*, which is what copy.c:2217-2218's
+  # `drelname = *dst_relname ? dst_relname : "."` does. These seven rows are the whole
+  # table of positions; each expectation is GNU's own (`--record-from-gnu`), and
+  # `record_files` says which trees GNU made — and, by not being there, which it did not.
+  - id: cp-err-empty-source  # SOURCE = "": not the current directory, ENOENT
+    args: ["", "x"]
+    files: { f.txt: "F\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat '': No such file or directory
+      code: 1
+
+  - id: cp-err-empty-dest-file  # DEST = "" for a regular source: created by name, ENOENT
+    args: ["f.txt", ""]
+    files: { f.txt: "F\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create regular file '': No such file or directory
+      code: 1
+
+  - id: cp-err-empty-source-recursive  # SOURCE = "" with -R: still ENOENT, no tree made
+    args: ["-R", "", "d2"]
+    files: { f.txt: "F\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat '': No such file or directory
+      code: 1
+
+  - id: cp-empty-dest-dir  # DEST = "" for a directory source: looked up as `.` (copy.c:2217)
+    args: ["-r", "d", ""]
+    files:
+      d/d.txt: "D\n"
+      d/dsub/q.txt: "Q\n"
+    record_files: ["d.txt", "dsub/q.txt"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d.txt: |
+          D
+        dsub/q.txt: |
+          Q
+
+  - id: cp-err-empty-target-directory  # `-t` = "": the target-directory probe is on the name
+    args: ["-t", "", "f.txt"]
+    files: { f.txt: "F\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target directory '': No such file or directory
+      code: 1
+
+  - id: cp-err-T-empty-source  # `-T` with SOURCE = "": no probe, the source stat answers
+    args: ["-T", "", "g.txt"]
+    files: { f.txt: "F\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat '': No such file or directory
+      code: 1
+
+  - id: cp-err-empty-into-itself  # "" as one of several sources: the other pairs still run
+    args: ["-R", "", "u", "u"]
+    files:
+      u/uu.txt: "U\n"
+    record_files: ["u/u/uu.txt"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat '': No such file or directory
+        <prog>: cannot copy a directory, 'u', into itself, 'u/u'
+      code: 1
+      files:
+        u/u/uu.txt: |
+          U
+
+  - id: cp-R-dot-into-own-subdir  # G9's input shape: `.` copied into its own subdirectory
+    args: ["-R", ".", "t"]
+    files:
+      t/x: "X\n"
+    record_files: ["t/t/x"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot copy a directory, '.', into itself, 't/.'
+      code: 1
+      files:
+        t/t/x: |
+          X

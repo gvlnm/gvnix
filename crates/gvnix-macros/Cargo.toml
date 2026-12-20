@@ -1,0 +1,19 @@
+[package]
+name = "gvnix-macros"
+description = "gvnix proc macros: define_schema! (04 §3). Applets use it through gvnix-applet-api."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn.workspace = true
+quote.workspace = true
+proc-macro2.workspace = true
+
+[lints]
+workspace = true

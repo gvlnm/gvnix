@@ -1,0 +1,511 @@
+# Golden cases, suite `errors` (06 §4). The GNU cases were recorded from the pinned
+# reference with `cargo xtask golden env --record-from-gnu <id>`; the `skip_gnu` cases are
+# gvnix-only (the out-of-scope flags of spec card §3, the auth policy, the actions table) and
+# their expectations are hand-written for Claude to review.
+#
+# Three things about `env`'s errors decide the shape of this suite:
+# - Every usage error exits **125** (`EXIT_CANCELED`, `env.c`'s `usage (EXIT_CANCELED)`),
+#   which is `AppletImpl::USAGE_EXIT` here — not 2, what most applets use.
+# - A `-S` refusal is `die()`, not `usage()`: the message alone, no `Try 'env --help'` line
+#   (measured; `args::Stop::Fatal`).
+# - A failed `exec` is the command's own report, with the status of spec card §7.2: 127 when
+#   the name is not found, 126 when it was found and could not be invoked.
+applet: env
+suite: errors
+cases:
+  # spec card §8
+  - id: env-not-found  # spec card §8: exit 127
+    args: ["-i", "nosuchcommand-xyz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘nosuchcommand-xyz’: No such file or directory
+      code: 127
+  - id: env-err-usage  # glibc's wording, and `env`'s own exit code
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'env --help' for more information.
+      code: 125
+
+  # the two `exec` statuses, and GNU's hint line
+  - id: env-not-found-space  # a name with a space gets `use -[v]S to pass options …`
+    args: ["-i", "no such command"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘no such command’: No such file or directory
+        <prog>: use -[v]S to pass options in shebang lines
+      code: 127
+  - id: env-not-found-tab  # and so does every other C `isspace` byte, a tab among them
+    args: ["-i", "no\tsuch"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘no\tsuch’: No such file or directory
+        <prog>: use -[v]S to pass options in shebang lines
+      code: 127
+  - id: env-cannot-invoke-dir  # a directory is found and cannot be invoked: 126
+    args: ["-i", "/etc"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘/etc’: Permission denied
+      code: 126
+  - id: env-cannot-invoke-file  # a file without the execute bit: 126, no hint line
+    args: ["-i", "./notexec"]
+    files: { notexec: { content: "#!/bin/sh\n", mode: "0644" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘./notexec’: Permission denied
+      code: 126
+  - id: env-cannot-invoke-space  # a *found* command with a space in its name: no hint
+    args: ["-i", "./no exec"]
+    files: { "no exec": { content: "#!/bin/sh\n", mode: "0644" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘./no exec’: Permission denied
+      code: 126
+  - id: env-cmd-status-nonzero  # a command that runs answers with its own status
+    args: ["-i", "sh", "-c", "exit 3"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 3
+  # api-0.62: `run_with` reports a child killed by a signal as `128 + signal`, which is what
+  # the reference leaves its caller with after `execvp` (spec card §7.2). Measured with GNU
+  # on the host and recorded here.
+  - id: env-signal  # a command that is killed answers 143, not 1
+    args: ["-i", "sh", "-c", "kill -TERM $$"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 143
+  # api-0.62: the nested applet's own usage error, under its own name and with its own
+  # status — byte for byte what GNU's `env ls --bogus` answers, because gvnix's `ls` carries
+  # GNU's usage wording (the core generates it, 04 §2).
+  - id: env-nested-usage  # `env ls --bogus` is ls's error and ls's 2
+    args: ["ls", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        ls: unrecognized option '--bogus'
+        Try 'ls --help' for more information.
+      code: 2
+
+  # `-C` (spec card §2): its own failures are `env`'s, with 125
+  - id: env-chdir-missing
+    args: ["-C", "/nonexistent-dir-for-env", "true"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot change directory to '/nonexistent-dir-for-env': No such file or directory
+      code: 125
+  # An empty directory name: `chdir("")` is ENOENT, and api-0.63 made every `AuthFs` call
+  # answer an empty path that way. With api-0.62 this case ran the command instead (exit 0),
+  # because `AuthFs` resolved `""` to the stage's own directory.
+  - id: env-chdir-empty  # `-C ''` is not the stage's directory: it is no name at all
+    args: ["-C", "", "true"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot change directory to '': No such file or directory
+      code: 125
+  - id: env-chdir-not-dir  # GNU names `ENOTDIR`, with the plain `'…'` quoting
+    args: ["-C", "/etc/passwd", "true"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot change directory to '/etc/passwd': Not a directory
+      code: 125
+  - id: env-chdir-file-in-dir  # a directory that exists but cannot be entered
+    args: ["-C", "no-x", "true"]
+    files: { "no-x": { dir: true, mode: "0600" }, "no-x/f": "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot change directory to 'no-x': Permission denied
+      code: 125
+  - id: env-chdir-no-command  # `usage()`: the message and the Try line
+    args: ["-C", "/tmp"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: must specify command with --chdir (-C)
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-null-with-command  # the other `usage()` of `env.c`
+    args: ["-0", "true"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot specify --null (-0) with command
+        Try 'env --help' for more information.
+      code: 125
+
+  # glibc's wording, from the same option table the core validates (04 §2)
+  - id: env-err-ambiguous  # the possibilities in GNU's long_options order
+    args: ["--i"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--i' is ambiguous; possibilities: '--ignore-environment' '--ignore-signal'
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-null-inline  # an option that takes no value
+    args: ["--n=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--null' doesn't allow an argument
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-unset-no-value
+    args: ["-u"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'u'
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-no-short-help  # GNU's env has no `-h`, only `--help`
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-no-argv0  # `-a` came to uutils from a later GNU; 9.4 has no such option
+    args: ["-a", "x", "true"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'a'
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-no-file-option  # `-f` is upstream's, not the reference's
+    args: ["-f", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'f'
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-double-dash  # after `--` the first operand is the command, `-i` and all
+    args: ["--", "-i", "true"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘-i’: No such file or directory
+      code: 127
+  - id: env-err-option-after-operand  # GNU's `+`: options stop at the first operand
+    args: ["A=1", "-i", "printenv", "A"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘-i’: No such file or directory
+      code: 127
+
+  # `-S` refusals: `die()`, so no Try line (spec card §7 pitfall 3)
+  - id: env-err-S-quote
+    args: ["-S", "echo \"a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no terminating quote in -S string
+      code: 125
+  - id: env-err-S-single-quote
+    args: ["-S", "echo 'a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no terminating quote in -S string
+      code: 125
+  - id: env-err-S-backslash-end
+    args: ["-S", "echo a\\"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid backslash at end of string in -S
+      code: 125
+  - id: env-err-S-sequence
+    args: ["-S", "echo \\q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid sequence '\q' in -S
+      code: 125
+  - id: env-err-S-space  # `\_` is the escaped space; `\<space>` is an invalid sequence
+    args: ["-S", "echo a\\ b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid sequence '\ ' in -S
+      code: 125
+  - id: env-err-S-newline  # the byte after the backslash is what GNU prints
+    args: ["-S", "echo a\\\nb"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid sequence '\
+        ' in -S
+      code: 125
+  - id: env-err-S-c  # `\c` is allowed unquoted, never inside double quotes
+    args: ["-S", "echo \"\\c\""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '\c' must not appear in double-quoted -S string
+      code: 125
+  - id: env-err-S-dollar  # only `${VAR}` is expanded, never `$VAR`
+    args: ["-S", "echo $x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only ${VARNAME} expansion is supported, error at: $x
+      code: 125
+  - id: env-err-S-braces  # and no `${VAR:-default}`
+    args: ["-S", "echo ${A-B}"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only ${VARNAME} expansion is supported, error at: ${A-B}
+      code: 125
+  - id: env-err-S-digit  # a variable name starts with a letter or `_`
+    args: ["-S", "echo ${1A}"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only ${VARNAME} expansion is supported, error at: ${1A}
+      code: 125
+  - id: env-err-S-unclosed-brace
+    args: ["-S", "echo ${A"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only ${VARNAME} expansion is supported, error at: ${A
+      code: 125
+  - id: env-S-second-is-argument  # the first `-S` yields a command, so option processing
+    args: ["-S", "true", "-S", "echo \\q"]  # has ended and the second `-S` is `true`'s argument
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # the note `env.c` puts between a glibc option error and the Try line when the option
+  # character was white space — the shape of a shebang line with its arguments as one string
+  - id: env-err-shebang-note  # `-v ` reaches the space as an option character
+    args: ["-i", "-v "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- ' '
+        <prog>: use -[v]S to pass options in shebang lines
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-shebang-note-tab  # C's `isspace`, not a space alone
+    args: ["-i", "-v\tx"]
+    expect:
+      stdout: ''
+      stderr: "<prog>: invalid option -- '\t'\n<prog>: use -[v]S to pass options in shebang lines\nTry 'env --help' for more information.\n"
+      code: 125
+  - id: env-err-shebang-note-no-note  # glibc stops on `Z` first, so no note
+    args: ["-i", "-Z "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Z'
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-shebang-note-split  # a word a `-S` string produced is checked by the applet's
+    args: ["-S", "'-i '"]  # own replay, which adds the same note
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- ' '
+        <prog>: use -[v]S to pass options in shebang lines
+        Try 'env --help' for more information.
+      code: 125
+
+  # spec card §3: out of scope for the pilot — listed in `--help`, refused here (gvnix-only)
+  - id: env-err-debug  # `-v`
+    args: ["-v"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-v' is not supported by gvnix yet
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-debug-long  # `--debug`, the same option's long name
+    args: ["--debug"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--debug' is not supported by gvnix yet
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-block-signal
+    args: ["--block-signal"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--block-signal' is not supported by gvnix yet
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-default-signal  # with a value, which is read and then refused
+    args: ["--default-signal=PIPE"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--default-signal' is not supported by gvnix yet
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-ignore-signal
+    args: ["--ignore-signal=13"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--ignore-signal' is not supported by gvnix yet
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-list-signal-handling
+    args: ["--list-signal-handling"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--list-signal-handling' is not supported by gvnix yet
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-signal-after-assignment  # an out-of-scope option after an operand is the
+    args: ["A=1", "--block-signal"]  # command, because GNU's `+` ended the option loop
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘--block-signal’: No such file or directory
+      code: 127
+  - id: env-err-S-hides-a-refused-flag  # a refused flag inside a `-S` string is refused too
+    args: ["-S", "-v true"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-v' is not supported by gvnix yet
+        Try 'env --help' for more information.
+      code: 125
+
+  # where that refusal sits. `env.c` accepts the six out-of-scope options, so its loop goes
+  # on and can still die on a later argument — `--help`, an invalid `-u` name, and the two
+  # consistency checks of `env.c:849-859` are all answered before the refusal. Recorded from
+  # the reference (its signal options print no trace); the same vectors are `tests/gnu-diff.yaml`
+  # rows, and `args::an_out_of_scope_refusal_loses_to_everything_env_c_dies_on_first` holds
+  # the order inside `parse`.
+  - id: env-err-refused-then-help  # `--block-signal` is taken, `--help` ends the loop
+    args: ["--block-signal", "--help"]
+    expect:
+      # `stdout:` is dropped on purpose: the help text is gvnix's, not the reference's bytes
+      # (as for every applet; G11 asks that the options are listed, not that the wording is
+      # GNU's). What is pinned here is the order: the help is printed, nothing is refused,
+      # exit 0.
+      stderr: ''
+      code: 0
+  - id: env-err-refused-null  # the reference's own `-0` complaint wins over the refusal
+    args: ["-v", "-0", "true"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot specify --null (-0) with command
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-refused-chdir  # …and so does its `-C` complaint
+    args: ["-v", "-C", "/tmp"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: must specify command with --chdir (-C)
+        Try 'env --help' for more information.
+      code: 125
+  - id: env-err-refused-unset  # …and the `unsetenv` failure of `env.c:173-184`, which is
+    args: ["--block-signal", "-u", "A=B", "true"]  # a `die()`: no `Try` line
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unset ‘A=B’: Invalid argument
+      code: 125
+
+  # G8.5: the test policy refuses everything, and nothing is printed or written
+  - id: env-auth-denied  # printing the environment needs `env.read`
+    args: ["-i", "A=1"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: env-auth-denied-external  # an external command needs `env.exec`
+    args: ["-i", "/bin/true"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: env-auth-denied-applet  # a gvnix applet is authorized on its own actions
+    args: ["-i", "echo", "hi"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  # G8.5 says no output file is created; the case format can only assert that a file
+  # *exists* with given bytes (`xtask/src/golden.rs`, `expect.files`), so what this case
+  # proves is the other half: the command never ran, and its status is the policy's.
+  - id: env-auth-denied-writes-nothing
+    args: ["-i", "A=1", "sh", "-c", "echo x > out.txt; echo y"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 126
+
+  # G8.4, one case per row of the spec card's Actions table (§5)
+  - id: env-actions-1  # row 1: no COMMAND → `env.read`, Read, no resources
+    actions: ["-i", "A=1", "B=2"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "env.read", class: "Read", resources: [] }
+  - id: env-actions-1-default  # the same with the flags of a typical call
+    actions: ["-u", "A", "-0", "A=1"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "env.read", class: "Read", resources: [] }
+  - id: env-actions-2  # row 2: COMMAND is a gvnix applet → `env` asks for nothing; the core
+    actions: ["-i", "echo", "hi"]  # authorizes that applet's own actions for the nested run
+    skip_gnu: true
+    expect:
+      actions: []
+  - id: env-actions-3  # row 3: COMMAND is external → `env.exec`, Exec, the command named
+    actions: ["-i", "/bin/true", "x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "env.exec", class: "Exec", resources: [ { path: "/bin/true" } ] }
+  - id: env-actions-3-by-name  # the name as it was given, with no directory in it
+    # an external program's name (printenv became an applet, which env runs inside gvnix
+    # with no exec: 2026-12-03)
+    actions: ["-i", "gvnix-no-such-tool", "A"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "env.exec", class: "Exec", resources: [ { path: "gvnix-no-such-tool" } ] }

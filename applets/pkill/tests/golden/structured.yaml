@@ -1,0 +1,151 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the fixture tree
+# (tests/fixtures/proc), written from gvnix's output and reviewed by Claude. pkill's mask is
+# the four fields of `proc.pkill@1` and nothing else, whatever the options say
+# (docs/applets/pkill.md §4.1), and §4.3 keeps `--sql` and `--select` away from the selection:
+# the two cases below that carry a `WHERE` prove it with the fixture's `signals` log, which is
+# the record of what actually went out.
+applet: pkill
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: pkill-jsonl  # one row per target, in pid order, with the signal the row carries as
+    # procps names it (`signal_label`): the number's canonical name, not the spelling typed
+    args: ["sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"comm":"sleep","signal":"TERM","result":"sent"}
+        {"pid":81,"comm":"sleep","signal":"TERM","result":"sent"}
+      stderr: ''
+      files:
+        proc/signals: "80 700000 15\n81 700100 15\n"
+      code: 0
+  - id: pkill-jsonl-signal-zero  # `-0`: the null signal, whose §4 value is the name `0`
+    args: ["-0", "sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"comm":"sleep","signal":"0","result":"sent"}
+        {"pid":81,"comm":"sleep","signal":"0","result":"sent"}
+      stderr: ''
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n"
+      code: 0
+  - id: pkill-jsonl-gone  # the two reused pids of the fixture. `comm` is the name of the
+    # process the pin reached, so pid 120's row says `wget`: the pattern matched the `agent`
+    # the snapshot listed, and the pin found a different process under the pid (§8). `-e` and
+    # `-c` are text options and print nothing here; the rows say what they would have said.
+    args: ["-e", "-c", "wor|age", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":90,"comm":"worker","signal":"TERM","result":"sent"}
+        {"pid":120,"comm":"wget","signal":"TERM","result":"gone"}
+      stderr: ''
+      files:
+        proc/signals: "90 86480000 15\n"
+      code: 0
+  - id: pkill-describe  # §4.1: all four fields, whatever the options
+    describe: ["sleep"]
+    skip_gnu: true
+    expect:
+      present: [pid, comm, signal, result]
+  - id: pkill-describe-select  # and the mask does not follow `--select`, which is what makes
+    # `pkill --select pid x` report and signal everything the matcher selected (plan.rs)
+    describe: ["--select", "pid", "sleep"]
+    skip_gnu: true
+    expect:
+      present: [pid, comm, signal, result]
+  - id: pkill-sql-1  # a query over the fields the text never shows: the `gone` row alone,
+    # and only `gone` was selected out of the two. `comm` is not in the projection.
+    args: ["wor|age", "--emit", "jsonl", "--sql", "SELECT pid, result WHERE result = 'gone'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":120,"result":"gone"}
+      stderr: ''
+      files:
+        proc/signals: "90 86480000 15\n"
+      code: 0
+  - id: pkill-sql-2  # §4.2, §4.3 in one case: a `WHERE` that selects no row at all prints
+    # nothing, and both signals still went out. The filter is applied to what is *reported*,
+    # after `send_one` has run, so it can never decide who is signalled
+    args: ["-0", "sleep", "--sql", "WHERE pid > 90"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        proc/signals: "80 700000 0\n81 700100 0\n"
+      code: 0
+  - id: pkill-select  # only the named fields, tab-separated, in the schema's order
+    args: ["sleep", "--select", "pid,result"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "80\tsent\n81\tsent\n"
+      stderr: ''
+      files:
+        proc/signals: "80 700000 15\n81 700100 15\n"
+      code: 0
+  - id: pkill-route  # the `gone` row to a port of its own: counting the signals that did not
+    # reach their target is the query a caller of pkill wants, and it needs no pkill flag
+    args: ["wor|age", "--out_z=result = 'gone'", "--port", "z=file:z.txt", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":90,"comm":"worker","signal":"TERM","result":"sent"}
+      stderr: ''
+      files:
+        z.txt: |
+          {"pid":120,"comm":"wget","signal":"TERM","result":"gone"}
+        proc/signals: "90 86480000 15\n"
+      code: 0
+  - id: pkill-unknown-field  # pkill's own schema's fields, named (as pgrep's case does)
+    args: ["sleep", "--sql", "WHERE bogus = 1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE bogus = 1': column 7: unknown field 'bogus' (fields: pid, comm, signal, result)
+      code: 1
+  - id: pkill-jsonl-signal-name-masked  # the row's `signal` is procps' `signal_number_to_name`
+    # with its `& 0x7f` first (local/signals.c:207), so the number `--signal`'s `atoi` accepted
+    # comes back as the name of the signal it masks to: 94 is RTMIN+60, 32 is RTMIN+-2
+    args: ["--signal", "94", "sleep", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":80,"comm":"sleep","signal":"RTMIN+60","result":"sent"}
+        {"pid":81,"comm":"sleep","signal":"RTMIN+60","result":"sent"}
+      stderr: ''
+      files:
+        proc/signals: "80 700000 94\n81 700100 94\n"
+      code: 0

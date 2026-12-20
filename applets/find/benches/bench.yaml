@@ -1,0 +1,65 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. Output goes to /dev/null.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: find {corpus:tree-10k} > /dev/null
+  - id: find-1
+    args: ["{corpus:tree-10k}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: find {corpus:tree-10k} -name '*.txt' > /dev/null
+  - id: find-2
+    args: ["{corpus:tree-10k}", "-name", "*.txt"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # a test that needs every entry's metadata
+  - id: find-3
+    args: ["{corpus:tree-10k}", "-size", "-1k", "-mtime", "-1000"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # -printf with stat fields
+  - id: find-4
+    args: ["{corpus:tree-10k}", "-printf", "%p %s %m %u\n"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # api-0.72: the query layer against the GNU pipeline that does the same work, on a tree
+  # of 200 000 files. RSS is summed over the GNU pipeline's stages (xtask bench_pipeline).
+  # A tree-wide sort by size: GNU needs find -printf | sort -n.
+  - id: find-sql-order-by-size
+    gvnix_stages: ["find {corpus:tree-200k} -type f --sql 'SELECT path ORDER BY size'"]
+    gnu_stages: ["find {corpus:tree-200k} -type f -printf '%s %p\\n'", "sort -n"]
+  # the ten largest: a top-k in gvnix, a whole sort then head in GNU
+  - id: find-sql-top10
+    gvnix_stages: ["find {corpus:tree-200k} -type f --sql 'SELECT path, size ORDER BY size DESC LIMIT 10'"]
+    gnu_stages: ["find {corpus:tree-200k} -type f -printf '%s %p\\n'", "sort -rn", "head -n 10"]
+  # names counted: GROUP BY against sort | uniq -c
+  - id: find-sql-group-by
+    gvnix_stages: ["find {corpus:tree-200k} -type f --sql 'SELECT name, count(*) AS n GROUP BY name'"]
+    gnu_stages: ["find {corpus:tree-200k} -type f -printf '%f\\n'", "sort", "uniq -c"]
+  # DISTINCT against sort -u
+  - id: find-sql-distinct
+    gvnix_stages: ["find {corpus:tree-200k} --sql 'SELECT DISTINCT name'"]
+    gnu_stages: ["find {corpus:tree-200k} -printf '%f\\n'", "sort -u"]
+  # the same text pipeline on both sides: gvnix find | gvnix sort
+  - id: find-pipe-sort
+    gvnix_stages: ["find {corpus:tree-200k} -type f", "sort"]
+    gnu_stages: ["find {corpus:tree-200k} -type f", "sort"]
+  # rows into sort -k size, inside one gvnix process. `--select path,size`: the two fields
+  # GNU's side computes too (without it find makes every stat field of the row, owner and
+  # group names included, because sort passes whole rows on)
+  - id: find-rows-sort-size
+    gvnix_stages: ["run 'find {corpus:tree-200k} -type f --select path,size | sort -k size'"]
+    gnu_stages: ["find {corpus:tree-200k} -type f -printf '%s %p\\n'", "sort -n"]
+  # Compound queries against the multi-stage GNU pipelines that answer them (RSS summed
+  # over every stage): names counted and ordered by count (two sorts in GNU)
+  - id: find-sql-group-order
+    gvnix_stages: ["find {corpus:tree-200k} -type f --sql 'SELECT name, count(*) AS n GROUP BY name ORDER BY n DESC, name LIMIT 20'"]
+    gnu_stages: ["find {corpus:tree-200k} -type f -printf '%f\\n'", "sort", "uniq -c", "sort -k1,1nr -k2", "head -n 20"]
+  # a HAVING between them
+  - id: find-sql-group-having
+    gvnix_stages: ["find {corpus:tree-200k} -type f --sql 'SELECT name, count(*) AS n GROUP BY name HAVING count(*) > 1000 ORDER BY n DESC, name'"]
+    gnu_stages: ["find {corpus:tree-200k} -type f -printf '%f\\n'", "sort", "uniq -c", "awk '$1 > 1000'", "sort -k1,1nr -k2"]
+  # DISTINCT in name order against sort -u
+  - id: find-sql-distinct-ordered
+    gvnix_stages: ["find {corpus:tree-200k} --sql 'SELECT DISTINCT name ORDER BY name'"]
+    gnu_stages: ["find {corpus:tree-200k} -printf '%f\\n'", "sort -u"]

@@ -1,0 +1,611 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden cp --record-from-gnu <id>` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+#
+# `cp` writes files, so the cases that have no `-v` output list their destination in
+# `record_files`: the reference's bytes for the file it wrote are part of the expectation
+# (`sed` does the same). Modes, times, link counts and symlink targets are not visible in
+# the text output; they are pinned against the reference in `src/run.rs`'s tests and in the
+# ported upstream tests (`tests/uutils.rs`), where the test can `stat` what was written.
+#
+# A recursive copy walks its source in **inode order** (`savedir (…, SAVEDIR_SORT_FASTREAD)`
+# is `direntry_cmp_inode`), and the order two identically built trees get their inodes in
+# is not the same (ext4 chooses a block group per new directory). So the fixtures below are
+# built so that the order is forced: at most one directory per level, and the entries in a
+# documented creation order. `src/run.rs::the_walk_follows_inode_order` pins the rule.
+applet: cp
+suite: text
+cases:
+  - id: cp-file  # file to file (card §8), no -v: nothing is printed
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "hello\n" }
+    record_files: [b.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b.txt: |
+          hello
+
+  - id: cp-v  # `-v`: the pair, quoted (card §8)
+    args: ["-v", "a.txt", "b.txt"]
+    files:
+      a.txt: "hello\n"
+      "with space.txt": "s\n"
+    stdin: null
+    expect:
+      stdout: |
+        'a.txt' -> 'b.txt'
+      stderr: ''
+      code: 0
+
+  - id: cp-into-dir  # file into an existing dir: the name goes under it (card §8)
+    args: ["-v", "a.txt", "d/"]
+    files:
+      a.txt: "hello\n"
+      d: { dir: true }
+    record_files: ["d/a.txt"]
+    stdin: null
+    expect:
+      stdout: |
+        'a.txt' -> 'd/a.txt'
+      stderr: ''
+      code: 0
+      files:
+        d/a.txt: |
+          hello
+
+  - id: cp-dir-no-r-target  # two sources: the last operand must be a dir (pitfall 3)
+    args: ["-v", "a.txt", "b.txt", "no-such-dir"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: target 'no-such-dir': No such file or directory
+      code: 1
+
+  - id: cp-r  # `-r` tree (card §8): one entry per directory and file, in inode order
+    args: ["-rv", "s", "dst"]
+    files:
+      s/one.txt: "1\n"
+      s/sub: { dir: true }
+      s/sub/two.txt: "2\n"
+    record_files: ["dst/one.txt", "dst/sub/two.txt"]
+    stdin: null
+    expect:
+      stdout: |
+        's' -> 'dst'
+        's/one.txt' -> 'dst/one.txt'
+        's/sub' -> 'dst/sub'
+        's/sub/two.txt' -> 'dst/sub/two.txt'
+      stderr: ''
+      code: 0
+      files:
+        dst/one.txt: |
+          1
+        dst/sub/two.txt: |
+          2
+
+  - id: cp-a  # `-a` with modes and times (card §8)
+    args: ["-av", "s", "dst"]
+    files:
+      s/f.txt: { content: "x\n", mode: "0640", mtime: 1551675967 }
+      s/d: { dir: true, mode: "0750", mtime: 978307200 }
+      s/d/g.txt: { content: "g\n", mode: "0604", mtime: 1000000000 }
+    record_files: ["dst/f.txt", "dst/d/g.txt"]
+    stdin: null
+    expect:
+      stdout: |
+        's' -> 'dst'
+        's/f.txt' -> 'dst/f.txt'
+        's/d' -> 'dst/d'
+        's/d/g.txt' -> 'dst/d/g.txt'
+      stderr: ''
+      code: 0
+      files:
+        dst/f.txt: |
+          x
+        dst/d/g.txt: |
+          g
+
+  - id: cp-n  # `-n`: the existing destination is left alone (card §8, pitfall 4)
+    args: ["-v", "-n", "new.txt", "old.txt"]
+    files:
+      new.txt: "NEW\n"
+      old.txt: "OLD\n"
+    record_files: [old.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        old.txt: |
+          OLD
+
+  - id: cp-n-twice  # the reference prints the `-n` warning from its option loop, once per
+    args: ["-v", "-n", "-n", "-u", "new.txt", "old.txt"]  # `-n`, and `-n` wins over `-u`
+    files:  # in either order (measured)
+      new.txt: "NEW\n"
+      old.txt: "OLD\n"
+    record_files: [old.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        old.txt: |
+          OLD
+
+  - id: cp-no-clobber  # the long spelling is the same option as `-n` (cp.c:1069-1071 is
+    # one `case 'n'` both spellings reach): the destination keeps its bytes and the warning
+    # is printed. Round-2 review finding 1 — the data-loss bug.
+    args: ["--no-clobber", "new.txt", "old.txt"]
+    files:
+      new.txt: "NEW\n"
+      old.txt: "OLD\n"
+    record_files: [old.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        old.txt: |
+          OLD
+
+  - id: cp-no-clob  # glibc's unique prefix of the same long option
+    args: ["--no-clob", "new.txt", "old.txt"]
+    files:
+      new.txt: "NEW\n"
+      old.txt: "OLD\n"
+    record_files: [old.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        old.txt: |
+          OLD
+
+  - id: cp-a-no-clobber  # `-a` first: it does not undo the no-clobber (the review lists
+    args: ["-a", "--no-clobber", "new.txt", "old.txt"]  # this line as a data loss too)
+    files:
+      new.txt: "NEW\n"
+      old.txt: "OLD\n"
+    record_files: [old.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        old.txt: |
+          OLD
+
+  - id: cp-no-clobber-u  # `--no-clobber` then `-u`: `-n` still wins (cp.c:1217-1218)
+    args: ["--no-clobber", "-u", "new.txt", "old.txt"]
+    files:
+      new.txt: "NEW\n"
+      old.txt: "OLD\n"
+    record_files: [old.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        old.txt: |
+          OLD
+
+  - id: cp-n-update-older  # round-3 review finding 1, row 1: a later `--update=WHEN`
+    args: ["-v", "-n", "--update=older", "src.txt", "dst.txt"]  # *with a value* cancels
+    # `-n` in the reference. The source is NEWER than its destination (the mtimes below),
+    # or `older` does not discriminate. `-n` still prints its warning. Every expectation in
+    # the ten cases below was recorded from GNU, `dst.txt` included.
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-n-update-all  # row 2: `--update=all` overwrites an earlier `-n` had skipped
+    args: ["-v", "-n", "--update=all", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-no-clobber-update-all  # row 3: the long spelling is cancelled just as `-n` is
+    args: ["-v", "--no-clobber", "--update=all", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-n-update-all-update-older  # row 4: the last `--update=WHEN` wins
+    args: ["-v", "-n", "--update=all", "--update=older", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-n-update-none-update-older  # row 5: `--update=none` then `--update=older`
+    args: ["-v", "-n", "--update=none", "--update=older", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-n-update-all-u  # row 6: `-u` after a value does not undo it (it is `older`)
+    args: ["-v", "-n", "--update=all", "-u", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-update-none-n-update-all  # row 7: `--update=none` then `-n` then a value
+    args: ["-v", "--update=none", "-n", "--update=all", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-n-u  # row 8: `-u` with no value does NOT cancel `-n` (cp.c:1217-1218)
+    args: ["-v", "-n", "-u", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          old
+
+  - id: cp-n-update-no-value  # row 9: `--update` with no value is `-u` (cp.c:1134-1137),
+    args: ["-v", "-n", "--update", "src.txt", "dst.txt"]  # so it does not cancel `-n`
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          old
+
+  - id: cp-n-update-all-n  # row 10: a later `-n` wins again, and warns a second time
+    args: ["-v", "-n", "--update=all", "-n", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1600000000 }
+      dst.txt: { content: "old\n", mtime: 1550000000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+        <prog>: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+      code: 0
+      files:
+        dst.txt: |
+          old
+
+  - id: cp-u  # `-u`: a destination that is not older is skipped (card §8)
+    args: ["-v", "-u", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 1000 }
+      dst.txt: { content: "keep\n", mtime: 2000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        dst.txt: |
+          keep
+
+  - id: cp-u-stale  # `-u` with an older destination: it is replaced
+    args: ["-v", "-u", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mtime: 2000 }
+      dst.txt: { content: "keep\n", mtime: 1000 }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: ''
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-l  # `-l`: a hard link instead of a copy (card §8)
+    args: ["-v", "-l", "src.txt", "link.txt"]
+    files: { src.txt: "hello\n" }
+    record_files: [link.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'link.txt'
+      stderr: ''
+      code: 0
+      files:
+        link.txt: |
+          hello
+
+  - id: cp-s  # `-s`: a symbolic link instead of a copy (card §8)
+    args: ["-v", "-s", "src.txt", "sym.txt"]
+    files: { src.txt: "hello\n" }
+    record_files: [sym.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'sym.txt'
+      stderr: ''
+      code: 0
+      files:
+        sym.txt: |
+          hello
+
+  - id: cp-parents  # `--parents`: the source path is rebuilt under the target (card §8)
+    args: ["--parents", "-v", "s/d/g.txt", "t"]
+    files:
+      s/d/g.txt: "g\n"
+      t: { dir: true }
+    record_files: ["t/s/d/g.txt"]
+    stdin: null
+    expect:
+      stdout: |
+        s -> t/s
+        s/d -> t/s/d
+        's/d/g.txt' -> 't/s/d/g.txt'
+      stderr: ''
+      code: 0
+      files:
+        t/s/d/g.txt: |
+          g
+
+  - id: cp-t  # `-t dir a b` (card §8)
+    args: ["-t", "d", "-v", "a.txt", "b.txt"]
+    files:
+      a.txt: "A\n"
+      b.txt: "B\n"
+      d: { dir: true }
+    record_files: ["d/a.txt", "d/b.txt"]
+    stdin: null
+    expect:
+      stdout: |
+        'a.txt' -> 'd/a.txt'
+        'b.txt' -> 'd/b.txt'
+      stderr: ''
+      code: 0
+      files:
+        d/a.txt: |
+          A
+        d/b.txt: |
+          B
+
+  - id: cp-T  # `-T`: the destination is a file, even with one source
+    args: ["-T", "-v", "a.txt", "b.txt"]
+    files: { a.txt: "A\n" }
+    record_files: [b.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'a.txt' -> 'b.txt'
+      stderr: ''
+      code: 0
+      files:
+        b.txt: |
+          A
+
+  - id: cp-P-symlink  # `-P` copies the link (card §8)
+    args: ["-v", "-P", "link", "out"]
+    files:
+      target.txt: "T\n"
+      link: { symlink: "target.txt" }
+    stdin: null
+    expect:
+      stdout: |
+        'link' -> 'out'
+      stderr: ''
+      code: 0
+
+  - id: cp-deref-symlink  # without -P the source link is followed (the default for -P off)
+    args: ["-v", "link", "out"]
+    files:
+      target.txt: "T\n"
+      link: { symlink: "target.txt" }
+    record_files: [out]
+    stdin: null
+    expect:
+      stdout: |
+        'link' -> 'out'
+      stderr: ''
+      code: 0
+      files:
+        out: |
+          T
+
+  - id: cp-overwrite-mode  # an existing destination keeps its own mode (no -p)
+    args: ["-v", "src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "new\n", mode: "0666" }
+      dst.txt: { content: "old\n", mode: "0600" }
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: ''
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-remove-destination  # `--remove-destination`: the line about the unlink comes first
+    args: ["-v", "--remove-destination", "src.txt", "dst.txt"]
+    files:
+      src.txt: "new\n"
+      dst.txt: "old\n"
+    record_files: [dst.txt]
+    stdin: null
+    expect:
+      stdout: |
+        removed 'dst.txt'
+        'src.txt' -> 'dst.txt'
+      stderr: ''
+      code: 0
+      files:
+        dst.txt: |
+          new
+
+  - id: cp-dangling-dest  # a dangling destination symlink is not written through
+    args: ["-v", "src.txt", "dst.txt"]
+    files:
+      src.txt: "new\n"
+      dst.txt: { symlink: "nowhere" }
+    stdin: null
+    expect:
+      stdout: |
+        'src.txt' -> 'dst.txt'
+      stderr: |
+        <prog>: not writing through dangling symlink 'dst.txt'
+      code: 1
+
+  - id: cp-dest-inside-source  # pitfall 6: not descending into the destination
+    args: ["-rv", "s", "s/in"]
+    files:
+      s/f.txt: "1\n"
+      s/sub: { dir: true }
+      s/sub/g.txt: "2\n"
+    stdin: null
+    expect:
+      stdout: |
+        's' -> 's/in'
+        's/f.txt' -> 's/in/f.txt'
+        's/sub' -> 's/in/sub'
+        's/sub/g.txt' -> 's/in/sub/g.txt'
+      stderr: |
+        <prog>: cannot copy a directory, 's', into itself, 's/in'
+      code: 1
+
+  - id: cp-l-dest-inside-source  # the same shape with `-l`: hard links do not change
+    args: ["-Rl", "s", "s/in"]  # the walk, and the destination just made inside the
+    files:                      # source is not walked again — GNU snapshots a directory's
+      s/f.txt: "1\n"            # entries before it writes into that directory, so the
+      s/sub: { dir: true }      # entry naming the destination is cut as "into itself".
+      s/sub/g.txt: "2\n"        # `timeout_ms` bounds the walk: a port that re-walks what
+    timeout_ms: 5000            # it just wrote does not stop here (see the note in
+    stdin: null                 # src/run.rs::following_a_cyclic_link_terminates_with_a_name_too_long).
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot copy a directory, 's', into itself, 's/in'
+      code: 1
+
+  - id: cp-odd-names  # the names `-v` quotes: a single quote in the source, a newline in
+    args: ["-v", "we'ird", "out/nl\nname"]  # the destination (both quote styles differ)
+    files:
+      "we'ird": "w\n"
+      "nl\nname": "n\n"
+      out: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        "we'ird" -> 'out/nl'$'\n''name'
+      stderr: ''
+      code: 0

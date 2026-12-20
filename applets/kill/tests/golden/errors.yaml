@@ -1,0 +1,372 @@
+# Golden cases, suite `errors` (06 §4): kill's words for an argument it will not take. The
+# ones procps reaches without touching a process — an unknown option, no pid at all — are
+# recorded from the pinned reference (`cargo xtask golden kill --suite errors
+# --record-from-gnu <id>`); the same command lines are in tests/procdiff.yaml. The `skip_gnu`
+# ones are the pilot's refusals of §3 (a negative or zero target, `-q`/`--queue`), which
+# procps answers by calling `kill(2)` on a process group, and the action list, which is
+# gvnix's own.
+#
+# Every usage error carries procps' own usage block, because `AppletImpl::usage_hint` returns
+# it (api-0.44) in place of the core's "Try `kill --help' …" line: in kill.c the `print_usage`
+# follows the `xwarnx` on the same stream and exits 1 there, and the no-pid case is
+# `print_usage(stderr)` alone (kill.c:152-153).
+applet: kill
+suite: errors
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  "proc/signals": ""
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  GVNIX_TEST_IDS: "1000 1000 1000 1000"
+  TZ: UTC
+cases:
+  - id: kill-group  # §3, §8: past `--`, `-1` is not signal 1 but pid -1, every process this user may reach.
+    # procps calls `kill(-1, 15)`; gvnix refuses before the kernel is asked.
+    args: ["-TERM", "--", "-1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: signalling every process is not supported by gvnix yet
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-group-zero  # pid 0 is the caller's own group (kill(2) reads it that way), so it is refused with the rest.
+    args: ["-TERM", "--", "0"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: signalling our own process group is not supported by gvnix yet
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-group-negative  # any other negative target is that group. The `--` is what keeps `-9` out of the signal word.
+    args: ["-TERM", "--", "-9"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: signalling process group 9 is not supported by gvnix yet
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-group-cluster  # no `--`: glibc's getopt gives `case '?'` an `optopt` of '9', which procps turns into
+    # `kill(-9, …)` and then `exit`s (kill.c:136-142), so `80` is never reached. gvnix stops at
+    # the same word for the same reason.
+    args: ["-TERM", "-9x", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: signalling process group 9 is not supported by gvnix yet
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-queue  # §3: `sigqueue(3)` carries an integer beside the signal (kill.c:125-128); gvnix's signal
+    # path has no such argument, so the option is listed in `--help` and refused here.
+    args: ["-q", "5", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-q' is not supported by gvnix yet
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-queue-long  # the long spelling names itself in the refusal, and the value is read before the refusal,
+    # as getopt reads it (`--queue=x` is the integer error, not this one: kill-queue-value).
+    args: ["--queue", "5", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--queue' is not supported by gvnix yet
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-queue-value  # the queue value is parsed by kill.c:127's own `strtol_or_err`,
+    # whose `err(EXIT_FAILURE, …)` prints its own message and exits there: no usage block
+    # follows it, unlike the option errors, and the message is not the operand one.
+    args: ["-q", "x", "80"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: must be an integer value to be passed with the signal.: 'x'
+      code: 1
+
+  - id: kill-pid-out-of-range  # gvnix's pid space is a `u32`; procps casts its `long` to a `pid_t` and signals whatever
+    # falls out, which is a difference worth a line in NOTES.md and not a silent one here.
+    args: ["-0", "4294967296"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: pid '4294967296' is out of range
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-bad-signal  # §8: `-BOGUS 1`. The option letter is bad, so procps answers and
+    # `print_usage(stderr)`es, and the `1` is never looked at (kill.c:133-135).
+    args: ["-BOGUS", "1"]
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument B
+      
+        Usage:
+         kill [options] <pid> [...]
+      
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-err-usage  # §8, kill.c:146: the option loop ends with no operand at all
+    args: []
+    files: *files
+    env: *env
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         kill [options] <pid> [...]
+      
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-err-nothing-after-terminator  # `skill_sig_option` runs over all of argv, before
+    # getopt and blind to `--` (kill.c:151), so `-9` here is SIGKILL and not pid -9: nothing is
+    # left for the operand loop, which is kill-err-usage's answer.
+    args: ["--", "-9"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-err-unknown-signal-option  # `-s` with nothing to give it: glibc's `?` carries the
+    # letter, so the message names the option (kill.c:133-135, measured)
+    args: ["-s"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument s
+
+        Usage:
+         kill [options] <pid> [...]
+
+        Options:
+         <pid> [...]            send signal to every <pid> listed
+         -<signal>, -s, --signal <signal>
+                                specify the <signal> to be sent
+         -q, --queue <value>    integer value to be sent with the signal
+         -l, --list=[<signal>]  list all signal names, or convert one to a name
+         -L, --table            list all signal names in a nice table
+
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+
+        For more details see kill(1).
+      code: 1
+
+  - id: kill-auth-denied  # §5's Admin action, refused before a process is looked at; the pids
+    # are never pinned, so the fixture's log stays empty
+    args: ["-0", "80"]
+    files: *files
+    env: { GVNIX_TEST_PROC: proc, GVNIX_TEST_NOW: "2026-01-02T00:01:40Z", GVNIX_TEST_PASSWD: pw, GVNIX_TEST_GROUP: gr, GVNIX_TEST_IDS: "1000 1000 1000 1000", TZ: UTC, GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: permission denied by policy: kill.signal
+      code: 126
+      files:
+        proc/signals: ''
+
+  - id: kill-actions-1  # §5 row 1: a pid operand is kill.signal, class Admin, and it names no
+    # resource at plan time — §5 puts every pid check at run time
+    actions: ["-0", "80"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "kill.signal", class: "Admin", resources: [] }
+
+  - id: kill-actions-2  # §5 row 2: `-l`, `-L`, `-h`, `-V` are kill.read, class Read, and read
+    # nothing but their own arguments
+    actions: ["-l"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "kill.read", class: "Read", resources: [] }

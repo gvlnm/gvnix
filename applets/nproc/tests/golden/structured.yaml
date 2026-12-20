@@ -1,0 +1,160 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: every expectation here is
+# hand-written (`skip_gnu: true`) and reviewed by Claude — GNU has no rows, no `describe`, no
+# SQL. `nproc` is not a VERBATIM_ARGS applet (04 §8), so the gvnix options are recognised
+# anywhere in its arguments.
+#
+# What is specific to `nproc` is that it is a `Source` applet with **one row and no operand**:
+# the single `line` of `gvnix.text@1` holds the count, `lineno` stays absent (spec card §4.1),
+# and every case pins the counts with `GVNIX_TEST_CPUS: "4 8"` so the row says `4` (or `8`
+# with `--all`) on any machine (spec card §6). A predicate is therefore always over the
+# pinned number: `line = '4'` matches, `line = '9'` cannot.
+#
+# `describe` cases read no count, so they set no hook: what they pin is the field-activation
+# mask, which no flag of `nproc` changes.
+applet: nproc
+suite: structured
+cases:
+  # ---- G6.1: the rows of the default call, and of every way to choose the count ----
+  - id: nproc-jsonl  # one row, only `line` present (spec card §4.1)
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "4" }
+      absent: [lineno]
+      code: 0
+
+  - id: nproc-jsonl-all  # `--all` changes the value, never the shape
+    args: ["--all", "--emit", "jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "8" }
+      absent: [lineno]
+      code: 0
+
+  - id: nproc-jsonl-ignore  # `--ignore=1` subtracts before the row is built
+    args: ["--ignore=1", "--emit", "jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "3" }
+      absent: [lineno]
+      code: 0
+
+  - id: nproc-jsonl-clamped  # the never-below-1 clamp of pitfall 3, as a row
+    args: ["--ignore=999", "--emit", "jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "1" }
+      absent: [lineno]
+      code: 0
+
+  - id: nproc-jsonl-omp  # an environment count reaches the row the same way
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8", OMP_NUM_THREADS: "3" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "3" }
+      absent: [lineno]
+      code: 0
+
+  # ---- G6.2: the mask `describe` announces (spec card §4.1): `line`, whatever the flags ----
+  - id: nproc-describe  # the default call
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: nproc-describe-all  # `--all` selects a different count, not a different field
+    describe: ["--all"]
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: nproc-describe-ignore  # the same for `--ignore=N`
+    describe: ["--ignore=1"]
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  - id: nproc-describe-help  # `--help` prints text and exits: still the same schema, because
+    describe: ["--help"]  # the mask is what a query sees, not what this run prints
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  # ---- G6.3: `--sql` over the one field ----
+  - id: nproc-sql-1  # a predicate that the pinned count satisfies
+    args: ["--emit", "jsonl", "--sql", "WHERE line = '4'"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "4" }]
+      code: 0
+
+  - id: nproc-sql-2  # a predicate on the same field that it does not satisfy: no row at all
+    args: ["--emit", "jsonl", "--sql", "WHERE line = '9'"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+
+  - id: nproc-sql-3  # `--all` moves the value the predicate tests
+    args: ["--all", "--emit", "jsonl", "--sql", "WHERE line > '5'"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "8" }]
+      code: 0
+
+  - id: nproc-select  # projection over the only field there is
+    args: ["--select", "line", "--emit", "jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "4" }]
+      absent: [lineno]
+      code: 0
+
+  - id: nproc-route  # G6.5: the row goes to the named port, stdout stays empty
+    args:
+      ["--emit", "jsonl", "--out_Counted=line = '4'", "--port", "Counted=file:counted.jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files:
+        counted.jsonl: |
+          {"line":"4"}
+      code: 0
+
+  - id: nproc-route-unmatched  # a route that does not match leaves the row on stdout
+    args:
+      ["--emit", "jsonl", "--out_Big=line = '8'", "--port", "Big=file:big.jsonl"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"line":"4"}
+      code: 0
+
+  # ---- G6.7: a field that is not in the schema at all ----
+  - id: nproc-unknown-field  # the only field is `line`; `cpus` is the applet's name for the
+    args: ["--sql", "WHERE cpus = 4"]  # thing it prints, not a field of the row
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+
+  - id: nproc-unknown-field-select  # the same through a projection instead of a predicate
+    args: ["--select", "count"]
+    env: { GVNIX_TEST_CPUS: "4 8" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

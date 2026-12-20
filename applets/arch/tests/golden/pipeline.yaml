@@ -1,0 +1,62 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The `skip_gnu`
+# cases test gvnix-only behaviour; their expectations are hand-written and reviewed by Claude.
+#
+# In the shape of the `uname` template's suite:
+# - `arch` reads no port and writes one line, so as a middle stage it *drops* its input and
+#   the stage behind it sees only that line. A shell does exactly the same with
+#   `cat F | arch | cat`, which is why those cases can be compared live with GNU.
+# - The live cases print the machine name, which the `GVNIX_TEST_UNAME` hook pins on the
+#   gvnix side (GNU in the reference container ignores it and prints the container's own
+#   machine, `x86_64`), so the bytes are equal on every host, as the `uname` suite's were
+#   with its fixed container hostname.
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case below keeps the shape (a 1 GiB upstream edge that is never read must
+#   not turn into a buffer in the runner) and checks the observable contract: right bytes,
+#   no hang, flat RSS.
+applet: arch
+suite: pipeline
+cases:
+  - id: arch-middle-stage  # arch drops a file's bytes; both sides print the machine
+    pipeline: 'cat a.txt | arch | cat'
+    files: { a.txt: "A\nB\n" }
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+  - id: arch-first-stage  # as the first stage it feeds two stages that read their own file
+    pipeline: 'arch | cat a.txt | cat'
+    files: { a.txt: "A\nB\n" }
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+  - id: arch-early-close  # the downstream stops after the first line; the upstream is
+    pipeline: 'seq 1 3000000 | arch | head -n 1'  # never read: both sides finish at once
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+  - id: arch-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | arch | cat > out.txt'  # the bytes go to a file,
+    skip_gnu: true  # so the case can check them as well as the memory
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "x86_64\n"
+  - id: arch-pipefail  # a failing stage behind a successful source
+    pipeline: 'arch | cat - nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: "x86_64\n"
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1
+  - id: arch-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'arch | cat - nope | cat'
+    env: { GVNIX_TEST_UNAME: "Linux 40f08a73d9b1 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64" }
+  - id: arch-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'arch | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: arch-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'arch | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: arch }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

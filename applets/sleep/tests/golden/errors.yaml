@@ -1,0 +1,206 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from GNU
+# (`cargo xtask golden sleep --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to review.
+# Two usage cases (`sleep-err-help-ends-options`, `sleep-err-version-ends-options`) keep only
+# the parts of what GNU printed that are not the help/version text, whose wording is gvnix's
+# (see NOTES.md).
+#
+# GNU's `sleep` reports every argument error with exit code **1** (`usage` → EXIT_FAILURE),
+# not 2, so `AppletImpl::USAGE_EXIT` keeps its default of 1 and each case pins that code.
+# There are no file errors to test: `sleep` opens nothing (spec card §5 gives it no
+# resources), and "missing operand" is its only operand-count complaint. What is specific to
+# this applet is the *invalid interval* report: GNU names every bad operand, in order, one
+# line each, and does not sleep at all.
+applet: sleep
+suite: errors
+cases:
+  - id: sleep-invalid  # spec card §8: an operand that is not an interval
+    args: ["x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘x’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-missing-operand  # spec card §8: no operand at all
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage  # `-x` is not an option of GNU sleep (it has no short options)
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'sleep --help' for more information.
+      code: 1
+
+  # the rest of the argument rules, all recorded from GNU
+  - id: sleep-err-usage-number-as-option  # `sleep -1`: glibc reads `-1` as an option
+    args: ["-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '1'
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage-option-after-operand  # no `+` in GNU's optstring, so an option
+    args: ["0.01", "-x"]  # looking token after an operand is still an option
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage-no-short-help
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage-no-short-version
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage-unknown-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage-unknown-prefix  # `--s` matches none of sleep's two long options
+    args: ["--s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--s'
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage-flag-with-argument  # glibc: a boolean flag never takes a value
+    args: ["--help=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--help' doesn't allow an argument
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-usage-version-with-argument
+    args: ["--version="]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--version' doesn't allow an argument
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-dash-is-an-operand  # a lone `-` is an operand for glibc, and not a number
+    args: ["-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘-’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-name-looking-like-help  # after `--` it is an operand, so not a help flag
+    args: ["--", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘--help’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-interval-then-junk  # every bad operand is reported, in operand order
+    args: ["abc", "100000.0", "1years", " "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘abc’
+        <prog>: invalid time interval ‘1years’
+        <prog>: invalid time interval ‘ ’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-junk-around-a-number
+    args: ["12abc3s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘12abc3s’
+        Try 'sleep --help' for more information.
+      code: 1
+  - id: sleep-err-control-bytes-quoted  # GNU escapes them inside the quotes
+    args: ["\t0.1s \n "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid time interval ‘\t0.1s \n ’
+        Try 'sleep --help' for more information.
+      code: 1
+
+  - id: sleep-err-help-ends-options  # `--help` ends option processing (glibc order,
+    args: ["--help", "--definitely-invalid"]  # api-0.4): what follows is never looked at
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help *text* is
+    # gvnix's, not GNU's bytes (G11 asks for the option list, not GNU's wording). What is
+    # GNU-recordable here, and what this case pins, is the rest: exit 0 and nothing at all
+    # on stderr, where a parser that ignored glibc's order would report
+    # `unrecognized option '--definitely-invalid'` and exit 1.
+    expect:
+      # (stdout: GNU's help/version text, dropped: the text gvnix prints is its own)
+      stderr: ''
+      code: 0
+  - id: sleep-err-version-ends-options
+    args: ["--version", "-x"]
+    # same: the version text is gvnix's, so only its absence of error is pinned here
+    expect:
+      # (stdout: GNU's help/version text, dropped: the text gvnix prints is its own)
+      stderr: ''
+      code: 0
+  - id: sleep-err-version-after-operand  # GNU accepts an option after an operand, prints the
+    args: ["3600", "--version"]  # version, and never starts the delay
+    # The version text is gvnix's, so stdout is not pinned; `max_ms` is what carries the
+    # point: a run that slept 3600 s would not finish in 3 s.
+    expect:
+      # (stdout: GNU's help/version text, dropped: the text gvnix prints is its own)
+      stderr: ''
+      code: 0
+      max_ms: 3000
+
+  - id: sleep-auth-denied  # the test policy denies the single Read action: nothing happens
+    args: ["30"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    # `max_ms` is the real assertion here: the delay must not have started.
+    expect: { stdout: "", code: 126, max_ms: 3000 }
+
+  - id: sleep-actions-1  # actions table row 1 (spec card §5): always sleep.wait, class
+    actions: ["0.001m", "0.01s"]  # Read, no resources: no file, port or path is touched
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sleep.wait", class: "Read", resources: [] }
+  - id: sleep-actions-no-operands  # the same action for the shortest possible call
+    actions: ["0"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sleep.wait", class: "Read", resources: [] }
+  - id: sleep-actions-infinite  # and for an endless interval: the action does not depend
+    actions: ["inf"]  # on the length of the delay
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "sleep.wait", class: "Read", resources: [] }

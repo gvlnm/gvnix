@@ -1,0 +1,18 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+
+# Spec card §10 waives G10 for this applet ("trivial or side-effect only"); a list is
+# provided anyway because the gate tool has no "waived" state — an empty file reports FAIL —
+# and one row is what NOTES.md's recorded timing comes from. For a command whose whole
+# output is a few paths the wall time is process startup, so the ratio tracks the machine's
+# load more than the applet: measured here, the same two cases gave ×1.15-×1.57 (single
+# path) and ×1.21-×1.34 (20 names) across four runs at load average 5.8-19.6, and the gate
+# tool samples only `--runs 10`. The single-path row was therefore dropped as a measurement:
+# with nothing to do per operand it compares two process starts, and its ratio was the noisy
+# one. What is kept does per-argument work — 20 operands, resolved with `-m` (which asks the
+# file system nothing, so the answer cannot differ between environments).
+benches:
+  - id: realpath-20-paths
+    args: ["-m", "/tmp/gvnix-bench/a1/x", "/tmp/gvnix-bench/a2/x", "/tmp/gvnix-bench/a3/x", "/tmp/gvnix-bench/a4/x", "/tmp/gvnix-bench/a5/x", "/tmp/gvnix-bench/a6/x", "/tmp/gvnix-bench/a7/x", "/tmp/gvnix-bench/a8/x", "/tmp/gvnix-bench/a9/x", "/tmp/gvnix-bench/a10/x", "/tmp/gvnix-bench/a11/x", "/tmp/gvnix-bench/a12/x", "/tmp/gvnix-bench/a13/x", "/tmp/gvnix-bench/a14/x", "/tmp/gvnix-bench/a15/x", "/tmp/gvnix-bench/a16/x", "/tmp/gvnix-bench/a17/x", "/tmp/gvnix-bench/a18/x", "/tmp/gvnix-bench/a19/x", "/tmp/gvnix-bench/a20/x"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

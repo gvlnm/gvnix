@@ -1,0 +1,106 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. `skip_gnu`
+# cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the runner writes
+# them).
+#
+# `rm`, like `mkdir`, reads no input and writes only what `-v` reports: as a middle stage
+# it *drops* its input, and a shell does exactly the same with `cat F | rm -v f | cat`, so
+# those cases are compared live with GNU. What each side leaves *on disk* is not compared:
+# it is the applet's own side effect, and after an early close the two sides legitimately
+# differ (04 §6: `Flow::Stop` ends the stage; GNU would keep unlinking until its stdout
+# write kills it with SIGPIPE — NOTES.md).
+applet: rm
+suite: pipeline
+cases:
+  - id: rm-middle-stage  # the input is dropped; the -v line reaches the next stage
+    pipeline: 'cat a.txt | rm -v f | cat'
+    files: { a.txt: "A\nB\n", f: "x" }
+  - id: rm-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'rm -v f | cat a.txt'
+    files: { a.txt: "A\nB\n", f: "x" }
+  - id: rm-three-stages  # the tree comes down through two `cat`s
+    pipeline: 'rm -rv d | cat | cat'
+    files: { d/x: "1", d/e/g: "2", d: { dir: true } }
+  - id: rm-flags-after-a-pipe  # one option on this stage, one on the next
+    pipeline: 'cat a.txt | rm -rv d | cat -n | cat'
+    files: { a.txt: "ignored\n", d/x: "1", d: { dir: true } }
+  - id: rm-early-close  # the downstream stops after the first line: the stage stops
+    pipeline: 'rm -rv many | head -n 1'  # writing there, within the time limit
+    files:
+      many: { dir: true }  # forty entries, so there is plenty left to do when the
+      # downstream goes away — which is what `Flow::Stop` must answer.
+      many/f00: ""
+      many/f01: ""
+      many/f02: ""
+      many/f03: ""
+      many/f04: ""
+      many/f05: ""
+      many/f06: ""
+      many/f07: ""
+      many/f08: ""
+      many/f09: ""
+      many/f10: ""
+      many/f11: ""
+      many/f12: ""
+      many/f13: ""
+      many/f14: ""
+      many/f15: ""
+      many/f16: ""
+      many/f17: ""
+      many/f18: ""
+      many/f19: ""
+      many/f20: ""
+      many/f21: ""
+      many/f22: ""
+      many/f23: ""
+      many/f24: ""
+      many/f25: ""
+      many/f26: ""
+      many/f27: ""
+      many/f28: ""
+      many/f29: ""
+      many/f30: ""
+      many/f31: ""
+      many/f32: ""
+      many/f33: ""
+      many/f34: ""
+      many/f35: ""
+      many/f36: ""
+      many/f37: ""
+      many/f38: ""
+      many/f39: ""
+  - id: rm-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | rm -v f | cat > out.txt'
+    files: { f: "x" }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "removed 'f'\n"
+  - id: rm-pipefail  # a failing rm in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | rm d | cat'
+    files: { a.txt: "A\n", d: { dir: true } }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot remove 'd': Is a directory\n"
+      code: 1
+  - id: rm-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | rm d | cat'
+    files: { a.txt: "A\n", d: { dir: true } }
+  - id: rm-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'rm -v f | sleep 30 | cat'
+    files: { f: "x" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: rm-panic-isolation  # a panic in the native stage; the other stages stop cleanly
+    pipeline: 'rm -v f | cat | head -n 1'
+    files: { f: "x" }
+    env: { GVNIX_TEST_PANIC: rm }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

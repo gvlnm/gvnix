@@ -1,0 +1,204 @@
+# Golden cases, suite `structured` (06 §4). `to` is gvnix-native (spec card §9: there is no
+# GNU or uutils `to`), so G4 is replaced by these round-trip cases: every case is
+# `skip_gnu` and its expectation is written by hand, reviewed by Claude. The bytes are the
+# core's own encoders' (`gvnix_applet_api::formats::encoder`, 04 §8) — never written by
+# `to` itself — so `to <FMT> f` writes exactly what `… --emit <FMT> > f` writes (card §1).
+applet: to
+suite: structured
+cases:
+  # Card §7.3: a byte stream that arrives at a rows port is `gvnix.text@1` rows (line,
+  # lineno), so this is what `printf 'one\ntwo\n' | to jsonl` writes.
+  - id: to-jsonl
+    args: ["jsonl"]
+    stdin: "one\ntwo\n"
+    skip_gnu: true
+    expect:
+      stdout: "{\"line\":\"one\",\"lineno\":1}\n{\"line\":\"two\",\"lineno\":2}\n"
+      code: 0
+
+  - id: to-csv
+    args: ["csv"]
+    stdin: "one\ntwo\n"
+    skip_gnu: true
+    expect:
+      stdout: "line,lineno\none,1\ntwo,2\n"
+      code: 0
+
+  # Card §8 `to-roundtrip`: rows in, FORMAT out, the same rows back. `expect.rows` is the
+  # harness decoding the bytes `to` wrote, so one pipeline is the whole round trip
+  # (`to jsonl f; from jsonl f`), and the self-describing formats are the same in one line.
+  - id: to-roundtrip
+    pipeline: "seq 3 | to jsonl | from jsonl --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+
+  - id: to-roundtrip-ljsonl
+    pipeline: "seq 3 | to ljsonl | from ljsonl --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+
+  - id: to-roundtrip-msgpack
+    pipeline: "seq 3 | to msgpack | from msgpack --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+
+  - id: to-roundtrip-cbor
+    pipeline: "seq 3 | to cbor | from cbor --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+
+  - id: to-roundtrip-bson
+    pipeline: "seq 3 | to bson | from bson --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: 1, line: "1" }, { n: 2, line: "2" }, { n: 3, line: "3" }]
+      code: 0
+
+  # csv and tsv are text: the cells come back as strings, and the header names the fields.
+  - id: to-roundtrip-csv
+    pipeline: "seq 3 | to csv | from csv --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: "1", line: "1" }, { n: "2", line: "2" }, { n: "3", line: "3" }]
+      code: 0
+
+  - id: to-roundtrip-tsv
+    pipeline: "seq 3 | to tsv | from tsv --emit jsonl"
+    skip_gnu: true
+    expect:
+      rows: [{ n: "1", line: "1" }, { n: "2", line: "2" }, { n: "3", line: "3" }]
+      code: 0
+
+  # The half a one-line pipeline cannot show: the bytes in the FILE. Nothing downstream,
+  # the file is renamed into place with the whole stream in it (card §7.2).
+  - id: to-roundtrip-file
+    pipeline: "seq 3 | to jsonl r.jsonl"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+      files:
+        r.jsonl: "{\"n\":1,\"line\":\"1\"}\n{\"n\":2,\"line\":\"2\"}\n{\"n\":3,\"line\":\"3\"}\n"
+
+  # Card §8 `to-compress`: `--compress=zstd`, and only what is asked for. The bytes are
+  # `zstd -dc` of them: the two jsonl records of `printf 'one\ntwo\n'`.
+  - id: to-compress
+    args: ["jsonl", "--compress=zstd"]
+    stdin: "one\ntwo\n"
+    skip_gnu: true
+    expect:
+      stdout:
+        hex: "28b52ffd00584d0100f87b226c696e65223a226f6e65222c6e6f223a317d0a7b223a2274776f327d0a03003dad80e3a09d4a"
+      code: 0
+
+  - id: to-compress-gzip
+    args: ["jsonl", "--compress=gzip"]
+    stdin: "one\ntwo\n"
+    skip_gnu: true
+    expect:
+      stdout:
+        hex: "1f8b08000000000000ff4dc9310a00200c04c13ecfb8da46cbfcc742905c235884fc5d1184340bcb38e6b00e056fcb1b23b486f897b599a4851cbead0ade34000000"
+      code: 0
+
+  # The same through a FILE: the compression is the encoder's, and the file holds it whole
+  # (`--force` because a fixture of that name is not there, but the target is new).
+  - id: to-compress-file
+    pipeline: "seq 3 | to jsonl out.jsonl.gz --compress=gzip"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+      files:
+        out.jsonl.gz:
+          # `gzip -dc` of it: the three records of `seq 3 --emit jsonl`
+          hex: "1f8b08000000000000ff3dc8a11100200840d1ee183f5b80c63e06ef3c16e0dc5d0d525f12b874d68c8123ec968fb4483f59915d3abd9e7cd739000000"
+
+  # Card §7.1: csv and tsv have one header, so a producer whose fields change mid-stream
+  # stops `to` there (`to: the input's fields changed at row N (csv has one header)`, exit 1,
+  # FILE not written) while the self-describing formats start a new one. No applet in M6
+  # changes its fields mid-stream — `from` renders its rows for a text consumer, `seq` and
+  # `find` keep one schema — so this case pins what `to csv` does with a producer that has
+  # fields of its own: the header once, from the schema of the first row. The refusal itself
+  # is pinned by `run::tests::a_schema_change_stops_csv_and_continues_the_rest`, which feeds
+  # two schemas through the same encoder, and by the same test's jsonl half (a new encoder
+  # starts, the bytes stay readable).
+  - id: to-schema-change-csv
+    pipeline: "seq 3 | to csv c.csv"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+      files:
+        c.csv: "n,line\n1,1\n2,2\n3,3\n"
+
+  # Card §4.1: `to` declares the text schema with nothing on, so a projection or a query the
+  # core pushes down finds no field to answer with (04 §8: an applet that declares nothing
+  # is not asked to do the work).
+  - id: to-describe
+    describe: ["csv", "out.csv"]
+    skip_gnu: true
+    expect:
+      present: []
+
+  - id: to-sql-1
+    args: ["jsonl", "--sql", "WHERE lineno > 1"]
+    stdin: "one\ntwo\n"
+    skip_gnu: true
+    expect:
+      stdout: "{\"line\":\"two\",\"lineno\":2}\n"
+      code: 0
+
+  - id: to-sql-2
+    args: ["jsonl", "--sql", "ORDER BY lineno DESC LIMIT 1"]
+    stdin: "a\nb\nc\n"
+    skip_gnu: true
+    expect:
+      stdout: "{\"line\":\"c\",\"lineno\":3}\n"
+      code: 0
+
+  # A projection on the producer's own fields reaches `to` intact: it writes the fields it is
+  # given, in the order the schema has them.
+  - id: to-select
+    pipeline: "seq 3 --select n | to jsonl"
+    skip_gnu: true
+    expect:
+      stdout: "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n"
+      code: 0
+
+  # The core's routes work on the rows `to` is given (they are checked against the schema it
+  # declares): the routed rows leave through the port, `to` writes what is left.
+  - id: to-route
+    args: ["jsonl", "--out_Err=lineno > 1", "--port", "Err=file:err.jsonl"]
+    stdin: "one\ntwo\n"
+    skip_gnu: true
+    expect:
+      stdout: "{\"line\":\"one\",\"lineno\":1}\n"
+      files:
+        err.jsonl: "{\"line\":\"two\",\"lineno\":2}\n"
+      code: 0
+
+  - id: to-unknown-field
+    args: ["jsonl", "--select", "nope"]
+    stdin: "one\n"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'nope': column 8: unknown field 'nope' (fields: line, lineno)\n"
+      code: 1
+
+  # Card §4: a producer that sends rows of its own schema (not `gvnix.text@1`) is written with
+  # its own fields, so `n,line` are the columns and the line is a field, not a string.
+  - id: to-structured-input
+    pipeline: "seq 3 | to csv"
+    skip_gnu: true
+    expect:
+      stdout: "n,line\n1,1\n2,2\n3,3\n"
+      code: 0

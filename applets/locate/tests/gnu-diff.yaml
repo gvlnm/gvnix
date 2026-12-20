@@ -1,0 +1,148 @@
+# GNU differential matrix (G5, spec card §9). `locate` reads no port, no file operand and no
+# stdin, so `operand: false`, and `inputs: [one-line]` is a trickle of stdin both sides ignore:
+# everything a row says is on its command line. `files:` holds the two things a `-d` can be
+# pointed at that are not databases; both sides get their own copy in `/work/cN`, which is why
+# a row can name them by relative path and mean the same file.
+#
+# NO ROW HERE SEARCHES ANYTHING, and that is the whole shape of this file. Card §1 "Which
+# database": gvnix `locate` reads the newest weekly database of the caller's own place and
+# nothing else (NOTES.md, deliberate deviation 1), and in the reference container there is no
+# such file — so a run that gets as far as the search answers
+# `locate: no database: run 'gvnix updatedb' first` (exit 1) where plocate answers out of the
+# image's own system database (`locate x` there prints the image's paths and exits 0). That
+# pair compares two databases and one implementation, not the applet. The comparison of the
+# matching, the quoting and the order lives in `tests/locatediff.yaml` (`cargo xtask locatediff
+# locate`: its 113 cases, each side reading the file its own `updatedb` built from one tree,
+# which is the only way both can answer from one file list).
+# What can be compared here is everything plocate decides *before* it opens a database: the
+# option loop, the pattern check, `-l`'s value, the regex compiles, and the errno line of a
+# `-d` that cannot name a database at all. No row below reads one, so none of them moves when
+# the image's database does.
+#
+# Not rows, and why (all measured with `cargo xtask gnu-run locate`, 2026-12-03):
+#   - `--help`, `--version`, `-h`, `-V`: the text is gvnix's (card §2, NOTES.md 2). Their
+#     behaviour — they print and leave, with the option loop's status — is the goldens'
+#     (`locate-help`, `locate-version` in tests/golden/errors.yaml).
+#   - `-D` (`--debug`, no argument), `--flush-cache` and `--ignore-spaces` (0.1.1: in the
+#     table so `--i`/`--ignore` are ambiguous as plocate's are): plocate accepts the first two
+#     (its optstring is `Abcd:ehil:n:N0rwVD`, so `-D` takes no argument and `-D nope` is a
+#     plain search for `nope`), and card §3 has us refuse them with `UsageError::unsupported`.
+#     The answers cannot meet: ours is `option '-D' is not supported by gvnix yet`, plocate's
+#     is a run. The ambiguity itself is a row (`--i`): both sides refuse it the same way.
+#   - `-d plain.txt`, `-d ""`: a file that is there and is not a database. plocate has been
+#     `pread(2)`ing a SQLite file of its own and prints that call's `perror` with no path in it
+#     (`pread: Inappropriate ioctl for device`), while our reader rejects the format first and
+#     says `plain.txt: database is corrupt or not a plocate database; please rebuild it.`
+#     (NOTES.md 1). A directory is the opposite case: both sides say `pread: Is a directory`,
+#     so `-d adir` is a row (the golden `locate-d-dir` pins our wording).
+#   - `-l 99999999999999999999 x`: both accept the value, so the run goes on to search; that
+#     row is locatediff's `err-limit-huge`.
+#   - `-w -b x`, `-b -w x`: not a contradiction to plocate — the last of the two wins — so they
+#     search as well: locatediff's `err-wholename-and-basename`, and `locate-err-w-and-b`.
+#   - every pattern on its own, and `-c`/`-0`/`-e`/`-b`/`-i`/`-r` in front of one: §2's matching
+#     rules and §7's pitfalls, all of them locatediff's.
+applet: locate
+operand: false
+stdin: true
+inputs: [one-line]
+files:
+  plain.txt: "not a database\n"
+  adir: {dir: true}
+matrix:
+  # --- nothing to search for: the pattern check's own answer (card §7.1, exit 1) ----------
+  # The flags are each one of §2's, alone: whatever they set, the run still has no pattern.
+  # Repeating one is not an error to plocate either (the mode is simply set twice).
+  - []
+  - ["-b"]
+  - ["-w"]
+  - ["-c"]
+  - ["-i"]
+  - ["-e"]
+  - ["-N"]
+  - ["-0"]
+  - ["-A"]
+  - ["--all"]
+  - ["--"]
+  - ["-c", "-c"]
+  - ["-i", "-i"]
+  - ["-b", "-b"]
+  - ["-0", "-c"]
+  - ["-e", "-c"]
+  # `-r` and `--regex` are flags, not options that take the pattern: plocate's optstring gives
+  # them no argument, so `-r` alone leaves the pattern list empty.
+  - ["-r"]
+  - ["--regex"]
+  # `-d`'s value is remembered, not opened, here: a `-d` that will fail is still the pattern
+  # check's answer (`-d adir` too: the shape of the file is only worked out at the read).
+  - ["-d", "nosuch.db"]
+  - ["-d", "adir"]
+  - ["--database="]
+  # --- the option loop's refusals --------------------------------------------------------
+  # getopt's two lines, an unknown letter (in a cluster, and with a pattern after it: the
+  # option is refused before the pattern list is even looked at) and an unknown long name with
+  # and without a `=value`.
+  - ["-Z"]
+  - ["--nope"]
+  - ["--nope=x"]
+  - ["-iz", "x"]
+  - ["-Z", "x"]
+  - ["-Z", "--nope"]
+  - ["-e", "-Z"]
+  - ["-0", "-Z"]
+  # -S/--statistics and -v/--verbose are mlocate's, not plocate's: §3, getopt refuses them and
+  # so do we — with getopt's line, not `unsupported`.
+  - ["-S"]
+  - ["--statistics"]
+  - ["-v"]
+  - ["--verbose"]
+  - ["-S", "x"]
+  # abbreviations, glibc's list of the possibilities in `long_options`' order (card §2's flags
+  # all have long names, and `--lim` is one of the ones that stays unambiguous). `--i` and
+  # `--ignore` are ambiguous since 0.1.1 put `--ignore-spaces` in the table, as plocate's are.
+  - ["--l", "x"]
+  - ["--li", "0", "x"]
+  - ["--re", "x"]
+  - ["--lim", "0", "x"]
+  - ["--i", "x"]
+  - ["--ignore", "x"]
+  # an option argument that is not there: getopt names the option it wanted one for
+  - ["-l"]
+  - ["-d"]
+  - ["--limit"]
+  - ["--database"]
+  # --- `-l`'s value, refused before any database is opened (card §2, exit 1) --------------
+  # The message has no program name in front: it is plocate's own line, not getopt's. `-n` is
+  # plocate's second, undocumented spelling of `-l`; `-l0`/`-labc` are getopt's attached
+  # values; the empty value and a non-number reach the same refusal; `-c -l 0` says which of
+  # the two answers first; and `-l 0` with no pattern is the limit's refusal, not the pattern
+  # check's — the option loop finishes before §7.1 is asked.
+  - ["-l", "0", "x"]
+  - ["-l", "abc", "x"]
+  - ["-l", "-1", "x"]
+  - ["-l", "", "x"]
+  - ["-l", "0"]
+  - ["-n", "0", "x"]
+  - ["-n", "abc", "x"]
+  - ["-l0", "x"]
+  - ["-labc", "x"]
+  - ["--limit="]
+  - ["-c", "-l", "0", "x"]
+  # --- the regex compiles (card §7.2: built before any database is opened) ----------------
+  # `Error when compiling regex '<p>': <reason>`, plocate's line, and the reason is its regex
+  # library's wording. These four are the reasons both sides say alike; the two where plocate's
+  # text and the core's differ (`bad escape`, `trailing backslash`) are locatediff's
+  # `err-regex-escaped-star` and `err-regex-trailing-backslash`, and NOTES.md 4.
+  - ["-r", "[a", "x"]
+  - ["--regex", "(a", "x"]
+  - ["-r", "a\\", "x"]
+  - ["-i", "--regex", "[a", "x"]
+  # --- `-d` naming something that cannot be a database (card §7.2) ------------------------
+  # The `errno` line, with the path as it was given and no program name in front, exit 1. A
+  # `-d` list, in order, and the first element that fails abandons the rest — plocate's `catch`
+  # returns out of the whole loop, so `nosuch2.db`, `plain.txt` and the `:` list's second
+  # element are never opened (the same rule locatediff's `err-dir-then-file` compares).
+  - ["-d", "nosuch.db", "x"]
+  - ["-d", "adir", "x"]
+  - ["-d", "nosuch.db", "-d", "nosuch2.db", "x"]
+  - ["-d", "adir", "-d", "plain.txt", "x"]
+  - ["-d", "nosuch.db:plain.txt", "x"]

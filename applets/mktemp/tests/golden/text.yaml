@@ -1,0 +1,315 @@
+# Golden cases, suite `text` (06 §4). Every `expect:` was recorded from the pinned GNU 9.4
+# with `cargo xtask golden mktemp --record-from-gnu <id>`; the names are random, so the
+# lines that carry one are checked with `expect.stdout_regex` (the whole of stdout must
+# match) and the exit code and stderr are pinned exactly.
+#
+# `TMPDIR` is set to a directory inside the case wherever the default TEMPLATE or `-t`
+# would otherwise write to `/tmp`: the file then lands in the case directory (removed
+# afterwards) and the printed path is the same on the host and in the reference container.
+# Creating, the mode of what was created, and `-u` creating nothing are pinned in
+# `src/run.rs` (in-process runs that take the name from their own output — a name is random
+# and no seed pins it, api-0.49) and in the ported upstream tests, which can look at the
+# file itself; a golden case cannot, because its name is random.
+applet: mktemp
+suite: text
+cases:
+  # ---- the cases the spec card §8 requires -------------------------------------------
+  - id: mktemp-default  # default template: tmp.XXXXXXXXXX, and --tmpdir is implied
+    args: []
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/tmp\.[A-Za-z0-9]{10}\n
+
+  - id: mktemp-d  # -d: a directory
+    args: ["-d"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/tmp\.[A-Za-z0-9]{10}\n
+
+  - id: mktemp-template  # a TEMPLATE in the current directory
+    args: ["fooXXXX"]
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: foo[A-Za-z0-9]{4}\n
+
+  - id: mktemp-suffix  # --suffix=.txt
+    args: ["--suffix=.txt", "fooXXX"]
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: foo[A-Za-z0-9]{3}\.txt\n
+
+  - id: mktemp-p  # -p DIR
+    args: ["-p", "sub", "fXXX"]
+    files: { sub: { dir: true } }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/f[A-Za-z0-9]{3}\n
+
+  - id: mktemp-u  # -u prints a name and creates nothing (the next case shows the name)
+    args: ["-u", "-p", "sub", "foo.XXXXXX"]
+    files: { sub: { dir: true } }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/foo\.[A-Za-z0-9]{6}\n
+
+  # ---- the other in-scope options, alone and in combinations ------------------------
+  - id: mktemp-t  # -t: one component, in $TMPDIR
+    args: ["-t", "foo.XXXX"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/foo\.[A-Za-z0-9]{4}\n
+
+  - id: mktemp-t-p  # -t with -p: $TMPDIR wins over -p
+    args: ["-t", "-p", "sub", "foo.XXXX"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true }, sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/foo\.[A-Za-z0-9]{4}\n
+
+  - id: mktemp-t-no-env  # -t without $TMPDIR: the -p directory
+    args: ["-t", "-p", "sub", "foo.XXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/foo\.[A-Za-z0-9]{4}\n
+
+  - id: mktemp-t-nothing  # -t alone, with the default TEMPLATE
+    args: ["-t"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/tmp\.[A-Za-z0-9]{10}\n
+
+  - id: mktemp-tmpdir-bare  # --tmpdir with no value: $TMPDIR, else /tmp
+    args: ["--tmpdir"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/tmp\.[A-Za-z0-9]{10}\n
+
+  - id: mktemp-tmpdir-empty  # --tmpdir= and -p '' mean the same as no value
+    args: ["--tmpdir=", "aXXX"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-p-empty  # -p '' → $TMPDIR
+    args: ["-p", "", "aXXX"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-tmpdir-eq  # --tmpdir=DIR
+    args: ["--tmpdir=sub", "aXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-p-then-tmpdir  # the last of -p/--tmpdir wins (glibc's dest_dir_arg)
+    args: ["-p", "sub", "--tmpdir=t", "aXXX"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true }, sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-tmpdir-then-p  # …and the other way round
+    args: ["--tmpdir=t", "-p", "sub", "aXXX"]
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true }, sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-p-dir-with-slashes  # file_name_concat: trailing separators collapse
+    args: ["-p", "./sub//", "aXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: \./sub/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-template-subdir-with-p  # with -p the TEMPLATE may contain slashes; only
+    args: ["-p", ".", "a/bXXX"]  # the final component is created
+    files: { a: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: \./a/b[A-Za-z0-9]{3}\n
+
+  - id: mktemp-template-subdir  # without -p, the TEMPLATE says where the file goes
+    args: ["a/fXXX"]
+    files: { a: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: a/f[A-Za-z0-9]{3}\n
+
+  # The TEXT of the TEMPLATE is what is printed and what is created: GNU edits the buffer
+  # in place (`mktemp.c:277`, `lib/tempname.c:211-233`), so separators and dots are kept
+  # exactly as typed. Upstream rebuilds the path from `parent()`/`file_name()`
+  # (`src/uu/mktemp/src/mktemp.rs:284-313`, `622-643`), which collapses `//` and drops a
+  # `/.` — see UPSTREAM.md.
+  - id: mktemp-template-double-slash  # `//` in the middle stays
+    args: ["sub//fXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub//f[A-Za-z0-9]{3}\n
+  - id: mktemp-template-dot-slash  # `./` stays
+    args: ["./sub/fXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: \./sub/f[A-Za-z0-9]{3}\n
+  - id: mktemp-hidden  # a leading dot is ordinary text (upstream's hidden-file case)
+    args: [".XXXXXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: \.[A-Za-z0-9]{6}\n
+
+  - id: mktemp-two-x-blocks  # only the X's contiguous with the end are replaced
+    args: ["XXX_XXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: XXX_[A-Za-z0-9]{3}\n
+
+  - id: mktemp-three-x-blocks
+    args: ["XXX_XXX_XXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: XXX_XXX_[A-Za-z0-9]{3}\n
+
+  - id: mktemp-x-then-suffix  # the X's stop at the suffix: one literal X stays, and
+    args: ["--suffix=XX", "aXXX"]  # the suffix's X's are not randomised
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: a[A-Za-z0-9]{3}XX\n
+
+  - id: mktemp-suffix-eq-empty  # --suffix= is allowed; the TEMPLATE must still end in X
+    args: ["--suffix=", "aXXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-suffix-arg  # --suffix with its value as a separate word
+    args: ["--suffix", ".txt", "-u", "aXXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: a[A-Za-z0-9]{3}\.txt\n
+
+  - id: mktemp-cluster-du  # -d and -u together: a directory name, created nothing
+    args: ["-du", "dXXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: d[A-Za-z0-9]{3}\n
+
+  - id: mktemp-cluster-p  # glibc takes the rest of the cluster as -p's value
+    args: ["-psub", "aXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-dash-dash  # -- ends the options: -d is a TEMPLATE then
+    args: ["--", "-dXXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: -d[A-Za-z0-9]{3}\n
+
+  - id: mktemp-abbrev  # long options may be abbreviated
+    args: ["--dir", "--dry", "--tmp=sub", "aXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-name-with-space  # nothing special to the tool; the error quoting is
+    args: ["a bXXX"]  # tested by mktemp-err-usage-quote
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: a b[A-Za-z0-9]{3}\n
+
+  - id: mktemp-name-non-ascii  # bytes above 0x7F are ordinary name bytes
+    args: ["aÿbXXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: aÿb[A-Za-z0-9]{3}\n
+
+  - id: mktemp-u-nonexistent-dir  # -u only asks whether the name is free: succeeds
+    args: ["-u", "-p", "nope", "aXXX"]
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: nope/a[A-Za-z0-9]{3}\n
+
+  - id: mktemp-u-then-create  # the same TEMPLATE twice in one run is not possible in one
+    args: ["-u", "sub/aXXX"]  # case; the second name is checked in src/run.rs
+    files: { sub: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: sub/a[A-Za-z0-9]{3}\n

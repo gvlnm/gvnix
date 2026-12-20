@@ -1,0 +1,67 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the
+# exit code must be identical.
+#
+# `echo` reads nothing and opens nothing: it has no input ports and no FILE operands
+# (spec card §2), so the corpus items cannot change its behaviour and `operand: false`
+# with a single empty input is honest. The variation lives in the argument vectors, which
+# are the golden set of spec card §8 plus the flag combinations named in §2 and §7.
+#
+# `--help`/`--version` alone are not in the matrix: they print gvnix's own text (G11 checks
+# that it lists every in-scope option). Their *argument* behaviour is here (`--help x`,
+# `--ver`, `--version --version`) and in the `echo-help-not-sole` golden case.
+applet: echo
+operand: false
+inputs: [empty]
+matrix:
+  - []
+  - ["a"]
+  - ["a", "b"]
+  - ["-n"]
+  - ["-n", "hi"]
+  - ["-n", "-n", "hi"]
+  - ["-e"]
+  - ["-E"]
+  - ["-e", 'a\tb\n']
+  - ["-e", 'a\cb']
+  - ["-e", 'a\cb', 'c']
+  - ["-e", '\a\b\e\f\n\r\t\v\\']
+  - ["-e", '\0100\x41\0501']
+  - ["-e", '\040\x7f\xff']
+  - ["-e", '\u0041\Ub\"\\q\x']
+  - ["-e", '\8']
+  - ["-E", 'a\tb']
+  - ["-e", "-E", 'a\tb']
+  - ["-E", "-e", 'a\tb']
+  - ["-ne"]
+  - ["-ne", 'a\tb']
+  - ["-neE", 'a\tb']
+  - ["-enE"]
+  - ["-nEe", "x"]
+  - ["-eeEnEe", "x"]
+  - ["-x"]
+  - ["-xy"]
+  - ["-ex", "foo"]
+  - ["-e", "-x", "foo"]
+  - ["a", "-e", 'b\tc']
+  - ["a", "-n", "b"]
+  - ["-"]
+  - ["-", "-n", "--"]
+  - ["--"]
+  - ["--", "a"]
+  - ["--", "a", "b"]
+  - ["a", "--", "b"]
+  - ["-n", "--", "a"]
+  - ["-e", "--", "a"]
+  - ["-efjkow", "--"]
+  - ["--help", "x"]
+  - ["--help", "--help"]
+  - ["--version", "--version"]
+  - ["--ver"]
+  - ["--he"]
+  - ["--sql", "x"]
+  - ["", "x", ""]
+  - ["Hello 🌍 World"]
+  - ["-e", 'x\xf0\x9f\x98\x82y']
+  - ["0", "-0", "--0"]

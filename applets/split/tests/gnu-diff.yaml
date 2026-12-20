@@ -1,0 +1,117 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU coreutils 9.4 `split` and against us in the reference container — on each
+# `inputs` corpus item as the stage input, and again with it as a FILE operand (`operand:
+# true`) — and stdout, normalized stderr and the exit code must be identical.
+#
+# The first block is the spec card's golden set: the strategies (`-l`, `-b`, `-C`, `-n`
+# with its `K/N`, `l/N`, `r/N` families), the suffix forms (`-d`, `-x`, `-a`, the start
+# values, `--additional-suffix`), the flags that only change reporting (`-e`, `--verbose`,
+# `-u`, `-t`), the obsolete digit options, and the errors the argument layer answers
+# (an unknown option, a bad count, a bad chunk, a too-small `-a`, a third operand,
+# `--filter`, the suffix-length bound). `--help`/`--version` are not rows: their text is
+# gvnix's by design (08 §2) and G11 checks that the in-scope flags are listed.
+applet: split
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  # ---- the default: 1000 lines of the stage input into `x` plus a generated suffix
+  - []
+  # ---- the strategies (spec card §2, §7)
+  - ["-l", "2"]
+  - ["--lines=2"]
+  - ["-2"]  # the obsolete digit spelling of `-l 2`
+  # the same spelling with an operand before it. glibc permutes argv, so a digit after an
+  # operand is read at the index getopt had to search from and the rest of the argument at
+  # its own (`this_optind`/`digits_optind`, split.c:1376, 1500-1502) — which is where one
+  # number stops and the next starts. `-` is an operand, so these rows put an operand before
+  # the digits in both modes (as stdin: the pieces; as an operand: `extra operand`). The
+  # pieces themselves are pinned by the `split-digits-*` cases in golden/text.yaml.
+  - ["-", "-12"]  # not `-l 12`: the second group wins
+  - ["-", "-123"]  # …but the rest of one argument is one number: `-l 23`
+  - ["-", "-10"]  # the surviving group is `0`: invalid number of lines, exit 1
+  - ["-", "-1", "-2"]
+  - ["-", "-1e2"]  # digits split by another short option: two groups
+  - ["-d", "-", "-12"]  # an option before the operand changes nothing
+  - ["-", "-d", "-12"]  # an option between them: one number again
+  - ["-l", "0"]  # `xstrtoimax` accepts it; the reference clamps to `SIZE_MAX`
+  - ["-b", "10"]
+  - ["-b", "1K"]
+  - ["-b", "2KB"]  # SI and IEO suffixes differ by 2.4%: KB=1000, K=1024
+  - ["-C", "10"]
+  - ["-C", "1K"]
+  - ["-n", "3"]
+  - ["-n", "1/3"]
+  - ["-n", "l/3"]
+  - ["-n", "l/1/3"]
+  - ["-n", "r/3"]
+  - ["-n", "r/1/3"]
+  # the round robin's names are asked for before its first write (`lines_rr`,
+  # split.c:1170-1180), so a suffix sequence that runs out is answered with no file at all.
+  # With the corpus' one-line inputs that is the difference between exit 1 and exit 0 with
+  # two pieces written; the files themselves are pinned by the `split-rr-names-*` cases in
+  # golden/text.yaml, and the count check is arithmetic — generating a billion names to count
+  # them takes 4 min 20 s and is not what the reference does either (it is OOM-killed at
+  # 4·10⁹ chunks, NOTES).
+  - ["-n", "r/3", "-a", "1", "--numeric-suffixes=8"]
+  - ["-e", "-n", "r/3", "-a", "1", "--numeric-suffixes=8"]
+  - ["-n", "r/20", "-a", "1"]
+  - ["-e", "-n", "r/100000", "-a", "9", "-d"]
+  - ["-n", "40"]
+  # ---- a separator other than newline (spec card §7: one byte, `0` for NUL)
+  - ["-t", "|", "-l", "2"]
+  - ["-t", "0", "-l", "2"]
+  - ["-t", "\\0", "-l", "2"]
+  # ---- the suffix forms (spec card §7, pitfall 3: the width is pre-computed)
+  - ["-a", "1"]
+  - ["-a", "3", "-l", "2"]
+  # ---- a suffix length no allocation can hold, and one no file system can name (the
+  # reviewer's `finding-huge-suffix`). The reference allocates the suffix at the first
+  # name (`make_name`, `split.c:211-296`), so a run that names no file succeeds at any
+  # length: measured on the host's GNU 9.4, `split -a 66542562175252 </dev/null` gives no
+  # output and rc=0, `echo hi | split -a 66542562175252` gives `split: memory exhausted`
+  # and rc=1 at once, `split -a 300 </dev/null` gives rc=0, and `split -a 300` on a file
+  # gives `split: <the 301-byte name>: File name too long` with rc=1. The `empty` corpus
+  # item is the first case, every other item the second and third.
+  - ["-a", "66542562175252"]
+  - ["-a", "300"]
+  - ["-d"]
+  - ["-d", "-a", "3"]
+  - ["-x"]
+  - ["--numeric-suffixes"]
+  - ["--numeric-suffixes=5", "-l", "2"]
+  - ["--hex-suffixes=0a", "-l", "2"]
+  - ["--numeric-suffixes=", "-l", "2"]
+  - ["--additional-suffix=.txt", "-l", "2"]
+  - ["-d", "-n", "10"]
+  - ["-n", "100", "-a", "4"]
+  # ---- flags that change only what is reported or what is created
+  - ["--verbose", "-l", "2"]
+  - ["-e", "-n", "10"]
+  - ["-e", "-n", "l/10"]
+  - ["-e", "-n", "r/10"]
+  - ["-u", "-n", "r/3"]
+  - ["-u", "-l", "2"]
+  # ---- the arguments the reference refuses, and how (04 §2: the messages are ours to
+  # match, including which of them carry the `Try 'split --help'` line)
+  - ["-Q"]
+  - ["--no-such-thing"]
+  - ["-l", "x"]
+  - ["-b", "x"]
+  - ["-a", "x"]
+  - ["-a", "-1"]
+  - ["-n", "x"]
+  - ["-n", "1/0"]
+  - ["-n", "0/2"]
+  - ["-n", "4/3"]
+  - ["-n", "l/x"]
+  - ["-n", "r/1/2/3"]
+  - ["-l", "2", "-b", "3"]
+  - ["-a", "1", "-n", "27"]
+  - ["-t", "ab"]
+  - ["-t", ""]
+  - ["--additional-suffix=/x"]
+  - ["--numeric-suffixes=g"]
+  - ["in.txt", "other.txt", "third.txt"]
+  # `--filter=COMMAND` is not a row: it is out of the pilot's scope (spec card §3) and
+  # refused by `parse`, while the reference runs it. It is pinned by a G3 unit test and an
+  # `errors` golden case instead (08 §2: out-of-scope flags are not differential rows).

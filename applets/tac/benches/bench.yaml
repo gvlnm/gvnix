@@ -1,0 +1,137 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file, and `stdin:` names a file fed to
+# **both** commands (api-0.16: hyperfine `--input` for the timings, a redirect for the RSS
+# run).
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: tac {corpus:random-1mib}x100. hyperfine has no "x100" on an operand,
+  # so the same volume is asked for the way `tac` takes it: the same 1 MiB file as each of 100
+  # operands. Both sides read the same 100 MiB, in 100 independent reversed runs.
+  - id: tac-1
+    args:
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+      - "{corpus:random-1mib}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # from the spec card: the same volume through standard input, which is the buffered path —
+  # the one `bounded_memory: false` is about (NOTES.md, "Memory").
+  - id: tac-2-stdin
+    args: []
+    stdin: "{corpus:random-1mib-x100}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # `-b`: the other side of the record walk, where the separator goes in front of each record
+  # instead of behind it. Same volume, same number of records.
+  - id: tac-3-before
+    args: ["-b"]
+    stdin: "{corpus:random-1mib-x100}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+
+  # a multi-byte separator over the same volume: the reverse scan searches for two bytes at
+  # every step instead of one, which is where `memmem` and the non-overlapping rule live.
+  - id: tac-4-multibyte-separator
+    args: ["-s", "\u00e9"]
+    stdin: "{corpus:random-1mib-x100}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

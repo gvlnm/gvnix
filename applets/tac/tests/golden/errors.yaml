@@ -1,0 +1,225 @@
+# Golden cases, suite `errors` (06 §4). Expectations were recorded from the reference with
+# `cargo xtask golden tac --record-from-gnu <id>`, with two edits made afterwards by hand and
+# said so where they are: the `stdout:` of a `--help`/`--version` case is dropped, because the
+# wording is gvnix's (as in every applet's goldens); and the `-r` refusals carry
+# `GVNIX_TEST_POLICY: allow` so 06 §4 reads them as the gvnix-only error cases they are, the way
+# cp's `cp-unsupported-*` cases do. `-r`'s GNU answer is the text suite's `tac-regex`.
+
+applet: tac
+suite: errors
+cases:
+  - id: tac-missing-file  # pitfall 5, with a good file after it
+    args: ["nope", "a.txt"]
+    files: { a.txt: "a\nb\n" }
+    stdin: null
+    expect:
+      stdout: |
+        b
+        a
+      stderr: |
+        <prog>: failed to open 'nope' for reading: No such file or directory
+      code: 1
+  - id: tac-err-two-missing  # both operands are reported, in argv order
+    args: ["nope1", "nope2"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to open 'nope1' for reading: No such file or directory
+        <prog>: failed to open 'nope2' for reading: No such file or directory
+      code: 1
+  - id: tac-err-permission  # opens fail before any output: the other operand still runs
+    args: ["locked", "a.txt"]
+    files:
+      a.txt: "A\n"
+      locked: { content: "secret\n", mode: "0000" }
+    stdin: null
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: failed to open 'locked' for reading: Permission denied
+      code: 1
+
+  - id: tac-err-bad-option
+    args: ["-x", "a.txt"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tac --help' for more information.
+      code: 1
+  - id: tac-err-bad-long-option
+    args: ["--bogus"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'tac --help' for more information.
+      code: 1
+  - id: tac-err-abbreviated-long-option  # glibc resolves `--s` to `--separator`, and then
+    args: ["--s"]                        # the option still needs its value
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--separator' requires an argument
+        Try 'tac --help' for more information.
+      code: 1
+  - id: tac-err-separator-needs-a-value  # `-s` at the end of argv
+    args: ["a.txt", "-s"]
+    files: { a.txt: "A\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 's'
+        Try 'tac --help' for more information.
+      code: 1
+  - id: tac-err-empty-operand-name  # an empty name is an operand like any other
+    args: [""]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to open '' for reading: No such file or directory
+      code: 1
+  - id: tac-err-names-quoted  # GNU quotes a name that needs it, in both of its messages
+    args: ["no such file", "it's here"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to open 'no such file' for reading: No such file or directory
+        <prog>: failed to open "it's here" for reading: No such file or directory
+      code: 1
+  - id: tac-err-operand-not-read-stdin  # with an operand, standard input is not read at all
+    args: ["nope"]
+    files: {}
+    stdin: "not read\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to open 'nope' for reading: No such file or directory
+      code: 1
+  - id: tac-err-stdin-is-a-directory  # a read of the stage input that fails: GNU names it
+    pipeline: 'tac < /etc'            # 'standard input', not '-' (tac.c sets it before quotef)
+    # Measured (job 338): /etc is an overlayfs directory in the reference container, where
+    # GNU's `lseek` of the end fails and the read answers EISDIR; on ext4 GNU answers
+    # EINVAL there instead. A directory redirected as stdin keeps this system's EISDIR,
+    # as recorded here.
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'standard input': read error: Is a directory
+      code: 1
+  - id: tac-err-after-end-of-options  # `--` ends options; what follows names a file
+    args: ["--", "-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to open '-x' for reading: No such file or directory
+      code: 1
+  - id: tac-err-help-ends-options  # `--help` ends option processing (glibc's order)
+    args: ["--help", "--definitely-invalid"]
+    files: {}
+    stdin: null
+    expect:
+      # `stdout:` was recorded and dropped: the help/version wording is gvnix's (see this
+      # file's header). What is pinned is that the display wins and nothing is refused.
+      stderr: ''
+      code: 0
+  - id: tac-err-help-before-refusal  # glibc's loop prints the help when it reaches `--help`,
+    args: ["-r", "--help"]   # before `-r`'s handling; step 1's refusal must not jump the queue
+    files: {}
+    stdin: null
+    expect:
+      # `stdout:` was recorded and dropped: the help/version wording is gvnix's (see this
+      # file's header). What is pinned is that the display wins and nothing is refused.
+      stderr: ''
+      code: 0
+  - id: tac-err-version-before-refusal  # the same for `--version`
+    args: ["-r", "--version"]
+    files: {}
+    stdin: null
+    expect:
+      # `stdout:` was recorded and dropped: the help/version wording is gvnix's (see this
+      # file's header). What is pinned is that the display wins and nothing is refused.
+      stderr: ''
+      code: 0
+  - id: tac-unsupported-regex  # `-r` alone: refused until step 2
+    args: ["-r"]
+    files: {}
+    stdin: "a\nb\n"
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-r' is not supported by gvnix yet
+        Try 'tac --help' for more information.
+      code: 1
+  - id: tac-unsupported-regex-short  # `-rb` is refused for its `-r`, not for anything else
+    args: ["-rb"]
+    files: {}
+    stdin: "a\nb\n"
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-r' is not supported by gvnix yet
+        Try 'tac --help' for more information.
+      code: 1
+  - id: tac-unsupported-regex-long  # the long name is refused under both spellings
+    args: ["--regex", "-s", "[0-9]+"]
+    files: {}
+    stdin: "a1b22c\n"
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-r' is not supported by gvnix yet
+        Try 'tac --help' for more information.
+      code: 1
+
+  # --- spec card §5: the actions table, and the policy on a read of a name -------------
+  - id: tac-actions-1  # actions table row 1: always tac.read, class Read, Path(each
+    actions: ["-s", ",", "a.txt", "-", "b c"]  # operand); `-` is the stage input, not a path
+    skip_gnu: true
+    expect:
+      actions:
+        - name: tac.read
+          class: Read
+          resources:
+            - { path: "a.txt" }
+            - { path: "b c" }
+  - id: tac-actions-stdin-only  # no operands: the read of the stage input needs no resource
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tac.read", class: "Read", resources: [] }
+  - id: tac-auth-denied  # reading an operand name is a Read of that path
+    args: ["a.txt"]
+    files: { a.txt: "A\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: tac-err-repeated-help  # the display option is taken twice and printed once
+    args: ["--help", "--help"]
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0

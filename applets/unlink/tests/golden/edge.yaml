@@ -1,0 +1,68 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden unlink --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: unlink
+suite: edge
+cases:
+  # the quoting of an odd name in the error: GNU's `quoteaf` (shell-escape-always) uses
+  # double quotes when the name holds a single quote (measured in the reference)
+  - id: unlink-edge-quote  # a name with a single quote, not there
+    args: ["we'ird"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink "we'ird": No such file or directory
+      code: 1
+  - id: unlink-edge-quote-removed  # and the same name when it is there: gone, no output
+    args: ["we'ird"]
+    files:
+      we'ird: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: unlink-edge-dot  # `.` is a directory: EISDIR, and nothing below it is touched
+    args: ["."]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink '.': Is a directory
+      code: 1
+  - id: unlink-edge-dotdot  # `..` the same
+    args: [".."]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink '..': Is a directory
+      code: 1
+  - id: unlink-edge-trailing-slash  # `d/` names the directory: EISDIR too
+    args: ["d/"]
+    files:
+      d/x: "1"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot unlink 'd/': Is a directory
+      code: 1
+  - id: unlink-edge-dangling-symlink  # a link to nothing: the link itself goes (it is
+    args: ["lk"]  # the name that is unlinked, and that exists)
+    files:
+      lk: { symlink: nothing-here }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

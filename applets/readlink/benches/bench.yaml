@@ -1,0 +1,52 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 asks for "a 20-component path through links (build it in the case)". A
+# bench case cannot build anything: `benches/bench.yaml` has no setup hook and the corpus
+# items are the core's to define (xtask/src/corpus.rs — no item is a link chain), so the
+# chain is built out of directories that exist in every Linux: `/proc/self` and
+# `/proc/self/root` are symlinks (`self` -> the pid's directory, `root` -> `/`), so
+# repeating that triple gives a path whose every third component is a real link that
+# `realpath`-style resolution must follow — six repeats plus `usr/share` is exactly 20
+# components, 12 symlink hops, and it resolves to `/usr/share` on both sides (measured:
+# `cargo xtask gnu-run readlink -- -f <path>` -> `/usr/share`, exit 0). The same idea is
+# what realpath §10 recorded for its row.
+benches:
+  # from the spec card: readlink -f {corpus:...} — a 20-component path through links
+  - id: readlink-1
+    args:
+      - "-f"
+      - /proc/self/root/proc/self/root/proc/self/root/proc/self/root/proc/self/root/proc/self/root/usr/share
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the same resolution repeated per operand: 20 operands, each a real path in the
+  # generated tree corpus (a file under two directories), so the row times the whole
+  # operand loop — open, read, canonicalize, print — and not one process start. Two
+  # operands in a row are the same path, so the answer is 20 identical lines on both
+  # sides; nothing is written, so the corpus stays read-only.
+  - id: readlink-2
+    args:
+      - "-f"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+      - "{corpus:tree}/sub/deeper/c"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,299 @@
+# Golden cases, suite `errors` (06 §4). The usage, file and loop-diagnostic cases are
+# recorded from GNU (`cargo xtask golden tsort --suite errors --record-from-gnu all`); the
+# actions and auth cases are gvnix-only (`skip_gnu: true`) and their expectations are
+# hand-written for Claude to review.
+#
+# Every GNU diagnostic here exits **1**: `tsort.c` calls `error (EXIT_FAILURE, …)` for the
+# odd token count, the loop report and every file error, and its `main` exits 1 after
+# printing an option or extra-operand error — so `AppletImpl::USAGE_EXIT` keeps its default
+# of 1. Note the two quoting styles, which GNU does not mix: the file name inside
+# `input contains …`, `read error` and the open failure goes through `quotef` (shell-escape,
+# so a name with a space appears as `'sp ace.txt'`), while `extra operand` goes through
+# `quote` (locale, so it is always ‘curly quoted’ whatever the name holds). See NOTES.md.
+applet: tsort
+suite: errors
+cases:
+  # ---- spec card §8 ----
+  - id: tsort-odd  # pitfall 5: an odd token count prints no nodes at all
+    args: []
+    stdin: "a\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-extra-operand  # pitfall 6: a second FILE is an error, not more input
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "a b\n", b.txt: "c d\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b.txt’
+        Try 'tsort --help' for more information.
+      code: 1
+
+  # ---- the odd token count ----
+  - id: tsort-err-odd-three-tokens  # three tokens: the third has no partner
+    args: []
+    stdin: "a b c\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-err-odd-after-cycle  # a loop and an odd count: the count wins, nothing prints
+    args: []
+    stdin: "a b\nb c\nc a\nz\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-err-odd-operand  # the operand names itself in the report
+    args: ["odd.txt"]
+    files: { odd.txt: "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: odd.txt: input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-err-odd-operand-space  # quotef: a name with a space is shell-quoted
+    args: ["sp ace.txt"]
+    files: { "sp ace.txt": "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'sp ace.txt': input contains an odd number of tokens
+      code: 1
+
+  - id: tsort-err-odd-operand-quote  # quotef: an apostrophe forces the double-quote form
+    args: ["it's.txt"]
+    files: { "it's.txt": "a\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: "it's.txt": input contains an odd number of tokens
+      code: 1
+
+  # ---- the loop report ----
+  - id: tsort-err-loop-operand-name  # the header carries the operand, quotef'd
+    args: ["loop file.txt"]
+    files: { "loop file.txt": "b a\na b\n" }
+    expect:
+      stdout: |
+        a
+        b
+      stderr: |
+        <prog>: 'loop file.txt': input contains a loop:
+        <prog>: a
+        <prog>: b
+      code: 1
+
+  - id: tsort-err-loop-names-are-bytes  # a loop of names that are not valid UTF-8
+    args: []
+    stdin: { bytes_hex: "fffe2080810a808120fffe0a" }  # "\xff\xfe \x80\x81" / "\x80\x81 \xff\xfe"
+    expect:
+      stdout:
+        hex: 80810afffe0a
+      stderr:
+        hex: 3c70726f673e3a202d3a20696e70757420636f6e7461696e732061206c6f6f703a0a3c70726f673e3a2080810a3c70726f673e3a20fffe0a
+      code: 1
+
+  # ---- operands that cannot be read ----
+  - id: tsort-err-missing-file
+    args: ["nope.txt"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+
+  - id: tsort-err-missing-file-space  # quotef quotes the name it could not open
+    args: ["no such.txt"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'no such.txt': No such file or directory
+      code: 1
+
+  - id: tsort-err-missing-file-empty-name  # the empty operand is a name, not stdin
+    args: [""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+
+  - id: tsort-err-directory  # opening a directory is a read error, in GNU's words
+    args: ["d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: read error: Is a directory
+      code: 1
+
+  - id: tsort-err-permission
+    args: ["locked"]
+    files:
+      locked: { content: "a b\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+
+  # ---- options ----
+  - id: tsort-err-invalid-option-w  # GNU 9.4 has no options with a letter at all
+    args: ["-w"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'w'
+        Try 'tsort --help' for more information.
+      code: 1
+
+  - id: tsort-err-invalid-option-h  # not `-h` for help
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'tsort --help' for more information.
+      code: 1
+
+  - id: tsort-err-invalid-option-V  # not `-V` for version
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'tsort --help' for more information.
+      code: 1
+
+  - id: tsort-err-invalid-option-after-operand  # glibc permutes: it is still an option
+    args: ["a.txt", "-x"]
+    files: { a.txt: "a b\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tsort --help' for more information.
+      code: 1
+
+  - id: tsort-err-unrecognized-long
+    args: ["--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'tsort --help' for more information.
+      code: 1
+
+  # ---- more than one operand ----
+  - id: tsort-err-extra-operand-dashdash  # `--` does not lift the one-operand limit
+    args: ["--", "a.txt", "b.txt"]
+    files: { a.txt: "a b\n", b.txt: "c d\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b.txt’
+        Try 'tsort --help' for more information.
+      code: 1
+
+  - id: tsort-err-extra-operand-two-dash  # two `-` are two operands
+    args: ["-", "-"]
+    stdin: "a b\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-’
+        Try 'tsort --help' for more information.
+      code: 1
+
+  - id: tsort-err-extra-operand-space  # `quote`, not `quotef`: no shell quoting added
+    args: ["a.txt", "ex tra.txt"]
+    files: { a.txt: "a b\n", "ex tra.txt": "c d\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘ex tra.txt’
+        Try 'tsort --help' for more information.
+      code: 1
+
+  # ---- --help and --version end the option loop (glibc order, api-0.4) ----
+  - id: tsort-err-help-ends-options  # `--help` wins over what follows it
+    args: ["--help", "--definitely-invalid"]
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help *text* is
+    # gvnix's, not GNU's bytes (G11 asks for the option list, not GNU's wording). What is
+    # GNU-recordable here is the rest: exit 0 and nothing on stderr, where a parser that
+    # ignored glibc's order would report `unrecognized option` and exit 1.
+    expect:
+      # stdout: the help/version text, which is gvnix's own; not compared
+      stderr: ''
+      code: 0
+
+  - id: tsort-err-version-ends-options  # the same for `--version`
+    args: ["--version", "-x"]
+    # same: the version text is gvnix's, so only its absence of error is pinned here
+    expect:
+      # stdout: the help/version text, which is gvnix's own; not compared
+      stderr: ''
+      code: 0
+
+  - id: tsort-err-help-after-two-operands  # help beats the extra-operand check
+    args: ["a.txt", "b.txt", "--help"]
+    files: { a.txt: "a b\n", b.txt: "c d\n" }
+    # the help text is gvnix's: only stderr and the exit code are pinned
+    expect:
+      # stdout: the help/version text, which is gvnix's own; not compared
+      stderr: ''
+      code: 0
+
+  - id: tsort-err-dashdash-help-is-a-file  # after `--`, `--help` is a file name
+    args: ["--", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --help: No such file or directory
+      code: 1
+
+  # ---- gvnix-only: the actions table (spec card §5) and the auth gate ----
+  - id: tsort-actions-1  # actions table row 1: always tsort.read, Path(the operand)
+    actions: ["a.txt"]
+    files: { a.txt: "a b\n" }
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tsort.read", class: "Read", resources: [ { path: "a.txt" } ] }
+
+  - id: tsort-actions-stdin-only  # no operand: the read of the stage input needs no resource
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tsort.read", class: "Read", resources: [] }
+
+  - id: tsort-actions-dash  # `-` names the stage input, so it is no resource either
+    actions: ["-"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tsort.read", class: "Read", resources: [] }
+
+  - id: tsort-actions-display  # `--help` opens nothing (04 §2): it asks for nothing
+    actions: ["--help"]
+    skip_gnu: true
+    expect:
+      actions: []
+
+  - id: tsort-auth-denied  # the policy gate refuses the read before the applet runs
+    args: ["a.txt"]
+    files: { a.txt: "a b\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }

@@ -1,0 +1,27 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: tail -n 10 {corpus:numbers-1e6}
+  - id: tail-1
+    args: ["-n", "10", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: cat {corpus:numbers-1e6} | tail -n 100000
+  # G10 runs benchmarks standalone, not in a pipeline (05 §G10), and the runner feeds
+  # stdin from a file for both sides (`stdin:`), which is the same 100 000-line answer
+  # through the stage-input path instead of the pipe path. The pipe path at this size is
+  # measured by hand in NOTES.md ("Reading a big file: three shapes"), because a shell
+  # pipe is not expressible here.
+  # the first review round's Q3, now a gate item: one `lseek` for the reference, and for
+  # us (before api-0.19) a full pass over the file. api-0.19's `unread` on an operand
+  # gives us the seek too: skip to the end by size, give back 1 MB, print it.
+  - id: tail-c-big
+    args: ["-c", "1000000", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: tail-2
+    args: ["-n", "100000"]
+    stdin: "{corpus:numbers-1e6}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,45 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin in the GNU reference container; stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `hostname` reads no input and takes no operand from stdin (spec card: `Input: None`), so
+# `operand: false` with one empty input is honest, as for the `arch` template: every operand
+# is the same `you must be root…` refusal (or the usage text), which is a row, not eight
+# corpora times a row.
+#
+# `-h` is in the matrix because `hostname`'s usage is byte-identical to the reference's (the
+# reference's own text, copied byte for byte). `-V` is not: it prints the core's version text
+# (08 §2, api-0.137), which differs from the reference's by design; netdiff's `version: true`
+# cases compare its status and stderr, G11 checks the text. The set
+# refusals and `-y` (NIS) are not: §3 is out of scope, and NOTES.md records the deviations.
+# Review round 1 (job 267): the display+name combinations are here too — the 16-row matrix
+# had none, which is why G5 missed the clash (a display option with a name to set is
+# `usage(stderr)`, exit 255, in the reference). `good.txt` is in `files:` for the `-F` rows.
+applet: hostname
+operand: false
+inputs: [empty]
+files: { good.txt: "goodname\n" }
+matrix:
+  - []
+  - ["-s"]
+  - ["--"]
+  - ["-h"]
+  # the usage paths, so the error text and exit code are compared too
+  - ["x"]
+  - ["x", "y"]
+  - ["-"]
+  - ["a b"]
+  - ["-x"]
+  - ["--all"]
+  - ["-F"]
+  - ["--fqdn"]
+  # review round 1: a display option with a name to set — all usage(stderr), exit 255
+  - ["-s", "newname"]
+  - ["newname", "-s"]
+  - ["-f", "-F", "good.txt"]
+  - ["-F", "good.txt", "-s"]
+  - ["-b", "-s", "-F", "nosuchfile.txt"]
+  - ["-s", ""]
+  - ["--definitely-invalid"]
+  - ["--help=x"]
+  - ["--", "x"]

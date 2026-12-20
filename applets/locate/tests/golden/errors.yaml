@@ -1,0 +1,375 @@
+# The database is the fixture's: `gvnix updatedb -U /tmp/lfx/t`, whose tree is
+# the tree `tests/fixtures/locate/TREES.md` describes (case variants, names holding `*`, `?`, `[`, `]`, a backslash,
+# a space and a newline, non-ASCII, a hidden entry, a directory `updatedb` prunes by
+# default, a deep chain, a symlink to a directory and a dangling symlink). Its stored paths
+# start with `/tmp/lfx/t`, so they are the same bytes whoever runs the case, and the file is
+# committed: plocate cannot write this format and `updatedb`'s output is not reproducible
+# from the tree alone (its `meta.created` and the walk order are part of what we pin).
+#
+# The clock is pinned to 2026-01-01T00:00:00Z, the file's `created` is 2026-01-01, and every
+# entry's mtime is 7 or 2 days before that, so no case here depends on when it is run.
+#
+# Byte-for-byte agreement with plocate itself is `tests/locatediff.yaml`'s job (G5): the two
+# cannot read each other's databases, so these cases pin *our* rows over *our* file, and
+# `skip_gnu: true` on each.
+#
+# Usage errors, §7.2's database errors, §5's actions table (the plan the policy sees,
+# G8.5) and the §2 texts. Most of the refusals are getopt's own words; the two that are
+# not (`limit must be…`, `Error when compiling regex…`) come from the other side of
+# plocate's parser and print with no program name.
+applet: locate
+suite: errors
+cases:
+  - id: locate-no-db
+    # §1: a place with no database is gvnix's own message, not plocate's `Failed to open
+    # database`. Exit 1, nothing on stdout. `$HOME` is the harness's empty `.home`.
+    args: ["main"]
+    env: {"GVNIX_SYSTEM_DIR": "{tmp}/empty"}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: no database: run 'gvnix updatedb' first\n"
+      code: 1
+
+  - id: locate-no-db-home-unset
+    # `HOME` and `GVNIX_HOME` both empty: `snapshot::locate_dir(Place::User)` has no place to
+    # answer for, and the answer is the same §1 message rather than a crash or a read of `/`.
+    args: ["main"]
+    env: {"HOME": "", "GVNIX_HOME": "", "GVNIX_SYSTEM_DIR": ""}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: no database: run 'gvnix updatedb' first\n"
+      code: 1
+
+  - id: locate-err-usage
+    # §2: an option plocate's getopt_long does not know. Its text is getopt's.
+    args: ["-Z", "main"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: invalid option -- 'Z'\n"
+      code: 1
+
+  - id: locate-err-unknown-long
+    # §3: an unknown long option, likewise verbatim.
+    args: ["--nope", "main"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: unrecognized option '--nope'\n"
+      code: 1
+
+  - id: locate-err-nopattern
+    # §2: with no pattern at all plocate says this and exits 1.
+    args: []
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: no pattern to search for specified\n"
+      code: 1
+
+  - id: locate-err-limit-zero
+    # §2: `0` or a non-number is plocate's own line, printed without a program name (it comes
+    # from the C++ side of plocate, not from its option loop), and `Error: ` is part of it.
+    args: ["-l", "0", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "Error: limit must be a strictly positive number.\n"
+      code: 1
+
+  - id: locate-err-limit-word
+    # The same message for a limit that is not a number at all.
+    args: ["-l", "abc", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "Error: limit must be a strictly positive number.\n"
+      code: 1
+
+  - id: locate-err-limit-negative
+    # A negative limit is not strictly positive either.
+    args: ["-l", "-1", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "Error: limit must be a strictly positive number.\n"
+      code: 1
+
+  - id: locate-err-limit-noarg
+    # getopt's line for an option that lost its argument.
+    args: ["-l"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option requires an argument -- 'l'\n"
+      code: 1
+
+  - id: locate-err-database-noarg
+    # Likewise for `-d`.
+    args: ["-d"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option requires an argument -- 'd'\n"
+      code: 1
+
+  - id: locate-err-statistics
+    # §3: `-S` is mlocate's, not plocate's; plocate's refusal is asked for.
+    args: ["-S", "main"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: invalid option -- 'S'\n"
+      code: 1
+
+  - id: locate-err-verbose
+    # §3: `-v` is not an option; refuse it as plocate does, not as `unsupported`.
+    args: ["-v", "main"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: invalid option -- 'v'\n"
+      code: 1
+
+  - id: locate-err-ambiguous-ignore
+    # 0.1.1: `--ignore-spaces` is in the table (release sweep 324), so `--i` and `--ignore`
+    # are ambiguous as they are in plocate, with glibc's list of possibilities.
+    args: ["--i", "main"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--i' is ambiguous; possibilities: '--ignore-case' '--ignore-spaces'
+      code: 1
+
+  - id: locate-err-ignore-spaces
+    # plocate has `--ignore-spaces` but keeps it out of its `--help` and refuses it with `-r`
+    # (`ignore-spaces is not supported when using regexp`); gvnix refuses it outright, the
+    # way `-D` and `--flush-cache` are refused (NOTES.md 5).
+    args: ["--ignore-spaces", "main"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--ignore-spaces' is not supported by gvnix yet
+        Try 'locate --help' for more information.
+      code: 1
+
+  - id: locate-err-w-and-b
+    # `-w` then `-b` is not a contradiction to plocate's parser — the last one wins — and this
+    # is the measurement of that, kept because a `conflicts_with` in clap would break it.
+    args: ["-d", "db.sqlite", "-w", "-b", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-err-cluster-unknown
+    # A cluster carries an unknown letter: the letter, not the cluster, is named.
+    args: ["-ciz", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: invalid option -- 'z'\n"
+      code: 1
+
+  - id: locate-err-duplicate-basename
+    # A repeated flag is not an error to plocate; the mode is simply set twice.
+    args: ["-d", "db.sqlite", "-b", "-b", "main.rs"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: "/tmp/lfx/t/src/main.rs\n"
+      code: 0
+
+  - id: locate-err-db-missing
+    # §7.2, measured: a database that is not there names the file and the errno, with NO
+    # program name in front and exit 1 — plocate's `perror`-style line, not the §1 message.
+    args: ["-d", "nope.sqlite", "main"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "nope.sqlite: No such file or directory\n"
+      code: 1
+
+  - id: locate-err-db-notadb
+    # A file that opens and is not a gvnix snapshot. The message is the store's, and its
+    # recommendation to rebuild is what a caller holding a plocate file needs to hear.
+    # (NOTES.md §Known differences 1.)
+    args: ["-d", "notadb.sqlite", "main"]
+    files:
+      "notadb.sqlite": {"content": {"file": "../fixtures/locate/junk/notadb.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "notadb.sqlite: database is corrupt or not a plocate database; please rebuild it.\n"
+      code: 1
+
+  - id: locate-err-db-truncated
+    # A database cut to its first eighth reads the same way.
+    args: ["-d", "trunc.sqlite", "main"]
+    files:
+      "trunc.sqlite": {"content": {"file": "../fixtures/locate/junk/truncated.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "trunc.sqlite: database is corrupt or not a plocate database; please rebuild it.\n"
+      code: 1
+
+  - id: locate-err-db-wrong-schema
+    # §7.2: a well-formed snapshot of another applet — `coreutils.df@1`, no `path` column —
+    # is not a locate database either. Without the schema check `-d` at it would read with
+    # empty paths and exit 0; plocate's answer to a database that is not its own is the
+    # corruption line, and that is what a caller holding someone else's snapshot needs to
+    # hear (the fixture is `junk/wrongschema.sqlite`, generator in `src/run.rs`).
+    args: ["-d", "wrongschema.sqlite", ""]
+    files:
+      "wrongschema.sqlite": {"content": {"file": "../fixtures/locate/junk/wrongschema.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "wrongschema.sqlite: database is corrupt or not a plocate database; please rebuild it.\n"
+      code: 1
+
+  - id: locate-err-regex-unmatched-class
+    # §7.2: an unbuildable pattern is plocate's `Error when compiling regex` line and exit 1,
+    # and it is built before any database is opened (§6), so nothing is printed first.
+    args: ["-d", "db.sqlite", "-r", "[a"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "Error when compiling regex '[a': Unmatched [, [^, [:, [., or [=\n"
+      code: 1
+
+  - id: locate-err-regex-bad-range
+    # The other class of regex failure: `Invalid range end`, which is the reason the core's
+    # regex library gives and the text plocate's own library answers with — measured in
+    # `tests/locatediff.yaml`'s `bad-range`.
+    args: ["-d", "db.sqlite", "-r", "[a-["]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "Error when compiling regex '[a-[': Invalid range end\n"
+      code: 1
+
+  - id: locate-err-regex-after-match
+    # §6: the patterns are built before any database is opened, so the pattern that *would*
+    # have matched prints nothing. The line and the status are the compile failure's, and
+    # plocate's ordering of the two is what `two-regex-bad` in locatediff compares.
+    args: ["-d", "db.sqlite", "-r", "Z", "[a"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "Error when compiling regex '[a': Unmatched [, [^, [:, [., or [=\n"
+      code: 1
+
+  - id: locate-actions-1
+    # §5 row 1, `-d` with a `:`-list: one `locate.read` per database, in the order the run
+    # opens them, and the paths as typed (they are not resolved — §5).
+    actions: ["-d", "db.sqlite:second.sqlite", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+      "second.sqlite": {"content": {"file": "../fixtures/locate/junk/second.sqlite"}}
+    skip_gnu: true
+    expect:
+      actions:
+        - {"name": "locate.read", "class": "Read", "resources": [{"path": "db.sqlite"}, {"path": "second.sqlite"}]}
+      code: 0
+
+  - id: locate-actions-default
+    # §5 row 1 with no `-d`: the plan cannot see the environment or the newest week, so the
+    # caller's place is named by its own token, the shape `updatedb`'s rows use. The system
+    # place is not named at all, because §1 keeps it unread (NOTES.md).
+    actions: ["main"]
+    skip_gnu: true
+    expect:
+      actions:
+        - {"name": "locate.read", "class": "Read", "resources": [{"path": "$GVNIX_HOME/locate"}]}
+      code: 0
+
+  - id: locate-actions-help
+    # `-h` prints and leaves without opening a database, so it asks for nothing.
+    actions: ["-h"]
+    skip_gnu: true
+    expect: { actions: [], code: 0 }
+
+  - id: locate-auth-denied
+    # §6: the test policy refuses the read; the applet never sees the rows.
+    args: ["-d", "db.sqlite", "main"]
+    files:
+      "db.sqlite": {"content": {"file": "../fixtures/locate/db/2026-W01.sqlite"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: locate-help
+    # §2: plocate's option block, line for line, including the two-space indent of every
+    # option row and `--regex`'s place with no short form — with the `-d` default line, the
+    # `Usage:` word and two `gvnix:` notes ours. G11: every in-scope option is listed; `-e` and
+    # `-n`, which plocate accepts but does not document, are named in the note.
+    args: ["--help"]
+    skip_gnu: true
+    expect:
+      stdout: "Usage: locate [OPTION]... PATTERN...\n\n  -b, --basename         search only the file name portion of path names\n  -c, --count            print number of matches instead of the matches\n  -d, --database DBPATH  search for files in DBPATH\n                         (default is the newest weekly database that\n                         `gvnix updatedb` wrote in your gvnix place)\n  -i, --ignore-case      search case-insensitively\n  -l, --limit LIMIT      stop after LIMIT matches\n  -0, --null             delimit matches by NUL instead of newline\n  -N, --literal          do not quote filenames, even if printing to a tty\n  -r, --regexp           interpret patterns as basic regexps (slow)\n      --regex            interpret patterns as extended regexps (slow)\n  -w, --wholename        search the entire path name (default; see -b)\n      --help             print this help\n      --version          print version information\n\ngvnix: -e/--existing and -n (plocate's second spelling of -l) are accepted too.\ngvnix: the database is gvnix's, so --sql, --select, --emit and routing work on the\n      gvnix.locate@1 fields of the rows it holds.\n"
+      code: 0
+
+  - id: locate-help-short
+    # `-h` is plocate's other spelling of `--help`.
+    args: ["-h"]
+    skip_gnu: true
+    expect:
+      stdout: "Usage: locate [OPTION]... PATTERN...\n\n  -b, --basename         search only the file name portion of path names\n  -c, --count            print number of matches instead of the matches\n  -d, --database DBPATH  search for files in DBPATH\n                         (default is the newest weekly database that\n                         `gvnix updatedb` wrote in your gvnix place)\n  -i, --ignore-case      search case-insensitively\n  -l, --limit LIMIT      stop after LIMIT matches\n  -0, --null             delimit matches by NUL instead of newline\n  -N, --literal          do not quote filenames, even if printing to a tty\n  -r, --regexp           interpret patterns as basic regexps (slow)\n      --regex            interpret patterns as extended regexps (slow)\n  -w, --wholename        search the entire path name (default; see -b)\n      --help             print this help\n      --version          print version information\n\ngvnix: -e/--existing and -n (plocate's second spelling of -l) are accepted too.\ngvnix: the database is gvnix's, so --sql, --select, --emit and routing work on the\n      gvnix.locate@1 fields of the rows it holds.\n"
+      code: 0
+
+  - id: locate-version
+    # §2: `--version` is gvnix's own, naming the plocate it matches, in the shape `updatedb`
+    # and `ps` use. Its text is deliberately not plocate's, and so is not in locatediff.
+    args: ["--version"]
+    skip_gnu: true
+    expect:
+      stdout: |
+        locate 1.1.19 (gvnix, plocate compatible)
+        Tested against plocate 1.1.19; gvnix's own version: locate --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix.
+      stderr: ''
+      code: 0
+
+  - id: locate-version-short
+    # `-V` likewise.
+    args: ["-V"]
+    skip_gnu: true
+    expect:
+      stdout: |
+        locate 1.1.19 (gvnix, plocate compatible)
+        Tested against plocate 1.1.19; gvnix's own version: locate --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix.
+      stderr: ''
+      code: 0

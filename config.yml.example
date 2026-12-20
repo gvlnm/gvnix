@@ -1,0 +1,17 @@
+# $GVNIX_HOME/config.yml template (02 §10.1). Copy to ~/.gvnix/config.yml and edit.
+# Searched as ./.gvnix/config.yml → $GVNIX_HOME/config.yml (default ~/.gvnix) → /etc/gvnix/config.yml.
+# The loader lands in M1 (C1.7); keys are added here as their features land, and unknown
+# keys will be rejected, so a typo never silently does nothing.
+
+auth:
+  # off | audit | enforce (02 §9). The pilot implements `off`: actions are still computed.
+  mode: off
+
+secrets:
+  # Provider chain, first hit wins (02 §10.2). Pilot: env, file.
+  providers: [env, file]
+
+applets:
+  # Applets to run through the legacy fallback (a child process of this binary) instead
+  # of natively (02 §3.2, C1.10).
+  legacy: []

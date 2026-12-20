@@ -1,0 +1,1060 @@
+# iproute2 6.1.0's own output for every case below. The 17 dump cases were printed in the
+# same container run that recorded tests/fixtures/net.txt (the job's exp/ capture); the option
+# and FILTER cases are what iproute2 answers with no network at all (errors.yaml's
+# --record-from-gnu capture, with the golden harness's `<prog>:` normalization written out as
+# the `ss:` this run prints). tests/golden/text.yaml and tests/golden/errors.yaml carry the
+# same expectations as goldens, which run as a separate binary and do not count for G3.
+# src/iproute2_cases.rs replays all of it in-process. One case:
+#   === ID / args: <words> / env: plain|proc|none / code: <n> /
+#   --- stdout <N> then N bytes and a newline / --- stderr <N> then N bytes and a newline
+=== ss-default
+args: 
+env: plain
+code: 0
+--- stdout 2581
+Netid State Recv-Q Send-Q      Local Address:Port           Peer Address:Port    Process
+u_dgr ESTAB 0      0                       * 62618386                  * 62618385       
+u_dgr ESTAB 0      0                       * 62604767                  * 62604766       
+u_dgr ESTAB 0      0                       * 62618385                  * 62618386       
+u_str ESTAB 0      0                       * 62604775                  * 62604774       
+u_dgr ESTAB 0      0                       * 62604766                  * 62604767       
+u_dgr ESTAB 0      0                       * 62604772                  * 62604773       
+u_dgr ESTAB 0      0                       * 62604773                  * 62604772       
+u_str ESTAB 0      0                       * 62604776                  * 0              
+u_str ESTAB 0      0                       * 62604774                  * 62604775       
+u_dgr ESTAB 0      0                       * 62657052                  * 62657051       
+u_dgr ESTAB 0      0                       * 62656087                  * 62656086       
+u_dgr ESTAB 0      0                       * 62601558                  * 62601559       
+u_str ESTAB 0      0             /tmp/u.sock 62608689                  * 62745831       
+u_str ESTAB 0      0                       * 62657053                  * 62657054       
+u_str ESTAB 0      0                       * 62657055                  * 0              
+u_dgr ESTAB 0      0                       * 62745830                  * 62745829       
+u_dgr ESTAB 0      0                       * 62745829                  * 62745830       
+u_dgr ESTAB 0      0                       * 62518244                  * 62518243       
+u_dgr ESTAB 0      0                       * 62601559                  * 62601558       
+u_str ESTAB 0      0                       * 62657054                  * 62657053       
+u_dgr ESTAB 0      0                       * 62608687                  * 62608686       
+u_str ESTAB 0      0                       * 62745831                  * 62608689       
+u_dgr ESTAB 0      0                       * 62656086                  * 62656087       
+u_dgr ESTAB 0      0                       * 62518243                  * 62518244       
+u_dgr ESTAB 0      0                       * 62608686                  * 62608687       
+u_dgr ESTAB 0      0                       * 62657051                  * 62657052       
+tcp   ESTAB 0      0               127.0.0.1:46488             127.0.0.1:ubtest         
+tcp   ESTAB 0      0      [::ffff:127.0.0.1]:ubtest   [::ffff:127.0.0.1]:46488          
+
+--- stderr 0
+
+=== ss-tan
+args: -t -a -n
+env: plain
+code: 0
+--- stdout 390
+State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process
+ESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222        
+LISTEN 0      5                       *:2222                   *:*           
+LISTEN 0      5                    [::]:2223                [::]:*           
+ESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488       
+
+--- stderr 0
+
+=== ss-uan
+args: -u -a -n
+env: plain
+code: 0
+--- stdout 195
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+UNCONN 0      0                  *:5353            *:*          
+UNCONN 0      0                  *:5354            *:*          
+
+--- stderr 0
+
+=== ss-xan
+args: -x -a -n
+env: plain
+code: 0
+--- stdout 2212
+Netid State  Recv-Q Send-Q Local Address:Port     Peer Address:Port    Process
+u_dgr ESTAB  0      0                  * 62618386            * 62618385       
+u_dgr ESTAB  0      0                  * 62604767            * 62604766       
+u_str LISTEN 0      5        /tmp/u.sock 62608688            * 0              
+u_dgr ESTAB  0      0                  * 62618385            * 62618386       
+u_str ESTAB  0      0                  * 62604775            * 62604774       
+u_dgr ESTAB  0      0                  * 62604766            * 62604767       
+u_dgr ESTAB  0      0                  * 62604772            * 62604773       
+u_dgr ESTAB  0      0                  * 62604773            * 62604772       
+u_str ESTAB  0      0                  * 62604776            * 0              
+u_str ESTAB  0      0                  * 62604774            * 62604775       
+u_dgr ESTAB  0      0                  * 62657052            * 62657051       
+u_dgr ESTAB  0      0                  * 62656087            * 62656086       
+u_dgr ESTAB  0      0                  * 62601558            * 62601559       
+u_str ESTAB  0      0        /tmp/u.sock 62608689            * 62745831       
+u_str ESTAB  0      0                  * 62657053            * 62657054       
+u_str ESTAB  0      0                  * 62657055            * 0              
+u_dgr ESTAB  0      0                  * 62745830            * 62745829       
+u_dgr ESTAB  0      0                  * 62745829            * 62745830       
+u_dgr ESTAB  0      0                  * 62518244            * 62518243       
+u_dgr ESTAB  0      0                  * 62601559            * 62601558       
+u_str ESTAB  0      0                  * 62657054            * 62657053       
+u_dgr ESTAB  0      0                  * 62608687            * 62608686       
+u_str ESTAB  0      0                  * 62745831            * 62608689       
+u_dgr ESTAB  0      0                  * 62656086            * 62656087       
+u_dgr ESTAB  0      0                  * 62518243            * 62518244       
+u_dgr ESTAB  0      0                  * 62608686            * 62608687       
+u_dgr ESTAB  0      0                  * 62657051            * 62657052       
+
+--- stderr 0
+
+=== ss-tln
+args: -t -l -n
+env: plain
+code: 0
+--- stdout 195
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      5                  *:2222            *:*          
+LISTEN 0      5               [::]:2223         [::]:*          
+
+--- stderr 0
+
+=== ss-tl
+args: -t -l
+env: plain
+code: 0
+--- stdout 201
+State  Recv-Q Send-Q Local Address:Port   Peer Address:PortProcess
+LISTEN 0      5                  *:ubtest            *:*          
+LISTEN 0      5               [::]:2223           [::]:*          
+
+--- stderr 0
+
+=== ss-tlnp
+args: -t -l -n -p
+env: proc
+code: 0
+--- stdout 264
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                       
+LISTEN 0      5                  *:2222            *:*    users:(("socat",pid=27,fd=5))
+LISTEN 0      5               [::]:2223         [::]:*    users:(("socat",pid=28,fd=5))
+
+--- stderr 0
+
+=== ss-e
+args: -t -a -n -e
+env: plain
+code: 0
+--- stdout 570
+State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process                                    
+ESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222  ino:62601562 sk:300f cgroup:/ <->         
+LISTEN 0      5                       *:2222                   *:*     ino:62618390 sk:3010 cgroup:/ v6only:0 <->
+LISTEN 0      5                    [::]:2223                [::]:*     ino:62656088 sk:3011 cgroup:/ v6only:1 <->
+ESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488 ino:62618392 sk:3012 cgroup:/ <->         
+
+--- stderr 0
+
+=== ss-m
+args: -t -a -n -m
+env: plain
+code: 0
+--- stdout 610
+State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process                                            
+ESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222 
+	 skmem:(r0,rb131072,t0,tb2626560,f0,w0,o0,bl0,d0)
+LISTEN 0      5                       *:2222                   *:*    
+	 skmem:(r0,rb131072,t0,tb16384,f0,w0,o0,bl0,d0)  
+LISTEN 0      5                    [::]:2223                [::]:*    
+	 skmem:(r0,rb131072,t0,tb16384,f0,w0,o0,bl0,d0)  
+ESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488
+	 skmem:(r0,rb131072,t0,tb2626560,f0,w0,o0,bl0,d0)
+
+--- stderr 0
+
+=== ss-o
+args: -t -a -n -o
+env: plain
+code: 0
+--- stdout 390
+State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process
+ESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222        
+LISTEN 0      5                       *:2222                   *:*           
+LISTEN 0      5                    [::]:2223                [::]:*           
+ESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488       
+
+--- stderr 0
+
+=== ss-i
+args: -t -a -n -i
+env: plain
+code: 0
+--- stdout 1855
+State  Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process                                                                                                                                                                                                                                                                                                     
+ESTAB  0      0               127.0.0.1:46488          127.0.0.1:2222 
+	 cubic wscale:7,7 rto:201 rtt:0.059/0.029 mss:32741 pmtu:65535 rcvmss:536 advmss:65483 cwnd:10 bytes_acked:1 segs_out:2 segs_in:1 send 44394576271bps lastsnd:411 lastrcv:411 lastack:411 pacing_rate 88789152536bps delivered:1 app_limited rcv_space:65495 rcv_ssthresh:65495 minrtt:0.059 snd_wnd:65483
+LISTEN 0      5                       *:2222                   *:*    
+	 cubic cwnd:10                                                                                                                                                                                                                                                                                            
+LISTEN 0      5                    [::]:2223                [::]:*    
+	 cubic cwnd:10                                                                                                                                                                                                                                                                                            
+ESTAB  0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488
+	 cubic wscale:7,7 rto:201 rtt:0.031/0.015 mss:32768 pmtu:65535 rcvmss:536 advmss:65483 cwnd:10 segs_in:2 send 84562580645bps lastsnd:421 lastrcv:421 lastack:421 pacing_rate 169125161288bps delivered:1 app_limited rcv_space:65483 rcv_ssthresh:65483 minrtt:0.031 snd_wnd:65536                        
+
+--- stderr 0
+
+=== ss-s
+args: -s
+env: proc
+code: 0
+--- stdout 284
+Total: 37
+TCP:   51 (estab 2, closed 47, orphaned 0, timewait 0)
+
+Transport Total     IP        IPv6
+RAW	  0         0         0        
+UDP	  2         0         2        
+TCP	  4         1         3        
+INET	  6         1         5        
+FRAG	  0         0         0        
+
+
+--- stderr 0
+
+=== ss-H
+args: -t -l -n -H
+env: plain
+code: 0
+--- stdout 76
+LISTEN 0      5         *:2222    *:*
+LISTEN 0      5      [::]:2223 [::]:*
+
+--- stderr 0
+
+=== ss-filter-state
+args: -t -n state established
+env: plain
+code: 0
+--- stdout 213
+Recv-Q Send-Q      Local Address:Port        Peer Address:Port Process
+0      0               127.0.0.1:46488          127.0.0.1:2222        
+0      0      [::ffff:127.0.0.1]:2222  [::ffff:127.0.0.1]:46488       
+
+--- stderr 0
+
+=== ss-filter-port
+args: -t -a -n sport = :2222
+env: plain
+code: 0
+--- stdout 231
+State  Recv-Q Send-Q      Local Address:Port       Peer Address:Port Process
+LISTEN 0      5                       *:2222                  *:*           
+ESTAB  0      0      [::ffff:127.0.0.1]:2222 [::ffff:127.0.0.1]:46488       
+
+--- stderr 0
+
+=== ss-filter-expr
+args: -t -a -n ( sport = :2222 or dport = :2223 )
+env: plain
+code: 0
+--- stdout 231
+State  Recv-Q Send-Q      Local Address:Port       Peer Address:Port Process
+LISTEN 0      5                       *:2222                  *:*           
+ESTAB  0      0      [::ffff:127.0.0.1]:2222 [::ffff:127.0.0.1]:46488       
+
+--- stderr 0
+
+=== ss-mappe
+args: -t -u -x -a -n -p -e
+env: proc
+code: 0
+--- stdout 5304
+Netid State  Recv-Q Send-Q      Local Address:Port           Peer Address:Port    Process                                                                  
+u_dgr ESTAB  0      0                       * 62618386                  * 62618385 users:(("socat",pid=27,fd=4)) <->                                       
+u_dgr ESTAB  0      0                       * 62604767                  * 62604766 users:(("socat",pid=29,fd=4)) <->                                       
+u_str LISTEN 0      5             /tmp/u.sock 62608688                  * 0        users:(("socat",pid=31,fd=5)) <-> ino:31642164 dev:0/50 peers:          
+u_dgr ESTAB  0      0                       * 62618385                  * 62618386 users:(("socat",pid=27,fd=3)) <->                                       
+u_str ESTAB  0      0                       * 62604775                  * 62604774 users:(("cat",pid=43,fd=1),("cat",pid=43,fd=0)) <->                     
+u_dgr ESTAB  0      0                       * 62604766                  * 62604767 users:(("socat",pid=29,fd=3)) <->                                       
+u_dgr ESTAB  0      0                       * 62604772                  * 62604773 users:(("socat",pid=41,fd=3)) <->                                       
+u_dgr ESTAB  0      0                       * 62604773                  * 62604772 users:(("socat",pid=41,fd=4)) <->                                       
+u_str ESTAB  0      0                       * 62604776                  * 0        users:(("socat",pid=41,fd=8)) ---                                       
+u_str ESTAB  0      0                       * 62604774                  * 62604775 users:(("socat",pid=41,fd=5)) <->                                       
+u_dgr ESTAB  0      0                       * 62657052                  * 62657051 users:(("socat",pid=40,fd=4)) <->                                       
+u_dgr ESTAB  0      0                       * 62656087                  * 62656086 users:(("socat",pid=28,fd=4)) <->                                       
+u_dgr ESTAB  0      0                       * 62601558                  * 62601559 users:(("socat",pid=36,fd=3)) <->                                       
+u_str ESTAB  0      0             /tmp/u.sock 62608689                  * 62745831 users:(("socat",pid=40,fd=6)) <-> ino:31642164 dev:0/50                 
+u_str ESTAB  0      0                       * 62657053                  * 62657054 users:(("socat",pid=40,fd=5)) <->                                       
+u_str ESTAB  0      0                       * 62657055                  * 0        users:(("socat",pid=40,fd=8)) ---                                       
+u_dgr ESTAB  0      0                       * 62745830                  * 62745829 users:(("socat",pid=39,fd=4)) <->                                       
+u_dgr ESTAB  0      0                       * 62745829                  * 62745830 users:(("socat",pid=39,fd=3)) <->                                       
+u_dgr ESTAB  0      0                       * 62518244                  * 62518243 users:(("socat",pid=30,fd=4)) <->                                       
+u_dgr ESTAB  0      0                       * 62601559                  * 62601558 users:(("socat",pid=36,fd=4)) <->                                       
+u_str ESTAB  0      0                       * 62657054                  * 62657053 users:(("cat",pid=42,fd=1),("cat",pid=42,fd=0)) <->                     
+u_dgr ESTAB  0      0                       * 62608687                  * 62608686 users:(("socat",pid=31,fd=4)) <->                                       
+u_str ESTAB  0      0                       * 62745831                  * 62608689 users:(("socat",pid=39,fd=5)) <->                                       
+u_dgr ESTAB  0      0                       * 62656086                  * 62656087 users:(("socat",pid=28,fd=3)) <->                                       
+u_dgr ESTAB  0      0                       * 62518243                  * 62518244 users:(("socat",pid=30,fd=3)) <->                                       
+u_dgr ESTAB  0      0                       * 62608686                  * 62608687 users:(("socat",pid=31,fd=3)) <->                                       
+u_dgr ESTAB  0      0                       * 62657051                  * 62657052 users:(("socat",pid=40,fd=3)) <->                                       
+udp   UNCONN 0      0                       *:5353                      *:*        users:(("socat",pid=29,fd=5)) ino:62604771 sk:3013 cgroup:/ v6only:0 <->
+udp   UNCONN 0      0                       *:5354                      *:*        users:(("socat",pid=30,fd=5)) ino:62518245 sk:3014 cgroup:/ v6only:0 <->
+tcp   ESTAB  0      0               127.0.0.1:46488             127.0.0.1:2222     users:(("socat",pid=36,fd=5)) ino:62601562 sk:300f cgroup:/ <->         
+tcp   LISTEN 0      5                       *:2222                      *:*        users:(("socat",pid=27,fd=5)) ino:62618390 sk:3010 cgroup:/ v6only:0 <->
+tcp   LISTEN 0      5                    [::]:2223                   [::]:*        users:(("socat",pid=28,fd=5)) ino:62656088 sk:3011 cgroup:/ v6only:1 <->
+tcp   ESTAB  0      0      [::ffff:127.0.0.1]:2222     [::ffff:127.0.0.1]:46488    users:(("socat",pid=41,fd=6)) ino:62618392 sk:3012 cgroup:/ <->         
+
+--- stderr 0
+
+=== ss-err-invalid-option
+args: -Q
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3170
+ss: invalid option -- 'Q'
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-err-unrecognized-long
+args: --bogus
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3178
+ss: unrecognized option '--bogus'
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-err-no-verbose-long
+args: --verbose
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3180
+ss: unrecognized option '--verbose'
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-err-invalid-family
+args: -f bogusfam
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3177
+ss: "bogusfam" is invalid family
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-err-usage
+args: --numeric=y
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3193
+ss: option '--numeric' doesn't allow an argument
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-filter-lone-word
+args: bogus-subcommand-thing
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 102
+Error: an inet prefix is expected rather than "bogus-subcommand-thing".
+Cannot parse dst/src address.
+
+=== ss-filter-bad
+args: -t bogusfilter
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 91
+Error: an inet prefix is expected rather than "bogusfilter".
+Cannot parse dst/src address.
+
+=== ss-filter-bad-address
+args: -t src = bogus
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 85
+Error: an inet prefix is expected rather than "bogus".
+Cannot parse dst/src address.
+
+=== ss-filter-ipv6-double-colon
+args: -t fe80::1
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 85
+Error: an inet prefix is expected rather than "fe80:".
+Cannot parse dst/src address.
+
+=== ss-filter-bad-port
+args: -t dport = nosuchsvc
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 76
+Error: "nosuchsvc" does not look like a port.
+Cannot parse dst/src address.
+
+=== ss-filter-bad-colon-port
+args: -t dport = :nosuchsvc
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 76
+Error: "nosuchsvc" does not look like a port.
+Cannot parse dst/src address.
+
+=== ss-filter-attached-operator
+args: -t dport =:22
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 71
+Error: "=:22" does not look like a port.
+Cannot parse dst/src address.
+
+=== ss-filter-word-with-operator
+args: -t sport=:22
+env: none
+code: 1
+--- stdout 0
+
+--- stderr 86
+Error: an inet prefix is expected rather than "sport=".
+Cannot parse dst/src address.
+
+=== ss-filter-bellows-open
+args: -t (
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3209
+ss: bison bellows (while parsing filter): "syntax error!" Sorry.
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-filter-bellows-dangling
+args: -t sport =
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3209
+ss: bison bellows (while parsing filter): "syntax error!" Sorry.
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-filter-bellows-and
+args: -t sport && dport
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3209
+ss: bison bellows (while parsing filter): "syntax error!" Sorry.
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-filter-bellows-bare-address
+args: -t 127.0.0.1
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3209
+ss: bison bellows (while parsing filter): "syntax error!" Sorry.
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-filter-bellows-juxtaposed
+args: -t src = 127.0.0.1 127.0.0.1
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 3209
+ss: bison bellows (while parsing filter): "syntax error!" Sorry.
+Usage: ss [ OPTIONS ]
+       ss [ OPTIONS ] [ FILTER ]
+   -h, --help          this message
+   -V, --version       output version information
+   -n, --numeric       don't resolve service names
+   -r, --resolve       resolve host names
+   -a, --all           display all sockets
+   -l, --listening     display listening sockets
+   -o, --options       show timer information
+   -e, --extended      show detailed socket information
+   -m, --memory        show socket memory usage
+   -p, --processes     show process using socket
+   -T, --threads       show thread using socket
+   -i, --info          show internal TCP information
+       --tipcinfo      show internal tipc socket information
+   -s, --summary       show socket usage summary
+       --tos           show tos and priority information
+       --cgroup        show cgroup information
+   -b, --bpf           show bpf filter socket information
+   -E, --events        continually display sockets as they are destroyed
+   -Z, --context       display task SELinux security contexts
+   -z, --contexts      display task and socket SELinux security contexts
+   -N, --net           switch to the specified network namespace name
+
+   -4, --ipv4          display only IP version 4 sockets
+   -6, --ipv6          display only IP version 6 sockets
+   -0, --packet        display PACKET sockets
+   -t, --tcp           display only TCP sockets
+   -M, --mptcp         display only MPTCP sockets
+   -S, --sctp          display only SCTP sockets
+   -u, --udp           display only UDP sockets
+   -d, --dccp          display only DCCP sockets
+   -w, --raw           display only RAW sockets
+   -x, --unix          display only Unix domain sockets
+       --tipc          display only TIPC sockets
+       --vsock         display only vsock sockets
+       --xdp           display only XDP sockets
+   -f, --family=FAMILY display sockets of type FAMILY
+       FAMILY := {inet|inet6|link|unix|netlink|vsock|tipc|xdp|help}
+
+   -K, --kill          forcibly close sockets, display what was closed
+   -H, --no-header     Suppress header line
+   -O, --oneline       socket's data printed on a single line
+       --inet-sockopt  show various inet socket options
+
+   -A, --query=QUERY, --socket=QUERY
+       QUERY := {all|inet|tcp|mptcp|udp|raw|unix|unix_dgram|unix_stream|unix_seqpacket|packet|packet_raw|packet_dgram|netlink|dccp|sctp|vsock_stream|vsock_dgram|tipc|xdp}[,QUERY]
+
+   -D, --diag=FILE     Dump raw information about TCP sockets to FILE
+   -F, --filter=FILE   read filter information from FILE
+       FILTER := [ state STATE-FILTER ] [ EXPRESSION ]
+       STATE-FILTER := {all|connected|synchronized|bucket|big|TCP-STATES}
+         TCP-STATES := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|closed|close-wait|last-ack|listening|closing}
+          connected := {established|syn-sent|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+       synchronized := {established|syn-recv|fin-wait-{1,2}|time-wait|close-wait|last-ack|closing}
+             bucket := {syn-recv|time-wait}
+                big := {established|syn-sent|fin-wait-{1,2}|closed|close-wait|last-ack|listening|closing}
+
+=== ss-err-wrong-state
+args: state bogusstate
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 33
+ss: wrong state name: bogusstate
+
+=== ss-err-wrong-exclude-state
+args: exclude bogusstate
+env: none
+code: 255
+--- stdout 0
+
+--- stderr 33
+ss: wrong state name: bogusstate
+

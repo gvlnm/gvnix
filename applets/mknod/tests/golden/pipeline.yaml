@@ -1,0 +1,61 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. `skip_gnu`
+# cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the runner writes
+# them).
+#
+# Notes, in the shape the `mkfifo` review accepted for a stage that reads no port:
+# - `mknod` reads no input and writes nothing at all, so as a middle stage it *drops*
+#   its input; a shell does exactly the same, so those cases are compared live with GNU.
+# - The mode itself is not in the output of `mknod` (it prints nothing), and `gvnix sh`
+#   is pipelines-only — no sequential `mknod d p && stat -c %A d` case is possible. The
+#   modes (spec card §7 pitfalls 1 and 2) are pinned by the ported upstream tests in
+#   `tests/uutils.rs`, which can stat the node, and by
+#   `src/run.rs::mode_is_exact_with_m` and `the_mode_computation_is_gnus`.
+# - G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+#   stream it; the case keeps the shape (a 1 GiB upstream edge that is never read must
+#   not turn into a buffer in the runner) and checks the observable contract: right
+#   bytes, no hang, flat RSS.
+applet: mknod
+suite: pipeline
+cases:
+  - id: mknod-middle-stage  # the input is dropped; the stage after sees nothing
+    pipeline: 'cat a.txt | mknod d p | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: mknod-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'mknod d p | cat a.txt'
+    files: { a.txt: "A\nB\n" }
+  - id: mknod-flags-after-a-pipe  # one flag on this stage, one on the next
+    pipeline: 'cat a.txt | mknod -m 600 d p | cat -n | cat'
+    files: { a.txt: "ignored\n" }
+  - id: mknod-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | mknod d p | cat > out.txt'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: ""
+  - id: mknod-pipefail  # a failing mknod in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | mknod f/x p | cat'
+    files: { a.txt: "A\n", f: "" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: f/x: Not a directory\n"
+      code: 1
+  - id: mknod-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | mknod f2/x p | cat'
+    files: { a.txt: "A\n", f2: "" }
+  - id: mknod-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'mknod d p | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: mknod-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'mknod d p | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: mknod }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

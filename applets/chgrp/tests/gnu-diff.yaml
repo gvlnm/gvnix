@@ -1,0 +1,138 @@
+# GNU differential matrix (G5, card §9). Each row is run against every `inputs` corpus
+# item in the reference container on **both** sides: the `tree` directory (files, a space
+# and a newline in names, a leading dash, invalid UTF-8, a symlink, a dangling symlink, a
+# FIFO, a mode-000 file, two levels of directories — copied with its modes and times) and
+# a plain file, always as the last operand (`chgrp GROUP input`).
+#
+# `stdin: false`: `chgrp` reads no port (card: Input = none), and the file content cannot
+# change what it does — the operand's *name*, its owner and its group can, and both sides
+# get the same copy of each. `-R` rows therefore compare the whole walk: which entries are
+# named, in what order, and what each line says.
+#
+# Both sides run in the container as uid/gid 1000, where the gid is `ubuntu`, so the
+# names both print are the same and no case has to pin the databases (which
+# `tests/golden/text.yaml` has to do, because the live half of a golden runs on the host).
+# A group change to the container's own gid is a retained no-op, a change to `0` or any
+# other group is EPERM on both sides — the same two outcomes the host has for the same
+# two kinds of request.
+#
+# One row shape is missing on purpose: `-v` together with `-H` or `-L`. When the request
+# dereferences a symbolic link that cannot be dereferenced — `tree` has `dangling-link` —
+# the reference reports the group it read from an uninitialized `struct stat`
+# (`chown-core.c:399-410`: `file_stats = &stat_buf` on the failure path), which differs
+# from run to run. There is nothing to match there. The `-H`/`-L` walk itself is compared
+# with `-c` and without any report flag, and the deterministic shapes are golden cases
+# recorded from the same reference (`chgrp-h-symlink`, `chgrp-R-L`,
+# `chgrp-dereference-symlink`, `chgrp-R-implies-h`).
+#
+# `--help`/`--version` are not rows: the text they print is gvnix's, not GNU's (NOTES.md).
+#
+# Two other rows are left out, each for a measured reason:
+#
+# * `--from` is not GNU's at all: `chgrp --from=x f` is a golden case
+#   (`chgrp-from`), and as a matrix row it adds nothing the golden does not.
+# * `-R --no-preserve-root 1000 /`: the walk of `/` inside a container reads `/proc`,
+#   whose contents differ between the two runs of the same row. The refusal form
+#   (`--preserve-root`) is deterministic and is a row below.
+
+applet: chgrp
+operand: true
+stdin: false
+inputs: [tree, one-line]
+matrix:
+  # the group spec, in every form card §2 lists
+  - ["1000"]
+  - ["0"]
+  - ["+1000"]
+  - ["+0"]
+  - ["00001000"]
+  - ["ubuntu"]
+  - ["root"]
+  # …and the specs that are not specs
+  - ["nogrpxyz"]
+  - [":x"]
+  - ["1000."]
+  - ["1e3"]
+  - ["1000 "]
+  - ["0x10"]
+  - ["4294967295"]
+  - ["4294967296"]
+  - ["18446744073709551615"]
+  - ["."]
+  - [".."]
+  - ["-"]
+  - ["--"]
+  - ["-R", "--", "-x"]
+  - ["--", "1000"]
+  - [""]
+  # the reporting flags, alone and combined
+  - ["-v", "1000"]
+  - ["-c", "1000"]
+  - ["-f", "1000"]
+  - ["--verbose", "1000"]
+  - ["--changes", "1000"]
+  - ["--silent", "1000"]
+  - ["--quiet", "1000"]
+  - ["-v", "0"]
+  - ["-c", "0"]
+  - ["-v", "ubuntu"]
+  - ["-v", ""]
+  - ["-c", ""]
+  - ["-vf", "0"]
+  - ["-cf", "0"]
+  - ["-vc", "0"]
+  - ["-cv", "0"]
+  - ["-f", "-v", "root"]
+  - ["-v", "1000", "no-such-file"]
+  - ["-v", "1000", "no-such-file", "input"]
+  - ["1000", "no-such-file"]
+  # -R, with the traversal flags (no report flag: see the header for why -v/-H/-L are out)
+  - ["-R", "1000"]
+  - ["-R", "root"]
+  - ["-R", "-H", "1000"]
+  - ["-R", "-L", "1000"]
+  - ["-R", "-P", "1000"]
+  - ["-R", "-h", "1000"]
+  - ["-Rc", "1000"]
+  - ["-RH", "-c", "1000"]
+  - ["-RL", "-c", "1000"]
+  # --reference, spelled both ways, and its failure
+  - ["--reference=input", "1000"]
+  - ["--reference", "input", "1000"]
+  - ["-v", "--reference=input", "1000"]
+  - ["-v", "--reference", "input", "1000"]
+  - ["--reference=input", "no-such-file"]
+  - ["--reference=no-such-file", "1000"]
+  # --preserve-root: the refusal is deterministic; the override walk of / is not
+  - ["-R", "--preserve-root", "1000", "/"]
+  - ["-R", "--no-preserve-root", "--preserve-root", "1000", "/"]
+  - ["-R", "--preserve-root", "1000", "."]
+  # the option loop: unknown options, abbreviations, values, `--`, `-V`
+  - ["-w"]
+  - ["-1"]
+  - ["--bogus", "1000"]
+  - ["--from=x", "1000"]
+  - ["--r", "1000"]
+  - ["--n", "1000"]
+  - ["--no"]
+  - ["--p", "1000"]
+  - ["--s", "1000"]
+  - ["--q", "1000"]
+  - ["--c", "1000"]
+  - ["--v", "1000"]
+  - ["--no-dereference", "1000"]
+  - ["--no-preserve-root"]
+  - ["--reference"]
+  - ["-R"]
+  - ["-R", "--dereference"]
+  - ["-R", "--dereference", "1000"]
+  - ["-R", "-L", "--dereference", "1000"]
+  - ["-R", "-H", "--dereference", "1000"]
+  - ["--bogus", "--help"]
+  - ["-x", "--help"]
+  - ["1000", "--"]
+  - ["1000", "--", "-R", "input"]
+  # the missing-operand forms
+  - []
+  - ["ubuntu"]
+  - ["--reference=input"]

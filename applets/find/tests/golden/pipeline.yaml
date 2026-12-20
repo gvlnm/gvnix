@@ -1,0 +1,87 @@
+# Golden cases, suite `pipeline` (06 §4).
+applet: find
+suite: pipeline
+cases:
+  - id: find-middle-stage  # find reads no input: the bytes in front are dropped
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    pipeline: 'cat a.txt | find d -type f | cat'
+    files: { a.txt: "A\n", d/x: "", d/y: "" }
+    expect:
+      stdout: |
+        d/y
+        d/x
+      stderr: ''
+      code: 0
+  - id: find-first-stage
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    pipeline: 'find d -type f | cat -n | cat'
+    files: { d/b: "", d/a: "", "d/new\nline": "" }
+    expect:
+      stdout: "     1\td/a\n     2\td/b\n     3\td/new\n     4\tline\n"
+      stderr: ''
+      code: 0
+  - id: find-print0-into-tr
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    pipeline: 'find d -type f -print0 | tr "\0" "|"'
+    files: { d/b: "", d/a: "" }
+    expect:
+      stdout: d/a|d/b|
+      stderr: ''
+      code: 0
+  - id: find-exec-output-in-order  # a command's output takes its place in find's output
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    pipeline: 'find d -type f -print -exec echo x {} \; | cat'
+    files: { d/b: "", d/a: "" }
+    expect:
+      stdout: |
+        d/a
+        x d/a
+        d/b
+        x d/b
+      stderr: ''
+      code: 0
+  - id: find-early-close  # head stops after one line: find must stop walking at once
+    pipeline: 'find / | head -n 1'
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "/\n", code: 0, max_ms: 5000 }
+  - id: find-bounded-mem  # a large tree through a text stage: memory bounded by a directory
+    pipeline: 'find /usr -ls | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: find-pipefail  # a failing find behind a stage that succeeds
+    pipeline: 'find nope | cat'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: ‘nope’: No such file or directory\n"
+      code: 1
+  - id: find-no-pipefail
+    pipeline: 'find nope | cat'
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘nope’: No such file or directory
+      code: 0
+  - id: find-cancel  # SIGINT in the middle of a long walk
+    pipeline: 'find / -ls | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: find-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'find d | cat | head -n 1'
+    files: { d/x: "" }
+    env: { GVNIX_TEST_PANIC: find }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }
+  - id: find-ok-unsupported  # spec card §3: -ok needs a terminal; refused, never half done
+    pipeline: 'find d -ok echo {} \;'
+    files: { d/a: "" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: option '-ok' is not supported by gvnix yet\nTry 'find --help' for more information.\n"
+      code: 1

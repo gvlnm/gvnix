@@ -1,0 +1,21 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# The card's two rows are `od -An -tx1` on 64 MiB of random data and `od -c` on a 64 MiB
+# text file. The corpus has no 64 MiB random item; the nearest random item is
+# `random-1mib-x100` (100 MiB), which is what the first row uses — the same streaming
+# path either way, and a little more of it. The text row is `long-line-64mib`: one 64 MiB
+# line of text, which is also the shape most likely to break a line-oriented translation
+# of a block-oriented program (od never holds a line).
+benches:
+  # from the spec card: od -An -tx1 (64 MiB of random data; 100 MiB is the corpus's item)
+  - id: od-1
+    args: ["-An", "-tx1", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: od -c on 64 MiB of text
+  - id: od-2
+    args: ["-c", "{corpus:long-line-64mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,618 @@
+# Golden cases, suite `errors` (06 §4). The cases the reference can run are recorded from
+# GNU (`cargo xtask golden tail --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to
+# review.
+#
+# `tail`'s usage errors exit **1** (GNU's `usage (EXIT_FAILURE)`), so `USAGE_EXIT` keeps
+# its default. Two shapes of failure are distinguished here because the reference produces
+# both, and they are not the same thing:
+#
+# - an option complaint, which carries the `Try 'tail --help' for more information.` line
+#   — an unknown or valueless option, an ambiguous abbreviation, `--max-unchanged-stats` with a valid N (a bad N is the loop’s value diagnostic, 0.2.1)
+#   (out of scope, spec card §3) and the follow options (M5, spec card §2);
+# - a diagnostic from *inside* the option loop, which GNU prints with
+#   `error (EXIT_FAILURE, …)` and therefore without the `Try` line: a rejected count
+#   (`-c x`), the obsolete form's oversized number, a digit option out of context
+#   (`tail f -1`), a bad `-s`/`--pid` value. Those are not `UsageError`s here (they would
+#   gain the `Try` line); they are one error record and exit 1.
+#
+# Per-input failures are soft: `cannot open … for reading` and `error reading …`, one per
+# operand exactly where that operand is reached, status 1, the other operands still
+# printed. A zero count (`-n 0`, `-c 0`) is not an error at all: `tail.c` returns before
+# opening anything, so a missing file and even a directory are silent with exit 0.
+applet: tail
+suite: errors
+cases:
+  - id: tail-err-missing-file  # spec card §8: an operand that is not there
+    args: ["-n", "2", "nope.txt", "a.txt"]
+    files: { a.txt: "A1\nA2\n" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A1
+        A2
+      stderr: |
+        <prog>: cannot open 'nope.txt' for reading: No such file or directory
+      code: 1
+  - id: tail-err-permission  # §8: an operand that cannot be read
+    args: ["-n", "1", "locked", "a.txt"]
+    files:
+      a.txt: "A\n"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A
+      stderr: |
+        <prog>: cannot open 'locked' for reading: Permission denied
+      code: 1
+  - id: tail-err-usage  # §8: an option that is not tail's
+    args: ["-x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-auth-denied  # the test policy denies the one Read action: nothing is read
+    args: ["-n", "1", "a.txt"]
+    files: { a.txt: "one\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: tail-actions-1  # actions table row 1 (spec card §5): tail.read, Path per operand,
+    # `-` skipped (the stage input is authorized by the core)
+    actions: ["-n", "2", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tail.read", class: "Read", resources: [ { path: "a.txt" }, { path: "b c" } ] }
+  - id: tail-actions-2  # actions table row 2: `--pid` is the same action with the
+    # `watch_pid` attribute
+    actions: ["--pid=4321", "-n", "1", "a.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tail.read", class: "Read",
+            resources: [ { path: "a.txt" } ],
+            attrs: { watch_pid: 4321 } }
+  - id: tail-actions-stdin-only  # the same action with no path resource
+    actions: ["-c", "8"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tail.read", class: "Read", resources: [] }
+  - id: tail-actions-pid-zero  # `--pid=0` is GNU's "no pid": no attribute
+    actions: ["--pid=0", "a.txt"]
+    files: { a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "tail.read", class: "Read", resources: [ { path: "a.txt" } ] }
+
+  # ---- the option loop's own diagnostics (one line, no `Try`, exit 1)
+  - id: tail-err-digit-context
+    args: ["a.txt", "-1"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 1
+      code: 1
+  - id: tail-err-count-in-option-loop
+    args: ["-c", "1Z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘1Z’: Value too large for defined data type
+      code: 1
+  - id: tail-err-seconds-in-option-loop
+    args: ["-s", "x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of seconds: ‘x’
+      code: 1
+  - id: tail-err-pid-in-option-loop
+    args: ["--pid=99999999999999999999"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid PID: ‘99999999999999999999’: Value too large for defined data type
+      code: 1
+  - id: tail-err-obsolete-number-too-big
+    args: ["-99999999999999999999999"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number: ‘-99999999999999999999999’: Numerical result out of range
+      code: 1
+  - id: tail-err-help-ends-options  # glibc prints from inside the loop and exits
+    args: ["--help", "--definitely-invalid"]
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help text is
+    # gvnix's, not GNU's bytes (G11 asks for the option list, not GNU's wording). What
+    # this pins is the rest: exit 0 and an empty stderr, where a parser that kept
+    # scanning would report `unrecognized option '--definitely-invalid'` and exit 1.
+    expect:
+      stderr: ''
+      code: 0
+  - id: tail-err-error-before-help  # … and loses to a diagnostic reached first
+    args: ["-c", "x", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: tail-err-version-ends-options
+    args: ["--version", "-c", "x"]
+    # same: the version text is gvnix's, so only the absence of an error is pinned
+    expect:
+      stderr: ''
+      code: 0
+
+  # ---- per-input failures, in GNU's order, with the other operands still printed
+  - id: tail-err-is-a-directory
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      
+        ==> a.txt <==
+        A
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  # Which read errors stop the run is exactly what the reference's *function* decides, not
+  # the mode: `pipe_lines` (tail.c:678), `pipe_bytes` (805), `start_lines` (890),
+  # `start_bytes` (853) and `file_lines`' own probe reads (537, 585) answer
+  # `error (0, …)` and go on to the next operand; `dump_remainder` (445-446) answers
+  # `error (EXIT_FAILURE, …)` and the program ends there. A directory's descriptor can be
+  # seeked with SEEK_CUR (so `-c +N dir` and `-n +1 dir`, whose skip is empty, reach
+  # `dump_remainder`) but not always with SEEK_END (so `-c N dir` takes `pipe_bytes` on
+  # the container's own overlay, and the seek path on the ext4 these fixtures live on —
+  # NOTES.md, "One error path per GNU function"). All five rows are recorded from the
+  # container, never from the host.
+  - id: tail-err-dir-bytes-plus-stops
+    args: ["-c", "+1", "d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: tail-err-dir-bytes-stops
+    args: ["-c", "1", "d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: tail-err-dir-lines-continues
+    args: ["-n", "1", "d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      
+        ==> a.txt <==
+        A
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: tail-err-dir-lines-from-start-stops
+    args: ["-n", "+1", "d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: tail-err-dir-lines-from-start-2-continues
+    args: ["-n", "+2", "d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        ==> d <==
+      
+        ==> a.txt <==
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+
+  - id: tail-err-directory-first
+    args: ["-n", "1", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: error reading 'd': Is a directory
+      code: 1
+  - id: tail-err-zero-count-directory  # `-n 0` opens nothing: silent, exit 0
+    args: ["-n", "0", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: tail-err-two-missing
+    args: ["-n", "1", "nope1", "nope2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open 'nope1' for reading: No such file or directory
+        <prog>: cannot open 'nope2' for reading: No such file or directory
+      code: 1
+  - id: tail-err-mixed-dash
+    args: ["-n", "1", "nope", "-", "a.txt"]
+    files: { a.txt: "A\n" }
+    stdin: "s1\ns2\n"
+    expect:
+      stdout: |
+        ==> standard input <==
+        s2
+      
+        ==> a.txt <==
+        A
+      stderr: |
+        <prog>: cannot open 'nope' for reading: No such file or directory
+      code: 1
+  - id: tail-err-quoted-name  # GNU quotes a name with a shell metacharacter (quoteaf)
+    args: ["-n", "1", "it's here"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot open "it's here" for reading: No such file or directory
+      code: 1
+
+  # ---- follow mode (§7.1, §8) ----
+  - id: tail-retry-warning  # --retry without following: GNU's warning, then the normal run
+    args: ["--retry", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: warning: --retry ignored; --retry is useful only when following
+      code: 0
+  - id: tail-F-stdin  # `-F` needs a name: said before anything is opened or read
+    args: ["-F"]
+    stdin: "hi\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot follow '-' by name
+      code: 1
+  - id: tail-F-stdin-dash  # the same with the operand spelled out
+    args: ["-F", "-"]
+    stdin: "hi\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot follow '-' by name
+      code: 1
+  - id: tail-bad-pid  # `--pid` is validated by the option loop, following or not
+    args: ["--pid=abc", "-f", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid PID: ‘abc’
+      code: 1
+  - id: tail-follow-usage-values  # §7.1 point 5: the --follow value list
+    args: ["--follow=bad", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bad’ for ‘--follow’
+        Valid arguments are:
+          - ‘descriptor’
+          - ‘name’
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-follow-bad-s  # `-s` is validated where GNU validates it, with its words
+    args: ["-f", "-s", "x", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of seconds: ‘x’
+      code: 1
+  - id: tail-follow-name-retry-warning  # --retry with --follow=descriptor: only the initial open
+    args: ["-f", "--retry", "nope"]
+    timeout_ms: 1500
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: warning: --retry only effective for the initial open
+        <prog>: cannot open 'nope' for reading: No such file or directory
+      code: 124
+      timed_out: true
+
+  # ---- api-0.80: option values are checked in GNU's order (OPTIONS_IN_ORDER) ----------
+  # glibc reports a getopt error when its loop *reaches* the option, and `tail.c`
+  # checks option values inside that same loop (`case 'c': case 'n':` 2155-2165,
+  # `case 's':` 2206-2213, `case PID_OPTION:` 2194-2196,
+  # `case MAX_UNCHANGED_STATS_OPTION:` 2183-2188, `case '0'..'9':` 2228-2231),
+  # so a bad value *before* a later getopt error answers the applet's message
+  # (`tail -n x -c`: `invalid number of lines: ‘x’`, not `-c`'s missing value);
+  # what `tail.c` checks *after* its loop (2236-2256, `main`: 2332-2341,
+  # 2357-2358, 2379-2380) is never answered there. A cut never reads the obsolete
+  # form either (its shape guard, 2062-2066, cannot hold when a getopt error is
+  # among the arguments). Recorded with
+  # `cargo xtask golden tail --suite errors --record-from-gnu <id>`.
+
+  - id: tail-order-lines-missing-value  # a. bad value, then a value-taking option with no value
+    args: ["-n", "x", "-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘x’
+      code: 1
+  - id: tail-order-lines-unknown-short  # b. bad value, then an unknown short option
+    args: ["-n", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘x’
+      code: 1
+  - id: tail-order-lines-unknown-long  # c. bad value, then an unknown long option
+    args: ["-n", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of lines: ‘x’
+      code: 1
+  - id: tail-order-bytes-missing-value  # the same three for `-c`
+    args: ["-c", "x", "-n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: tail-order-bytes-unknown-short  # … unknown short
+    args: ["-c", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: tail-order-bytes-unknown-long  # … unknown long
+    args: ["-c", "x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of bytes: ‘x’
+      code: 1
+  - id: tail-order-seconds-missing-value  # … `-s` value, then a missing value
+    args: ["-s", "x", "-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of seconds: ‘x’
+      code: 1
+  - id: tail-order-seconds-unknown-short  # … `-s` value, then `-Q`
+    args: ["-s", "x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of seconds: ‘x’
+      code: 1
+  - id: tail-order-seconds-unknown-long  # … `-s` value, then `--bogus`
+    args: ["-s", "5x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of seconds: ‘5x’
+      code: 1
+  - id: tail-order-pid-missing-value  # … `--pid` value, then a missing value
+    args: ["--pid=x", "-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid PID: ‘x’
+      code: 1
+  - id: tail-order-pid-unknown-short  # … `--pid` value, then `-Q`
+    args: ["--pid=x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid PID: ‘x’
+      code: 1
+  - id: tail-order-pid-unknown-long  # … `--pid` value, then `--bogus`
+    args: ["--pid=x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid PID: ‘x’
+      code: 1
+  - id: tail-order-follow-missing-value  # … `--follow` value: xargmatch's value list, with the Try line (2169-2177)
+    args: ["--follow=bad", "-c"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bad’ for ‘--follow’
+        Valid arguments are:
+          - ‘descriptor’
+          - ‘name’
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-follow-unknown-short  # … `--follow` value, then `-Q`
+    args: ["--follow=bad", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘bad’ for ‘--follow’
+        Valid arguments are:
+          - ‘descriptor’
+          - ‘name’
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-follow-unknown-long  # … a second bad `--follow` value, then `--bogus`
+    args: ["--follow=NAME", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid argument ‘NAME’ for ‘--follow’
+        Valid arguments are:
+          - ‘descriptor’
+          - ‘name’
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-max-missing-value  # … `--max-unchanged-stats`: the option stays §3, but on a cut only its value is checked (2183-2188)
+    args: ["--max-unchanged-stats=x", "-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum number of unchanged stats between opens: ‘x’
+      code: 1
+  - id: tail-order-max-unknown-short  # … `--max-unchanged-stats` value, then `-Q`
+    args: ["--max-unchanged-stats=x", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum number of unchanged stats between opens: ‘x’
+      code: 1
+  - id: tail-order-max-unknown-long  # … `--max-unchanged-stats` value, then `--bogus`
+    args: ["--max-unchanged-stats=x", "--bogus"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid maximum number of unchanged stats between opens: ‘x’
+      code: 1
+  - id: tail-order-max-valid-getopt-wins  # … a *valid* N: the loop reports nothing, the core's getopt error wins
+    args: ["--max-unchanged-stats=5", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-digit-missing-value  # … a digit of the optstring (2228-2231), then a missing value
+    args: ["a.txt", "-1", "-c"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 1
+      code: 1
+  - id: tail-order-digit-unknown-short  # … digit, then `-Q`
+    args: ["a.txt", "-1", "-Q"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 1
+      code: 1
+  - id: tail-order-digit-unknown-long  # … digit, then `--bogus`
+    args: ["a.txt", "-1", "--bogus"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 1
+      code: 1
+  - id: tail-order-obsoletedigit-getopt  # … a cut never reads the obsolete form (shape guard 2062-2066): `-5` is the digit
+    args: ["-5", "-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option used in invalid context -- 5
+      code: 1
+  - id: tail-order-bare-hook-getopt  # … the bare hidden hook: the applet's message (`long_options` 239-242 spells it `-disable-inotify`)
+    args: ["--disable-inotify", "-c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--disable-inotify'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-getopt-wins-lines  # the bad value comes after the getopt error: the getopt error wins
+    args: ["-Q", "-n", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-getopt-wins-bytes  # … for `-c`
+    args: ["-Q", "-c", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-getopt-wins-seconds  # … for `-s`
+    args: ["-Q", "-s", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-getopt-wins-pid  # … for `--pid`
+    args: ["-Q", "--pid=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-getopt-wins-follow  # … for `--follow`
+    args: ["-Q", "--follow=bad"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-getopt-wins-max  # … for `--max-unchanged-stats`
+    args: ["-Q", "--max-unchanged-stats=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-afterloop-name  # post-loop: cannot-follow-by-name (2357-2358) is not taken on a cut
+    args: ["-F", "-", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-afterloop-retry  # post-loop: nor the `--retry ignored` warning (2242-2243)
+    args: ["--retry", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-afterloop-pid  # post-loop: nor the `PID ignored` warning (2251)
+    args: ["--pid=1", "a.txt", "-Q"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1
+  - id: tail-order-afterloop-zero  # post-loop: nor the `don't read anything` return (2379-2380)
+    args: ["-n", "0", "-Q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'Q'
+        Try 'tail --help' for more information.
+      code: 1

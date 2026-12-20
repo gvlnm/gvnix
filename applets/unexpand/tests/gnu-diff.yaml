@@ -1,0 +1,91 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU coreutils 9.4 `unexpand` and against us in the reference container, and
+# stdout, normalized stderr and the exit code must be identical. `operand: true` runs each
+# row a second time with the corpus item passed as a FILE operand instead of on stdin.
+#
+# The card's §9 gives no vector list ("the golden set against the standard corpus"), so
+# the rows are the whole argument surface: `-a`/`--all`, `--first-only` (and its
+# order-independence against `-a`), one number, a list, `/` and `+`, the `--tabs`
+# spellings and a glibc abbreviation, the obsolete `-N` alone and with a list, a digit
+# clustered onto `-a`, two `-t` values that append (ascending and not), the refusals of
+# the tab grammar, the flags GNU does not have (`-f`, `-h`, `-V`, `--bogus`), a `-t` left
+# without its value, and `--` in front of names that look like flags. `--help` and
+# `--version` are not rows: their *text* is gvnix's by design (08 §2) and G11 checks that
+# the in-scope flags are listed.
+#
+# `inputs` is the corpus, 8 of them, `random-1mib` included: its blank runs and tabs are
+# the densest conversion stress the corpus has. `fixtures/unexpand/with_spaces.txt` is
+# this applet's own fixture, written into every case directory on both sides by
+# `files:`, so the rows that name it convert text indented the way people indent — the
+# column a tab lands on there varies from 1 to 20, which the corpus's short lines do not
+# reach (47 vectors x 8 inputs x {stdin, operand} = 752 cases).
+applet: unexpand
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+files:
+  with_spaces.txt: { file: "fixtures/unexpand/with_spaces.txt" }
+matrix:
+  # ---- defaults and `-a`
+  - []
+  - ["-a"]
+  - ["--all"]
+  - ["-a", "-a"]
+
+  # ---- `--first-only`, and its override of `-a` in either order
+  - ["--first-only"]
+  - ["-a", "--first-only"]
+  - ["--first-only", "-a"]
+  - ["-t", "4", "--first-only"]
+
+  # ---- one number: a repeat distance
+  - ["-t", "1"]
+  - ["-t", "2"]
+  - ["-t", "4"]
+  - ["-t", "8"]
+  - ["-t", "20"]
+  - ["-t", "200"]
+
+  # ---- lists, `/` and `+`
+  - ["-t", "2,5"]
+  - ["-t", "1,2,3,4,8"]
+  - ["-t", "4,8,20"]
+  - ["-t", "3,/4"]
+  - ["-t", "3,+4"]
+  - ["-t", "/3"]
+  - ["-t", "+4"]
+  - ["-t", "2 5"]  # in the C locale a blank separates stops as a comma does
+
+  # ---- the other spellings
+  - ["--tabs=6"]
+  - ["--tabs", "6"]
+  - ["-t6"]
+  - ["--t", "6"]  # glibc's unambiguous prefix
+
+  # ---- the obsolete form
+  - ["-4"]
+  - ["-40"]
+  - ["-a4"]  # `-a` clustered with an obsolete stop: the list is 4, and -a is on
+  - ["-4,8"]
+
+  # ---- two tab arguments, and the refusals
+  - ["-t", "4", "-t", "8"]  # one list, ascending: stops 4 and 8
+  - ["-t", "8", "-t", "4"]  # the same list, not ascending: refused
+  - ["-t", "0"]
+  - ["-t", "x"]
+  - ["-t", "5/6/7"]
+  - ["-t", "99999999999999999999"]
+
+  # ---- names that look like flags, and flags that do not exist
+  - ["--", "-4"]
+  - ["-f"]  # upstream's short for --first-only; GNU does not have it
+  - ["-h"]
+  - ["-V"]
+  - ["--bogus"]
+  - ["-t"]
+  - ["-3,+1"]  # the obsolete form ends at the comma; `+` is then an invalid option
+
+  # ---- the fixture: text indented with blanks
+  - ["with_spaces.txt"]
+  - ["-a", "with_spaces.txt"]
+  - ["-t", "4", "with_spaces.txt"]
+  - ["-t", "2,8,20", "with_spaces.txt"]

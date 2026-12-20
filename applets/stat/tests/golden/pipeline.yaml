@@ -1,0 +1,87 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container; the
+# `skip_gnu` cases test gvnix-only behaviour (hand-written, reviewed by Claude).
+#
+# `stat` is a source (spec card: Input None): as a middle stage it drops what is in front
+# of it, exactly as `cat F | stat … | cat` does in a shell, so those cases compare live.
+# The live cases print only what is equal for a case directory on the host (where the
+# golden runner runs gvnix) and its copy in the reference container (where it runs GNU):
+# names, sizes, types. Inode numbers and the run's own access/change/birth times are left
+# to the text suite, where both sides see one file.
+applet: stat
+suite: pipeline
+cases:
+  - id: stat-middle-stage  # the bytes in front are dropped; both sides stat f
+    pipeline: "cat a.txt | stat -c '%n' f | cat"
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "hi\n" }
+  - id: stat-first-stage  # as the first stage it feeds two stages that read their own file
+    pipeline: "stat -c '%n' f | cat a.txt | cat"
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "hi\n" }
+  - id: stat-middle-stage-several-flags  # one cluster of options, and a flag on the next
+    pipeline: "cat a.txt | stat -L -c '%n' l | cat -n | cat"
+    files:
+      a.txt: "ignored\n"
+      f: { content: "hi\n" }
+      l: { symlink: f }
+  - id: stat-into-cut  # a record cut to a column
+    pipeline: "stat -c '%n|%s' f | cut -d'|' -f2"
+    files:
+      f: { content: "hello" }
+  - id: stat-many-into-wc  # one line per operand, `--printf` writing no separator
+    pipeline: "stat --printf '%n\n' a b sub/c | wc -l"
+    files:
+      a: { content: "" }
+      b: { content: "" }
+      sub/c: { content: "" }
+  - id: stat-early-close  # the downstream stops after one line: stat stops at once, and
+    # the 3,000,000 lines in front of it are never read (as `seq … | stat … | head -1`
+    # does in a shell)
+    pipeline: "seq 1 3000000 | stat -c '%n' f | head -n 1"
+    files:
+      f: { content: "" }
+  - id: stat-bounded-mem  # 1 GiB offered to a stage that reads nothing, and a long
+    # operand list of its own: the rows go out one at a time
+    pipeline: "cat {corpus:1g-lines} | stat -c '%n|%s' f f f f > out.txt"
+    files:
+      f: { content: "hi\n" }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: |
+          f|3
+          f|3
+          f|3
+          f|3
+  - id: stat-pipefail  # a failing stat behind a stage that succeeds
+    pipeline: "stat nope | cat"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot statx 'nope': No such file or directory\n"
+      code: 1
+  - id: stat-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "stat nope | cat"
+    files: {}
+  - id: stat-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: "stat -c '%n' f | sleep 30 | cat"
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: stat-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: "stat -c '%n' f | cat | head -n 1"
+    files:
+      f: { content: "" }
+    env: { GVNIX_TEST_PANIC: stat }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

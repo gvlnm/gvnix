@@ -1,0 +1,213 @@
+# Golden cases, suite `text` (06 §4). iproute2 cannot read a recording, so these are
+# skip_gnu: tests/fixtures/net.txt was recorded (gvnix_sys::net::record) in the netdiff
+# fixture network and, in the same container run, iproute2 6.1.0 printed each expected
+# output below. Reviewed by Claude. Neighbours come in the kernel's hash order, which can
+# change between two dumps: their expected lines are in the recording's order. The live comparison is G5's netdiff (tests/netdiff.yaml).
+applet: ip
+suite: text
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  ip2: { tree: ../fixtures/iproute2 }
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_IPROUTE2_DIR: ip2
+  COLUMNS: "200"
+cases:
+  - id: ip-link  # each object: link
+    args: ["link"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff\n3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff\n4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff\n5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff\n"
+      stderr: ""
+      code: 0
+  - id: ip-addr  # each object: addr
+    args: ["addr"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host \n       valid_lft forever preferred_lft forever\n2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff\n    inet 10.9.0.1/24 scope global d0\n       valid_lft forever preferred_lft forever\n    inet 10.9.0.2/24 scope global secondary d0:sec\n       valid_lft forever preferred_lft forever\n    inet6 2001:db8:9::1/64 scope global nodad \n       valid_lft forever preferred_lft forever\n    inet6 fe80::ff:fe00:d0/64 scope link \n       valid_lft forever preferred_lft forever\n3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000\n    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff\n    inet 10.10.0.2/30 scope global v1\n       valid_lft forever preferred_lft forever\n    inet6 fe80::ff:fe00:a1/64 scope link \n       valid_lft forever preferred_lft forever\n4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000\n    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff\n    inet 10.10.0.1/30 scope global v0\n       valid_lft forever preferred_lft forever\n    inet6 fe80::ff:fe00:a0/64 scope link \n       valid_lft forever preferred_lft forever\n5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000\n    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff\n"
+      stderr: ""
+      code: 0
+  - id: ip-route  # each object: route
+    args: ["route"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 \n10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 \n10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 \n192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 \n192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic \n198.18.0.0/15 \n\tnexthop via 10.9.0.254 dev d0 weight 1 \n\tnexthop via 10.10.0.2 dev v0 weight 3 \nblackhole 203.0.113.0/24 \n"
+      stderr: ""
+      code: 0
+  - id: ip-neigh  # each object: neigh
+    args: ["neigh"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT \n10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE \n"
+      stderr: ""
+      code: 0
+  - id: ip-prefix  # `ip a` (prefix matching)
+    args: ["a"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host \n       valid_lft forever preferred_lft forever\n2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff\n    inet 10.9.0.1/24 scope global d0\n       valid_lft forever preferred_lft forever\n    inet 10.9.0.2/24 scope global secondary d0:sec\n       valid_lft forever preferred_lft forever\n    inet6 2001:db8:9::1/64 scope global nodad \n       valid_lft forever preferred_lft forever\n    inet6 fe80::ff:fe00:d0/64 scope link \n       valid_lft forever preferred_lft forever\n3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000\n    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff\n    inet 10.10.0.2/30 scope global v1\n       valid_lft forever preferred_lft forever\n    inet6 fe80::ff:fe00:a1/64 scope link \n       valid_lft forever preferred_lft forever\n4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000\n    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff\n    inet 10.10.0.1/30 scope global v0\n       valid_lft forever preferred_lft forever\n    inet6 fe80::ff:fe00:a0/64 scope link \n       valid_lft forever preferred_lft forever\n5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000\n    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff\n"
+      stderr: ""
+      code: 0
+  - id: ip-br-addr  # brief
+    args: ["-br", "addr"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "lo               UNKNOWN        127.0.0.1/8 ::1/128 \nd0               UNKNOWN        10.9.0.1/24 10.9.0.2/24 2001:db8:9::1/64 fe80::ff:fe00:d0/64 \nv1@v0            UP             10.10.0.2/30 fe80::ff:fe00:a1/64 \nv0@v1            UP             10.10.0.1/30 fe80::ff:fe00:a0/64 \nd1               DOWN           \n"
+      stderr: ""
+      code: 0
+  - id: ip-br-link  # brief
+    args: ["-br", "link"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \nd0               UNKNOWN        02:00:00:00:00:d0 <BROADCAST,NOARP,UP,LOWER_UP> \nv1@v0            UP             02:00:00:00:00:a1 <BROADCAST,MULTICAST,UP,LOWER_UP> \nv0@v1            UP             02:00:00:00:00:a0 <BROADCAST,MULTICAST,UP,LOWER_UP> \nd1               DOWN           02:00:00:00:00:d1 <BROADCAST,NOARP> \n"
+      stderr: ""
+      code: 0
+  - id: ip-o-addr  # oneline
+    args: ["-o", "addr"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever\n2: d0    inet 10.9.0.1/24 scope global d0\\       valid_lft forever preferred_lft forever\n2: d0    inet 10.9.0.2/24 scope global secondary d0:sec\\       valid_lft forever preferred_lft forever\n2: d0    inet6 2001:db8:9::1/64 scope global nodad \\       valid_lft forever preferred_lft forever\n2: d0    inet6 fe80::ff:fe00:d0/64 scope link \\       valid_lft forever preferred_lft forever\n3: v1    inet 10.10.0.2/30 scope global v1\\       valid_lft forever preferred_lft forever\n3: v1    inet6 fe80::ff:fe00:a1/64 scope link \\       valid_lft forever preferred_lft forever\n4: v0    inet 10.10.0.1/30 scope global v0\\       valid_lft forever preferred_lft forever\n4: v0    inet6 fe80::ff:fe00:a0/64 scope link \\       valid_lft forever preferred_lft forever\n"
+      stderr: ""
+      code: 0
+  - id: ip-s-link  # stats
+    args: ["-s", "link"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    RX:  bytes packets errors dropped  missed   mcast           \n           172       3      0       0       0       0 \n    TX:  bytes packets errors dropped carrier collsns           \n           172       3      0       0       0       0 \n2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff\n    RX:  bytes packets errors dropped  missed   mcast           \n             0       0      0       0       0       0 \n    TX:  bytes packets errors dropped carrier collsns           \n            70       1      0       0       0       0 \n3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff\n    RX:  bytes packets errors dropped  missed   mcast           \n           430       5      0       0       0       0 \n    TX:  bytes packets errors dropped carrier collsns           \n           430       5      0       0       0       0 \n4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff\n    RX:  bytes packets errors dropped  missed   mcast           \n           430       5      0       0       0       0 \n    TX:  bytes packets errors dropped carrier collsns           \n           430       5      0       0       0       0 \n5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff\n    RX:  bytes packets errors dropped  missed   mcast           \n             0       0      0       0       0       0 \n    TX:  bytes packets errors dropped carrier collsns           \n             0       0      0       0       0       0 \n"
+      stderr: ""
+      code: 0
+  - id: ip-d-link  # details
+    args: ["-d", "link"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 \n2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 \n    dummy addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 \n3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 \n    veth addrgenmode eui64 numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 \n4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 \n    veth addrgenmode eui64 numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 \n5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 \n    dummy addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 \n"
+      stderr: ""
+      code: 0
+  - id: ip-j-link  # JSON
+    args: ["-j", "link"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\"},{\"ifindex\":2,\"ifname\":\"d0\",\"flags\":[\"BROADCAST\",\"NOARP\",\"UP\",\"LOWER_UP\"],\"mtu\":1400,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:d0\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"},{\"ifindex\":3,\"link\":\"v0\",\"ifname\":\"v1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"noqueue\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:a1\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"},{\"ifindex\":4,\"link\":\"v1\",\"ifname\":\"v0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"noqueue\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:a0\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"},{\"ifindex\":5,\"ifname\":\"d1\",\"flags\":[\"BROADCAST\",\"NOARP\"],\"mtu\":1500,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:d1\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"}]\n"
+      stderr: ""
+      code: 0
+  - id: ip-j-addr  # JSON
+    args: ["-j", "addr"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"127.0.0.1\",\"prefixlen\":8,\"scope\":\"host\",\"label\":\"lo\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"::1\",\"prefixlen\":128,\"scope\":\"host\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":2,\"ifname\":\"d0\",\"flags\":[\"BROADCAST\",\"NOARP\",\"UP\",\"LOWER_UP\"],\"mtu\":1400,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:d0\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"10.9.0.1\",\"prefixlen\":24,\"scope\":\"global\",\"label\":\"d0\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet\",\"local\":\"10.9.0.2\",\"prefixlen\":24,\"scope\":\"global\",\"secondary\":true,\"label\":\"d0:sec\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"2001:db8:9::1\",\"prefixlen\":64,\"scope\":\"global\",\"nodad\":true,\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"fe80::ff:fe00:d0\",\"prefixlen\":64,\"scope\":\"link\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":3,\"link\":\"v0\",\"ifname\":\"v1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"noqueue\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:a1\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"10.10.0.2\",\"prefixlen\":30,\"scope\":\"global\",\"label\":\"v1\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"fe80::ff:fe00:a1\",\"prefixlen\":64,\"scope\":\"link\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":4,\"link\":\"v1\",\"ifname\":\"v0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"noqueue\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:a0\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"10.10.0.1\",\"prefixlen\":30,\"scope\":\"global\",\"label\":\"v0\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"fe80::ff:fe00:a0\",\"prefixlen\":64,\"scope\":\"link\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":5,\"ifname\":\"d1\",\"flags\":[\"BROADCAST\",\"NOARP\"],\"mtu\":1500,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:00:00:00:00:d1\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[]}]\n"
+      stderr: ""
+      code: 0
+  - id: ip-j-route  # JSON
+    args: ["-j", "route"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "[{\"dst\":\"10.9.0.0/24\",\"dev\":\"d0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.9.0.1\",\"flags\":[]},{\"dst\":\"10.10.0.0/30\",\"dev\":\"v0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.10.0.1\",\"flags\":[]},{\"dst\":\"10.10.0.0/30\",\"dev\":\"v1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.10.0.2\",\"flags\":[]},{\"dst\":\"192.0.2.0/24\",\"gateway\":\"10.9.0.254\",\"dev\":\"d0\",\"metric\":50,\"flags\":[]},{\"dst\":\"192.0.2.128/25\",\"gateway\":\"10.9.0.254\",\"dev\":\"d0\",\"flags\":[],\"metrics\":[{\"mtu\":1300,\"rtt\":80,\"initcwnd\":10,\"congestion\":\"cubic\"}]},{\"dst\":\"198.18.0.0/15\",\"flags\":[],\"nexthops\":[{\"gateway\":\"10.9.0.254\",\"dev\":\"d0\",\"weight\":1,\"flags\":[]},{\"gateway\":\"10.10.0.2\",\"dev\":\"v0\",\"weight\":3,\"flags\":[]}]},{\"type\":\"blackhole\",\"dst\":\"203.0.113.0/24\",\"flags\":[]}]\n"
+      stderr: ""
+      code: 0
+  - id: ip-route-table-all  # route selectors (the expiry is the recording's: iproute2 ran a moment later and printed 3598)
+    args: ["route", "show", "table", "all"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "198.51.100.0/24 dev d0 table 100 scope link \n10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 \n10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 \n10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 \n192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 \n192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic \n198.18.0.0/15 \n\tnexthop via 10.9.0.254 dev d0 weight 1 \n\tnexthop via 10.10.0.2 dev v0 weight 3 \nblackhole 203.0.113.0/24 \nlocal 10.9.0.1 dev d0 table local proto kernel scope host src 10.9.0.1 \nlocal 10.9.0.2 dev d0 table local proto kernel scope host src 10.9.0.1 \nbroadcast 10.9.0.255 dev d0 table local proto kernel scope link src 10.9.0.1 \nlocal 10.10.0.1 dev v0 table local proto kernel scope host src 10.10.0.1 \nlocal 10.10.0.2 dev v1 table local proto kernel scope host src 10.10.0.2 \nbroadcast 10.10.0.3 dev v0 table local proto kernel scope link src 10.10.0.1 \nbroadcast 10.10.0.3 dev v1 table local proto kernel scope link src 10.10.0.2 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \n2001:db8:9::/64 dev d0 proto kernel metric 256 pref medium\n2001:db8:77::/48 via 2001:db8:9::fe dev d0 metric 1024 pref medium\n2001:db8:88::/48 via 2001:db8:9::fe dev d0 metric 1024 expires 3599sec advmss 1220 hoplimit 64 pref medium\n2001:db8:99::/48 metric 1024 pref medium\n\tnexthop via 2001:db8:9::fe dev d0 weight 1 \n\tnexthop via fe80::ff:fe00:a1 dev v0 weight 1 \nfe80::/64 dev d0 proto kernel metric 256 pref medium\nfe80::/64 dev v1 proto kernel metric 256 pref medium\nfe80::/64 dev v0 proto kernel metric 256 pref medium\nlocal ::1 dev lo table local proto kernel metric 0 pref medium\nlocal 2001:db8:9::1 dev d0 table local proto kernel metric 0 pref medium\nlocal fe80::ff:fe00:a0 dev v0 table local proto kernel metric 0 pref medium\nlocal fe80::ff:fe00:a1 dev v1 table local proto kernel metric 0 pref medium\nlocal fe80::ff:fe00:d0 dev d0 table local proto kernel metric 0 pref medium\nmulticast ff00::/8 dev d0 table local proto kernel metric 256 pref medium\nmulticast ff00::/8 dev v1 table local proto kernel metric 256 pref medium\nmulticast ff00::/8 dev v0 table local proto kernel metric 256 pref medium\n"
+      stderr: ""
+      code: 0
+  - id: ip-route-dev  # route selectors: dev is left out of each line
+    args: ["route", "show", "dev", "d0"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "10.9.0.0/24 proto kernel scope link src 10.9.0.1 \n192.0.2.0/24 via 10.9.0.254 metric 50 \n192.0.2.128/25 via 10.9.0.254 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic \n"
+      stderr: ""
+      code: 0
+  - id: ip-j-p-addr  # pretty JSON
+    args: ["-j", "-p", "addr"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "[ {\n        \"ifindex\": 1,\n        \"ifname\": \"lo\",\n        \"flags\": [ \"LOOPBACK\",\"UP\",\"LOWER_UP\" ],\n        \"mtu\": 65536,\n        \"qdisc\": \"noqueue\",\n        \"operstate\": \"UNKNOWN\",\n        \"group\": \"default\",\n        \"txqlen\": 1000,\n        \"link_type\": \"loopback\",\n        \"address\": \"00:00:00:00:00:00\",\n        \"broadcast\": \"00:00:00:00:00:00\",\n        \"addr_info\": [ {\n                \"family\": \"inet\",\n                \"local\": \"127.0.0.1\",\n                \"prefixlen\": 8,\n                \"scope\": \"host\",\n                \"label\": \"lo\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            },{\n                \"family\": \"inet6\",\n                \"local\": \"::1\",\n                \"prefixlen\": 128,\n                \"scope\": \"host\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            } ]\n    },{\n        \"ifindex\": 2,\n        \"ifname\": \"d0\",\n        \"flags\": [ \"BROADCAST\",\"NOARP\",\"UP\",\"LOWER_UP\" ],\n        \"mtu\": 1400,\n        \"qdisc\": \"noqueue\",\n        \"operstate\": \"UNKNOWN\",\n        \"group\": \"default\",\n        \"txqlen\": 1000,\n        \"link_type\": \"ether\",\n        \"address\": \"02:00:00:00:00:d0\",\n        \"broadcast\": \"ff:ff:ff:ff:ff:ff\",\n        \"addr_info\": [ {\n                \"family\": \"inet\",\n                \"local\": \"10.9.0.1\",\n                \"prefixlen\": 24,\n                \"scope\": \"global\",\n                \"label\": \"d0\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            },{\n                \"family\": \"inet\",\n                \"local\": \"10.9.0.2\",\n                \"prefixlen\": 24,\n                \"scope\": \"global\",\n                \"secondary\": true,\n                \"label\": \"d0:sec\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            },{\n                \"family\": \"inet6\",\n                \"local\": \"2001:db8:9::1\",\n                \"prefixlen\": 64,\n                \"scope\": \"global\",\n                \"nodad\": true,\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            },{\n                \"family\": \"inet6\",\n                \"local\": \"fe80::ff:fe00:d0\",\n                \"prefixlen\": 64,\n                \"scope\": \"link\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            } ]\n    },{\n        \"ifindex\": 3,\n        \"link\": \"v0\",\n        \"ifname\": \"v1\",\n        \"flags\": [ \"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\" ],\n        \"mtu\": 1500,\n        \"qdisc\": \"noqueue\",\n        \"operstate\": \"UP\",\n        \"group\": \"default\",\n        \"txqlen\": 1000,\n        \"link_type\": \"ether\",\n        \"address\": \"02:00:00:00:00:a1\",\n        \"broadcast\": \"ff:ff:ff:ff:ff:ff\",\n        \"addr_info\": [ {\n                \"family\": \"inet\",\n                \"local\": \"10.10.0.2\",\n                \"prefixlen\": 30,\n                \"scope\": \"global\",\n                \"label\": \"v1\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            },{\n                \"family\": \"inet6\",\n                \"local\": \"fe80::ff:fe00:a1\",\n                \"prefixlen\": 64,\n                \"scope\": \"link\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            } ]\n    },{\n        \"ifindex\": 4,\n        \"link\": \"v1\",\n        \"ifname\": \"v0\",\n        \"flags\": [ \"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\" ],\n        \"mtu\": 1500,\n        \"qdisc\": \"noqueue\",\n        \"operstate\": \"UP\",\n        \"group\": \"default\",\n        \"txqlen\": 1000,\n        \"link_type\": \"ether\",\n        \"address\": \"02:00:00:00:00:a0\",\n        \"broadcast\": \"ff:ff:ff:ff:ff:ff\",\n        \"addr_info\": [ {\n                \"family\": \"inet\",\n                \"local\": \"10.10.0.1\",\n                \"prefixlen\": 30,\n                \"scope\": \"global\",\n                \"label\": \"v0\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            },{\n                \"family\": \"inet6\",\n                \"local\": \"fe80::ff:fe00:a0\",\n                \"prefixlen\": 64,\n                \"scope\": \"link\",\n                \"valid_life_time\": 4294967295,\n                \"preferred_life_time\": 4294967295\n            } ]\n    },{\n        \"ifindex\": 5,\n        \"ifname\": \"d1\",\n        \"flags\": [ \"BROADCAST\",\"NOARP\" ],\n        \"mtu\": 1500,\n        \"qdisc\": \"noop\",\n        \"operstate\": \"DOWN\",\n        \"group\": \"default\",\n        \"txqlen\": 1000,\n        \"link_type\": \"ether\",\n        \"address\": \"02:00:00:00:00:d1\",\n        \"broadcast\": \"ff:ff:ff:ff:ff:ff\",\n        \"addr_info\": [ ]\n    } ]\n"
+      stderr: ""
+      code: 0
+  - id: ip-6-addr  # the inet6 view of the links
+    args: ["-6", "addr"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 state UNKNOWN qlen 1000\n    inet6 ::1/128 scope host \n       valid_lft forever preferred_lft forever\n2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 state UNKNOWN qlen 1000\n    inet6 2001:db8:9::1/64 scope global nodad \n       valid_lft forever preferred_lft forever\n    inet6 fe80::ff:fe00:d0/64 scope link \n       valid_lft forever preferred_lft forever\n3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000\n    inet6 fe80::ff:fe00:a1/64 scope link \n       valid_lft forever preferred_lft forever\n4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000\n    inet6 fe80::ff:fe00:a0/64 scope link \n       valid_lft forever preferred_lft forever\n"
+      stderr: ""
+      code: 0
+  - id: ip-addr-label  # a label filter prints no link block
+    args: ["addr", "show", "label", "d0:sec"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "    inet 10.9.0.2/24 scope global secondary d0:sec\n       valid_lft forever preferred_lft forever\n"
+      stderr: ""
+      code: 0
+  - id: ip-s-s-link-lo  # error counters (-s -s)
+    args: ["-s", "-s", "link", "show", "lo"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    RX:  bytes packets errors dropped  missed   mcast           \n           172       3      0       0       0       0 \n    RX errors:  length    crc   frame    fifo overrun\n                     0      0       0       0       0 \n    TX:  bytes packets errors dropped carrier collsns           \n           172       3      0       0       0       0 \n    TX errors: aborted   fifo  window heartbt transns\n                     0      0       0       0       0 \n"
+      stderr: ""
+      code: 0
+  - id: ip-neigh-dev  # dev is left out of each line
+    args: ["neigh", "show", "dev", "d0"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "10.9.0.7 lladdr 02:00:00:00:00:07 PERMANENT \n10.9.0.8 lladdr 02:00:00:00:00:08 STALE \n"
+      stderr: ""
+      code: 0
+  - id: ip-link-type  # type filter
+    args: ["link", "show", "type", "veth"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff\n4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\n    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff\n"
+      stderr: ""
+      code: 0
+  - id: ip-4-route-all  # every table, IPv4
+    args: ["-4", "route", "show", "table", "all"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "198.51.100.0/24 dev d0 table 100 scope link \n10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 \n10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 \n10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 \n192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 \n192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic \n198.18.0.0/15 \n\tnexthop via 10.9.0.254 dev d0 weight 1 \n\tnexthop via 10.10.0.2 dev v0 weight 3 \nblackhole 203.0.113.0/24 \nlocal 10.9.0.1 dev d0 table local proto kernel scope host src 10.9.0.1 \nlocal 10.9.0.2 dev d0 table local proto kernel scope host src 10.9.0.1 \nbroadcast 10.9.0.255 dev d0 table local proto kernel scope link src 10.9.0.1 \nlocal 10.10.0.1 dev v0 table local proto kernel scope host src 10.10.0.1 \nlocal 10.10.0.2 dev v1 table local proto kernel scope host src 10.10.0.2 \nbroadcast 10.10.0.3 dev v0 table local proto kernel scope link src 10.10.0.1 \nbroadcast 10.10.0.3 dev v1 table local proto kernel scope link src 10.10.0.2 \nlocal 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 \nlocal 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 \nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 \n"
+      stderr: ""
+      code: 0

@@ -1,0 +1,21 @@
+[package]
+name = "gvnix-plan"
+description = "gvnix logical plan (02 §4): LogicalPlan, PlanFragment, query plans over rows, pushdown"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-core.workspace = true
+gvnix-sql.workspace = true
+gvnix-store.workspace = true
+tempfile.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

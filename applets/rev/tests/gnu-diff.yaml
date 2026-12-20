@@ -1,0 +1,32 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned util-linux `rev` and against us in the reference container, and stdout,
+# normalized stderr and the exit code must be identical. `operand: true` runs each row a
+# second time with the corpus item passed as a FILE operand instead of on stdin, which is
+# the half of this interface that reads files.
+#
+# `invalid-utf8` is deliberately not in `inputs`: util-linux 2.39.3 reads with `fgetwc`,
+# and on an invalid sequence its `while (!feof(fp))` loop never ends — it prints the
+# reversed prefix and then spins until the harness's 30 s timeout (measured: exit 124). Two
+# runs that stop at different points produce different byte counts, so a row there says
+# nothing about `rev`; that input is pinned by the `rev-invalid-utf8` case in edge.yaml and
+# documented in NOTES.md ("GNU hangs"). `--help`/`--version` are not rows either: their
+# *text* is gvnix's by design (08 §2), and G11 checks that the in-scope flags are listed.
+applet: rev
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, nul-bytes, csv-sample, jsonl-sample, random-1mib]
+matrix:
+  - []
+  - ["-0"]
+  - ["--zero"]
+  - ["--zer"]  # getopt_long matches a unique prefix
+  - ["-00"]  # a repeated flag (getopt allows it)
+  - ["-0", "-0"]
+  - ["-0", "nope"]  # an operand that cannot be opened, next to a real one
+  - ["nope"]
+  - ["nope", "nope2"]
+  - ["-", "-0"]  # `-` is an ordinary operand for this tool
+  - ["--", "-0"]  # after `--`, `-0` is an operand
+  - ["-z"]  # not in getopt's "Vh0"
+  - ["--bogus"]
+  - ["--zero=1"]  # a flag takes no argument
+  - ["-A"]  # util-linux has no -A either

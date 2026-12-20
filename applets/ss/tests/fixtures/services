@@ -1,0 +1,3 @@
+ssh		22/tcp
+ubtest		2222/tcp
+mdns		5353/udp

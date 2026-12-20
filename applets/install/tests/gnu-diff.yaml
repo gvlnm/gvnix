@@ -1,0 +1,80 @@
+# GNU differential matrix (G5, spec card §9: "the golden set"). Each row is run with a
+# corpus item as the SOURCE operand against the pinned GNU 9.4 and against us in the
+# reference container; stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: true`, `operand_first: true`, `stdin: false`: install reads no input port (the
+# card's Input is file operands, not stdin), so the corpus item is written as the file
+# `input` and placed FIRST — `install input <dest>` — which is install's own `SRC DEST`
+# shape. Flags after the source are fine: both getopt (GNU) and clap (us) parse interspersed
+# options, so `install input -v b` and `install -v input b` mean the same.
+#
+# `files:` seeds the two operands a few rows need that the corpus item does not provide:
+# `old` (an existing destination, so `-b` has something to back up) and `dir` (the `-t`
+# target directory). `input` is the corpus item's name and cannot be a fixture (diff.rs).
+#
+# `--help`/`--version` are deliberately *not* rows: the text they print is gvnix's, not
+# GNU's (see NOTES.md). Their exit code and option-processing are pinned by the errors
+# suite and by `src/args.rs` tests.
+applet: install
+operand: true
+operand_first: true
+stdin: false
+inputs:
+  - empty
+  - one-line
+  - no-trailing-nl
+  - crlf
+  - utf8-multibyte
+  - invalid-utf8
+  - nul-bytes
+  - random-1mib
+files:
+  old: "OLD\n"
+  dir: { dir: true }
+matrix:
+  # --- the golden set: one file in, one file out
+  - ["b"]
+  - ["-v", "b"]
+  - ["-v", "-m", "640", "b"]
+  - ["-v", "-m", "u=rw,go=r", "b"]
+  - ["-v", "-m", "4755", "b"]
+  # --- backup over an existing destination (`old` is seeded)
+  - ["-v", "-b", "old"]
+  - ["-v", "--backup=numbered", "old"]
+  - ["-v", "--backup=simple", "-S", ".bak", "old"]
+  # --- compare (the corpus item is not identical to a fresh dest, so this copies)
+  - ["-v", "-C", "b"]
+  # --- target directory (`dir` is seeded)
+  - ["-v", "-t", "dir"]
+  - ["-D", "d1/d2/b"]
+  - ["-v", "-D", "d1/d2/b"]
+  # --- directories made, not copied
+  - ["-vd", "made1/made2"]
+  # --- strip: the reference image has no binutils, so both sides fail the same way
+  - ["-v", "-s", "b"]
+  # --- debug implies -v and adds the offload line
+  - ["--debug", "b"]
+  # --- owner: uid 1000 cannot chown, so the copy succeeds and the chown is refused
+  - ["-v", "-o", "root", "b"]
+  # --- error rows: both sides must report the same failure
+  - ["-m", "999", "b"]
+  - ["-C", "-p", "b"]
+  - ["-C", "-s", "b"]
+  - ["-T", "-t", "x", "b"]
+  # --- G12 round 2 finding 1: `-t` twice is fatal in every attached spelling; a bundle
+  # --- ending in another option's letter is not a second `-t` (`t` is `-m`'s value).
+  # --- `-t d -mt b` is not a row: GNU checks the -t directory before the mode
+  # --- (`failed to access 'd'` when it is absent), so no row can pin the mode wording
+  # --- differentially; the `invalid mode 't'` row, with the directory seeded, is the
+  # --- golden errors.yaml install-mt-bundle-is-mode
+  - ["-te", "-td", "b"]
+  - ["-te", "-t", "d", "b"]
+  - ["-t", "e", "-td", "b"]
+  - ["-vte", "-td", "b"]
+  # --- G12 round 2 finding 2: an option value that starts with `-` is that option's
+  # --- value (getopt takes the next argument whatever it is); `--backup -v` stays two
+  # --- options (its value is optional and only ever given with `=`)
+  - ["-S", "-old", "b"]
+  - ["-t", "d", "-S", "-old", "b"]
+  - ["-o", "-1", "b"]
+  - ["--backup", "-v", "b"]

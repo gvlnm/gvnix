@@ -1,0 +1,97 @@
+# Golden cases, suite `edge` (06 §4), in addition to the ones `xtask` generates itself
+# (empty / no-trailing-newline / 64 MiB line / invalid UTF-8 / NUL on stdin and as a FILE
+# operand, hostile file names, `/dev/null`, a FIFO, the read-only target, and the
+# `edge-huge …` argument rows). The generated rows only require "no crash, no hang, no
+# panic"; the ones below pin what the applet actually does with hostile *operands*, which
+# for `mkdir` is the whole interface (card: Input = none).
+applet: mkdir
+suite: edge
+cases:
+  - id: mkdir-edge-deep-500  # 500 components: the walk is iterative, and one row per
+    skip_gnu: true  # component is what -v reports, so no bytes are pinned here
+    args:
+      [
+        "-pv",
+        "e1/e2/e3/e4/e5/e6/e7/e8/e9/e10/e11/e12/e13/e14/e15/e16/e17/e18/e19/e20/e21/e22/e23/e24/e25/e26/e27/e28/e29/e30/e31/e32/e33/e34/e35/e36/e37/e38/e39/e40/e41/e42/e43/e44/e45/e46/e47/e48/e49/e50/e51/e52/e53/e54/e55/e56/e57/e58/e59/e60/e61/e62/e63/e64/e65/e66/e67/e68/e69/e70/e71/e72/e73/e74/e75/e76/e77/e78/e79/e80/e81/e82/e83/e84/e85/e86/e87/e88/e89/e90/e91/e92/e93/e94/e95/e96/e97/e98/e99/e100/e101/e102/e103/e104/e105/e106/e107/e108/e109/e110/e111/e112/e113/e114/e115/e116/e117/e118/e119/e120/e121/e122/e123/e124/e125/e126/e127/e128/e129/e130/e131/e132/e133/e134/e135/e136/e137/e138/e139/e140/e141/e142/e143/e144/e145/e146/e147/e148/e149/e150/e151/e152/e153/e154/e155/e156/e157/e158/e159/e160/e161/e162/e163/e164/e165/e166/e167/e168/e169/e170/e171/e172/e173/e174/e175/e176/e177/e178/e179/e180/e181/e182/e183/e184/e185/e186/e187/e188/e189/e190/e191/e192/e193/e194/e195/e196/e197/e198/e199/e200/e201/e202/e203/e204/e205/e206/e207/e208/e209/e210/e211/e212/e213/e214/e215/e216/e217/e218/e219/e220/e221/e222/e223/e224/e225/e226/e227/e228/e229/e230/e231/e232/e233/e234/e235/e236/e237/e238/e239/e240/e241/e242/e243/e244/e245/e246/e247/e248/e249/e250/e251/e252/e253/e254/e255/e256/e257/e258/e259/e260/e261/e262/e263/e264/e265/e266/e267/e268/e269/e270/e271/e272/e273/e274/e275/e276/e277/e278/e279/e280/e281/e282/e283/e284/e285/e286/e287/e288/e289/e290/e291/e292/e293/e294/e295/e296/e297/e298/e299/e300/e301/e302/e303/e304/e305/e306/e307/e308/e309/e310/e311/e312/e313/e314/e315/e316/e317/e318/e319/e320/e321/e322/e323/e324/e325/e326/e327/e328/e329/e330/e331/e332/e333/e334/e335/e336/e337/e338/e339/e340/e341/e342/e343/e344/e345/e346/e347/e348/e349/e350/e351/e352/e353/e354/e355/e356/e357/e358/e359/e360/e361/e362/e363/e364/e365/e366/e367/e368/e369/e370/e371/e372/e373/e374/e375/e376/e377/e378/e379/e380/e381/e382/e383/e384/e385/e386/e387/e388/e389/e390/e391/e392/e393/e394/e395/e396/e397/e398/e399/e400/e401/e402/e403/e404/e405/e406/e407/e408/e409/e410/e411/e412/e413/e414/e415/e416/e417/e418/e419/e420/e421/e422/e423/e424/e425/e426/e427/e428/e429/e430/e431/e432/e433/e434/e435/e436/e437/e438/e439/e440/e441/e442/e443/e444/e445/e446/e447/e448/e449/e450/e451/e452/e453/e454/e455/e456/e457/e458/e459/e460/e461/e462/e463/e464/e465/e466/e467/e468/e469/e470/e471/e472/e473/e474/e475/e476/e477/e478/e479/e480/e481/e482/e483/e484/e485/e486/e487/e488/e489/e490/e491/e492/e493/e494/e495/e496/e497/e498/e499/e500",
+      ]
+    files: {}
+    stdin: null
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+
+  - id: mkdir-edge-many-operands  # 200 operands in one run: nothing is buffered per run,
+    skip_gnu: true  # and the status stays 0 (08 §2: memory with the data, not the count)
+    args:
+      [
+        "-p",
+        "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10",
+        "m11", "m12", "m13", "m14", "m15", "m16", "m17", "m18", "m19", "m20",
+        "m21", "m22", "m23", "m24", "m25", "m26", "m27", "m28", "m29", "m30",
+        "m31", "m32", "m33", "m34", "m35", "m36", "m37", "m38", "m39", "m40",
+        "m41", "m42", "m43", "m44", "m45", "m46", "m47", "m48", "m49", "m50",
+        "m51", "m52", "m53", "m54", "m55", "m56", "m57", "m58", "m59", "m60",
+        "m61", "m62", "m63", "m64", "m65", "m66", "m67", "m68", "m69", "m70",
+        "m71", "m72", "m73", "m74", "m75", "m76", "m77", "m78", "m79", "m80",
+        "m81", "m82", "m83", "m84", "m85", "m86", "m87", "m88", "m89", "m90",
+        "m91", "m92", "m93", "m94", "m95", "m96", "m97", "m98", "m99", "m100",
+        "m101", "m102", "m103", "m104", "m105", "m106", "m107", "m108", "m109", "m110",
+        "m111", "m112", "m113", "m114", "m115", "m116", "m117", "m118", "m119", "m120",
+        "m121", "m122", "m123", "m124", "m125", "m126", "m127", "m128", "m129", "m130",
+        "m131", "m132", "m133", "m134", "m135", "m136", "m137", "m138", "m139", "m140",
+        "m141", "m142", "m143", "m144", "m145", "m146", "m147", "m148", "m149", "m150",
+        "m151", "m152", "m153", "m154", "m155", "m156", "m157", "m158", "m159", "m160",
+        "m161", "m162", "m163", "m164", "m165", "m166", "m167", "m168", "m169", "m170",
+        "m171", "m172", "m173", "m174", "m175", "m176", "m177", "m178", "m179", "m180",
+        "m181", "m182", "m183", "m184", "m185", "m186", "m187", "m188", "m189", "m190",
+        "m191", "m192", "m193", "m194", "m195", "m196", "m197", "m198", "m199", "m200",
+      ]
+    files: {}
+    stdin: null
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+
+  - id: mkdir-edge-non-ascii-name  # UTF-8 in a name is bytes, not text
+    args: ["-pv", "ünï/çö/dū-mā"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'ünï'
+        mkdir: created directory 'ünï/çö'
+        mkdir: created directory 'ünï/çö/dū-mā'
+      stderr: ''
+      code: 0
+
+  - id: mkdir-edge-control-chars  # tab and a literal backslash in a name
+    args: ["-pv", "tab\there/ws\\slash"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory 'tab'$'\t''here'
+        mkdir: created directory 'tab'$'\t''here/ws\slash'
+      stderr: ''
+      code: 0
+
+  - id: mkdir-edge-many-separators  # a run of separators at every position
+    args: ["-pv", "///sl//run//deep//"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create directory ‘///sl’: Permission denied
+      code: 1
+
+  - id: mkdir-edge-name-only-dots  # `...` is an ordinary name; `.` and `..` are not made
+    args: ["-pv", "...", "./.", "../..", "..//..."]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        mkdir: created directory '...'
+        mkdir: created directory '..//...'
+      stderr: ''
+      code: 0

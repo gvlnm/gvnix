@@ -1,0 +1,184 @@
+# Golden cases, suite `errors` (06 §4), the ids the spec card §8 requires. The
+# `csplit-out-of-range*` and `csplit-bad-pattern` expectations are recorded from the pinned
+# GNU 9.4; the auth and actions cases are gvnix-only (`skip_gnu: true`) and their `expect:`
+# is written by hand, since the recorder captures stdout/stderr/exit code only.
+applet: csplit
+suite: errors
+cases:
+  # pitfall 3: a line number past the end. The piece written before the error still has its
+  # size printed (`21`, the whole 10-line input), and without `-k` the pieces are removed.
+  - id: csplit-out-of-range  # without `-k`: sizes still printed, pieces removed
+    args: [seq10.txt, "20"]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    expect:
+      stdout: |
+        21
+      stderr: |
+        <prog>: ‘20’: line number out of range
+      code: 1
+      literal: true
+
+  - id: csplit-out-of-range-keep  # pitfall 3 with `-k`: the pieces stay (xx00 = whole input)
+    args: ["-k", seq10.txt, "20"]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    record_files: [xx00]
+    expect:
+      stdout: |
+        21
+      stderr: |
+        <prog>: ‘20’: line number out of range
+      code: 1
+      literal: true
+      files:
+        xx00: |
+          1
+          2
+          3
+          4
+          5
+          6
+          7
+          8
+          9
+          10
+
+  # pitfall 6: a pattern that is neither a number nor a regex.
+  - id: csplit-bad-pattern
+    args: [seq10.txt, x]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘x’: invalid pattern
+      code: 1
+
+  # regexp offsets at the integer limits (G12 round 1). The expectations are recorded from
+  # the pinned GNU 9.4 (`--record-from-gnu`): a huge offset wraps the reference's
+  # `current_line + offset`, and its measured answer is the out-of-range error with the
+  # piece's count (the pre-match bytes) printed before the pieces are removed; an offset
+  # past intmax's range never gets that far — `integer expected after delimiter`.
+  - id: csplit-offset-i64-max
+    args: [seq10.txt, /5/+9223372036854775807]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    expect:
+      stdout: |
+        8
+      stderr: |
+        <prog>: ‘/5/+9223372036854775807’: line number out of range
+      code: 1
+
+  - id: csplit-offset-i64-min
+    args: [seq10.txt, /5/-9223372036854775808]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    expect:
+      stdout: |
+        0
+      stderr: |
+        <prog>: ‘/5/-9223372036854775808’: line number out of range
+      code: 1
+
+  - id: csplit-offset-past-i64-max
+    args: [seq10.txt, /5/+9223372036854775808]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘/5/+9223372036854775808’: integer expected after delimiter
+      code: 1
+
+  - id: csplit-offset-past-u64-half
+    args: [seq10.txt, /5/+18446744073709551615]
+    files:
+      seq10.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘/5/+18446744073709551615’: integer expected after delimiter
+      code: 1
+
+  # ---- a write to stdout that fails (`> /dev/full`, G12 round 1) ----
+  #
+  # GNU never checks the stdout writes; gnulib's `close_stdout` reports at exit:
+  # `error (EXIT_FAILURE, 0, "write error")` with the errno's text (measured, GNU 9.4:
+  # `csplit: write error: No space left on device`). Recorded from the reference.
+  - id: csplit-stdout-full
+    pipeline: "csplit big.txt 100 > /dev/full"
+    files:
+      big.txt: "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n46\n47\n48\n49\n50\n51\n52\n53\n54\n55\n56\n57\n58\n59\n60\n61\n62\n63\n64\n65\n66\n67\n68\n69\n70\n71\n72\n73\n74\n75\n76\n77\n78\n79\n80\n81\n82\n83\n84\n85\n86\n87\n88\n89\n90\n91\n92\n93\n94\n95\n96\n97\n98\n99\n100\n101\n102\n103\n104\n105\n106\n107\n108\n109\n110\n111\n112\n113\n114\n115\n116\n117\n118\n119\n120\n121\n122\n123\n124\n125\n126\n127\n128\n129\n130\n131\n132\n133\n134\n135\n136\n137\n138\n139\n140\n141\n142\n143\n144\n145\n146\n147\n148\n149\n150\n151\n152\n153\n154\n155\n156\n157\n158\n159\n160\n161\n162\n163\n164\n165\n166\n167\n168\n169\n170\n171\n172\n173\n174\n175\n176\n177\n178\n179\n180\n181\n182\n183\n184\n185\n186\n187\n188\n189\n190\n191\n192\n193\n194\n195\n196\n197\n198\n199\n200\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error: No space left on device
+      code: 1
+
+  # the write grant is refused: no piece is created (04 §5)
+  - id: csplit-auth-denied
+    args: [in.txt, "2"]
+    files:
+      in.txt: "1\n2\n"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # actions table row 1 + 2: csplit.read Path(INPUT), csplit.write Path(PREFIX + '*') with
+  # the suffix format attr, csplit.delete for the pieces (no `-k`)
+  - id: csplit-actions-default
+    actions: [in.txt, "4"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: csplit.read
+          class: Read
+          resources:
+            - path: in.txt
+        - name: csplit.write
+          class: Write
+          resources:
+            - path: xx*
+          attrs: { suffix_format: "%02d" }
+        - name: csplit.delete
+          class: Delete
+          resources:
+            - path: xx*
+
+  # the prefix and `-b` reach both the write path and the suffix_format attr
+  - id: csplit-actions-suffix
+    actions: ["-f", pre, "-b", "%03d.txt", in.txt, "4"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: csplit.read
+          class: Read
+          resources:
+            - path: in.txt
+        - name: csplit.write
+          class: Write
+          resources:
+            - path: pre*
+          attrs: { suffix_format: "%03d.txt" }
+        - name: csplit.delete
+          class: Delete
+          resources:
+            - path: pre*
+
+  # `-k`: the run never removes the pieces, so there is no delete row
+  - id: csplit-actions-keep
+    actions: ["-k", in.txt, "4"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: csplit.read
+          class: Read
+          resources:
+            - path: in.txt
+        - name: csplit.write
+          class: Write
+          resources:
+            - path: xx*
+          attrs: { suffix_format: "%02d" }

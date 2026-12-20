@@ -1,0 +1,149 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin (and as a FILE operand when
+# `operand: true`) in the GNU reference container; stdout, normalized stderr, and the exit
+# code must be identical.
+#
+# `operand: false`, because `env` opens no operand as data: its operands are `NAME=VALUE`
+# and `COMMAND` (spec card §2). The corpus still matters — a `COMMAND` reads the stage's
+# input — so three items are used: empty, one line, and NUL bytes, the last of which is what
+# `env -i /bin/cat` and `env -i cat` are compared on.
+#
+# Every row that prints the environment passes `-i`. Without it the reference prints the
+# environment it was given — in the container that includes `FAKETIME`, `LD_PRELOAD` and the
+# `PATH` of the image — and no gvnix stage can answer with those (the text suite's header
+# explains the same point for the golden cases).
+#
+# `--help`/`--version` alone are not in the matrix: they print gvnix's own text (G11 checks
+# that it lists every in-scope option). Their argument behaviour is here (`--help x`) as the
+# glibc errors are (`--i`, `--n=x`, `-u` with no value).
+applet: env
+operand: false
+inputs: [empty, one-line, nul-bytes]
+matrix:
+  # spec card §2: each in-scope flag alone, with the operands it needs
+  - ["-i"]
+  - ["-i", "A=1"]
+  - ["-i", "A=1", "B=2"]
+  - ["-i", "-0", "A=1", "B=2"]
+  - ["-i", "-u", "A"]
+  - ["-i", "-u", "A", "A=1"]
+  - ["-i", "-u", "A", "-u", "B", "A=1", "B=2", "C=3"]
+  - ["-i", "-u", ""]
+  - ["-i", "-u", "A=B"]
+  # `-u` with a name `unsetenv` refuses, which is an error of the reference's without `-i`
+  # (`env.c:173-184`) and nothing at all with it (`env.c:824-832`). Every row here that is
+  # not under `-i` is an error or a command, so neither side prints the container's
+  # environment (spec card §7.5). The first version of this matrix had only the `-i` rows,
+  # which is why G5 never saw the difference.
+  - ["-u", "A=B"]
+  - ["-u", ""]
+  - ["--unset="]
+  - ["-u", "A=B", "true"]
+  - ["-u", "A", "-u", "=x"]
+  - ["-u", "="]
+  - ["-i", "--unset="]
+  - ["-i", "-u", "A", "-u", "=x"]
+  - ["-i", "-u", "A=B", "true"]
+  - ["-i", "-u", "", "true"]
+  - ["-u", "A=B", "-C", "/tmp", "true"]
+  - ["-u", "A=B", "-", "true"]
+  - ["-C", "/tmp", "pwd"]
+  # an empty directory name is ENOENT (api-0.63)
+  - ["-C", "", "true"]
+  - ["-C", "", "ls"]
+  - ["-C", "/tmp", "-i", "pwd"]
+  - ["-i", "-S", "echo a b"]
+  - ["-i", "-S", "echo  a   b"]
+  - ["-i", "-S", "echo \"a b\""]
+  - ["-i", "-S", "echo 'a b'"]
+  - ["-i", "-S", "echo a\\_b"]
+  - ["-i", "-S", "echo a#b"]
+  - ["-i", "-S", "echo a #b"]
+  - ["-i", "-S", "echo \\#x"]
+  - ["-i", "-S", "echo \\\\$HOME"]
+  - ["-i", "-S", "-i true"]
+  - ["-i", "-S", "A=1 printenv A"]
+  - ["-i", "-Secho inline"]
+  - ["-i", "--split-string=echo x"]
+  - ["-iS", "echo clustered"]
+
+  # the order and the shape of the assignments (spec card §7 pitfall 4)
+  - ["-i", "A=1", "A=2"]
+  - ["-i", "A=1", "Z=2", "B=3"]
+  - ["-i", "=a"]
+  - ["-i", "=a", "b=c=d"]
+  - ["-i", "A="]
+  - ["-"]
+  - ["-", "A=1", "printenv", "A"]
+  - ["-", "-"]
+  - ["A=1", "-"]
+  - ["--", "-"]
+  - ["-i", "A=1", "-"]
+
+  # a COMMAND: its own output, status and arguments (spec card §7 pitfall 2)
+  - ["-i", "echo", "hello"]
+  - ["-i", "echo", "-n", "x"]
+  - ["-i", "A=1", "printenv", "A"]
+  - ["-i", "A=1", "printenv", "B"]
+  - ["-i", "/bin/cat"]
+  - ["-i", "cat"]
+  - ["-i", "seq", "1", "3"]
+  - ["-i", "sh", "-c", "exit 7"]
+  - ["-i", "sh", "-c", "echo one; echo two"]
+  - ["-i", "A=1", "sh", "-c", "echo $A"]
+  - ["-i", "-u", "PATH", "sh", "-c", "true"]
+  - ["-i", "nosuchcommand-xyz"]
+  - ["-i", "no such command"]
+  - ["-i", "/etc"]
+  - ["-i", "/etc/passwd"]
+
+  # the errors: glibc's wording, GNU's two usage errors, and every `-S` refusal
+  # `[]` (print the environment) is not in the matrix either: it prints the environment of
+  # the run, which is not the same list on either side (see the header).
+  - ["--bogus"]
+  - ["-Z"]
+  - ["-h"]
+  - ["-V"]
+  - ["-a", "x", "true"]
+  - ["-f", "x"]
+  - ["--i"]
+  - ["--s", "echo x"]
+  - ["--n=x"]
+  - ["-i", "--n", "A=1"]
+  - ["-u"]
+  - ["--unset"]
+  - ["-C"]
+  - ["-0", "true"]
+  - ["-0", "-i", "A=1", "true"]
+  - ["-C", "/tmp"]
+  - ["-C", "/nonexistent-dir-for-diff", "true"]
+  - ["-C", "/etc/passwd", "true"]
+  # an out-of-scope flag of spec card §3 is refused, but `env.c`'s loop accepts it and
+  # carries on, so every error it dies on later comes first for us too. These four are the
+  # reference's bytes unchanged (its signal options print nothing, unlike `-v`, whose trace
+  # is why no `-v` row printing the environment or executing a command can be here). The
+  # refusals that stand alone stay in the errors suite (`env-err-debug` and friends).
+  - ["-v", "-0", "true"]
+  - ["--list-signal-handling", "-0", "true"]
+  - ["-v", "-C", "/tmp"]
+  - ["--block-signal", "-u", "A=B", "true"]
+  - ["--default-signal", "-u", "A=B", "true"]
+  - ["--block-signal", "-S", "'-i '"]  # the loop reaches the space, and the note with it
+  - ["--ignore-signal=PIPE", "--bogus"]
+  - ["-i", "--bogus", "--help"]  # the error comes first, so the text never gets printed
+  - ["-i", "-S", "echo \"a"]
+  - ["-i", "-S", "echo 'a"]
+  - ["-i", "-S", "echo a\\"]
+  - ["-i", "-S", "echo \\q"]
+  - ["-i", "-S", "echo a\\ b"]
+  - ["-i", "-S", "echo \"\\c\""]
+  - ["-i", "-S", "echo $x"]
+  - ["-i", "-S", "echo ${A-B}"]
+  - ["-i", "-S", "echo ${1A}"]
+  - ["-i", "-S", "echo ${A"]
+  - ["-i", "-S", "${NOSUCHVARIABLE}x"]
+  - ["-i", "-S", ""]
+
+  # spec card §3: out of scope, refused with gvnix's own message when nothing of the
+  # reference's fails first — those rows are in the errors suite (`env-err-debug` and
+  # friends), not here. The rows above show where the refusal sits in the answer order.

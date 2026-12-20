@@ -1,0 +1,343 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden ls --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: ls
+suite: edge
+cases:
+  - id: ls-locale-en-us-name  # names in en_US.UTF-8 collation (02 §11.1): case, leading dots and `+`/`_`/space ignored first
+    # expected output recorded from GNU ls 9.4 / glibc 2.39 on the reference host (the reference container
+    # has no en_US locale yet: follow-up in docs/03 C4.11), hence skip_gnu
+    skip_gnu: true
+    args: ["-1A", "d"]
+    env: { LC_ALL: "en_US.UTF-8" }
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      "d/Android": { content: "", mtime: 1766658600 }
+      "d/apfs": { content: "", mtime: 1766658600 }
+      "d/.bashrc": { content: "", mtime: 1766658600 }
+      "d/cc": { content: "", mtime: 1766658600 }
+      "d/c++filt": { content: "", mtime: 1766658600 }
+      "d/cftp3": { content: "", mtime: 1766658600 }
+      "d/.Xauthority": { content: "", mtime: 1766658600 }
+      "d/_c": { content: "", mtime: 1766658600 }
+      "d/b": { content: "", mtime: 1766658600 }
+      "d/Z": { content: "", mtime: 1766658600 }
+      "d/a.b": { content: "", mtime: 1766658600 }
+      "d/ab": { content: "", mtime: 1766658600 }
+      "d/a_b": { content: "", mtime: 1766658600 }
+      "d/a b": { content: "", mtime: 1766658600 }
+      "d/x.Tar": { content: "", mtime: 1766658600 }
+      "d/y.tar": { content: "", mtime: 1766658600 }
+      "d/z.TAR": { content: "", mtime: 1766658600 }
+      "d/w.c": { content: "", mtime: 1766658600 }
+    expect:
+      stdout: |
+        a b
+        a.b
+        a_b
+        ab
+        Android
+        apfs
+        b
+        .bashrc
+        _c
+        cc
+        c++filt
+        cftp3
+        w.c
+        .Xauthority
+        x.Tar
+        y.tar
+        Z
+        z.TAR
+      stderr: ''
+      code: 0
+  - id: ls-locale-en-us-extension  # `-X`: the extension and the tie-break both collate (ls.c cmp_extension)
+    # expected output recorded from GNU ls 9.4 / glibc 2.39 on the reference host (the reference container
+    # has no en_US locale yet: follow-up in docs/03 C4.11), hence skip_gnu
+    skip_gnu: true
+    args: ["-1AX", "d"]
+    env: { LC_ALL: "en_US.UTF-8" }
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      "d/Android": { content: "", mtime: 1766658600 }
+      "d/apfs": { content: "", mtime: 1766658600 }
+      "d/.bashrc": { content: "", mtime: 1766658600 }
+      "d/cc": { content: "", mtime: 1766658600 }
+      "d/c++filt": { content: "", mtime: 1766658600 }
+      "d/cftp3": { content: "", mtime: 1766658600 }
+      "d/.Xauthority": { content: "", mtime: 1766658600 }
+      "d/_c": { content: "", mtime: 1766658600 }
+      "d/b": { content: "", mtime: 1766658600 }
+      "d/Z": { content: "", mtime: 1766658600 }
+      "d/a.b": { content: "", mtime: 1766658600 }
+      "d/ab": { content: "", mtime: 1766658600 }
+      "d/a_b": { content: "", mtime: 1766658600 }
+      "d/a b": { content: "", mtime: 1766658600 }
+      "d/x.Tar": { content: "", mtime: 1766658600 }
+      "d/y.tar": { content: "", mtime: 1766658600 }
+      "d/z.TAR": { content: "", mtime: 1766658600 }
+      "d/w.c": { content: "", mtime: 1766658600 }
+    expect:
+      stdout: |
+        a b
+        a_b
+        ab
+        Android
+        apfs
+        b
+        _c
+        cc
+        c++filt
+        cftp3
+        Z
+        a.b
+        .bashrc
+        w.c
+        y.tar
+        x.Tar
+        z.TAR
+        .Xauthority
+      stderr: ''
+      code: 0
+  - id: ls-locale-en-us-reverse  # `-r` reverses the collated order
+    # expected output recorded from GNU ls 9.4 / glibc 2.39 on the reference host (the reference container
+    # has no en_US locale yet: follow-up in docs/03 C4.11), hence skip_gnu
+    skip_gnu: true
+    args: ["-1Ar", "d"]
+    env: { LC_ALL: "en_US.UTF-8" }
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      "d/Android": { content: "", mtime: 1766658600 }
+      "d/apfs": { content: "", mtime: 1766658600 }
+      "d/.bashrc": { content: "", mtime: 1766658600 }
+      "d/cc": { content: "", mtime: 1766658600 }
+      "d/c++filt": { content: "", mtime: 1766658600 }
+      "d/cftp3": { content: "", mtime: 1766658600 }
+      "d/.Xauthority": { content: "", mtime: 1766658600 }
+      "d/_c": { content: "", mtime: 1766658600 }
+      "d/b": { content: "", mtime: 1766658600 }
+      "d/Z": { content: "", mtime: 1766658600 }
+      "d/a.b": { content: "", mtime: 1766658600 }
+      "d/ab": { content: "", mtime: 1766658600 }
+      "d/a_b": { content: "", mtime: 1766658600 }
+      "d/a b": { content: "", mtime: 1766658600 }
+      "d/x.Tar": { content: "", mtime: 1766658600 }
+      "d/y.tar": { content: "", mtime: 1766658600 }
+      "d/z.TAR": { content: "", mtime: 1766658600 }
+      "d/w.c": { content: "", mtime: 1766658600 }
+    expect:
+      stdout: |
+        z.TAR
+        Z
+        y.tar
+        x.Tar
+        .Xauthority
+        w.c
+        cftp3
+        c++filt
+        cc
+        _c
+        .bashrc
+        b
+        apfs
+        Android
+        ab
+        a_b
+        a.b
+        a b
+      stderr: ''
+      code: 0
+  - id: ls-locale-c-utf8-is-bytes  # the same names in C.UTF-8: byte order
+    # expected output recorded from GNU ls 9.4 / glibc 2.39 on the reference host (the reference container
+    # has no en_US locale yet: follow-up in docs/03 C4.11), hence skip_gnu
+    skip_gnu: true
+    args: ["-1A", "d"]
+    env: { LC_ALL: "C.UTF-8" }
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      "d/Android": { content: "", mtime: 1766658600 }
+      "d/apfs": { content: "", mtime: 1766658600 }
+      "d/.bashrc": { content: "", mtime: 1766658600 }
+      "d/cc": { content: "", mtime: 1766658600 }
+      "d/c++filt": { content: "", mtime: 1766658600 }
+      "d/cftp3": { content: "", mtime: 1766658600 }
+      "d/.Xauthority": { content: "", mtime: 1766658600 }
+      "d/_c": { content: "", mtime: 1766658600 }
+      "d/b": { content: "", mtime: 1766658600 }
+      "d/Z": { content: "", mtime: 1766658600 }
+      "d/a.b": { content: "", mtime: 1766658600 }
+      "d/ab": { content: "", mtime: 1766658600 }
+      "d/a_b": { content: "", mtime: 1766658600 }
+      "d/a b": { content: "", mtime: 1766658600 }
+      "d/x.Tar": { content: "", mtime: 1766658600 }
+      "d/y.tar": { content: "", mtime: 1766658600 }
+      "d/z.TAR": { content: "", mtime: 1766658600 }
+      "d/w.c": { content: "", mtime: 1766658600 }
+    expect:
+      stdout: |
+        .Xauthority
+        .bashrc
+        Android
+        Z
+        _c
+        a b
+        a.b
+        a_b
+        ab
+        apfs
+        b
+        c++filt
+        cc
+        cftp3
+        w.c
+        x.Tar
+        y.tar
+        z.TAR
+      stderr: ''
+      code: 0
+  - id: ls-locale-lc-all-wins  # LC_ALL=C over LANG=en_US.UTF-8: byte order
+    # expected output recorded from GNU ls 9.4 / glibc 2.39 on the reference host (the reference container
+    # has no en_US locale yet: follow-up in docs/03 C4.11), hence skip_gnu
+    skip_gnu: true
+    args: ["-1A", "d"]
+    env: { LC_ALL: "C", LANG: "en_US.UTF-8" }
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      "d/Android": { content: "", mtime: 1766658600 }
+      "d/apfs": { content: "", mtime: 1766658600 }
+      "d/.bashrc": { content: "", mtime: 1766658600 }
+      "d/cc": { content: "", mtime: 1766658600 }
+      "d/c++filt": { content: "", mtime: 1766658600 }
+      "d/cftp3": { content: "", mtime: 1766658600 }
+      "d/.Xauthority": { content: "", mtime: 1766658600 }
+      "d/_c": { content: "", mtime: 1766658600 }
+      "d/b": { content: "", mtime: 1766658600 }
+      "d/Z": { content: "", mtime: 1766658600 }
+      "d/a.b": { content: "", mtime: 1766658600 }
+      "d/ab": { content: "", mtime: 1766658600 }
+      "d/a_b": { content: "", mtime: 1766658600 }
+      "d/a b": { content: "", mtime: 1766658600 }
+      "d/x.Tar": { content: "", mtime: 1766658600 }
+      "d/y.tar": { content: "", mtime: 1766658600 }
+      "d/z.TAR": { content: "", mtime: 1766658600 }
+      "d/w.c": { content: "", mtime: 1766658600 }
+    expect:
+      stdout: |
+        .Xauthority
+        .bashrc
+        Android
+        Z
+        _c
+        a b
+        a.b
+        a_b
+        ab
+        apfs
+        b
+        c++filt
+        cc
+        cftp3
+        w.c
+        x.Tar
+        y.tar
+        z.TAR
+      stderr: ''
+      code: 0
+  - id: ls-R-d-slash  # job 322: `-R` with one trailing slash, kept from the previous behavior
+    args: ["-R", "d/"]
+    files:
+      d/a: "a"
+      d/sub/deeper: "x"
+    expect:
+      stdout: |
+        d/:
+        a
+        sub
+      
+        d/sub:
+        deeper
+      stderr: ''
+      code: 0
+  - id: ls-R-dot-d-slash  # `-R ./d/`: already matched before job 322, kept
+    args: ["-R", "./d/"]
+    files:
+      d/a: "a"
+      d/sub/deeper: "x"
+    expect:
+      stdout: |
+        ./d/:
+        a
+        sub
+      
+        ./d/sub:
+        deeper
+      stderr: ''
+      code: 0
+  - id: ls-R-double-slash  # job 322: `d//` header stays as typed; children get one slash (fts NAPPEND)
+    args: ["-R", "d//"]
+    files:
+      d/a: "a"
+      d/sub/deeper: "x"
+    expect:
+      stdout: |
+        d//:
+        a
+        sub
+      
+        d/sub:
+        deeper
+      stderr: ''
+      code: 0
+  - id: ls-R-dot-double-slash  # `-R ./d//`
+    args: ["-R", "./d//"]
+    files:
+      d/a: "a"
+      d/sub/deeper: "x"
+    expect:
+      stdout: |
+        ./d//:
+        a
+        sub
+      
+        ./d/sub:
+        deeper
+      stderr: ''
+      code: 0
+  - id: ls-R-triple-slash  # `-R d///`: two or more trailing slashes trim to one for children
+    args: ["-R", "d///"]
+    files:
+      d/a: "a"
+      d/sub/deeper: "x"
+    expect:
+      stdout: |
+        d///:
+        a
+        sub
+      
+        d/sub:
+        deeper
+      stderr: ''
+      code: 0
+  - id: ls-R-link-slash  # `-R l//` where l -> d, no -L: the link is a file operand, not descended
+    args: ["-R", "l//"]
+    files:
+      d/a: "a"
+      l: { symlink: d }
+    expect:
+      stdout: |
+        l//:
+        a
+      stderr: ''
+      code: 0
+  - id: ls-R-link-slash-L  # `-R -L l//`: the link is dereferenced, listed as d
+    args: ["-R", "-L", "l//"]
+    files:
+      d/a: "a"
+      l: { symlink: d }
+    expect:
+      stdout: |
+        l//:
+        a
+      stderr: ''
+      code: 0

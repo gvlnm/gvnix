@@ -1,0 +1,24 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. hyperfine discards stdout.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: sort {corpus:numbers-1e6}
+  - id: sort-1
+    args: ["{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: sort -n {corpus:numbers-1e6}
+  - id: sort-2
+    args: ["-n", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: sort -S 64M {corpus:lines-1gb} (the corpus item is `1g-lines`)
+  - id: sort-3
+    args: ["-S", "64M", "{corpus:1g-lines}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: sort -t ' ' -k2,2 -k1,1 {corpus:lines-1gb} (keyed; 0.1.1)
+  - id: sort-4
+    args: ["-t", " ", "-k2,2", "-k1,1", "{corpus:1g-lines}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

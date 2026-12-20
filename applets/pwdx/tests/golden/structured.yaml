@@ -1,0 +1,38 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the fixture tree
+# (tests/fixtures/proc). Spec card §4.1 activates both fields (`pid`, `cwd`) always — pwdx has
+# no flag that changes the row, so the only way to narrow a row is a query naming fewer
+# fields — and §4.2 gives no lowering (the rows come from the processes themselves).
+applet: pwdx
+suite: structured
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: pwdx-structured  # the rows are {pid, cwd} in argument order, duplicates and all; a
+    # missing pid prints on stderr and never becomes a row
+    args: ["77", "1", "99999", "77", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":77,"cwd":"/srv/build"}
+        {"pid":1,"cwd":"/"}
+        {"pid":77,"cwd":"/srv/build"}
+      stderr: |
+        99999: No such process
+      code: 1
+  - id: pwdx-structured-select  # a query that reads only `pid` narrows the row: the plan's
+    # schema is the same (card §4.1), the projection is the core's
+    args: ["77", "1", "--select", "pid", "--emit", "jsonl"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"pid":77}
+        {"pid":1}
+      stderr: ''
+      code: 0

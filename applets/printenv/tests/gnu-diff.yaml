@@ -1,0 +1,80 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against the
+# pinned GNU printenv and against us in the reference container, and stdout, normalized stderr
+# and the exit code must be identical.
+#
+# `operand: false` and one input, as for the other source applets (`uname`, `seq`): `printenv`
+# reads no port and opens no file — an operand is a *name*, never something to open, so it
+# behaves identically whatever is on stdin. The matrix is therefore the interface: one row per
+# shape of argument, over the grammar of spec card §2 and the pitfalls of §7.
+#
+# `envs` is one map, applied to every row: the variables the rows name. `printenv` answers from
+# the environment it is given, so a row without a pin would answer a question about the
+# runner's own environment. Every name here is one the map sets or deliberately leaves unset.
+#
+# Two shapes are not rows here:
+#   * `[]`, the whole listing. Both sides print the environment they were given, and the two
+#     orders are not the same bytes: GNU prints what `environ` holds, in the order `execve`
+#     laid it down (spec card §7 pitfall 5), and gvnix walks a map keyed by name. The listing
+#     and its order are pinned in the golden suite, which starts both sides from an empty
+#     environment (`printenv-all`, `printenv-whole-environment`) so the two orders can meet.
+#   * `--help` and `--version`. The bytes are gvnix's own text, not the reference's (NOTES.md,
+#     "Deliberate deviations"); G11 checks that the options are listed, the golden suite that
+#     they exit 0, and `tests/uutils.rs` what they say.
+applet: printenv
+operand: false
+inputs: [empty]
+envs:
+  - { KEY: "VALUE", EMPTY: "", FOO: "bar", AA: "a", ZZ: "z", "A=B": "v", "a b": "sp", "Ünïcode": "ü" }
+matrix:
+  # ---- one name, the case spec card §8 leads with
+  - ["KEY"]
+  - ["EMPTY"]  # §7 pitfall 6: set, empty: the empty line
+  - ["NOPE"]  # §7 pitfall 1: unset, nothing printed, exit 1
+  # ---- several names: the operand order, and the exit status of the first miss
+  - ["KEY", "NOPE", "FOO"]  # the card's pitfall 1, spelled with the pinned names
+  - ["ZZ", "AA"]  # not sorted: the operands' order
+  - ["AA", "ZZ"]
+  - ["KEY", "KEY"]  # §7 pitfall 3: a repeated name repeats its value
+  - ["FOO", "KEY", "AA", "ZZ", "EMPTY"]
+  # ---- `-0`/`--null`, alone and with names (§2)
+  - ["-0", "KEY"]
+  - ["--null", "KEY"]
+  - ["-0", "FOO", "FOO"]  # the card's pitfall 3 spelled out
+  - ["-0", "EMPTY"]
+  - ["-0", "NOPE"]
+  - ["-0", "-0", "KEY"]  # the flag twice is the flag once
+  - ["-00", "KEY"]  # and a short flag cluster of the same flag
+  - ["-0", "ZZ", "AA", "NOPE"]
+  # ---- operands that are names of an odd shape (§7 pitfall 2: never a second parse)
+  - ["A=B"]  # a name with `=` in it is looked up, and the entry named `A` is not it
+  - [""]  # an empty operand: no name at all
+  - ["a b"]
+  - ["."]
+  - [".."]
+  - ["./a"]
+  - ["Ünïcode"]  # outside ASCII, in the C.UTF-8 the container runs in
+  - ["unicode-missing", "Ünïcode"]
+  # ---- `--` and the operands behind it
+  - ["--", "KEY"]
+  - ["--", "--null"]  # after `--` it is a name, and it is unset
+  - ["KEY", "--null"]  # an option behind an operand is an operand for GNU
+  - ["KEY", "--bogus"]  # and so this is not a usage error at all
+  # ---- the usage paths: the option wording, the "Try" line, and exit 2 (§7 pitfall 4)
+  - ["--bogus"]
+  # The abbreviations `--n`/`--nu` (of `--null`) and `--h`/`--he` (of `--help`) are not rows:
+  # glibc's prefix matching turns the first pair into a NUL-separated listing and the second
+  # into the help text, which are the two shapes the header keeps out of the matrix. Both are
+  # pinned as golden cases instead (`printenv-abbrev-*`), each against its own side.
+  - ["--h=x"]  # a flag that takes no argument, in an abbreviation spelling
+  - ["--null=x"]
+  - ["--=x"]  # no name at all: glibc lists the three possibilities
+  - ["-Z"]
+  - ["-h"]  # GNU printenv has no short help
+  - ["-V"]  # and no short version
+  - ["-0Z"]  # a known short flag and an unknown one in one cluster
+  - ["-Z0"]  # the unknown one first
+  - ["---"]
+  - ["-0-"]
+  - ["--0"]
+  - ["--version=x"]
+  - ["x", "--help"]  # the operand first: the help is never reached, and `x` is unset

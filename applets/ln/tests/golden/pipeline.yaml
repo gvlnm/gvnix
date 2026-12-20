@@ -1,0 +1,68 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. `skip_gnu`
+# cases test gvnix-only behaviour (their bytes are `<prog>`-normalized, as the runner writes
+# them).
+#
+# `ln` reads no port and writes only what `-v` reports, so as a middle stage it *drops* its
+# input and the stage behind it sees just those lines — exactly what a shell does with
+# `cat F | ln -v a l | cat`, which is why those cases are compared live with GNU.
+# The early-close case is where `Flow::Stop` matters: the reader downstream leaves after one
+# line, and the `ln` stage must stop writing (GNU dies of SIGPIPE at the same point). What
+# each side leaves *on disk* is not compared — it is the applet's own side effect, not its
+# output. G7.3 asks for 1 GiB streamed *through* the applet; a stage that reads nothing
+# cannot stream it, so that case keeps the shape (a 1 GiB upstream edge that is never read
+# must not turn into a buffer in the runner) and checks the observable contract: right
+# bytes, no hang, flat RSS.
+applet: ln
+suite: pipeline
+cases:
+  - id: ln-middle-stage  # the input is dropped; the -v line reaches the next stage
+    pipeline: 'cat a.txt | ln -sv a l | cat'
+    files: { a.txt: "A\nB\n", a: "x\n" }
+  - id: ln-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'ln -sv a l | cat a.txt'
+    files: { a.txt: "A\nB\n", a: "x\n" }
+  - id: ln-three-stages  # the 3rd form, through two `cat`s
+    pipeline: 'ln -v -t d a b | cat | cat'
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+  - id: ln-flags-on-two-stages  # one flag on this stage, one on the next
+    pipeline: 'cat a.txt | ln -svr a d/l | cat -n | cat'
+    files: { a.txt: "ignored\n", a: "x\n", d: { dir: true } }
+  - id: ln-early-close  # the downstream stops after the first line
+    pipeline: 'ln -v -t d f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f30 | head -n 1'
+    files: { f1: "1\n", f2: "2\n", f3: "3\n", f4: "4\n", f5: "5\n", f6: "6\n", f7: "7\n", f8: "8\n", f9: "9\n", f10: "10\n", f11: "11\n", f12: "12\n", f13: "13\n", f14: "14\n", f15: "15\n", f16: "16\n", f17: "17\n", f18: "18\n", f19: "19\n", f20: "20\n", f21: "21\n", f22: "22\n", f23: "23\n", f24: "24\n", f25: "25\n", f26: "26\n", f27: "27\n", f28: "28\n", f29: "29\n", f30: "30\n", d: { dir: true } }
+    expect: { max_ms: 2000 }
+  - id: ln-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | ln -sv a l | cat > out.txt'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "'l' -> 'a'\n"
+  - id: ln-pipefail  # a failing ln in the middle: with pipefail its status is the pipeline's
+    pipeline: 'cat a.txt | ln a b | cat'
+    files: { a.txt: "A\n", a: "x\n", b: "y\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: failed to create hard link 'b': File exists\n"
+      code: 1
+  - id: ln-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | ln a b | cat'
+    files: { a.txt: "A\n", a: "x\n", b: "y\n" }
+  - id: ln-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'ln -sv a l | sleep 30 | cat'
+    files: { a: "x\n" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: ln-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'ln -sv a l | cat | head -n 1'
+    files: { a: "x\n" }
+    env: { GVNIX_TEST_PANIC: ln }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

@@ -1,0 +1,48 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from the pinned
+# reference (`cargo xtask golden unlink --record-from-gnu <id>`), never typed by hand.
+#
+# `unlink` takes no input and prints nothing on success, so the text cases are the
+# successes: the file is gone and both streams are empty. The failure texts live in the
+# `errors` suite.
+applet: unlink
+suite: text
+cases:
+  # ---- spec card §8 ------------------------------------------------------------------
+  - id: unlink-file  # card §8: a regular file
+    args: ["f"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: unlink-symlink  # card §8 / pitfall 5: the link goes, the target remains
+    args: ["lk"]
+    files:
+      f: "x"
+      lk: { symlink: f }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: unlink-relative-path  # an operand with a directory: only the last component
+    args: ["d/f"]  # is unlinked; `d` itself stays (no recursion, card §1)
+    files:
+      d/f: "x"
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: unlink-dash  # `-` is a file called `-`, not the stage input (the applet reads
+    args: ["--", "-"]  # no port at all), so `unlink -- -` removes the file `-`
+    files:
+      "-": "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

@@ -1,0 +1,113 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+#
+# `false` reads no input at all (spec card header, `Input: None`), so as a middle or last
+# stage it drops whatever is in front of it — exactly what `sh` does, which is why those
+# cases are comparable live. Its output is at most the `--help` text, so the volume cases
+# here check the opposite of echo's: that a gigabyte in front of `false` stays in front of
+# it (spec card §8, "Bounded memory"). Note that a pipeline's status is the *last* stage's,
+# so the cases that end in `cat` succeed even though `false` fails — that is sh semantics,
+# and it is why `false-pipefail` is the case that shows the 1.
+#
+# One note on this applet, the same trap `false --help` warns about: the reference container
+# runs the pipeline with `sh`, and `sh`'s *builtin* `false` ignores every argument, `--help`
+# included. So the cases that ask for a text — everything with `--help` — are `skip_gnu`
+# with hand-written expectations taken from the GNU *program's* help bytes (recorded in
+# tests/golden/text.yaml as `false-help`); only the no-text cases can be compared live.
+applet: false
+suite: pipeline
+cases:
+  - id: false-first-stage  # the simplest pipeline: a failing source feeding two text stages
+    pipeline: 'false | cat | cat'
+    files: {}
+  - id: false-help-through-pipe  # the only bytes `false` ever writes, through two stages
+    pipeline: 'false --help | cat | cat'
+    skip_gnu: true  # the container's builtin `false` would print nothing
+    expect:
+      stdout: |
+        Usage: false [ignored command line arguments]
+          or:  false OPTION
+        Exit with a status code indicating failure.
+      
+              --help        display this help and exit
+              --version     output version information and exit
+      
+        NOTE: your shell may have its own version of false, which usually supersedes
+        the version described here.  Please refer to your shell's documentation
+        for details about the options it supports.
+      
+        GNU coreutils online help: <https://www.gnu.org/software/coreutils/>
+        Report any translation bugs to <https://translationproject.org/team/>
+        Full documentation <https://www.gnu.org/software/coreutils/false>
+        or available locally via: info '(coreutils) false invocation'
+      stderr: ''
+      code: 0  # the last stage is `cat`; `false`'s 1 is not the pipeline's status
+  - id: false-middle-stage  # `false` drops the bytes in front of it; both sides print nothing
+    pipeline: 'cat a.txt | false | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: false-last-stage  # and here its 1 *is* the pipeline's status (sh semantics)
+    pipeline: 'cat a.txt | false'
+    files: { a.txt: "A\nB\n" }
+    expect:
+      stdout: ""
+      stderr: ''
+      code: 1
+      max_ms: 2000
+  - id: false-early-close  # downstream stops after the first of the help text's 15 lines
+    pipeline: 'false --help | head -n 1'
+    skip_gnu: true  # the container's builtin `false` would print nothing
+    expect:
+      stdout: "Usage: false [ignored command line arguments]\n"
+      code: 0  # head's status; `false` printed what it could and fails either way
+      max_ms: 2000
+  - id: false-close-before-read  # downstream that reads nothing at all
+    pipeline: 'false --help | head -n 0'
+    files: {}
+  - id: false-no-pipefail  # a failing stage behind `false`; the last stage's status wins
+    pipeline: 'false | cat - nope | cat'
+    files: {}
+  # Spec card §7: upstream's write-error test. Hand-written from a probe of the reference
+  # image (`/bin/false --help > /dev/full` → `/bin/false: write error: No space left on
+  # device`, code 1), because it cannot be compared live in a pipeline string: `sh` runs its
+  # *builtin* `false`, which prints nothing and cannot fail to write. gvnix's own core reports
+  # the failed write of the stage's stdout, which is why the message and the code match GNU
+  # even though `run()` never sees the error (NOTES.md, "Known differences from GNU"). For
+  # `false` the code would be 1 with or without the failed write — the message is the point.
+  - id: false-write-error
+    pipeline: 'false --help > /dev/full'
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: write error: No space left on device\n"
+      code: 1
+
+  # spec card §8, "Bounded memory": `false` reads nothing, so the corpus must never be
+  # buffered in it. Not comparable with GNU here: the corpus is a host path and the
+  # reference container sees only the case directory (06 §4.2).
+  - id: false-bounded-mem
+    pipeline: 'cat {corpus:1g-lines} | false | cat > /dev/null'
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }  # 0: the last stage is `cat`
+  - id: false-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'false --help | sleep 30'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: false-pipefail  # `false`'s own 1, which the last stage would otherwise hide
+    pipeline: 'false | cat - nope'
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "cat: nope: No such file or directory\n"  # the cat stage names itself
+      code: 1  # both stages failed; the worst status is 1 either way
+  - id: false-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'false --help | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: "false" }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

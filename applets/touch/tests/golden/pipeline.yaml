@@ -1,0 +1,88 @@
+# Golden cases, suite `pipeline` (G7, 06 §4.2). A case without `expect` is compared live
+# with the same pipeline run by `sh` and the GNU tools in the reference container, each in
+# its own copy of the `files:`.
+#
+# Three notes, the first two shared with `sleep` and `mkdir`, the applets that also read
+# no port and write nothing:
+# - As a middle stage `touch` *drops* its input and the stage behind it sees an empty
+#   stream — exactly what a shell does with `cat F | touch f | cat`, which is why those
+#   cases are compared live with the reference.
+# - G7.3 asks for 1 GiB streamed *through* the applet; a stage that reads nothing cannot
+#   stream it. The case keeps the shape — a 1 GiB upstream edge that is never read must
+#   not turn into a buffer — and checks the observable contract: right exit, no hang,
+#   flat RSS.
+# - Cancellation (G7.5): `run()` checks `ctx.cancelled()` once per operand, so the case
+#   below keeps the pipeline alive with a later `sleep 30` and sends SIGINT 300 ms in.
+applet: touch
+suite: pipeline
+cases:
+  - id: touch-middle-stage  # the input is dropped; the next stage sees nothing
+    pipeline: 'cat a.txt | touch f | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "" }
+  - id: touch-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'touch f | cat a.txt'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "" }
+  - id: touch-three-stages  # a chain of stages after a silent one
+    pipeline: 'touch f | cat a.txt | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "" }
+  - id: touch-early-close  # the downstream stops after the first line: Flow::Stop
+    pipeline: 'cat a.txt | touch f | head -n 1'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "" }
+  - id: touch-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | touch f | cat > out.txt'
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: touch-many-operands  # 400 operands in one invocation: the argument vector is the
+      # volume this applet really carries; RSS must not grow with it
+    pipeline: 'touch f001 f002 f003 f004 f005 f006 f007 f008 f009 f010 f011 f012 f013 f014 f015 f016 f017 f018 f019 f020 f021 f022 f023 f024 f025 f026 f027 f028 f029 f030 f031 f032 f033 f034 f035 f036 f037 f038 f039 f040 f041 f042 f043 f044 f045 f046 f047 f048 f049 f050 f051 f052 f053 f054 f055 f056 f057 f058 f059 f060 f061 f062 f063 f064 f065 f066 f067 f068 f069 f070 f071 f072 f073 f074 f075 f076 f077 f078 f079 f080 f081 f082 f083 f084 f085 f086 f087 f088 f089 f090 f091 f092 f093 f094 f095 f096 f097 f098 f099 f100 f101 f102 f103 f104 f105 f106 f107 f108 f109 f110 f111 f112 f113 f114 f115 f116 f117 f118 f119 f120 f121 f122 f123 f124 f125 f126 f127 f128 f129 f130 f131 f132 f133 f134 f135 f136 f137 f138 f139 f140 f141 f142 f143 f144 f145 f146 f147 f148 f149 f150 f151 f152 f153 f154 f155 f156 f157 f158 f159 f160 f161 f162 f163 f164 f165 f166 f167 f168 f169 f170 f171 f172 f173 f174 f175 f176 f177 f178 f179 f180 f181 f182 f183 f184 f185 f186 f187 f188 f189 f190 f191 f192 f193 f194 f195 f196 f197 f198 f199 f200 f201 f202 f203 f204 f205 f206 f207 f208 f209 f210 f211 f212 f213 f214 f215 f216 f217 f218 f219 f220 f221 f222 f223 f224 f225 f226 f227 f228 f229 f230 f231 f232 f233 f234 f235 f236 f237 f238 f239 f240 f241 f242 f243 f244 f245 f246 f247 f248 f249 f250 f251 f252 f253 f254 f255 f256 f257 f258 f259 f260 f261 f262 f263 f264 f265 f266 f267 f268 f269 f270 f271 f272 f273 f274 f275 f276 f277 f278 f279 f280 f281 f282 f283 f284 f285 f286 f287 f288 f289 f290 f291 f292 f293 f294 f295 f296 f297 f298 f299 f300 f301 f302 f303 f304 f305 f306 f307 f308 f309 f310 f311 f312 f313 f314 f315 f316 f317 f318 f319 f320 f321 f322 f323 f324 f325 f326 f327 f328 f329 f330 f331 f332 f333 f334 f335 f336 f337 f338 f339 f340 f341 f342 f343 f344 f345 f346 f347 f348 f349 f350 f351 f352 f353 f354 f355 f356 f357 f358 f359 f360 f361 f362 f363 f364 f365 f366 f367 f368 f369 f370 f371 f372 f373 f374 f375 f376 f377 f378 f379 f380 f381 f382 f383 f384 f385 f386 f387 f388 f389 f390 f391 f392 f393 f394 f395 f396 f397 f398 f399 f400 | cat'
+    skip_gnu: true
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: touch-pipefail  # a failing touch in the middle: its status is the pipeline's
+    pipeline: 'cat a.txt | touch d/nope | cat'
+    files:
+      a.txt: "A\n"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: cannot touch 'd/nope': No such file or directory\n"
+      code: 1
+  - id: touch-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: 'cat a.txt | touch d/nope | cat'
+    files:
+      a.txt: "A\n"
+  - id: touch-cancel  # SIGINT while the pipeline is still alive: the stage stops at once
+    pipeline: 'touch f | sleep 30 | cat'
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: touch-cancel-upstream  # the same with an unread upstream edge still producing bytes
+    pipeline: 'cat {corpus:1g-lines} | touch f | sleep 30 | cat'
+    files:
+      f: { content: "" }
+    skip_gnu: true
+    timeout_ms: 10000
+    signal: { after_ms: 300 }
+    expect: { code: 130, max_ms: 1500 }
+  - id: touch-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'cat a.txt | touch f | cat'
+    files:
+      a.txt: "A\nB\n"
+      f: { content: "" }
+    env: { GVNIX_TEST_PANIC: touch }
+    skip_gnu: true
+    expect: { code: 70 }

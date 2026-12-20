@@ -1,0 +1,77 @@
+# Golden cases, suite `pipeline` (06 §4) over the recording (see text.yaml); reviewed by Claude.
+applet: ip
+suite: pipeline
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  ip2: { tree: ../fixtures/iproute2 }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_IPROUTE2_DIR: ip2
+  COLUMNS: "200"
+cases:
+  - id: ip-middle-stage  # ip reads no input: it drops the file and prints its own rows
+    pipeline: 'cat a.txt | ip -br link | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \nd0               UNKNOWN        02:00:00:00:00:d0 <BROADCAST,NOARP,UP,LOWER_UP> \nv1@v0            UP             02:00:00:00:00:a1 <BROADCAST,MULTICAST,UP,LOWER_UP> \nv0@v1            UP             02:00:00:00:00:a0 <BROADCAST,MULTICAST,UP,LOWER_UP> \nd1               DOWN           02:00:00:00:00:d1 <BROADCAST,NOARP> \n"
+      code: 0
+  - id: ip-early-close  # the downstream stops after one line
+    pipeline: 'ip route show table all | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "198.51.100.0/24 dev d0 table 100 scope link \n"
+      code: 0
+  - id: ip-sql-stage  # a SQL stage downstream reads ip's rows
+    pipeline: 'ip -br addr --sql "WHERE family = ''inet6'' AND scope = ''link''" --select ifname,local | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "d0\tfe80::ff:fe00:d0\nv1\tfe80::ff:fe00:a1\nv0\tfe80::ff:fe00:a0\n"
+      code: 0
+  - id: ip-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | ip -br link | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \nd0               UNKNOWN        02:00:00:00:00:d0 <BROADCAST,NOARP,UP,LOWER_UP> \nv1@v0            UP             02:00:00:00:00:a1 <BROADCAST,MULTICAST,UP,LOWER_UP> \nv0@v1            UP             02:00:00:00:00:a0 <BROADCAST,MULTICAST,UP,LOWER_UP> \nd1               DOWN           02:00:00:00:00:d1 <BROADCAST,NOARP> \n"
+  - id: ip-pipefail  # no such device (exit 1) behind a successful last stage
+    pipeline: 'ip link show nosuch | cat'
+    files: *files
+    env: { GVNIX_TEST_NETLINK: net.txt, GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 1
+  - id: ip-no-pipefail  # without pipefail the last stage's status wins
+    pipeline: 'ip link show nosuch | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+  - id: ip-cancel  # SIGINT while the pipeline is still alive
+    pipeline: 'ip link | sleep 30 | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: ip-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'ip link | cat | head -n 1'
+    files: *files
+    env: { GVNIX_TEST_NETLINK: net.txt, GVNIX_TEST_PANIC: ip }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

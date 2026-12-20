@@ -1,0 +1,55 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. Cases needing --sql/--select/--emit/routing are skipped until
+# the core supports them (M3/M4).
+applet: cat
+suite: structured
+cases:
+  - id: cat-jsonl
+    args: ["--emit", "jsonl", "a.txt"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a", lineno: 1 }
+        - { line: "b", lineno: 2 }
+      code: 0
+  - id: cat-describe
+    describe: ["-n"]
+    expect:
+      present: [line, lineno]
+  - id: cat-sql-1
+    args: ["a.txt", "--sql", "WHERE lineno > 1"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect: { stdout: "b\nc\n", code: 0 }
+  - id: cat-sql-2
+    args: ["a.txt", "--sql", "WHERE line LIKE '%x%'"]
+    files: { a.txt: "ax\nb\nxc\n" }
+    skip_gnu: true
+    expect: { stdout: "ax\nxc\n", code: 0 }
+  - id: cat-select
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a" } ]
+      absent: [lineno]
+  - id: cat-route
+    args: ["a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a\nc\n"
+      files: { two.txt: "b\n" }
+      code: 0
+  - id: cat-unknown-field
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: cat-structured-input
+    pipeline: "cat a.txt --emit jsonl | cat --in jsonl --emit jsonl"
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "a", lineno: 1 } ]

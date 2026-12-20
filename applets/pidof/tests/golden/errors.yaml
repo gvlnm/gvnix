@@ -1,0 +1,118 @@
+# Golden cases, suite `errors` (06 §4). killall5 sets `opterr = 0` (killall5.c:949) and prints
+# its own message for every option glibc rejects — and its message is nothing at all: the `'?'`
+# branch is `nsyslog(...); closelog(); exit(1);`, and `nsyslog` goes to syslog unless stdin is a
+# terminal (killall5.c:909-922). So the reference cases below are all "no output, status 1",
+# recorded from the reference container with `cargo xtask golden pidof --record-from-gnu <id>`;
+# the live comparison of the same shapes is in tests/procdiff.yaml.
+
+# Line numbers in these comments are sysvinit 3.08's vanilla `src/killall5.c` (the source of
+# the `sysvinit-utils=3.08-6ubuntu3` the reference container pins, per
+# tests/gnu-ref/Dockerfile); the quoted code is what to grep for.
+#
+# The one case here with a message of ours is `-c`, which spec card §3 keeps out of scope: it is
+# declared (so `-h` lists it, and the table is killall5's) and refused, rather than quietly
+# accepted or quietly rejected.
+applet: pidof
+suite: errors
+cases:
+  - id: pidof-err-usage  # an option killall5's getopt string "qhco:d:sxzn" does not know
+    args: ["-Q"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-err-usage-operand  # the same, with an operand after it: still nothing printed
+    args: ["-Q", "sleep"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-err-usage-cluster  # a bad character inside a cluster: glibc reports the cluster
+    args: ["-sQ", "sleep"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-err-long  # killall5 has no long option at all
+    args: ["--version", "sleep"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-err-missing-value  # `-d` with nothing to take as its value
+    args: ["-d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-err-no-operand  # the print loop of killall5.c:1030 finds no operand, and `return (first ? 1 : 0)` (killall5.c:1084) is status 1
+    args: []
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-err-flags-only  # flags but no operand: `-s` and `-q` do not answer the search
+    args: ["-s", "-z"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pidof-refused-c  # `-c` is out of scope (card §3): declared in the table, so `-h` lists
+    # it, and refused with gvnix's usage shape on stderr and status 1 — where killall5 as root
+    # would have compared root directories. `<prog>` is the harness's stand-in for `pidof`,
+    # which is also what the run prints (the message goes through the core's usage renderer,
+    # not UsageError::raw like the silent getopt ones above).
+    args: ["-c", "sleep"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-c' is not supported by gvnix yet
+        Try 'pidof --help' for more information.
+      code: 1
+  - id: pidof-refused-m  # `-m` is out of scope the same way, and is not even pidof's option — it
+    # belongs to `killall`, the other name of the same binary (killall5.c:1107-1111) — so the
+    # reference rejects it as an unknown letter while we say what we do not do
+    args: ["-m", "sleep"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '-m' is not supported by gvnix yet
+        Try 'pidof --help' for more information.
+      code: 1
+  - id: pidof-auth-denied  # the policy refuses pidof.read: the core's refusal, not our message
+    args: ["sleep"]
+    files: {}
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: permission denied by policy: pidof.read
+      code: 126
+  - id: pidof-actions-1  # actions table row 1 (card §5): always pidof.read, class Read, no
+    # resources — the one action of a run, whatever the flags and operands
+    actions: ["-s", "-z", "-o", "1", "sleep", "worker"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "pidof.read", class: "Read", resources: [] }

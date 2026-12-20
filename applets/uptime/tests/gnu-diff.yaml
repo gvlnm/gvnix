@@ -1,0 +1,29 @@
+# GNU differential matrix (G5, spec card §9). `uptime` reads the system, not its input, and
+# its line carries the clock (`HH:MM:SS`), the uptime and the load averages — all of them
+# moving between two runs — so the live line is compared by the namespace differential
+# (tests/procdiff.yaml, `cargo xtask procdiff uptime`) and the fixture line by the golden
+# cases, which are `skip_gnu` (procps would read the real `/proc`). This matrix holds what
+# does not move at all: the help, and every command-line error in each
+# grammar — glibc getopt's wordings plus procps's usage block, which is the whole error
+# surface of an applet with no operands (any operand is the usage block alone, exit 1).
+applet: uptime
+operand: false
+inputs: [empty]
+matrix:
+  - ["-h"]
+  - ["--help"]
+  # `-V`/`--version` are not in the matrix: the text is the core's (08 §2, api-0.137), so
+  # they are procdiff `version: true` cases (status and stderr); the golden case
+  # `uptime-version` pins the text.
+  - ["-Q"]
+  - ["-z"]
+  - ["--bogus"]
+  - ["--pre"] # a prefix of --pretty: getopt_long's prefix matching
+  - ["--pretty=x"] # a flag that takes no argument
+  - ["--since=5"]
+  - ["foo"] # any operand: the usage block alone, exit 1
+  - ["-p", "foo"]
+  - ["-"] # a bare `-` is an operand, as glibc's getopt has it
+  # Not here: `[]`, `["--"]`, `-p`, `-s` and any case that prints the uptime — the clock,
+  # the uptime and the loads all move between the two runs (procdiff and the goldens cover
+  # those wordings instead).

@@ -1,0 +1,23 @@
+version: 1
+id: disk.biggest-folders
+title: Biggest folders
+category: disk
+help: The folders that take the most space under a folder.
+command: du {path} --sql "WHERE kind = 'dir' AND depth <= {depth} ORDER BY size DESC LIMIT {limit}" --select path,size,depth
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: depth
+    label: Levels down
+    type: int
+    default: 2
+    min: 1
+    max: 10
+  - name: limit
+    label: How many
+    type: int
+    default: 30
+    min: 1
+    max: 10000

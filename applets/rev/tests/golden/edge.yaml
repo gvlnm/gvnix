@@ -1,0 +1,24 @@
+# Golden cases, suite `edge` (06 §4), in addition to the ones `xtask` generates itself.
+# Both cases here are `skip_gnu: true`: util-linux 2.39.3 never finishes them (it reads
+# with `fgetwc`, and an input error leaves its `while (!feof(fp))` loop spinning), so there
+# is nothing to record from it. The expectations are ours, and are what NOTES.md documents.
+applet: rev
+suite: edge
+cases:
+  - id: rev-invalid-utf8  # util-linux prints the reversed prefix, then spins forever
+    args: []
+    stdin: { hex: "6f6b0a62616480726573740a" }
+    skip_gnu: true
+    expect:
+      # `ko` `tser` 0x80 `dab`: the valid characters moved whole, the stray byte as itself
+      stdout: { hex: "6b6f0a74736572806461620a" }
+      stderr: ""
+      code: 0
+  - id: rev-operand-is-a-directory  # fopen succeeds on a directory; reading it does not
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    skip_gnu: true
+    expect:
+      stdout: "A\n"
+      stderr: "<prog>: d: Is a directory\n"
+      code: 1

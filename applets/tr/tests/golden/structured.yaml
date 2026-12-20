@@ -1,0 +1,72 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are written here and
+# reviewed by Claude. `xtask` reports a case as SKIP while the core lacks the feature it
+# needs (`--gvnix-capabilities` says what it has), which is the M2 answer for everything but
+# `describe`.
+#
+# `tr`'s rows are the text schema: `line` is one line of the *translated* stream and
+# `lineno` counts those lines (spec card §4). Because `tr` writes bytes and its translation
+# can add or remove newlines, the row split happens on what it wrote, not on what it read:
+# `-d '\n'` puts the whole input in one row, and `a-z A-Z` leaves the line count alone.
+applet: tr
+suite: structured
+cases:
+  - id: tr-jsonl
+    args: ["a-z", "A-Z", "--emit", "jsonl"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "AB", lineno: 1 }
+        - { line: "CD", lineno: 2 }
+      code: 0
+  - id: tr-describe
+    describe: ["-d", "0-9"]
+    expect:
+      present: [line, lineno]
+  - id: tr-sql-1
+    args: ["a-z", "A-Z", "--sql", "WHERE lineno > 1"]
+    stdin: "ab\ncd\nef\n"
+    skip_gnu: true
+    expect: { stdout: "CD\nEF\n", code: 0 }
+  - id: tr-sql-2
+    args: ["a-z", "A-Z", "--sql", "WHERE line = 'AB'"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect: { stdout: "AB\n", code: 0 }
+  - id: tr-select
+    args: ["a-z", "A-Z", "--select", "line", "--emit", "jsonl"]
+    stdin: "ab\n"
+    skip_gnu: true
+    expect:
+      rows: [ { line: "AB" } ]
+      absent: [lineno]
+  - id: tr-route
+    args: ["a-z", "A-Z", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    stdin: "ab\ncd\nef\n"
+    skip_gnu: true
+    expect:
+      stdout: "AB\nEF\n"
+      files: { two.txt: "CD\n" }
+      code: 0
+  - id: tr-unknown-field
+    args: ["a-z", "A-Z", "--sql", "WHERE nope = 1"]
+    stdin: "ab\n"
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  # The line structure of the *output* is what the rows carry: a translation that removes
+  # the newlines makes one row of the whole input, and one that adds them makes more rows.
+  - id: tr-jsonl-join-lines
+    args: ["-d", "\\n", "--emit", "jsonl"]
+    stdin: "ab\ncd\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "abcd", lineno: 1 }
+      code: 0
+  - id: tr-structured-input
+    pipeline: "cat a.txt | tr a-z A-Z --emit jsonl"
+    files: { a.txt: "ab\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "AB", lineno: 1 } ]
+      code: 0

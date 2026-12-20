@@ -1,0 +1,156 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: every expectation here is written
+# by hand (no `expect: null`), and each one was checked against what the built applet
+# actually does — the commands are in the comments, run in a directory holding `a`, `b`
+# (files) and `d` (a directory). Reviewed by Claude.
+#
+# `ln` reports a link only when `-v` asks for it (spec card §4.1), so without `-v` the
+# stage emits no rows and `--emit` prints nothing; a query that names a field the arguments
+# do not activate is the one exception — the core asks for that field and `run()` computes
+# it (04 §2.2), which is what `ln-select-query-field` pins.
+applet: ln
+suite: structured
+cases:
+  - id: ln-jsonl  # `ln -sv a l --emit jsonl`: one row, in the card's field order
+    args: ["-sv", "a", "l", "--emit", "jsonl"]
+    files: { a: "x\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { target: "a", link: "l", kind: "symbolic" }
+      code: 0
+  - id: ln-jsonl-hard  # `ln -v a b --emit jsonl`: the arrow is `=>`, the kind is `hard`
+    args: ["-v", "a", "b", "--emit", "jsonl"]
+    files: { a: "x\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { target: "a", link: "b", kind: "hard" }
+      code: 0
+  - id: ln-jsonl-no-verbose  # `ln a b --emit jsonl`: `-v` is what makes the fields present
+    args: ["a", "b2", "--emit", "jsonl"]
+    files: { a: "x\n" }
+    skip_gnu: true
+    expect:
+      rows: []
+      absent: [target, link, kind]
+      code: 0
+  - id: ln-jsonl-relative  # `ln -svr a d/l --emit jsonl`: `target` is the stored text
+    args: ["-svr", "a", "d/l", "--emit", "jsonl"]
+    files: { a: "x\n", d: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { target: "../a", link: "d/l", kind: "symbolic" }
+      code: 0
+  - id: ln-jsonl-into-dir  # the 3rd form: one row per source, `link` is the name made
+    args: ["-v", "-t", "d", "a", "b", "--emit", "jsonl"]
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { target: "a", link: "d/a", kind: "hard" }
+        - { target: "b", link: "d/b", kind: "hard" }
+      code: 0
+
+  - id: ln-describe  # `gvnix describe ln -v a b`: spec card §4.1 with `-v`
+    describe: ["-v", "a", "b"]
+    expect:
+      present: [target, link, kind]
+  - id: ln-describe-plain  # `gvnix describe ln a b`: nothing is active without `-v`
+    describe: ["a", "b"]
+    expect:
+      present: []
+
+  # A `WHERE` keeps the stage's schema, so the rows are rendered by `ln`'s own text
+  # formatter (`ln -v -t d a b --sql "WHERE link = 'd/a'"`).
+  - id: ln-sql-1
+    args: ["-v", "-t", "d", "a", "b", "--sql", "WHERE link = 'd/a'"]
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: "'d/a' => 'a'\n"
+      code: 0
+  - id: ln-sql-1-kind
+    args: ["-sv", "a", "l", "--sql", "WHERE kind = 'hard'"]
+    files: { a: "x\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+  # A `SELECT` names its own columns, so the default rendering answers
+  # (`ln -v -t d a b --sql "SELECT link, kind"`).
+  - id: ln-sql-2
+    args: ["-v", "-t", "d", "a", "b", "--sql", "SELECT link, kind"]
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: "d/a\thard\nd/b\thard\n"
+      code: 0
+
+  - id: ln-select  # `ln -v -t d a b --select link,kind --emit jsonl`
+    args: ["-v", "-t", "d", "a", "b", "--select", "link,kind", "--emit", "jsonl"]
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+    skip_gnu: true
+    expect:
+      rows:
+        - { link: "d/a", kind: "hard" }
+        - { link: "d/b", kind: "hard" }
+      absent: [target]
+      code: 0
+  # A field the arguments do not activate, asked for by name: the stage is told to compute
+  # it (04 §2.2) and the text stays GNU's, because `-v` was not given.
+  - id: ln-select-query-field
+    args: ["a", "b", "--select", "kind", "--emit", "jsonl"]
+    files: { a: "x\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { kind: "hard" } ]
+      absent: [target, link]
+      code: 0
+
+  - id: ln-route  # `ln -v -t d a b --out_Second=… --port Second=file:second.txt`
+    args:
+      [
+        "-v",
+        "-t",
+        "d",
+        "a",
+        "b",
+        "--out_Second=link = 'd/b'",
+        "--port",
+        "Second=file:second.txt",
+      ]
+    files: { a: "x\n", b: "y\n", d: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: "'d/a' => 'a'\n"
+      files: { second.txt: "'d/b' => 'b'\n" }
+      code: 0
+  # Error records carry the errno, so they can be routed (04 §8, api-0.32):
+  # `ln nope l --err_Missing="errno = 'ENOENT'" --port Missing=file:err.jsonl`.
+  - id: ln-route-error
+    args:
+      [
+        "nope",
+        "l",
+        "--err_Missing=errno = 'ENOENT'",
+        "--port",
+        "Missing=file:err.jsonl",
+      ]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: ""
+      files:
+        err.jsonl: "ln: failed to access 'nope': No such file or directory\n"
+      code: 1
+
+  - id: ln-unknown-field  # a plan-time error; nothing runs
+    args: ["-v", "a", "b", "--sql", "WHERE nope = 1"]
+    files: { a: "x\n" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: target, link, kind)\n"
+      code: 1

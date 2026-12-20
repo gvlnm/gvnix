@@ -1,0 +1,23 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden expr --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+#
+# Invalid UTF-8 operands (G12 review 1, finding 1) cannot go through this suite: a golden
+# `Job.argv` is UTF-8 text, and `--record-from-gnu` cannot carry the bytes through the
+# reference container (its argv is shell text). The cases were measured against GNU 9.4
+# with bounded `sh -c printf` runs in the reference container under LC_ALL=C.UTF-8 (e.g.
+#   a=$(printf "\377\377"); p=$(printf "\134\50\377\134\51\134\61"); expr "$a" : "$p"
+# prints `\xff`, exit 0), and they run from `tests/g12_review.rs`, which passes the same
+# bytes as `OsString`s — the sanctioned channel for non-UTF-8 operands (as in
+# `tests/uutils.rs`). When golden args learn raw bytes (a patch, pending owner review),
+# move them here.
+#
+# G12 review round 2, finding 2 (`.*` after a back-reference stopping before an
+# invalid byte) is the same story: its expectations were recorded by hand from
+# bounded `sh -c printf` runs of GNU 9.4 under LC_ALL=C.UTF-8 (e.g.
+#   a=$(printf "aa\377"); p=$(printf "\134\50a\134\51\134\61.*"); expr "$a" : "$p"
+# prints `a`, exit 0), and they run from `tests/g12_review.rs` and the unit test
+# `fallback_dot_star_after_backref_stops_before_invalid_byte` in `engine.rs`.
+applet: expr
+suite: edge
+cases: []

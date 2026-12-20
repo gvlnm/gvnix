@@ -1,0 +1,138 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden unexpand --suite text --record-from-gnu all`. Never write them by hand.
+#
+# The first seven ids are the spec card's §8 list (G4 checks them by id). The rest cover
+# what the card's §7 pitfalls and `unexpand.c` add: the `-t` spellings that turn on `-a`,
+# a stop list walked instead of a single distance, the control bytes that count as one
+# column each, and operands that end without a newline. NOTES.md has the measurement
+# notes for the ones that look surprising.
+applet: unexpand
+suite: text
+cases:
+  # ---- the case ids spec card §8 requires (G4 checks them by id)
+  - id: unexpand-leading  # default: only leading blanks (pitfall 1)
+    args: []
+    stdin: "        a       b\n"
+    expect:
+      stdout: "\ta       b\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-all  # `-a`: every blank run that reaches a stop
+    args: ["-a"]
+    stdin: "        a       b\n"
+    expect:
+      stdout: "\ta\tb\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-short-run  # pitfall 2: two spaces never reach a stop at 8
+    args: ["-a"]
+    stdin: "  a  b\n"
+    expect:
+      stdout: |2
+          a  b
+      stderr: ''
+      code: 0
+  - id: unexpand-t4  # `-t 4` (pitfall 3): eight spaces are two tabs
+    args: ["-t", "4"]
+    stdin: "        a   b\n"
+    expect:
+      stdout: "\t\ta\tb\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-first-only  # `--first-only -t 4`: the leading run only
+    args: ["--first-only", "-t", "4"]
+    stdin: "        a   b\n"
+    expect:
+      stdout: "\t\ta   b\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-space-tab  # pitfall 4: a blank before a tab collapses into one tab
+    args: []
+    stdin: "  \ta\n"
+    expect:
+      stdout: "\ta\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-obsolete  # `-3` (pitfall 5): the same as `-t 3`, but without -a
+    args: ["-3"]
+    stdin: "        a   b\n"
+    expect:
+      stdout: "\t\t  a   b\n"
+      stderr: ''
+      code: 0
+
+  # ---- the rest of the surface
+  - id: unexpand-implies-all  # `-t` turns on -a unless --first-only (card §2)
+    args: ["-t", "8"]
+    stdin: "e     E\nf      F\ng       G\nh        H\n"
+    expect:
+      stdout: "e     E\nf      F\ng\tG\nh\t H\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-first-only-overrides-all  # in either order (card §2)
+    args: ["-a", "--first-only"]
+    stdin: "e     E\nf      F\ng       G\nh        H\n"
+    expect:
+      stdout: |
+        e     E
+        f      F
+        g       G
+        h        H
+      stderr: ''
+      code: 0
+  - id: unexpand-list  # `-t 2,4`: stops are walked, not multiplied
+    args: ["-t", "2,4"]
+    stdin: "    \tz\nx   \tz\na\tb  c\n"
+    expect:
+      stdout: "\t\t\tz\nx\t\t\tz\na\tb  c\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-list-exhausted  # past the last stop, blanks stay blanks
+    args: ["-t", "2,4"]
+    stdin: "     5\n      6\n       7\n        8\n"
+    expect:
+      stdout: "\t\t 5\n\t\t  6\n\t\t   7\n\t\t    8\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-tabs-shortcut-all  # `-3` does NOT turn on -a (measured): the middle
+    args: ["-3"]                     # run stays even when `-a -3` would convert it
+    stdin: "   a   b\n"
+    expect:
+      stdout: "\ta   b\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-obsolete-list  # `-3,9`: the comma separates the obsolete value's list
+    args: ["-a", "-3,9"]
+    stdin: "a  b     c\n"
+    expect:
+      stdout: "a\tb\tc\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-bytes  # columns are bytes: a backspace moves back one (pitfall 6)
+    args: ["-a", "-t", "4"]
+    stdin: "ab\bc  d\n"
+    expect:
+      stdout: "ab\bc\td\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-multibyte  # é's two bytes count as two columns; the leading run does not
+    args: []
+    stdin: "        caf\u00e9tail\n"
+    expect:
+      stdout: "\tcafétail\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-cr-is-not-a-blank  # CR ends the line's conversion decisions, not blanks
+    args: ["-a"]
+    stdin: "a\tb\rc\n"
+    expect:
+      stdout: "a\tb\rc\n"
+      stderr: ''
+      code: 0
+  - id: unexpand-no-newline  # a last line without its newline still converts
+    args: ["-t", "4"]
+    stdin: "    x"
+    expect:
+      stdout: "\tx"
+      stderr: ''
+      code: 0

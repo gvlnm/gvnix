@@ -1,0 +1,392 @@
+//! Runs one command for the page: gvnix itself as a child process (no shell), read-only by
+//! policy, streamed to the page as NDJSON events, bounded in time and rows, killed when the
+//! page goes away.
+//!
+//! Events, one JSON object per line:
+//! - `{"type":"start","argv":[…],"output":"rows"|"text"}`
+//! - `{"type":"rows","rows":[{…},…]}`: rows as gvnix emitted them (field order kept)
+//! - `{"type":"lines","lines":["…",…]}`: a text command's lines
+//! - `{"type":"end","code":N,"rows":N,"truncated":B,"timed_out":B,"ms":N,"stderr":"…"}`
+
+use crate::snippets::Output;
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The policy every command from the page runs under (on top of the system's and the user's
+/// policy files): nothing is written, deleted, executed or signalled, whatever the command
+/// line says (`find -delete`, `-exec`, a redirect inside `gvnix sh`).
+pub const READ_ONLY_POLICY: &str = r#"{"version":1,"deny":[{"class":"write"},{"class":"delete"},{"class":"exec"},{"class":"admin"}]}"#;
+
+/// One run's handles: its id (in the start event), the page's socket (a hang-up stops the
+/// run) and the flag `POST /api/cancel` sets (owner 2026-12-12: Cancel stops it as ^C does,
+/// even when a tunnel or a proxy keeps the connection open).
+pub struct RunCtl {
+    pub id: String,
+    pub peer_fd: Option<std::os::fd::RawFd>,
+    pub cancel: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Limits {
+    pub timeout: Duration,
+    pub max_rows: usize,
+    pub max_stderr: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(300),
+            max_rows: 10_000,
+            max_stderr: 64 * 1024,
+        }
+    }
+}
+
+/// The read-only policy merged with one already in the environment (both apply).
+pub fn restrict_policy(existing: Option<&str>) -> String {
+    let Some(e) = existing.filter(|e| !e.trim().is_empty()) else {
+        return READ_ONLY_POLICY.to_string();
+    };
+    let mine: serde_json::Value = serde_json::from_str(READ_ONLY_POLICY).expect("valid");
+    match serde_json::from_str::<serde_json::Value>(e) {
+        Ok(mut v) => {
+            let extra = mine["deny"].as_array().cloned().unwrap_or_default();
+            match v.get_mut("deny").and_then(|d| d.as_array_mut()) {
+                Some(d) => d.extend(extra),
+                None => v["deny"] = serde_json::Value::Array(extra),
+            }
+            v.to_string()
+        }
+        // the child refuses everything with an unparsable policy, as it should
+        Err(_) => e.to_string(),
+    }
+}
+
+/// Where the events go; `false` from `send` means the page went away.
+pub trait Sink {
+    fn send(&mut self, line: &str) -> bool;
+}
+
+/// Kills the child when dropped (the page went away, a limit was hit, a panic).
+struct Guard(Arc<Mutex<Child>>);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if let Ok(mut c) = self.0.lock() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+pub struct Outcome {
+    pub code: Option<i32>,
+    pub rows: usize,
+    /// How it ended, for the log: `done`, `cancelled`, `page hung up`, `page gone`,
+    /// `row limit`, `time limit`, `not started`.
+    pub how: &'static str,
+}
+
+/// Runs `argv` (an applet and its arguments) with `exe` (gvnix itself) and streams it to `out`.
+/// Whether the other end of the connection has closed it (the page cancelled, the tab
+/// closed): `poll` with no wait for a hang-up on the socket.
+#[cfg(target_os = "linux")]
+fn peer_hung_up(fd: std::os::fd::RawFd) -> bool {
+    // libc's poll: nix 0.31 neither names POLLRDHUP nor reports it in `revents`
+    let hangup = libc::POLLRDHUP | libc::POLLHUP | libc::POLLERR;
+    let mut p = libc::pollfd {
+        fd,
+        events: hangup,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd, no wait. The connection's socket stays open for as long as
+    // `run` runs (the caller owns it), and `run` joins the watchdog, the only caller, before
+    // it returns.
+    let n = unsafe { libc::poll(&mut p, 1, 0) };
+    n > 0 && p.revents & hangup != 0
+}
+
+/// macOS has no POLLRDHUP; kqueue's read filter sets EV_EOF as soon as the peer shuts its side,
+/// even with bytes still unread (a TLS close_notify before the FIN).
+#[cfg(target_os = "macos")]
+fn peer_hung_up(fd: std::os::fd::RawFd) -> bool {
+    // SAFETY: a fresh kqueue, closed below; one change and one event buffer on the stack; no
+    // wait. `fd` stays open while the watchdog runs (as on Linux).
+    unsafe {
+        let kq = libc::kqueue();
+        if kq < 0 {
+            return false;
+        }
+        let change = libc::kevent {
+            ident: fd as libc::uintptr_t,
+            filter: libc::EVFILT_READ,
+            flags: libc::EV_ADD | libc::EV_ONESHOT,
+            fflags: 0,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        };
+        let mut ev: libc::kevent = std::mem::zeroed();
+        let zero = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let n = libc::kevent(kq, &change, 1, &mut ev, 1, &zero);
+        libc::close(kq);
+        n > 0 && (ev.flags & (libc::EV_EOF | libc::EV_ERROR) != 0)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run(
+    exe: &Path,
+    argv: &[String],
+    output: Output,
+    fields: &serde_json::Value,
+    cwd: &Path,
+    restrict: &str,
+    limits: &Limits,
+    out: &mut dyn Sink,
+    ctl: &RunCtl,
+) -> Outcome {
+    let t0 = Instant::now();
+    let start = serde_json::json!({"type": "start", "id": ctl.id, "argv": argv,
+        "output": output, "fields": fields});
+    if !out.send(&start.to_string()) {
+        return Outcome {
+            code: None,
+            rows: 0,
+            how: "page gone",
+        };
+    }
+    let mut cmd = Command::new(exe);
+    // `--emit jsonl` right after the applet's name: at the end it would follow a `--` in the
+    // snippet and be read as an operand (`grep -r -- TEXT DIR --emit jsonl`)
+    cmd.arg(&argv[0]);
+    if output == Output::Rows {
+        cmd.args(["--emit", "jsonl"]);
+    }
+    cmd.args(&argv[1..])
+        .current_dir(cwd)
+        .env("GVNIX_RESTRICT_POLICY", restrict)
+        .env_remove("GVNIX_PIPE")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let end = serde_json::json!({"type": "end", "code": null, "rows": 0,
+                "truncated": false, "timed_out": false, "stopped": null, "ms": 0,
+                "stderr_truncated": false,
+                "stderr": format!("cannot start {}: {e}", exe.display())});
+            out.send(&end.to_string());
+            return Outcome {
+                code: None,
+                rows: 0,
+                how: "not started",
+            };
+        }
+    };
+    let stdout = child.stdout.take().expect("piped");
+    let mut stderr = child.stderr.take().expect("piped");
+    let child = Arc::new(Mutex::new(child));
+    let guard = Guard(child.clone());
+
+    // stderr, bounded, in its own thread (a full stderr pipe must not stall the child)
+    let max_err = limits.max_stderr;
+    let err_thread = std::thread::spawn(move || {
+        let mut kept = Vec::new();
+        let mut cut = false;
+        let mut buf = [0u8; 8192];
+        loop {
+            match stderr.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let room = max_err.saturating_sub(kept.len());
+                    cut |= n > room;
+                    kept.extend_from_slice(&buf[..n.min(room)]);
+                }
+            }
+        }
+        (kept, cut)
+    });
+
+    // a watchdog kills the child at the time limit, or as soon as the page hangs up: a
+    // command that prints only at its end (`du … ORDER BY size`) gives no write that could
+    // notice it, and would walk on for minutes for nobody (owner 2026-12-12: 13 du at once)
+    let timed_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hung_up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watchdog = {
+        let (child, timed_out, hung_up, done, timeout) = (
+            child.clone(),
+            timed_out.clone(),
+            hung_up.clone(),
+            done.clone(),
+            limits.timeout,
+        );
+        let (peer_fd, cancel, cancelled) = (ctl.peer_fd, ctl.cancel.clone(), cancelled.clone());
+        std::thread::spawn(move || {
+            let end = Instant::now() + timeout;
+            while Instant::now() < end {
+                if done.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    // Cancel: SIGKILL at once (a read-only command has nothing to save)
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                    if let Ok(mut c) = child.lock() {
+                        let _ = c.kill();
+                    }
+                    return;
+                }
+                if peer_fd.is_some_and(peer_hung_up) {
+                    hung_up.store(true, std::sync::atomic::Ordering::Relaxed);
+                    if let Ok(mut c) = child.lock() {
+                        let _ = c.kill();
+                    }
+                    return;
+                }
+                std::thread::park_timeout(Duration::from_millis(100));
+            }
+            if !done.load(std::sync::atomic::Ordering::Relaxed) {
+                timed_out.store(true, std::sync::atomic::Ordering::Relaxed);
+                if let Ok(mut c) = child.lock() {
+                    let _ = c.kill();
+                }
+            }
+        })
+    };
+
+    let mut rows = 0usize;
+    let mut truncated = false;
+    let mut gone = false;
+    let mut batch: Vec<String> = Vec::new();
+    let mut last = Instant::now();
+    let kind = if output == Output::Rows {
+        "rows"
+    } else {
+        "lines"
+    };
+    let flush = |batch: &mut Vec<String>, out: &mut dyn Sink| -> bool {
+        if batch.is_empty() {
+            return true;
+        }
+        let line = format!("{{\"type\":\"{kind}\",\"{kind}\":[{}]}}", batch.join(","));
+        batch.clear();
+        out.send(&line)
+    };
+    let mut reader = BufReader::new(stdout);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        }
+        let text = String::from_utf8_lossy(&line);
+        let item = match output {
+            // a row from gvnix is one JSON object; anything else is shown as text
+            Output::Rows => {
+                if serde_json::from_str::<serde::de::IgnoredAny>(&text).is_ok()
+                    && text.starts_with('{')
+                {
+                    text.into_owned()
+                } else {
+                    serde_json::json!({ "line": text }).to_string()
+                }
+            }
+            Output::Text => serde_json::Value::String(text.into_owned()).to_string(),
+        };
+        if rows == limits.max_rows {
+            truncated = true;
+            break;
+        }
+        batch.push(item);
+        rows += 1;
+        if batch.len() >= 500 || last.elapsed() >= Duration::from_millis(100) {
+            if !flush(&mut batch, out) {
+                gone = true;
+                break;
+            }
+            last = Instant::now();
+        }
+    }
+    if !gone && !flush(&mut batch, out) {
+        gone = true;
+    }
+    gone |= hung_up.load(std::sync::atomic::Ordering::Relaxed);
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    watchdog.thread().unpark();
+    let _ = watchdog.join();
+    // a truncated run or a page that went away: stop the child now
+    if (truncated || gone)
+        && let Ok(mut c) = child.lock()
+    {
+        let _ = c.kill();
+    }
+    let code = child
+        .lock()
+        .ok()
+        .and_then(|mut c| c.wait().ok())
+        .and_then(|s| s.code());
+    drop(guard);
+    let (err, err_cut) = err_thread.join().unwrap_or_default();
+    let timed_out = timed_out.load(std::sync::atomic::Ordering::Relaxed);
+    if !gone {
+        // why the command stopped early: the row limit, the time limit, or not early at all
+        let stopped = if truncated {
+            Some("limit")
+        } else if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            Some("cancelled")
+        } else if timed_out {
+            Some("timeout")
+        } else {
+            None
+        };
+        let end = serde_json::json!({"type": "end", "code": code, "rows": rows,
+            "truncated": truncated, "timed_out": timed_out, "stopped": stopped,
+            "stderr_truncated": err_cut,
+            "ms": t0.elapsed().as_millis() as u64,
+            "stderr": String::from_utf8_lossy(&err)});
+        out.send(&end.to_string());
+    }
+    let how = if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+        "cancelled"
+    } else if hung_up.load(std::sync::atomic::Ordering::Relaxed) {
+        "page hung up"
+    } else if gone {
+        "page gone"
+    } else if truncated {
+        "row limit"
+    } else if timed_out {
+        "time limit"
+    } else {
+        "done"
+    };
+    Outcome { code, rows, how }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merges_with_a_policy_already_in_the_environment() {
+        let m = restrict_policy(Some(r#"{"version":1,"deny":[{"applets":["ps"]}]}"#));
+        let v: serde_json::Value = serde_json::from_str(&m).unwrap();
+        let d = v["deny"].as_array().unwrap();
+        assert_eq!(d.len(), 5);
+        assert_eq!(d[0]["applets"][0], "ps");
+        assert_eq!(restrict_policy(None), READ_ONLY_POLICY);
+        // unparsable stays as it is: the child then refuses everything
+        assert_eq!(restrict_policy(Some("{bad")), "{bad");
+    }
+}

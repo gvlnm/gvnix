@@ -1,0 +1,60 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden sync --record-from-gnu <id>` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+#
+# `sync` prints nothing on success, so the rows below are all "no output, exit 0" — the
+# flush itself is the effect, and it is checked where the run can see it: the operand
+# shapes of spec card §7 pitfall 1, in `src/run.rs` (in-process) and in the ported
+# upstream tests (`tests/uutils.rs`).
+applet: sync
+suite: text
+cases:
+  - id: sync-all  # card §8: no FILE — every file system (sync(2))
+    args: []
+    files: {}
+    stdin: null
+    # `sync(2)` flushes every file system on the machine, dirty data included: minutes
+    # are possible on a busy host, so this row (and the `-f` no-FILE row below) get a
+    # generous timeout instead of the 30 s default.
+    timeout_ms: 120000
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sync-files  # card §8: a file and a directory (pitfall 1: both, in order)
+    args: ["f", "d"]
+    files:
+      f: ""
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sync-data  # card §8: `-d f` (pitfall 1: no output, exit 0)
+    args: ["-d", "f"]
+    files:
+      f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sync-file-system  # card §8: `-f f` (pitfall 1: no output, exit 0)
+    args: ["-f", "f"]
+    files:
+      f: ""
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: sync-file-system-no-file  # card §8: `-f` with no FILE — every file system (pitfall 1)
+    args: ["-f"]
+    files: {}
+    stdin: null
+    timeout_ms: 120000  # as sync-all: `sync(2)` can take a while on a busy host
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

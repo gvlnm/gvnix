@@ -1,0 +1,152 @@
+# GNU differential matrix (G5, spec card §9). `operand: true` + `operand_first: true`:
+# the corpus item is copied into the case directory as `input` and passed as the *first*
+# operand, so every row reads `ln input <the row's arguments>` — the fixture is always
+# present, the flags follow it, and the names the row quotes are the same relative strings
+# on both sides (the two case directories differ, so no row may print an absolute path).
+# `stdin: false`: `ln` reads no input port (`AppletMeta.inputs` is empty), so a corpus item
+# on stdin cannot change what it does.
+#
+# `inputs: [tree]`: the fixture is the directory tree (`xtask corpus`), which holds
+# `a.txt`, `with space.txt`, `-leading-dash`, `new<newline>line`, `sub/b.log`,
+# `sub/deeper/c`, `link-to-a` (a symlink to `a.txt`), `dangling-link`, `fifo`,
+# `unreadable` (mode 000) and a name whose bytes are not UTF-8 — hard links, symbolic
+# links into and out of those, `-t`/`-T`/`-n` against them, and the errors they give.
+#
+# The matrix is: every in-scope option of spec card §2 alone, the pairs and clusters that
+# change behaviour (`-sf`, `-sn`, `-snf`, `-sr`, `-sv`, `-Lv`, `-Pv`, `-T` with `-t`),
+# `-L`/`-P` in both orders, the flag that must fail (`-r` without `-s`), long abbreviations
+# and the `--` end of options, the four operand forms of `ln.c:580-634`, and — since
+# api-0.80 — the option loop's own answers and the checks after it, each followed by a
+# getopt error at a later argument (`OPTIONS_IN_ORDER`, `ln-order-*` in errors.yaml).
+#
+# The card's second item, "`-sn` on a dir symlink", needs a symbolic link *to a directory*
+# as the destination; the standard corpus has no such entry (`link-to-a` points at a file),
+# so that behaviour is pinned by the golden cases recorded from the same GNU instead:
+# `tests/golden/text.yaml:ln-s-n-dir-symlink`, `ln-s-f-n-dir-symlink`,
+# `ln-n-hard-dir-symlink`, `ln-n-f-hard-dir-symlink`, `ln-two-ops-into-dir-symlink` and
+# `errors.yaml:ln-err-n-t-dir-symlink`.
+applet: ln
+operand: true
+operand_first: true
+stdin: false
+inputs: [tree]
+matrix:
+  # --- the 2nd form: one operand, a link in the current directory -----------------
+  - []
+  - ["-v"]
+  - ["-s"]
+  - ["-f"]
+  - ["-n"]
+  - ["-T", "l"]
+  # --- the 1st form: TARGET LINK_NAME ---------------------------------------------
+  - ["-s", "l"]
+  - ["-v", "-s", "l"]
+  - ["-s", "-v", "l"]
+  - ["-sv", "l"]
+  - ["-v", "l"]
+  - ["-f", "input/a.txt"]
+  - ["-vf", "input/a.txt"]
+  - ["-f", "l"]
+  - ["-sf", "l"]
+  - ["-s", "input/link-to-a", "l2"]
+  - ["-L", "input/link-to-a", "h2"]
+  - ["-P", "input/link-to-a", "h2"]
+  - ["-L", "-P", "input/link-to-a", "h2"]
+  - ["-P", "-L", "input/link-to-a", "h2"]
+  - ["-PL", "input/link-to-a", "h2"]
+  - ["-LP", "input/link-to-a", "h2"]
+  - ["-L", "input/dangling-link", "h3"]
+  - ["-P", "input/dangling-link", "h3"]
+  - ["-s", "input/dangling-link", "l3"]
+  - ["-s", "input/unreadable", "l4"]
+  - ["-v", "-s", "input/with space.txt", "out name"]
+  - ["-v", "-s", "input/new\nline", "nl-out"]
+  - ["-v", "-s", "input/-leading-dash", "dash-out"]
+  - ["-s", "--", "input/a.txt", "-out"]
+  # --- `-r` ----------------------------------------------------------------------
+  - ["-s", "-r", "sub/l"]
+  - ["-sr", "sub/l"]
+  - ["-svr", "sub/deeper/l"]
+  - ["-sr", "input/sub/l"]
+  - ["-sr", "l"]
+  - ["-r", "l"]  # `-r` without `-s`: GNU's `cannot do --relative without --symbolic`
+  - ["-rT", "l"]
+  # --- the 3rd and 4th forms: several TARGETs into a DIRECTORY --------------------
+  - ["input/a.txt", "input/link-to-a", "input"]
+  - ["-v", "input/a.txt", "input/b-nope", "input"]
+  - ["-s", "input/a.txt", "input/nope2", "input/sub"]
+  - ["-sv", "input/a.txt", "input/nope3", "input/sub"]
+  - ["-f", "input/a.txt", "input/link-to-a", "input"]
+  - ["-t", "input/sub", "input/a.txt"]
+  - ["-vt", "input/sub", "input/a.txt"]
+  - ["-t", "input/sub", "input/a.txt", "input/link-to-a"]
+  - ["-s", "-t", "input/sub", "input/a.txt", "input/nope4"]
+  - ["-sr", "-t", "input/sub", "input/a.txt"]
+  - ["-t", "input/a.txt", "l"]  # `-t` on a file: GNU's `target … is not a directory`
+  - ["-t", "input/nope", "l"]  # `-t` on nothing: `failed to access …`
+  - ["-t", "input", "l"]
+  - ["-n", "-t", "input", "input/a.txt"]
+  - ["-t", "input/sub", "-t", "input", "x"]  # a second `-t` is a `die()`
+  - ["-T", "input", "input/a.txt"]  # `-T` with a directory destination
+  - ["-Tf", "input", "input/a.txt"]
+  - ["-nT", "input/link-to-a", "x"]
+  - ["-T", "-t", "input", "a", "b"]  # `-T` and `-t` do not combine
+  - ["-T", "a"]  # `-T` with one operand: `missing destination file operand …`
+  - ["-T", "a", "b", "c"]  # `-T` with three: `extra operand 'b'`
+  # --- `-n` (a destination that is a symbolic link) -------------------------------
+  - ["-n", "input/a.txt", "input/link-to-a"]
+  - ["-nf", "input/a.txt", "input/link-to-a"]
+  - ["-n", "-s", "input/a.txt", "input/link-to-a"]
+  - ["-snf", "input/a.txt", "input/link-to-a"]
+  - ["-s", "input/a.txt", "input/link-to-a"]  # without `-n` the link is followed
+  # --- long options, abbreviations, clusters, `--` --------------------------------
+  - ["--symbolic", "l"]
+  - ["--sy", "l"]
+  - ["--force", "--symbolic", "l"]
+  - ["--no-dereference", "-s", "l"]
+  - ["--verbose", "--symbolic", "l"]
+  - ["--relative", "-s", "sub/l"]
+  - ["--target-directory", "input/sub", "input/a.txt"]
+  - ["--no-target-directory", "input/a.txt", "l"]
+  - ["--logical", "input/link-to-a", "h2"]
+  - ["--physical", "input/link-to-a", "h2"]
+  - ["-sfnv", "input/a.txt", "input/link-to-a"]
+  - ["-", "l"]  # a bare `-` is an operand, not an option
+  - ["--", "-s"]  # `--` ends the options: `-s` becomes an operand
+  # --- api-0.80: what the option loop answers, before a getopt error at a later
+  # argument (`OPTIONS_IN_ORDER`, NOTES.md "In-loop and post-loop checks"). A second
+  # `-t` is refused inside the loop (`ln.c:530-531`) and wins; the checks after it
+  # (the operand rules, `-r` without `-s`, `-T`) and the spec card §3 refusals lose
+  # to it. Every row here is what GNU prints for the whole vector.
+  - ["-t", "input", "-t", "input/sub", "-Q"]
+  - ["--target-directory=input", "--target-dir=input/sub", "--bogus"]
+  - ["-t", "input", "-t", "input", "--help"]
+  # the cut is the argument getopt failed on, so a second `-t` *after* it is never read
+  # (`ln.c:556-557`: the switch's `default: usage (EXIT_FAILURE)` closes the run)
+  - ["-t", "input", "-Q", "-t", "input"]
+  - ["-i", "-Q"]
+  - ["-S", ".z", "-Q"]
+  - ["-r", "-Q"]
+  - ["-T", "a", "b", "c", "-Q"]
+  # --- review round 1: `-t`'s value is the next argument, whatever it starts with (item
+  # 1, glibc `case 't': optarg` — `ln.c:529-543`), the order of the checks after the
+  # option loop (items 3 and 4: `-t`'s own directory check, then `missing file operand`
+  # `ln.c:565-569`, then `cannot do --relative without --symbolic` `:571-572`, then the
+  # `-T` block `:580-596`), and `-r` over a symbolic-link source (item 2:
+  # `convert_abs_rel` canonicalizes with `CAN_MISSING`, `ln.c:130-131`, so the link
+  # contributes what it points at). Same leading `input` as every row.
+  - ["-t", "-f"]
+  - ["-t", "-Q"]
+  - ["-t", "--"]
+  - ["-t", "--bogus"]
+  - ["--target-directory", "-x"]
+  - ["-T", "-t", "input/a.txt", "l"]  # the `-t` check (`ln.c:539-540`) beats the `-T` block
+  - ["-r", "-t", "nope"]  # it beats `-r` without `-s` and the operand rule too
+  - ["-r", "-T", "l"]  # `:571-572` comes before `:580-596`
+  - ["-t", "nope", "-t", "input"]  # the first value's `stat` (`:534-541`) precedes the
+  - ["-t", "input", "-t", "input"]  # second occurrence's `multiple` (`:530-531`)
+  - ["-t", "sub", "-t", "sub", "-i"]  # and both precede the refusal of an out-of-scope
+  # option GNU's loop reads (`ln.c:510-513`)
+  - ["-s", "-r", "-t", ".", "input/link-to-a"]  # the link's target, made relative
+  - ["-s", "-r", "-t", ".", "input/dangling-link"]
+  - ["-s", "-r", "-t", ".", "-L", "input/link-to-a"]  # `-s` ignores `-L` (`ln.c:457`)

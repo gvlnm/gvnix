@@ -1,0 +1,12 @@
+#!/bin/sh
+# uref: run our gvnix build the way the golden harness does (pinned clock, C.UTF-8).
+# Usage: uref [ENV=VAL ...] -- date ARGS...
+envs=""
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+  envs="$envs $1"
+  shift
+done
+shift
+env LC_ALL=C.UTF-8 LANG=C.UTF-8 GVNIX_TEST_NOW=2026-01-01T00:00:00Z GVNIX_TEST_BOOT=2026-01-01T00:00:00Z \
+  GVNIX_TEST_HOSTID=1-2-3-4 GVNIX_TEST_SEED=42 $envs \
+  "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/target/debug/gvnix-dev" "$@"

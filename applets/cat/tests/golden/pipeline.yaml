@@ -1,0 +1,42 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container. The
+# `skip_gnu` cases test gvnix-only behaviour; their expectations are hand-written and
+# reviewed by Claude.
+applet: cat
+suite: pipeline
+cases:
+  - id: cat-middle-stage
+    pipeline: "cat a.txt | cat -n | cat"
+    files: { a.txt: "1\n\n2\n3" }
+  - id: cat-middle-stage-flags
+    pipeline: "cat a.bin | cat -A | cat -s"
+    files: { a.bin: { hex: "610d0a0a0a09ff0a" } }
+  - id: cat-early-close
+    pipeline: "seq 1 100000000 | cat | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "1\n", code: 0, max_ms: 2000 }
+  - id: cat-bounded-mem
+    pipeline: "cat {corpus:1g-lines} | cat | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+  - id: cat-pipefail  # the failing stage is in the middle
+    pipeline: "cat a.txt | cat - nope | cat"
+    files: { a.txt: "A\n" }
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect: { stdout: "A\n", stderr: "<prog>: nope: No such file or directory\n", code: 1 }
+  - id: cat-no-pipefail  # without pipefail the last stage's status wins (sh semantics)
+    pipeline: "cat a.txt | cat - nope | cat"
+    files: { a.txt: "A\n" }
+  - id: cat-cancel
+    pipeline: "cat /dev/zero | cat | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: cat-panic-isolation  # a panic in the native stage; the external stages stop
+    pipeline: "seq 1 100000000 | cat | head -n 1"
+    env: { GVNIX_TEST_PANIC: cat }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

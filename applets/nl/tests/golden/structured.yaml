@@ -1,0 +1,59 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written
+# and reviewed by Claude. Cases needing --sql/--select/--emit/routing are skipped until
+# the core supports them (M3/M4).
+#
+# `nl`'s rows are the text schema: `line` is the whole line as `nl` prints it — the
+# number, the separator and the input text — and `lineno` counts those printed lines, as
+# it does for any text applet (spec card §4).
+applet: nl
+suite: structured
+cases:
+  - id: nl-jsonl
+    args: ["--emit", "jsonl", "a.txt"]
+    files: { a.txt: "a\nb\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "     1\ta", lineno: 1 }
+        - { line: "     2\tb", lineno: 2 }
+      code: 0
+  - id: nl-describe
+    describe: ["-ba", "-n", "rz", "-w", "3"]
+    expect:
+      present: [line, lineno]
+  - id: nl-sql-1
+    args: ["a.txt", "--sql", "WHERE lineno > 2"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect: { stdout: "     3\tc\n", code: 0 }
+  - id: nl-sql-2
+    args: ["a.txt", "--sql", "WHERE line LIKE '%x%'"]
+    files: { a.txt: "abc\nxyz\n" }
+    skip_gnu: true
+    expect: { stdout: "     2\txyz\n", code: 0 }
+  - id: nl-select
+    args: ["a.txt", "--select", "line", "--emit", "jsonl"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "     1\ta" } ]
+      absent: [lineno]
+  - id: nl-route
+    args: ["a.txt", "--out_Two=lineno = 2", "--port", "Two=file:two.txt"]
+    files: { a.txt: "a\nb\nc\n" }
+    skip_gnu: true
+    expect:
+      stdout: "     1\ta\n     3\tc\n"
+      files: { two.txt: "     2\tb\n" }
+      code: 0
+  - id: nl-unknown-field
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: nl-structured-input
+    pipeline: "cat a.txt | nl --emit jsonl"
+    files: { a.txt: "a\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { line: "     1\ta", lineno: 1 } ]

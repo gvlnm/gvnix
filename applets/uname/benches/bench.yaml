@@ -1,0 +1,21 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 ("trivial or side-effect only") and asks for one timing in
+# NOTES.md; the timing is there. A benchmark list is provided anyway, because the gate tool
+# has no "waived" state: an empty file reports FAIL. `uname` does one syscall and prints one
+# line, so every row here measures process start-up and nothing else — that is what the
+# numbers in NOTES.md record, not any algorithmic work.
+benches:
+  - id: uname-default  # the shortest possible call: one line to stdout
+    args: []
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: uname-all  # `-a`: the same one line with eight fields
+    args: ["-a"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: uname-cluster  # a cluster: the argument path, three fields
+    args: ["-mrs"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

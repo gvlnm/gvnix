@@ -1,0 +1,168 @@
+# pkill's namespace differential (docs/03 C55.5), which replaces the core's draft in
+# tests/procdiff/pkill.yaml. Each case runs procps-ng 4.0.4 and gvnix on the same processes in
+# the reference container, so this is the GNU comparison of a process applet: procps cannot
+# read a fixture tree, and the golden suites are hand-written (06 §4, spec card §9).
+#
+# Every case that can select a process sends the NULL signal: one side's real SIGTERM would
+# take out the setup processes the other side still has to see, and the container's whole
+# fixed process set is shared by all the cases. `-e` and `-c` are therefore paired with `-0`,
+# which is also what spec card §9 asks for. A case that only reads its signal name pairs with
+# a pattern nothing matches, so the signal never has to be sent.
+#
+# Only options the pilot carries are here. pgrep's output options (`-l`, `-a`, `-d`, `-v`,
+# `-w`) are not even pkill's, and the out-of-scope ones of spec card §3 (`-A`, `-O`, `-r`,
+# `-F`, `-L`, `--cgroup`, `--ns`, `--nslist`, `-q`, `-H`, and the long forms `--list-name`,
+# `--list-full`, `--delimiter`) answer "not supported by gvnix yet" — those are errors golden's
+# (G8), not a differential.
+cases:
+  # the pattern, and the match flags that decide who is selected
+  - { id: name, args: ["-0", "sleep"] }
+  - { id: full, args: ["-0", "-f", "sleep 10000"] }
+  - { id: exact, args: ["-0", "-x", "sleep"] }
+  - { id: ignore-case, args: ["-0", "-i", "SLEEP"] }
+  - { id: empty-pattern, args: ["-0", ""] }
+  - { id: anchored, args: ["-0", "^sleep$"] }
+  - { id: bracket, args: ["-0", "[s]leep"] }
+  - { id: none, args: ["-0", "nosuchprocess"] }
+  - { id: parent, args: ["-0", "-P", "1"] }
+  - { id: parent-list, args: ["-0", "-P", "1,2"] }
+  - { id: session, args: ["-0", "-s", "1"] }
+  - { id: pgroup, args: ["-0", "-g", "1"] }
+  - { id: user-root, args: ["-0", "-u", "root"] }
+  - { id: uid-number, args: ["-0", "-U", "0"] }
+  - { id: group-root, args: ["-0", "-G", "root"] }
+  - { id: terminal, args: ["-0", "-t", "?"] }
+  - { id: inverse, args: ["-0", "--inverse", "sleep"] }
+  - { id: combined, args: ["-0", "-P", "1", "-x", "sleep"] }
+  # one process out of the set
+  - { id: newest, args: ["-0", "-n", "sleep"] }
+  - { id: oldest, args: ["-0", "-o", "sleep"] }
+  # pkill never names itself: on the procps side the pattern is its own comm, on our side the
+  # process is `gvnix`, and neither prints anything (spec card §5)
+  - { id: self, args: ["-0", "pkill"] }
+  # what the run says about the processes it selected (spec card §7.3, §7.1).
+  #
+  # `-0 -e sleep` and `-0 -c -e sleep` are not here: the container's setup leaves a zombie
+  # whose `comm` is `sleep`, `kill (2)` on it succeeds and does nothing, and procps echoes it
+  # (pgrep.c:1170-1180). gvnix cannot: `pidfd_open` answers ESRCH for a process that has
+  # already exited, so there is nothing to pin, and spec card §5 forbids signalling what is
+  # not pinned — the row is `gone` (§4's "exited") and nothing is echoed. The reference's own
+  # safety rule cannot hold for a pid that is not a process; CONTRACT_REQUEST.md §2 has both
+  # outputs. `-c` is not affected (it counts the selection, and both sides count 8), so the
+  # pattern is only avoided where `-e` prints. `-e` on a `comm` pattern is still compared
+  # through `--inverse`, whose matches exclude the zombie.
+  - { id: echo, args: ["-0", "-e", "-f", "sleep 10000"] }
+  - { id: echo-inverse, args: ["-0", "-e", "--inverse", "sleep"] }
+  # `-P 1` keeps the zombie out of a `comm` pattern's matches (its parent is the `exec
+  # sleep 10005` process, so it is not a child of the container's init)
+  - { id: echo-parent, args: ["-0", "-e", "-P", "1", "sleep"] }
+  - { id: count, args: ["-0", "-c", "sleep"] }
+  - { id: count-none, args: ["-0", "-c", "nosuchprocess"] }
+  - { id: count-echo, args: ["-0", "-c", "-e", "-f", "sleep 10000"] }
+  - { id: count-inverse, args: ["-0", "-c", "--inverse", "sleep"] }
+  - { id: count-newest, args: ["-0", "-c", "-n", "sleep"] }
+  - { id: long-name, args: ["-0", "a-very-long-program-name"] }
+  - { id: long-name-full, args: ["-0", "-f", "a-very-long-program-name"] }
+  # the signal, read before getopt in the obsolete form and through --signal. The pattern
+  # matches nothing, so the number only has to be understood, never sent.
+  - { id: signal-num, args: ["-9", "nosuchprocess"] }
+  - { id: signal-zero, args: ["-0", "nosuchprocess"] }
+  - { id: signal-one, args: ["-1", "nosuchprocess"] }
+  - { id: signal-max-obsolete, args: ["-64", "nosuchprocess"] }
+  - { id: signal-name, args: ["--signal", "KILL", "nosuchprocess"] }
+  - { id: signal-sig-prefixed, args: ["--signal", "SIGHUP", "nosuchprocess"] }
+  - { id: signal-lower, args: ["--signal", "term", "nosuchprocess"] }
+  - { id: signal-alias-cld, args: ["--signal", "CLD", "nosuchprocess"] }
+  - { id: signal-alias-io, args: ["--signal", "IO", "nosuchprocess"] }
+  - { id: signal-exit, args: ["--signal", "EXIT", "nosuchprocess"] }
+  - { id: signal-rtmin, args: ["--signal", "RTMIN", "nosuchprocess"] }
+  - { id: signal-rtmin-plus, args: ["--signal", "RTMIN+3", "nosuchprocess"] }
+  - { id: signal-number, args: ["--signal", "9", "nosuchprocess"] }
+  - { id: obsolete-name, args: ["-KILL", "nosuchprocess"] }
+  - { id: obsolete-lower-name, args: ["-term", "nosuchprocess"] }
+  - { id: obsolete-rtmin, args: ["-RTMIN+1", "nosuchprocess"] }
+  # a word that is not a signal is an option, and pkill's option string has no `9`
+  - { id: not-a-signal, args: ["-95", "nosuchprocess"] }
+  # `--signal foo`: procps prints `Unknown signal "foo".` with a bare `fprintf (stderr, …)`
+  # (pgrep.c:923-925), where every other usage message of its option loop goes through
+  # `xerrx`/`error` and carries the program name. The core prefixes `<prog>: ` (registry.rs),
+  # so pkill prints this one itself (run.rs, and CONTRACT_REQUEST.md §1 asks the core for a raw
+  # usage error that would let the applet hand it over instead)
+  - { id: signal-unknown, args: ["--signal", "foo", "nosuchprocess"] }
+  # a name its table does not hold
+  - { id: signal-unknown-rtmax, args: ["--signal", "RTMAX", "nosuchproc"] }
+  # … but any value that *starts* with a digit is `atoi`'d past the table's numeric bound
+  # (pgrep.c:921-922), so these four are accepted and the run ends 1 on no match. `0x10` is 0
+  # and `9a` is 9 because atoi reads digits and stops; `2147483647` is a number `kill` will
+  # refuse, which only shows when something matches, so it is not a differential here.
+  - { id: signal-past-bound, args: ["--signal", "94", "nosuchproc"] }
+  - { id: signal-hex, args: ["--signal", "0x10", "nosuchproc"] }
+  - { id: signal-trailing-junk, args: ["--signal", "9a", "nosuchproc"] }
+  # a minus sign is not a digit: refused, and the inline form keeps it out of the obsolete
+  # `-[signal]` scan (pgrep.c:823), which would otherwise eat the `-1` and leave `--signal`
+  # holding the pattern
+  - { id: signal-negative, args: ["--signal=-1", "nosuchproc"] }
+  # the same word as an obsolete form is signal 1, removed from argv before the walk
+  - { id: obsolete-minus-one, args: ["-1", "nosuchproc"] }
+  # the signal word is taken out of argv wherever it sits, `--` included (pgrep.c:622-660)
+  - { id: signal-after-pattern, args: ["nosuchprocess", "-9"] }
+  - { id: signal-after-dashdash, args: ["--", "-9", "nosuchprocess"] }
+  # two signal words: the first is consumed by the scan, the second reaches getopt
+  - { id: two-signal-words, args: ["-TERM", "-0", "nosuchprocess"] }
+  # the option loop's shape
+  - { id: cluster, args: ["-e0", "sleep"] }
+  # (`-c sleep -e -f` without the `-0` is how this file once killed the container's whole
+  # setup half-way through its own run, and every case after it compared an empty table)
+  # (`-0 -c sleep -e -f` is the same shape on the container's `sleep` set, but that set holds
+  # the zombie `echo` avoids: procps' kill succeeds on it and echoes it, our pin cannot)
+  - { id: between, args: ["-0", "-c", "sleep 10000", "-e", "-f"] }
+  - { id: dash-dash, args: ["--", "sleep"] }
+  - { id: twice-i, args: ["-i", "-i", "sleep"] }
+  - { id: newest-inverse, args: ["-n", "--inverse", "sleep"] }
+  - { id: bare-dash, args: ["-0", "-"] }
+  # errors and the display options
+  - { id: err-option, args: ["-Q"] }
+  - { id: err-long-option, args: ["--bogus"] }
+  - { id: err-ambiguous, args: ["--l"] }
+  # the same for the other abbreviations glibc has more than one possibility for: the list is
+  # procps' table order (pgrep.c:857-890), which is not the order `usage()` prints
+  - { id: err-ambiguous-e, args: ["--e", "nosuchprocess"] }
+  - { id: err-ambiguous-i, args: ["--i", "nosuchprocess"] }
+  - { id: err-ambiguous-s, args: ["--s", "nosuchprocess"] }
+  - { id: err-ambiguous-n, args: ["--n", "nosuchprocess"] }
+  - { id: err-ambiguous-c, args: ["--c", "nosuchprocess"] }
+  - { id: err-ambiguous-r, args: ["--r", "nosuchprocess"] }
+  - { id: err-ambiguous-o, args: ["--o", "nosuchprocess"] }
+  - { id: err-ambiguous-p, args: ["--p", "nosuchprocess"] }
+  - { id: err-ambiguous-inline, args: ["--l=x", "nosuchprocess"] }
+  # an option with nothing after it for its value. glibc faults before procps looks at what the
+  # option does, which is why `-q` — out of scope for gvnix, spec card §3 — is comparable here
+  - { id: err-no-value-short, args: ["-g"] }
+  - { id: err-no-value-long, args: ["--pgroup"] }
+  # the long form names the option glibc resolved, not the abbreviation typed
+  - { id: err-no-value-abbrev, args: ["--pg"] }
+  - { id: err-no-value-out, args: ["-q"] }
+  # an empty value is a value: `split_list` answers NULL for it and procps calls `usage ('?')`
+  # with no message of its own (pgrep.c:265-266)
+  - { id: err-value-empty, args: ["-g", "", "nosuchprocess"] }
+  # glibc hands the next word to a value option whatever it holds, hyphens included, and
+  # procps' obsolete scan runs before the loop: `-P -1` loses `-1` to the scan and `-P` is
+  # left with the pattern (measured: `pkill -P -1 nosuchproc` is `not a number: nosuchproc`)
+  - { id: value-next-word-short, args: ["-g", "-f", "nosuchproc"] }
+  - { id: value-next-word-long, args: ["--pgroup", "--echo", "nosuchproc"] }
+  - { id: value-after-the-scan, args: ["-P", "-1", "nosuchproc"] }
+  - { id: err-no-criteria, args: ["-c"] }
+  - { id: err-no-pattern, args: [] }
+  - { id: err-two-patterns, args: ["sleep", "worker"] }
+  - { id: err-parent-x, args: ["-P", "x", "sleep"] }
+  - { id: err-group-x, args: ["-G", "x", "sleep"] }
+  - { id: err-session-x, args: ["-s", "x", "sleep"] }
+  - { id: err-user, args: ["-u", "nosuchuser", "sleep"] }
+  - { id: err-terminal-dash, args: ["-t", "-", "sleep"] }
+  - { id: err-regex, args: ["("] }
+  - { id: err-regex-class, args: ["[z-a]"] }
+  - { id: err-regex-brace, args: ["a{2,1}"] }
+  - { id: usage, args: ["--help"] }
+  - { id: help-short, args: ["-h"] }
+  - { id: version, args: ["-V"], version: true }  # the core's text (08 §2)
+  - { id: version-long, args: ["--version"], version: true }

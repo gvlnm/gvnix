@@ -1,0 +1,368 @@
+# Golden cases, suite `errors` (05 §G8). Expectations are recorded from GNU
+# (`cargo xtask golden shuf --record-from-gnu <id>`) — every usage-error wording and exit
+# code here is the reference's, checked against `coreutils-9.4` and against
+# `cargo xtask gnu-run shuf -- <args>`.
+#
+# `shuf.c` refuses values *inside* its getopt loop (that is why `applets/shuf/src/lib.rs`
+# sets `OPTIONS_IN_ORDER`; the split is listed with GNU file:line in NOTES.md), so the
+# order of these messages is part of the contract: `shuf-err-value-before-option` is the
+# case that says a bad value wins over a later getopt error.
+applet: shuf
+suite: errors
+cases:
+  - id: shuf-random-source-short  # too few random bytes: `randread_error` with errno 0
+    # (lib/randread.c:104-110) is ‘quoted’ and says `end of file`; the permutation needs
+    # `randperm_bound (5, 100)` = 4 bytes and the consumer wants more than the file has.
+    args: [-i, "1-100", -n, "5", --random-source=short.bin]
+    files: { short.bin: { hex: "00" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘short.bin’: end of file
+      code: 1
+  - id: shuf-r-empty  # `-r` on empty input: the reference's own message, after the random
+    # source was opened and `-o` created (shuf.c:575-587 is reached with no lines).
+    args: [-r]
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no lines to repeat
+      code: 1
+  - id: shuf-err-missing-file
+    args: [nope.txt]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.txt: No such file or directory
+      code: 1
+  - id: shuf-err-permission
+    args: [locked]
+    files:
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: shuf-err-usage
+    args: ["-x", a.txt]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'shuf --help' for more information.
+      code: 1
+
+  # ---- the option loop, in GNU's order ----
+  - id: shuf-err-value-before-option  # a value refused inside the loop (shuf.c:436-440)
+    # is reported before the invalid option that follows it, and there is no `Try` line:
+    # glibc never reaches `-x`, so its own getopt diagnostic is never printed.
+    args: [-n, 1K, -x]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line count: ‘1K’
+      code: 1
+  - id: shuf-err-range-before-option  # same for an input range (shuf.c:442-447)
+    args: [-i, 9-5, -x]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input range: ‘9-5’
+      code: 1
+  # The other half of the same order. The core stops `parse` at a getopt error and calls it
+  # again with `ctx.options_cut` (api-0.80, 04 §2), so a value error written *after* that
+  # option is never reached, and neither are the checks `shuf.c` makes after its loop
+  # (`shuf.c:488-497`): glibc's two lines answer.
+  - id: shuf-err-option-before-value  # the invalid option comes first: glibc wins
+    args: [-x, -n, 1K]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-option-before-combination  # and so the post-loop `-e`/`-i` conflict
+    args: [-x, -e, -i, 5-9]  # (shuf.c:488-492) is not reported at all
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-outfile-before-option  # `multiple output files specified` is in the loop
+    args: [-o, a.txt, -o, b.txt, -x]  # too (shuf.c:458-461): one line, no `Try` line
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple output files specified
+      code: 1
+  - id: shuf-err-random-source-before-option  # the same for `--random-source` (shuf.c:464-468)
+    args: [--random-source=a, --random-source=b, -x]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: multiple random sources specified
+      code: 1
+  - id: shuf-err-value-before-help  # `--help` is answered from inside the loop (shuf.c:478),
+    args: [-n, 1K, --help]  # so it never reaches a value the loop already refused
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line count: ‘1K’
+      code: 1
+  - id: shuf-help-before-value  # the other order: the help is printed, nothing is refused
+    args: [--help, -n, 1K]  # (glibc exits at `case_GETOPT_HELP_CHAR`)
+    expect:
+      # `stdout:` is dropped on purpose: the help text is gvnix's, not the reference's bytes
+      # (as for every applet; G11 checks that the options are listed, not the wording). What
+      # is pinned here is the order: the help is printed, exit 0.
+      stderr: ''
+      code: 0
+  - id: shuf-err-e-and-i  # shuf.c:490-492, after the loop: with the `Try` line
+    args: [-i, "5-9", -e]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot combine -e and -i options
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-i-with-operand  # shuf.c:493-497: an operand with `-i` is never opened
+    args: [-i, "5-9", in.txt]
+    files: { in.txt: "1\n2\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘in.txt’
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-bad-count  # `invalid line count` (shuf.c:436-440): xstrtol with no
+    # suffixes accepted, so `1K` is rejected (measured) — see NOTES.md "Option values".
+    args: [-n, 1K, -e, a]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line count: ‘1K’
+      code: 1
+  - id: shuf-err-bad-count-negative
+    args: [-n, "-1", -e, a, b]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line count: ‘-1’
+      code: 1
+  - id: shuf-err-bad-count-trailing  # `-n` with a trailing junk operand
+    args: [--head-count, 2x, -e, a]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid line count: ‘2x’
+      code: 1
+  - id: shuf-err-missing-count  # glibc's own message for a short option with no argument
+    args: ["-n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'n'
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-missing-count-long
+    args: [--head-count]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--head-count' requires an argument
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-missing-outfile
+    args: [--output]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--output' requires an argument
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-missing-random-source
+    args: [--random-source]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--random-source' requires an argument
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-ambiguous  # glibc lists the possibilities it found (getopt.h, measured)
+    args: [--r, --n=2]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--r' is ambiguous; possibilities: '--random-source' '--repeat'
+        Try 'shuf --help' for more information.
+      code: 1
+  - id: shuf-err-bad-range-suffix  # xstrtol again for both ends (shuf.c:442-447)
+    args: [-i, 1-1K, -n, "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input range: ‘1-1K’
+      code: 1
+  - id: shuf-err-bad-range-empty  # no second number
+    args: [-i, "5-", -n, "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input range: ‘5-’
+      code: 1
+  - id: shuf-err-bad-range-leading-dash
+    args: [-i, "-5-9", -n, "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input range: ‘-5-9’
+      code: 1
+  - id: shuf-err-bad-range-three  # a third field: `parse_input_range` rejects it
+    args: [-i, 5-9-3, -n, "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input range: ‘5-9-3’
+      code: 1
+  - id: shuf-err-bad-range-spaces
+    args: [-i, "5 - 9", -n, "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input range: ‘5 - 9’
+      code: 1
+  - id: shuf-err-reversed-range  # `lo <= hi` is checked after the parse (shuf.c:377-382)
+    args: [-i, 9-5, -n, "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input range: ‘9-5’
+      code: 1
+  - id: shuf-err-empty-outfile  # an empty name is a name: `quotef` shows ”
+    args: [-o, "", -e, a]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: shuf-err-empty-random-source
+    args: [--random-source=, -e, a]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: shuf-err-outfile-is-dir  # freopen (shuf.c:569) fails: the name, `quotef`-quoted
+    args: [-o, d, -e, a]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: shuf-err-operand-is-dir  # the input is opened and the read fails: shuf.c:562's
+    # `read error`, which is the `_()` message with no name and with errno
+    args: [d]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: read error: Is a directory
+      code: 1
+  - id: shuf-err-write-error  # the output cannot be written: closeout's message
+    # (closeout.c:116-129), reached through `-o /dev/full`
+    args: [-e, a, -o, /dev/full]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error: No space left on device
+      code: 1
+  - id: shuf-err-dash-is-stdin  # `--` ends the options; `-x` after it is an operand
+    args: [-n, "2", --, -x]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -x: No such file or directory
+      code: 1
+  - id: shuf-err-random-source-missing-with-repeat  # `-r` needs bytes, so the source is
+    # opened (shuf.c:543-546 asks for SIZE_MAX): the name is reported, not "no lines"
+    args: [-r, -e, --random-source=no-such.bin]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no-such.bin: No such file or directory
+      code: 1
+  - id: shuf-err-repeat-eof-midway  # lines are written as they are drawn, and the
+    # `end of file` record follows the output already written (the reference writes with
+    # fwrite to a line-buffered stdout and errors at the draw that needs the next byte).
+    args: [-r, -n, "10", -e, a, b, c, --random-source=short.bin]
+    files: { short.bin: { hex: "7f" } }
+    expect:
+      stdout: |
+        b
+        a
+        c
+        b
+        b
+      stderr: |
+        <prog>: ‘short.bin’: end of file
+      code: 1
+  - id: shuf-err-memory-exhausted  # `randperm_new` cannot allocate the range:
+    # `xalloc_die` prints `memory exhausted` with no path and no `Try` line
+    # (lib/xalloc-die.c:33-40), exit 1. This is the case `rand_perm`'s `MAX_DENSE`
+    # answers the same way; NOTES.md says where the reference would keep going.
+    args: [-i, "1-18446744073709551614"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: memory exhausted
+      code: 1
+  - id: shuf-err-max-range-with-count  # the same range with `-n` is the sparse path, needs
+    # no array, and answers: the range's only value. Deterministic without a source: with
+    # one value every draw is that value.
+    args: [-i, "18446744073709551615-18446744073709551615", -n, "2"]
+    expect:
+      stdout: |
+        18446744073709551615
+      stderr: ''
+      code: 0
+  - id: shuf-err-zero-range  # `-i 0-0`: one value, printed once (`n_lines = 1`)
+    args: [-i, 0-0]
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 0
+
+  # ---- the actions table (spec card §5) ----
+  - id: shuf-auth-denied
+    args: [in.txt]
+    files: { in.txt: "a\nb\n" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: shuf-actions-1  # actions table row 1: a FILE operand is a Read path
+    actions: [in.txt]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: shuf.read, class: Read, resources: [ { path: in.txt } ] }
+  - id: shuf-actions-2  # actions table row 2: `--random-source=FILE` is the same action
+    # with its path, and `-e`/`-i` operands name nothing (they are data or an error)
+    actions: [--random-source=rs.bin, -e, a, b]
+    files: { rs.bin: { file: "../fixtures/shuf/rs.bin" } }
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: shuf.read, class: Read, resources: [ { path: rs.bin } ] }
+  - id: shuf-actions-3  # actions table row 3: `-o FILE` adds the write
+    actions: [-o, out.txt, in.txt]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: shuf.read, class: Read, resources: [ { path: in.txt } ] }
+        - { name: shuf.write, class: Write, resources: [ { path: out.txt } ] }

@@ -1,0 +1,28 @@
+[package]
+name = "applet-curl"
+version = "0.1.0"
+description = "gvnix applet `curl` (spec card: docs/applets/curl.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+gvnix-http.workspace = true
+base64 = "0.22.1"
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[[test]]
+name = "server"
+path = "tests/server.rs"
+
+[lints]
+workspace = true

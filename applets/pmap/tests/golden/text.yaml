@@ -1,0 +1,484 @@
+# Golden cases, suite `text` (06 §4). procps cannot read a fixture tree, so these are
+# written from gvnix's output over tests/fixtures/pmap/proc and reviewed by Claude
+# (spec card §1, §8: the GNU comparison of a process applet is its namespace differential,
+# tests/procdiff.yaml). The fixture is one process (pid 1, `/bin/sh -c echo hi`) with five
+# mappings whose sizes and smaps numbers give small round totals; the expected lines are
+# procps's formulas from the vendored source (uu/pmap/src/pmap.rs), which this applet
+# copies. The `pmap-live-*` cases are the exception: their expected output is captured
+# from /usr/bin/pmap itself (procps-ng 4.0.4, review round 2, job 316 item 1) over a
+# stopped `sleep 600` whose /proc files live in tests/fixtures/pmap/proc-live/31337.
+applet: pmap
+suite: text
+x-files: &files
+  proc: { tree: ../fixtures/pmap/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+x-files-hdr: &files-hdr
+  hdr: { tree: ../fixtures/pmap/proc-header }
+x-files-esm: &files-esm
+  esm: { tree: ../fixtures/pmap/proc-emptysmaps }
+x-files-wide: &files-wide
+  wide: { tree: ../fixtures/pmap/proc-wide }
+x-files-live: &files-live
+  live: { tree: ../fixtures/pmap/proc-live }
+x-env-hdr: &env-hdr
+  GVNIX_TEST_PROC: hdr
+x-env-esm: &env-esm
+  GVNIX_TEST_PROC: esm
+x-env-wide: &env-wide
+  GVNIX_TEST_PROC: wide
+x-env-live: &env-live
+  GVNIX_TEST_PROC: live
+
+cases:
+
+  # --- review round 1 (job 293), item 3: the header line "{tgid}:   {escaped cmdline}"
+  # over the fixture trees in tests/fixtures/pmap/proc-header ---
+  - id: pmap-header-zombie  # a zombie: `[comm] <defunct>` (procps pids library)
+    args: ["2"]
+    files: *files-hdr
+    env: *env-hdr
+    skip_gnu: true
+    expect:
+      stdout: |
+        2:   [died] <defunct>
+         total                0K
+      stderr: ''
+      code: 0
+  - id: pmap-header-empty-cmdline  # an empty command line: `[comm]` from /proc/PID/comm
+    args: ["3"]
+    files: *files-hdr
+    env: *env-hdr
+    skip_gnu: true
+    expect:
+      stdout: |
+        3:   [agent3]
+         total                0K
+      stderr: ''
+      code: 0
+  - id: pmap-header-control  # control characters in an argument are `?`
+    args: ["4"]
+    files: *files-hdr
+    env: *env-hdr
+    skip_gnu: true
+    expect:
+      stdout: |
+        4:   /bin/tool a?b
+         total                0K
+      stderr: ''
+      code: 0
+  - id: pmap-header-tgid  # the header shows the thread group id from /proc/PID/status,
+    # not the pid; the maps come from /proc/<tgid>/maps too (here pid 5, tgid 42)
+    args: ["5"]
+    files: *files-hdr
+    env: *env-hdr
+    skip_gnu: true
+    expect:
+      stdout: |
+        42:   /five
+         total                0K
+      stderr: ''
+      code: 0
+  - id: pmap-header-invalid-utf8  # an argument that is not valid UTF-8 keeps its good
+    # bytes and one `?` per invalid byte (procps's escape_str in a UTF-8 locale;
+    # review round 2, job 316 item 2): `bad\xffarg` prints `bad?arg`
+    args: ["6"]
+    files: *files-hdr
+    env: *env-hdr
+    skip_gnu: true
+    expect:
+      stdout: |
+        6:   /bin/tool bad?arg
+         total                0K
+      stderr: ''
+      code: 0
+  - id: pmap-header-truncated-utf8  # a truncated multi-byte sequence gets one `?` per
+    # byte of it, not one per sequence (`from_utf8_lossy` would fold `\xe2\x82` into a
+    # single `?`; procps prints two): `a\xe2\x82b` prints `a??b` (job 316 item 2)
+    args: ["8"]
+    files: *files-hdr
+    env: *env-hdr
+    skip_gnu: true
+    expect:
+      stdout: |
+        8:   /bin/tool a??b
+         total                0K
+      stderr: ''
+      code: 0
+  - id: pmap-header-newline  # a newline inside an argument is a blank
+    args: ["7"]
+    files: *files-hdr
+    env: *env-hdr
+    skip_gnu: true
+    expect:
+      stdout: |
+        7:   /bin/tool line1 line2
+         total                0K
+      stderr: ''
+      code: 0
+  # --- review round 1 (job 293), items 4a/4b: `-X` widths and the empty smaps ---
+  - id: pmap-extended-wide  # `-X` widths, corrected by review round 2 (job 316 item 1):
+    # a column is the widest of its value text, its header and integer_width(its total)
+    # (procps pmap.c 388-393 + 412-432; integer_width is the digits, 1 for zero — pmap.c
+    # 101-112). Arithmetic: Size = max(value 1048576 → 7, header 4, total 1048584 → 7) =
+    # 7; Rss/Pss = max(7, 3, 1048676 → 7) = 7; the zero columns keep their headers
+    # (Pss_Dirty 9 … THPeligible 11); Offset keeps its 8-digit values, Device its header
+    # (6), Inode its header (5). The old expectation baked in integer_width's off-by-one
+    # (8-wide Size/Rss/Pss).
+    args: ["-X", "1"]
+    files: *files-wide
+    env: *env-wide
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/tool -x
+                 Address Perm   Offset Device Inode    Size     Rss     Pss Pss_Dirty Referenced Anonymous LazyFree ShmemPmdMapped FilePmdMapped Shared_Hugetlb Private_Hugetlb Swap SwapPss Locked THPeligible Mapping
+        0000555555554000 r-xp 00000000  08:01   100 1048576 1048576 1048576         0          0         0        0              0             0              0               0    0       0      0           0 tool
+        00007ffff7fda000 r-xp 00000000  08:01   101       8     100     100         0          0         0        0              0             0              0               0    0       0      0           0 x.so
+                                                    ======= ======= ======= ========= ========== ========= ======== ============== ============= ============== =============== ==== ======= ====== =========== 
+                                                    1048584 1048676 1048676         0          0         0        0              0             0              0               0    0       0      0           0 KB 
+      stderr: ''
+      code: 0
+  - id: pmap-extended-wide-quiet  # `-q`: no column headers, no `====` rule, no totals —
+    # and the widths stay the values' own (pmap.c 432)
+    args: ["-Xq", "1"]
+    files: *files-wide
+    env: *env-wide
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/tool -x
+        0000555555554000 r-xp 00000000 08:01 100 1048576 1048576 1048576 0 0 0 0 0 0 0 0 0 0 0 0 tool
+        00007ffff7fda000 r-xp 00000000 08:01 101       8     100     100 0 0 0 0 0 0 0 0 0 0 0 0 x.so
+      stderr: ''
+      code: 0
+  - id: pmap-extended-empty  # an empty smaps (a kernel thread, a zombie) prints nothing
+    # after the pid's header line — no column header, no rule, no zero totals (procps
+    # reads zero mappings)
+    args: ["-X", "1"]
+    files: *files-esm
+    env: *env-esm
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+      stderr: ''
+      code: 0
+  - id: pmap-extended-empty-quiet  # `-q` over the same: only the pid's header line
+    args: ["-Xq", "1"]
+    files: *files-esm
+    env: *env-esm
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+      stderr: ''
+      code: 0
+  - id: pmap-default  # pitfalls 1-2: the `pid:   cmdline` header, the `ADDR KBYTES PERM
+    # MAPPING` lines (16 hex digits, size right-aligned in 7 + `K`, the five-character mode
+    # with `-` in the last column, the mapping's base name, `  [ stack ]` for `[stack]`),
+    # and the ` total  NNNNK` trailer (card §7.1, §7.2)
+    args: ["1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555554000      8K r---- sh
+        0000555555556000     20K r-x-- sh
+        000055555555b000      8K rw--- sh
+        00007ffff7fda000      8K r-x-- ld-linux-x86-64.so.2
+        00007ffffffdd000      8K rw---   [ stack ]
+         total               52K
+      stderr: ''
+      code: 0
+  - id: pmap-extended  # `-x` from smaps: the Kbytes/RSS/Dirty columns (Dirty =
+    # Shared_Dirty + Private_Dirty), the column header, and the `---- ----` + `total kB`
+    # footer (card §7.2, §7.5)
+    args: ["-x", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+        Address           Kbytes     RSS   Dirty Mode  Mapping
+        0000555555554000       8       8       0 r---- sh
+        0000555555556000      20      20       0 r-x-- sh
+        000055555555b000       8       4       4 rw--- sh
+        00007ffff7fda000       8       8       0 r-x-- ld-linux-x86-64.so.2
+        00007ffffffdd000       8       2       2 rw---   [ stack ]
+        ---------------- ------- ------- ------- 
+        total kB              52      42       6
+      stderr: ''
+      code: 0
+  - id: pmap-device  # `-d`: the Offset (16 hex) and Device (0MAJOR:000MINOR) columns and
+    # the `mapped: … writeable/private: … shared: …` footer (card §7.2)
+    args: ["-d", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+        Address           Kbytes Mode  Offset           Device    Mapping
+        0000555555554000       8 r---- 0000000000000000 008:00001 sh
+        0000555555556000      20 r-x-- 0000000000002000 008:00001 sh
+        000055555555b000       8 rw--- 0000000000007000 008:00001 sh
+        00007ffff7fda000       8 r-x-- 0000000000000000 008:00001 ld-linux-x86-64.so.2
+        00007ffffffdd000       8 rw--- 0000000000000000 000:00000   [ stack ]
+        mapped: 52K    writeable/private: 16K    shared: 0K
+      stderr: ''
+      code: 0
+  - id: pmap-quiet  # pitfall 3: `-q` drops the column header and the trailer, but the
+    # `pid:   cmdline` header line stays (measured: procps prints it unconditionally)
+    args: ["-q", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555554000      8K r---- sh
+        0000555555556000     20K r-x-- sh
+        000055555555b000      8K rw--- sh
+        00007ffff7fda000      8K r-x-- ld-linux-x86-64.so.2
+        00007ffffffdd000      8K rw---   [ stack ]
+      stderr: ''
+      code: 0
+  - id: pmap-range  # `-A LOW,HIGH`: only the mappings whose address range overlaps the
+    # range are printed (and totalled). The fixture's second and third mappings
+    # (0x…556000-0x…5b000 and 0x…5b000-0x…5d000) fall inside 0x555555556000-0x55555555b000
+    args: ["-A", "555555556000,55555555b000", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+        0000555555556000     20K r-x-- sh
+        000055555555b000      8K rw--- sh
+         total               28K
+      stderr: ''
+      code: 0
+  # --- review round 2 (job 316), item 1: the `-X`/`-XX`/`-qX`/`-qXX` columns pinned to
+  # procps itself. The fixture tests/fixtures/pmap/proc-live/31337 is a stopped
+  # `sleep 600` (pid rewritten to 31337 inside stat/status); each expected stdout below
+  # is /usr/bin/pmap (procps-ng 4.0.4) on that very process, pid line rewritten the
+  # same way. These are the bytes the corrected width rule must reproduce. ---
+  - id: pmap-live-x  # captured from /usr/bin/pmap (procps-ng 4.0.4) on the host
+    args: ["-X", "31337"]
+    files: *files-live
+    env: *env-live
+    skip_gnu: true
+    expect:
+      stdout: |
+        31337:   sleep 600
+                 Address Perm   Offset Device    Inode Size  Rss Pss Pss_Dirty Referenced Anonymous KSM LazyFree ShmemPmdMapped FilePmdMapped Shared_Hugetlb Private_Hugetlb Swap SwapPss Locked THPeligible ProtectionKey Mapping
+            556d06423000 r--p 00000000 103:03 10769507    8    8   0         0          8         0   0        0              0             0              0               0    0       0      0           0             0 sleep
+            556d06425000 r-xp 00002000 103:03 10769507   16   16   1         0         16         0   0        0              0             0              0               0    0       0      0           0             0 sleep
+            556d06429000 r--p 00006000 103:03 10769507    4    4   0         0          4         0   0        0              0             0              0               0    0       0      0           0             0 sleep
+            556d0642a000 r--p 00007000 103:03 10769507    4    4   4         4          4         4   0        0              0             0              0               0    0       0      0           0             0 sleep
+            556d0642b000 rw-p 00008000 103:03 10769507    4    4   4         4          4         4   0        0              0             0              0               0    0       0      0           0             0 sleep
+            556d38944000 rw-p 00000000  00:00        0  132   16  16        16         16        16   0        0              0             0              0               0    0       0      0           0             0 [heap]
+            74081e200000 r--p 00000000 103:03 10760441 2988  428  11         0        428         0   0        0              0             0              0               0    0       0      0           0             0 locale-archive
+            74081e600000 r--p 00000000 103:03 10764301  160  160   1         0        160         0   0        0              0             0              0               0    0       0      0           0             0 libc.so.6
+            74081e628000 r-xp 00028000 103:03 10764301 1568 1184  13         0       1184         0   0        0              0             0              0               0    0       0      0           0             0 libc.so.6
+            74081e7b0000 r--p 001b0000 103:03 10764301  316  192   2         0        192         0   0        0              0             0              0               0    0       0      0           0             0 libc.so.6
+            74081e7ff000 r--p 001fe000 103:03 10764301   16   16  16        16         16        16   0        0              0             0              0               0    0       0      0           0             0 libc.so.6
+            74081e803000 rw-p 00202000 103:03 10764301    8    8   8         8          8         8   0        0              0             0              0               0    0       0      0           0             0 libc.so.6
+            74081e805000 rw-p 00000000  00:00        0   52   20  20        20         20        20   0        0              0             0              0               0    0       0      0           0             0 
+            74081e8bb000 rw-p 00000000  00:00        0   12    8   8         8          8         8   0        0              0             0              0               0    0       0      0           0             0 
+            74081e8d0000 rw-p 00000000  00:00        0    8    4   4         4          4         4   0        0              0             0              0               0    0       0      0           0             0 
+            74081e8d2000 r--p 00000000 103:03 10764298    4    4   0         0          4         0   0        0              0             0              0               0    0       0      0           0             0 ld-linux-x86-64.so.2
+            74081e8d3000 r-xp 00001000 103:03 10764298  172  172   2         0        172         0   0        0              0             0              0               0    0       0      0           0             0 ld-linux-x86-64.so.2
+            74081e8fe000 r--p 0002c000 103:03 10764298   40   40   0         0         40         0   0        0              0             0              0               0    0       0      0           0             0 ld-linux-x86-64.so.2
+            74081e908000 r--p 00036000 103:03 10764298    8    8   8         8          8         8   0        0              0             0              0               0    0       0      0           0             0 ld-linux-x86-64.so.2
+            74081e90a000 rw-p 00038000 103:03 10764298    8    8   8         8          8         8   0        0              0             0              0               0    0       0      0           0             0 ld-linux-x86-64.so.2
+            7ffd9d15b000 rw-p 00000000  00:00        0  132   16  16        16         16        16   0        0              0             0              0               0    0       0      0           0             0 [stack]
+            7ffd9d1f3000 r--p 00000000  00:00        0   16    0   0         0          0         0   0        0              0             0              0               0    0       0      0           0             0 [vvar]
+            7ffd9d1f7000 r-xp 00000000  00:00        0    8    4   0         0          4         0   0        0              0             0              0               0    0       0      0           0             0 [vdso]
+        ffffffffff600000 --xp 00000000  00:00        0    4    0   0         0          0         0   0        0              0             0              0               0    0       0      0           0             0 [vsyscall]
+                                                       ==== ==== === ========= ========== ========= === ======== ============== ============= ============== =============== ==== ======= ====== =========== ============= 
+                                                       5688 2324 142       112       2324       112   0        0              0             0              0               0    0       0      0           0             0 KB 
+      stderr: ''
+      code: 0
+  - id: pmap-live-xx  # captured from /usr/bin/pmap (procps-ng 4.0.4) on the host
+    args: ["-XX", "31337"]
+    files: *files-live
+    env: *env-live
+    skip_gnu: true
+    expect:
+      stdout: |
+        31337:   sleep 600
+                 Address Perm   Offset Device    Inode Size KernelPageSize MMUPageSize  Rss Pss Pss_Dirty Shared_Clean Shared_Dirty Private_Clean Private_Dirty Referenced Anonymous KSM LazyFree AnonHugePages ShmemPmdMapped FilePmdMapped Shared_Hugetlb Private_Hugetlb Swap SwapPss Locked THPeligible ProtectionKey              VmFlags Mapping
+            556d06423000 r--p 00000000 103:03 10769507    8              4           4    8   0         0            8            0             0             0          8         0   0        0             0              0             0              0               0    0       0      0           0             0       rd mr mw me sd sleep
+            556d06425000 r-xp 00002000 103:03 10769507   16              4           4   16   1         0           16            0             0             0         16         0   0        0             0              0             0              0               0    0       0      0           0             0    rd ex mr mw me sd sleep
+            556d06429000 r--p 00006000 103:03 10769507    4              4           4    4   0         0            4            0             0             0          4         0   0        0             0              0             0              0               0    0       0      0           0             0       rd mr mw me sd sleep
+            556d0642a000 r--p 00007000 103:03 10769507    4              4           4    4   4         4            0            0             0             4          4         4   0        0             0              0             0              0               0    0       0      0           0             0    rd mr mw me ac sd sleep
+            556d0642b000 rw-p 00008000 103:03 10769507    4              4           4    4   4         4            0            0             0             4          4         4   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me ac sd sleep
+            556d38944000 rw-p 00000000  00:00        0  132              4           4   16  16        16            0            0             0            16         16        16   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me ac sd [heap]
+            74081e200000 r--p 00000000 103:03 10760441 2988              4           4  428  11         0          428            0             0             0        428         0   0        0             0              0             0              0               0    0       0      0           0             0       rd mr mw me sd locale-archive
+            74081e600000 r--p 00000000 103:03 10764301  160              4           4  160   1         0          160            0             0             0        160         0   0        0             0              0             0              0               0    0       0      0           0             0       rd mr mw me sd libc.so.6
+            74081e628000 r-xp 00028000 103:03 10764301 1568              4           4 1184  13         0         1184            0             0             0       1184         0   0        0             0              0             0              0               0    0       0      0           0             0    rd ex mr mw me sd libc.so.6
+            74081e7b0000 r--p 001b0000 103:03 10764301  316              4           4  192   2         0          192            0             0             0        192         0   0        0             0              0             0              0               0    0       0      0           0             0       rd mr mw me sd libc.so.6
+            74081e7ff000 r--p 001fe000 103:03 10764301   16              4           4   16  16        16            0            0             0            16         16        16   0        0             0              0             0              0               0    0       0      0           0             0    rd mr mw me ac sd libc.so.6
+            74081e803000 rw-p 00202000 103:03 10764301    8              4           4    8   8         8            0            0             0             8          8         8   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me ac sd libc.so.6
+            74081e805000 rw-p 00000000  00:00        0   52              4           4   20  20        20            0            0             0            20         20        20   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me ac sd 
+            74081e8bb000 rw-p 00000000  00:00        0   12              4           4    8   8         8            0            0             0             8          8         8   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me ac sd 
+            74081e8d0000 rw-p 00000000  00:00        0    8              4           4    4   4         4            0            0             0             4          4         4   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me ac sd 
+            74081e8d2000 r--p 00000000 103:03 10764298    4              4           4    4   0         0            4            0             0             0          4         0   0        0             0              0             0              0               0    0       0      0           0             0       rd mr mw me sd ld-linux-x86-64.so.2
+            74081e8d3000 r-xp 00001000 103:03 10764298  172              4           4  172   2         0          172            0             0             0        172         0   0        0             0              0             0              0               0    0       0      0           0             0    rd ex mr mw me sd ld-linux-x86-64.so.2
+            74081e8fe000 r--p 0002c000 103:03 10764298   40              4           4   40   0         0           40            0             0             0         40         0   0        0             0              0             0              0               0    0       0      0           0             0       rd mr mw me sd ld-linux-x86-64.so.2
+            74081e908000 r--p 00036000 103:03 10764298    8              4           4    8   8         8            0            0             0             8          8         8   0        0             0              0             0              0               0    0       0      0           0             0    rd mr mw me ac sd ld-linux-x86-64.so.2
+            74081e90a000 rw-p 00038000 103:03 10764298    8              4           4    8   8         8            0            0             0             8          8         8   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me ac sd ld-linux-x86-64.so.2
+            7ffd9d15b000 rw-p 00000000  00:00        0  132              4           4   16  16        16            0            0             0            16         16        16   0        0             0              0             0              0               0    0       0      0           0             0 rd wr mr mw me gd ac [stack]
+            7ffd9d1f3000 r--p 00000000  00:00        0   16              4           4    0   0         0            0            0             0             0          0         0   0        0             0              0             0              0               0    0       0      0           0             0 rd mr pf io de dd sd [vvar]
+            7ffd9d1f7000 r-xp 00000000  00:00        0    8              4           4    4   0         0            4            0             0             0          4         0   0        0             0              0             0              0               0    0       0      0           0             0 rd ex mr mw me de sd [vdso]
+        ffffffffff600000 --xp 00000000  00:00        0    4              4           4    0   0         0            0            0             0             0          0         0   0        0             0              0             0              0               0    0       0      0           0             0                   ex [vsyscall]
+                                                       ==== ============== =========== ==== === ========= ============ ============ ============= ============= ========== ========= === ======== ============= ============== ============= ============== =============== ==== ======= ====== =========== ============= 
+                                                       5688             96          96 2324 142       112         2212            0             0           112       2324       112   0        0             0              0             0              0               0    0       0      0           0             0 KB 
+      stderr: ''
+      code: 0
+  - id: pmap-live-qx  # captured from /usr/bin/pmap (procps-ng 4.0.4) on the host
+    args: ["-qX", "31337"]
+    files: *files-live
+    env: *env-live
+    skip_gnu: true
+    expect:
+      stdout: |
+        31337:   sleep 600
+            556d06423000 r--p 00000000 103:03 10769507    8    8  0  0    8  0 0 0 0 0 0 0 0 0 0 0 0 sleep
+            556d06425000 r-xp 00002000 103:03 10769507   16   16  1  0   16  0 0 0 0 0 0 0 0 0 0 0 0 sleep
+            556d06429000 r--p 00006000 103:03 10769507    4    4  0  0    4  0 0 0 0 0 0 0 0 0 0 0 0 sleep
+            556d0642a000 r--p 00007000 103:03 10769507    4    4  4  4    4  4 0 0 0 0 0 0 0 0 0 0 0 sleep
+            556d0642b000 rw-p 00008000 103:03 10769507    4    4  4  4    4  4 0 0 0 0 0 0 0 0 0 0 0 sleep
+            556d38944000 rw-p 00000000  00:00        0  132   16 16 16   16 16 0 0 0 0 0 0 0 0 0 0 0 [heap]
+            74081e200000 r--p 00000000 103:03 10760441 2988  428 11  0  428  0 0 0 0 0 0 0 0 0 0 0 0 locale-archive
+            74081e600000 r--p 00000000 103:03 10764301  160  160  1  0  160  0 0 0 0 0 0 0 0 0 0 0 0 libc.so.6
+            74081e628000 r-xp 00028000 103:03 10764301 1568 1184 13  0 1184  0 0 0 0 0 0 0 0 0 0 0 0 libc.so.6
+            74081e7b0000 r--p 001b0000 103:03 10764301  316  192  2  0  192  0 0 0 0 0 0 0 0 0 0 0 0 libc.so.6
+            74081e7ff000 r--p 001fe000 103:03 10764301   16   16 16 16   16 16 0 0 0 0 0 0 0 0 0 0 0 libc.so.6
+            74081e803000 rw-p 00202000 103:03 10764301    8    8  8  8    8  8 0 0 0 0 0 0 0 0 0 0 0 libc.so.6
+            74081e805000 rw-p 00000000  00:00        0   52   20 20 20   20 20 0 0 0 0 0 0 0 0 0 0 0 
+            74081e8bb000 rw-p 00000000  00:00        0   12    8  8  8    8  8 0 0 0 0 0 0 0 0 0 0 0 
+            74081e8d0000 rw-p 00000000  00:00        0    8    4  4  4    4  4 0 0 0 0 0 0 0 0 0 0 0 
+            74081e8d2000 r--p 00000000 103:03 10764298    4    4  0  0    4  0 0 0 0 0 0 0 0 0 0 0 0 ld-linux-x86-64.so.2
+            74081e8d3000 r-xp 00001000 103:03 10764298  172  172  2  0  172  0 0 0 0 0 0 0 0 0 0 0 0 ld-linux-x86-64.so.2
+            74081e8fe000 r--p 0002c000 103:03 10764298   40   40  0  0   40  0 0 0 0 0 0 0 0 0 0 0 0 ld-linux-x86-64.so.2
+            74081e908000 r--p 00036000 103:03 10764298    8    8  8  8    8  8 0 0 0 0 0 0 0 0 0 0 0 ld-linux-x86-64.so.2
+            74081e90a000 rw-p 00038000 103:03 10764298    8    8  8  8    8  8 0 0 0 0 0 0 0 0 0 0 0 ld-linux-x86-64.so.2
+            7ffd9d15b000 rw-p 00000000  00:00        0  132   16 16 16   16 16 0 0 0 0 0 0 0 0 0 0 0 [stack]
+            7ffd9d1f3000 r--p 00000000  00:00        0   16    0  0  0    0  0 0 0 0 0 0 0 0 0 0 0 0 [vvar]
+            7ffd9d1f7000 r-xp 00000000  00:00        0    8    4  0  0    4  0 0 0 0 0 0 0 0 0 0 0 0 [vdso]
+        ffffffffff600000 --xp 00000000  00:00        0    4    0  0  0    0  0 0 0 0 0 0 0 0 0 0 0 0 [vsyscall]
+      stderr: ''
+      code: 0
+  - id: pmap-live-qxx  # captured from /usr/bin/pmap (procps-ng 4.0.4) on the host
+    args: ["-qXX", "31337"]
+    files: *files-live
+    env: *env-live
+    skip_gnu: true
+    expect:
+      stdout: |
+        31337:   sleep 600
+            556d06423000 r--p 00000000 103:03 10769507    8 4 4    8  0  0    8 0 0  0    8  0 0 0 0 0 0 0 0 0 0 0 0 0       rd mr mw me sd sleep
+            556d06425000 r-xp 00002000 103:03 10769507   16 4 4   16  1  0   16 0 0  0   16  0 0 0 0 0 0 0 0 0 0 0 0 0    rd ex mr mw me sd sleep
+            556d06429000 r--p 00006000 103:03 10769507    4 4 4    4  0  0    4 0 0  0    4  0 0 0 0 0 0 0 0 0 0 0 0 0       rd mr mw me sd sleep
+            556d0642a000 r--p 00007000 103:03 10769507    4 4 4    4  4  4    0 0 0  4    4  4 0 0 0 0 0 0 0 0 0 0 0 0    rd mr mw me ac sd sleep
+            556d0642b000 rw-p 00008000 103:03 10769507    4 4 4    4  4  4    0 0 0  4    4  4 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me ac sd sleep
+            556d38944000 rw-p 00000000  00:00        0  132 4 4   16 16 16    0 0 0 16   16 16 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me ac sd [heap]
+            74081e200000 r--p 00000000 103:03 10760441 2988 4 4  428 11  0  428 0 0  0  428  0 0 0 0 0 0 0 0 0 0 0 0 0       rd mr mw me sd locale-archive
+            74081e600000 r--p 00000000 103:03 10764301  160 4 4  160  1  0  160 0 0  0  160  0 0 0 0 0 0 0 0 0 0 0 0 0       rd mr mw me sd libc.so.6
+            74081e628000 r-xp 00028000 103:03 10764301 1568 4 4 1184 13  0 1184 0 0  0 1184  0 0 0 0 0 0 0 0 0 0 0 0 0    rd ex mr mw me sd libc.so.6
+            74081e7b0000 r--p 001b0000 103:03 10764301  316 4 4  192  2  0  192 0 0  0  192  0 0 0 0 0 0 0 0 0 0 0 0 0       rd mr mw me sd libc.so.6
+            74081e7ff000 r--p 001fe000 103:03 10764301   16 4 4   16 16 16    0 0 0 16   16 16 0 0 0 0 0 0 0 0 0 0 0 0    rd mr mw me ac sd libc.so.6
+            74081e803000 rw-p 00202000 103:03 10764301    8 4 4    8  8  8    0 0 0  8    8  8 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me ac sd libc.so.6
+            74081e805000 rw-p 00000000  00:00        0   52 4 4   20 20 20    0 0 0 20   20 20 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me ac sd 
+            74081e8bb000 rw-p 00000000  00:00        0   12 4 4    8  8  8    0 0 0  8    8  8 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me ac sd 
+            74081e8d0000 rw-p 00000000  00:00        0    8 4 4    4  4  4    0 0 0  4    4  4 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me ac sd 
+            74081e8d2000 r--p 00000000 103:03 10764298    4 4 4    4  0  0    4 0 0  0    4  0 0 0 0 0 0 0 0 0 0 0 0 0       rd mr mw me sd ld-linux-x86-64.so.2
+            74081e8d3000 r-xp 00001000 103:03 10764298  172 4 4  172  2  0  172 0 0  0  172  0 0 0 0 0 0 0 0 0 0 0 0 0    rd ex mr mw me sd ld-linux-x86-64.so.2
+            74081e8fe000 r--p 0002c000 103:03 10764298   40 4 4   40  0  0   40 0 0  0   40  0 0 0 0 0 0 0 0 0 0 0 0 0       rd mr mw me sd ld-linux-x86-64.so.2
+            74081e908000 r--p 00036000 103:03 10764298    8 4 4    8  8  8    0 0 0  8    8  8 0 0 0 0 0 0 0 0 0 0 0 0    rd mr mw me ac sd ld-linux-x86-64.so.2
+            74081e90a000 rw-p 00038000 103:03 10764298    8 4 4    8  8  8    0 0 0  8    8  8 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me ac sd ld-linux-x86-64.so.2
+            7ffd9d15b000 rw-p 00000000  00:00        0  132 4 4   16 16 16    0 0 0 16   16 16 0 0 0 0 0 0 0 0 0 0 0 0 rd wr mr mw me gd ac [stack]
+            7ffd9d1f3000 r--p 00000000  00:00        0   16 4 4    0  0  0    0 0 0  0    0  0 0 0 0 0 0 0 0 0 0 0 0 0 rd mr pf io de dd sd [vvar]
+            7ffd9d1f7000 r-xp 00000000  00:00        0    8 4 4    4  0  0    4 0 0  0    4  0 0 0 0 0 0 0 0 0 0 0 0 0 rd ex mr mw me de sd [vdso]
+        ffffffffff600000 --xp 00000000  00:00        0    4 4 4    0  0  0    0 0 0  0    0  0 0 0 0 0 0 0 0 0 0 0 0 0                   ex [vsyscall]
+      stderr: ''
+      code: 0
+  - id: pmap-live-extended  # captured from /usr/bin/pmap (procps-ng 4.0.4) on the host
+    args: ["-x", "31337"]
+    files: *files-live
+    env: *env-live
+    skip_gnu: true
+    expect:
+      stdout: |
+        31337:   sleep 600
+        Address           Kbytes     RSS   Dirty Mode  Mapping
+        0000556d06423000       8       8       0 r---- sleep
+        0000556d06425000      16      16       0 r-x-- sleep
+        0000556d06429000       4       4       0 r---- sleep
+        0000556d0642a000       4       4       4 r---- sleep
+        0000556d0642b000       4       4       4 rw--- sleep
+        0000556d38944000     132      16      16 rw---   [ anon ]
+        000074081e200000    2988     428       0 r---- locale-archive
+        000074081e600000     160     160       0 r---- libc.so.6
+        000074081e628000    1568    1184       0 r-x-- libc.so.6
+        000074081e7b0000     316     192       0 r---- libc.so.6
+        000074081e7ff000      16      16      16 r---- libc.so.6
+        000074081e803000       8       8       8 rw--- libc.so.6
+        000074081e805000      52      20      20 rw---   [ anon ]
+        000074081e8bb000      12       8       8 rw---   [ anon ]
+        000074081e8d0000       8       4       4 rw---   [ anon ]
+        000074081e8d2000       4       4       0 r---- ld-linux-x86-64.so.2
+        000074081e8d3000     172     172       0 r-x-- ld-linux-x86-64.so.2
+        000074081e8fe000      40      40       0 r---- ld-linux-x86-64.so.2
+        000074081e908000       8       8       8 r---- ld-linux-x86-64.so.2
+        000074081e90a000       8       8       8 rw--- ld-linux-x86-64.so.2
+        00007ffd9d15b000     132      16      16 rw---   [ stack ]
+        00007ffd9d1f3000      16       0       0 r----   [ anon ]
+        00007ffd9d1f7000       8       4       0 r-x--   [ anon ]
+        ffffffffff600000       4       0       0 --x--   [ anon ]
+        ---------------- ------- ------- ------- 
+        total kB            5688    2324     112
+      stderr: ''
+      code: 0
+  - id: pmap-live-device  # captured from /usr/bin/pmap (procps-ng 4.0.4) on the host
+    args: ["-d", "31337"]
+    files: *files-live
+    env: *env-live
+    skip_gnu: true
+    expect:
+      stdout: |
+        31337:   sleep 600
+        Address           Kbytes Mode  Offset           Device    Mapping
+        0000556d06423000       8 r---- 0000000000000000 103:00003 sleep
+        0000556d06425000      16 r-x-- 0000000000002000 103:00003 sleep
+        0000556d06429000       4 r---- 0000000000006000 103:00003 sleep
+        0000556d0642a000       4 r---- 0000000000007000 103:00003 sleep
+        0000556d0642b000       4 rw--- 0000000000008000 103:00003 sleep
+        0000556d38944000     132 rw--- 0000000000000000 000:00000   [ anon ]
+        000074081e200000    2988 r---- 0000000000000000 103:00003 locale-archive
+        000074081e600000     160 r---- 0000000000000000 103:00003 libc.so.6
+        000074081e628000    1568 r-x-- 0000000000028000 103:00003 libc.so.6
+        000074081e7b0000     316 r---- 00000000001b0000 103:00003 libc.so.6
+        000074081e7ff000      16 r---- 00000000001fe000 103:00003 libc.so.6
+        000074081e803000       8 rw--- 0000000000202000 103:00003 libc.so.6
+        000074081e805000      52 rw--- 0000000000000000 000:00000   [ anon ]
+        000074081e8bb000      12 rw--- 0000000000000000 000:00000   [ anon ]
+        000074081e8d0000       8 rw--- 0000000000000000 000:00000   [ anon ]
+        000074081e8d2000       4 r---- 0000000000000000 103:00003 ld-linux-x86-64.so.2
+        000074081e8d3000     172 r-x-- 0000000000001000 103:00003 ld-linux-x86-64.so.2
+        000074081e8fe000      40 r---- 000000000002c000 103:00003 ld-linux-x86-64.so.2
+        000074081e908000       8 r---- 0000000000036000 103:00003 ld-linux-x86-64.so.2
+        000074081e90a000       8 rw--- 0000000000038000 103:00003 ld-linux-x86-64.so.2
+        00007ffd9d15b000     132 rw--- 0000000000000000 000:00000   [ stack ]
+        00007ffd9d1f3000      16 r---- 0000000000000000 000:00000   [ anon ]
+        00007ffd9d1f7000       8 r-x-- 0000000000000000 000:00000   [ anon ]
+        ffffffffff600000       4 --x-- 0000000000000000 000:00000   [ anon ]
+        mapped: 5688K    writeable/private: 356K    shared: 0K
+      stderr: ''
+      code: 0

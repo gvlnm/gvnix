@@ -1,0 +1,122 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument
+# vector, run against every `inputs` corpus item on stdin in the GNU reference
+# container; stdout, normalized stderr, and the exit code must be identical.
+#
+# numfmt has no file operands — its argv operands ARE numbers — so `operand` stays
+# false and every row runs with the corpus on stdin. Rows that carry number operands
+# (the `--operand numbers` block) exercise the command-line path instead: with operands,
+# GNU never reads stdin. The corpora split into three kinds the matrix leans on:
+#
+#   * `numbers-1e6` — plain integers, the conversion happy path;
+#   * `csv-sample` — delimited text, for `--field`/`-d` rows (field 2 is a small int);
+#   * everything else (`hello world`, CRLF, random bytes, NULs) — invalid input on the
+#     first line, which pins the `--invalid` styles and the abort exit status.
+applet: numfmt
+inputs:
+  - empty
+  - one-line
+  - no-trailing-nl
+  - crlf
+  - utf8-multibyte
+  - invalid-utf8
+  - nul-bytes
+  - csv-sample
+  - random-1mib
+  - numbers-1e6
+matrix:
+  # --- no options: stdin is a list of plain numbers -------------------------
+  - []
+  # --- --to at every scale, default rounding (from-zero) --------------------
+  - ["--to=si"]
+  - ["--to=iec"]
+  - ["--to=iec-i"]
+  # --- --round at every spelling --------------------------------------------
+  - ["--to=si", "--round=up"]
+  - ["--to=si", "--round=down"]
+  - ["--to=si", "--round=from-zero"]
+  - ["--to=si", "--round=towards-zero"]
+  - ["--to=si", "--round=nearest"]
+  # --- --padding, both alignments, and the zero that means "none" -----------
+  - ["--to=si", "--padding=8"]
+  - ["--to=si", "--padding=-8"]
+  - ["--to=iec", "--padding=15"]
+  - ["--padding=0"]
+  # --- --from at every scale (plain numbers carry no suffix) -----------------
+  - ["--from=si", "--to=iec"]
+  - ["--from=iec", "--to=si"]
+  - ["--from=iec-i", "--to=iec"]
+  - ["--from=auto", "--to=si"]
+  # --- --from-unit / --to-unit ----------------------------------------------
+  - ["--from-unit=1024"]
+  - ["--to-unit=1000"]
+  - ["--from-unit=K"]
+  - ["--to-unit=M"]
+  - ["--from-unit=1024", "--to-unit=1000"]
+  - ["--from-unit=Ki"]
+  # --- --field and --delimiter (csv-sample: "name,size,kind" then ints) -----
+  - ["--field=1"]
+  - ["--field=2"]
+  - ["-d", ",", "--field=2"]
+  - ["-d", ",", "--field=1,3"]
+  - ["-d", ",", "--field=2", "--to=si"]
+  - ["--delimiter=,", "--field=2"]
+  - ["-d", ";", "--field=2"]
+  # --- --suffix (including one with a space, which counts in the padding) ---
+  - ["--to=si", "--suffix=B"]
+  - ["--to=si", "--padding=12", "--suffix= bytes"]
+  # --- --format: width, precision, alignment, and the broken ones ------------
+  - ["--format=%.2f"]
+  - ["--format=%8.3f"]
+  - ["--format=%-10s"]
+  - ["--format=%"]
+  - ["--format=%%"]
+  - ["--format=%q"]
+  # --- --header skips leading input lines ------------------------------------
+  - ["--header=1"]
+  - ["--header=2", "--to=si"]
+  # --- --invalid styles on input that is invalid on its first line ----------
+  - ["--invalid=warn"]
+  - ["--invalid=fail"]
+  - ["--invalid=ignore"]
+  - ["--to=si", "--invalid=warn"]
+  # --- --grouping (a no-op in the C locale) and its one conflict -------------
+  - ["--grouping"]
+  - ["--grouping", "--to=si"]
+  # --- --debug (its extra diagnostics go to stderr and must match) ----------
+  - ["--debug"]
+  - ["--debug", "--to=si"]
+  - ["--debug", "--invalid=warn"]
+  # --- -z: NUL-terminated records over corpora that carry none ---------------
+  - ["-z"]
+  - ["-z", "--to=si"]
+  # --- usage errors, word for word -------------------------------------------
+  - ["--to=auto"]
+  - ["--from=foo"]
+  - ["--round=foo"]
+  - ["--padding=abc"]
+  - ["--field=x"]
+  - ["-d"]
+  - ["-5"]
+  - ["--suffix"]
+  - ["--from-unit=Z"]
+  - ["--to-unit=Q"]
+  - ["--header=abc"]
+  - ["--to=si", "-5"]
+  - ["--from=si", "--to=si", "--grouping"]
+  # --- command-line numbers: the operand path (stdin unread) -----------------
+  - ["--to=si", "1023"]
+  - ["--to=iec", "1000000"]
+  - ["--from=si", "1K"]
+  - ["--from=auto", "1Ki"]
+  - ["--from=iec-i", "1K"]
+  - ["--from=iec", "1Ki"]
+  - ["--padding=8", "1"]
+  - ["--padding=-8", "1"]
+  - ["--field=1,3", "1 2 3 4"]
+  - ["-d", ",", "--field=2", "1,2,3"]
+  - ["--invalid=warn", "abc"]
+  - ["--to=si", "999999999999999999"]
+  - ["--format=%.0f", "999999999999999999"]
+  - ["--to=si", "-1023"]
+  - ["--to=si", "0"]
+  - ["--to=si", ".5"]

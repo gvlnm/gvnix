@@ -1,0 +1,52 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector,
+# run against every `inputs` corpus item on stdin, in the GNU reference container; stdout,
+# normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one input, as for the other source applets (`whoami`, `uname`,
+# `nproc`): `logname` reads no input and takes no operand — an operand is always the
+# `extra operand ‘x’` error, which is tested as rows, not multiplied across corpora.
+#
+# **Why no `envs:`/`files:` block** (spec card §9: the login uid): both sides run inside
+# the reference container as the *caller's* uid and gid (`--user $(id -u):$(id -g)`,
+# xtask/src/exec.rs), against the image's one `/etc/passwd` — so the bare run asks both
+# sides the same question about the same container, whatever its login uid happens to be
+# (measured on this host: unset, both sides answer `no login name` identically; in the
+# owner's rootless-Podman image it is mapped and both sides answer `root`, card §7 note).
+# gvnix's own identity hooks (`GVNIX_TEST_LOGINUID`/`GVNIX_TEST_PASSWD`, docs/04 §0 row
+# 0.122) are deliberately *not* set here: GNU ignores them, so a row that set them would
+# compare GNU's answer about the container's login uid against gvnix's answer about the
+# hook's uid — two different questions (the same lesson `applets/whoami` learned in its
+# first CI run). The hook path is what the golden suites pin, on the host, including the
+# unknown uid the container cannot be given at all (`logname-unknown-uid`, spec card §7
+# pitfall 2).
+#
+# Rows left out, with the reason (the review of the other applets asks for this list):
+#   * `["--help"]`, `["--version"]` and anything abbreviating them (`--vers`, `--v`): the
+#     text they print is gvnix's, not GNU's (as in the other applets' matrices), whatever
+#     the arguments around it: `logname x --help` prints the help on both sides, but only
+#     GNU can print GNU's text.
+applet: logname
+operand: false
+inputs: [empty]
+matrix:
+  # ---- the one success path: no operand, and `--` with nothing behind it ----
+  - []
+  - ["--"]
+  # ---- the operand refusals (spec card §7 pitfall 3), the first operand always named ----
+  - ["x"]
+  - ["x", "y"]
+  - ["--", "x"]
+  - ["--", "x", "y"]
+  - ["-"]
+  - [""]
+  - ["a b"]
+  - ["ubuntu"]
+  # ---- the option refusals (the core's glibc model answers them as GNU's does) ----
+  - ["-x"]
+  - ["-1"]
+  - ["-x", "y"]  # the option error comes before the operand check, as GNU's loop has it
+  - ["--definitely-invalid"]
+  - ["--help=x"]  # a boolean flag never takes a value
+  - ["--version=x"]
+  # ---- `--` before an unknown option: the option wins or ends, as glibc's model has it ----
+  - ["--definitely-invalid", "x"]

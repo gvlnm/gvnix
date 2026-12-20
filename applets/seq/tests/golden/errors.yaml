@@ -1,0 +1,356 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from GNU
+# (`cargo xtask golden seq --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to review.
+#
+# GNU's `seq` reports argument and option errors with exit code **1** (`usage(EXIT_FAILURE)`),
+# not 2, so `AppletImpl::USAGE_EXIT` keeps its default. Two kinds of failure are *shaped*
+# differently and both are pinned here:
+#
+# - operand and option complaints print `Try 'seq --help' for more information.` after the
+#   message — that is what a `UsageError` from `parse()` does (04 §2);
+# - a `-f` that the printf front end refuses prints **no** `Try …` line, and so does the
+#   EOVERFLOW of a too-large field width. Those are reported by `run()` through the error
+#   port instead (see NOTES.md), and produce no output at all.
+#
+# The order of GNU's own checks is pinned too: the operand count first, then the format
+# string, then `-w` with `-f`, then the operands (`seq -f '' x` blames the format, and
+# `seq 1 0 x` blames the increment, not `x`).
+applet: seq
+suite: errors
+cases:
+  - id: seq-zero-incr  # spec card §8: `seq 5 0 1` — §7.4
+    args: ["5", "0", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid Zero increment value: ‘0’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-usage  # spec card §8: `-x` is not one of seq's options
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-auth-denied  # the test policy denies the single Read action: nothing is printed
+    args: ["30"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: seq-actions-1  # actions table row 1 (spec card §5): always seq.generate, class
+    actions: ["1", "2", "9"]  # Read, no resources: seq touches no file, port or path
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "seq.generate", class: "Read", resources: [] }
+
+  # the operand-count rules, in GNU's order
+  - id: seq-err-missing-operand
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-missing-operand-after-option
+    args: ["-w"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-missing-operand-end-of-options
+    args: ["--"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-extra-operand
+    args: ["1", "2", "3", "4"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘4’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-extra-operand-looks-like-option  # GNU's `+` optstring: after the first
+    args: ["1", "2", "3", "-w"]  # operand every token is an operand
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘-w’
+        Try 'seq --help' for more information.
+      code: 1
+  # bad operand values, one report for the first of them
+  - id: seq-err-bad-operand
+    args: ["x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘x’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-bad-operand-first-wins
+    args: ["a", "b", "c"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘a’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-bad-increment
+    args: ["1", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘x’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-increment-checked-first  # `x` is never reached
+    args: ["1", "0", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid Zero increment value: ‘0’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-bad-operand-hyphen  # a lone `-` is an operand (glibc), and not a number
+    args: ["-", "5"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘-’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-bad-operand-after-operand  # `-w` after an operand is an operand
+    args: ["5", "-w"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘-w’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-hex-incomplete
+    args: ["0x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘0x’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-trailing-space
+    args: ["1 "]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘1 ’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-out-of-range-exponent
+    args: ["1e5000"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘1e5000’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-nan
+    args: ["nan"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid ‘not-a-number’ argument: ‘nan’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-nan-increment
+    args: ["1", "nan", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid ‘not-a-number’ argument: ‘nan’
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-high-bytes-operand  # a non-ASCII operand: no encoding makes it a number
+    args: ["\xff"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘ÿ’
+        Try 'seq --help' for more information.
+      code: 1
+  # the option front end, in glibc's wording
+  - id: seq-err-option-needs-value  # `-s` with nothing after it
+    args: ["-s"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 's'
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-long-option-needs-value
+    args: ["--separator"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--separator' requires an argument
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-unrecognized-long
+    args: ["--bogus", "5"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-unrecognized-long-abbreviation  # no option of seq starts with `w`
+    args: ["--w", "1", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--w'
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-invalid-short-in-cluster  # `-w` is fine, `-x` is not
+    args: ["-wx", "1", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-h-is-not-help  # GNU's optstring has no `h`: `-h` is an invalid option
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-negative-word-is-an-option  # `-inf` is not a number and not `--`
+    args: ["-inf"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'i'
+        Try 'seq --help' for more information.
+      code: 1
+  # uutils has `-t/--terminator`; GNU coreutils 9.4 does not (its `--help` lists only
+  # `-f`, `-s`, `-w`), so it is out of scope here (spec card §2) and this is an option
+  # error — the reason `test_terminator_non_utf8` is excluded in UPSTREAM.md.
+  - id: seq-err-t-is-not-an-option
+    args: ["-t", "!", "1", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 't'
+        Try 'seq --help' for more information.
+      code: 1
+  # `-w` with `-f`: a usage error, after the format itself was accepted
+  - id: seq-err-w-with-f
+    args: ["-w", "-f", "%g", "1", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format string may not be specified when printing equal width strings
+        Try 'seq --help' for more information.
+      code: 1
+  - id: seq-err-w-with-bad-f  # the format is refused first, and without a `Try …` line
+    args: ["-w", "-f", "", "1", "3"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘’ has no % directive
+      code: 1
+  # the printf front end's own failures: no `Try …` line, and no output
+  - id: seq-err-format-no-directive
+    args: ["-f", "", "1", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘’ has no % directive
+      code: 1
+  - id: seq-err-format-unknown-directive
+    args: ["-f", "%d", "1", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘%d’ has unknown %d directive
+      code: 1
+  - id: seq-err-format-too-many-directives
+    args: ["-f", "%g%g", "1", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘%g%g’ has too many % directives
+      code: 1
+  - id: seq-err-format-ends-in-percent
+    args: ["-f", "%", "1", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘%’ ends in %
+      code: 1
+  - id: seq-err-format-beats-operands  # GNU compiles the format before it reads operands
+    args: ["-f", "", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘’ has no % directive
+      code: 1
+  - id: seq-err-format-field-too-large  # EOVERFLOW at print time: a write error
+    args: ["-f", "%.2147483648f", "1", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error: Value too large for defined data type
+      code: 1
+  - id: seq-err-format-too-large-beats-operands  # …and is not a *format* error: this is
+    args: ["-f", "%.2147483648f", "x"]  # GNU's order, operand error first
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘x’
+        Try 'seq --help' for more information.
+      code: 1
+  # a width longer than any machine integer: the digits are a width, so the report is the
+  # one for what follows them (found by the fuzzer, which overflowed the digit counter)
+  - id: seq-err-format-huge-width-ends-in-percent
+    args: ["-f", "%554140541405414101101", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘%554140541405414101101’ ends in %
+      code: 1
+  - id: seq-err-format-huge-width-unknown-directive
+    args: ["-f", "%554140541405414101101d", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: format ‘%554140541405414101101d’ has unknown %d directive
+      code: 1
+  - id: seq-err-format-huge-width-and-precision
+    args: ["-f", "%99999999999999999999.99999999999999999999g", "1", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: write error: Value too large for defined data type
+      code: 1
+  # (`--help`/`--version` are not cases here: what they print is gvnix's text, not GNU's,
+  # and the errors suite does not allow a skip_gnu case for it. Their exit codes, their
+  # position in the option loop and the options they list are pinned by unit tests in
+  # `args.rs` and `run.rs`, and the fact that `-h` is *not* help is a case below.)
+  - id: seq-err-glued-format-after-operand  # `seq 1 -f5`: `-f5` is an operand here
+    args: ["1", "-f5"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid floating point argument: ‘-f5’
+        Try 'seq --help' for more information.
+      code: 1

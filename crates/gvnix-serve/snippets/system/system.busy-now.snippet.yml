@@ -1,0 +1,7 @@
+version: 1
+id: system.busy-now
+title: Is the computer busy right now?
+category: system
+platforms: [linux]
+help: "How busy the processor is now: working, idle and waiting for disk, in percent."
+command: vmstat --sql 'SELECT r AS runnable, b AS blocked, us AS cpu_working, sy AS cpu_system, id AS cpu_idle, wa AS cpu_io_wait'

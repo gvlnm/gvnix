@@ -1,0 +1,11 @@
+version: 1
+id: disk.folder-size
+title: Size of one folder
+category: disk
+help: How much space one folder takes, everything in it counted.
+command: du --inodes -s {path} --select path,size,inodes
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"

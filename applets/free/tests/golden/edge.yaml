@@ -1,0 +1,184 @@
+# Golden cases, suite `edge` (G9, 06 §4). The fixture cases are skip_gnu (two reads of the
+# live /proc/meminfo never agree, and the reference container cannot be made to lack the
+# file); their expectations are hand-written from procps-ng 4.0.4's formulas and reviewed.
+# The rest are recorded from GNU: `cargo xtask golden free --record-from-gnu <id>`.
+applet: free
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: free-edge-partial-meminfo  # only MemTotal and MemFree: meminfo.c's fallbacks
+    files: { proc: { tree: ../fixtures/proc-partial } }
+    env: { GVNIX_TEST_PROC: proc }
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     8388608     2097152           0           0     2097152
+        Swap:              0           0           0
+      stderr: ''
+      code: 0
+  - id: free-edge-no-meminfo  # the file is missing: procps's own message (free.c:370)
+    files: { proc: { tree: ../fixtures/proc-empty } }
+    env: { GVNIX_TEST_PROC: proc }
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Memory information file /proc/meminfo does not exist
+      code: 1
+  - id: free-edge-empty-meminfo  # a zero-length file is a read failure, not a zero table
+    files: { proc: { tree: ../fixtures/proc-emptyfile } }
+    env: { GVNIX_TEST_PROC: proc }
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Unable to create meminfo structure
+      code: 1
+  - id: free-edge-stdin  # free reads no stdin: it drops whatever the pipe carried
+    files: *files
+    env: *env
+    stdin: hello
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+      stderr: ''
+      code: 0
+  - id: free-edge-version-operand  # -V exits inside the getopt loop; operands after it
+    args: ["-V", "extra"]  # are never looked at (free.c:358)
+    expect:
+      stdout: |
+        free from gvnix (procps-ng compatible) 4.0.4
+        Tested against procps-ng 4.0.4; gvnix's own version: free --gvnix-version
+        Copyright (C) 2026 gvnix authors.
+        License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+        This is free software: you are free to change and redistribute it.
+        There is NO WARRANTY, to the extent permitted by law.
+      
+        Written for gvnix, from uutils/procps.
+      stderr: ''
+      code: 0
+  - id: free-edge-seconds-before-operand  # the seconds error comes first, like GNU's
+    args: ["-s", "0", "extra"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: seconds argument `0' is not positive number
+      code: 1
+  - id: free-edge-nocolon-middle  # review r2 #3: a colon-less line joins the next line's name (strchr across newlines), so Buffers is lost
+    args: []
+    files: { proc: { tree: ../fixtures/proc-nocolon } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        16303452     6426909     1234567      456789     7086420     9876543
+        Swap:        4194300      194300     4000000
+      stderr: ''
+      code: 0
+  - id: free-edge-value-next-line  # review r2 #3: the value's strtoul skips the newline, and the line after the colon is lost
+    args: []
+    files: { proc: { tree: ../fixtures/proc-valuenl } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:         1000000      500000           0           0           0      500000
+        Swap:              0           0           0
+      stderr: ''
+      code: 0
+  - id: free-edge-signed-values  # review r2 #3: strtoul takes a sign: -1234567 is negative, +456789 positive
+    args: []
+    files: { proc: { tree: ../fixtures/proc-negvals } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        16303452     6426909    -1234567      456789     7432098     9876543
+        Swap:        4194300      194300     4000000
+      stderr: ''
+      code: 0
+  - id: free-edge-huge-pad  # review r2 #3: procps reads only the first 8191 bytes (MEMINFO_BUFF), so fields past it are not read
+    args: []
+    files: { proc: { tree: ../fixtures/proc-hugepad } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:               0           0           0           0           0           0
+        Swap:              0           0           0
+      stderr: ''
+      code: 0
+  - id: free-edge-space-before-colon  # the name is up to the next colon: 'MemTotal ' never matches, so total is 0
+    args: []
+    files: { proc: { tree: ../fixtures/proc-spacecolon } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:               0       -1000        1000           0           0        1000
+        Swap:              0           0           0
+      stderr: ''
+      code: 0
+  - id: free-edge-nul-name  # review r3: a NUL ends procps's C-string parse, so MemFree and every field from it on is lost
+    args: []
+    files: { proc: { tree: ../fixtures/proc-nul-name } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        16303452    16303452           0           0           0           0
+        Swap:              0           0           0
+      stderr: ''
+      code: 0
+  - id: free-edge-nul-mid  # review r3: a NUL line mid-file ends the parse: available, Buffers, Cached and the swap fields are lost
+    args: []
+    files: { proc: { tree: ../fixtures/proc-nul-mid } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        16303452    15068885     1234567           0           0     1234567
+        Swap:              0           0           0
+      stderr: ''
+      code: 0
+  - id: free-edge-nul-val  # review r3: a NUL inside a value ends the parse: free keeps 12, available falls back to free
+    args: []
+    files: { proc: { tree: ../fixtures/proc-nul-val } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        16303452    16303440          12           0           0          12
+        Swap:              0           0           0
+      stderr: ''
+      code: 0
+  - id: free-edge-minus-max  # review r3: strtoul ERANGE does not negate: -99999999999999999999 is ULONG_MAX, printed -1
+    args: []
+    files: { proc: { tree: ../fixtures/proc-minus-max } }
+    env: { GVNIX_TEST_PROC: proc }
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:               1           0          -1           0           0           1
+        Swap:              0           0           0
+      stderr: ''
+      code: 0

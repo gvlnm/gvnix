@@ -1,0 +1,2607 @@
+# iproute2 6.1.0's output for each case, in the network recorded in net.txt (the same
+# container run: `cargo xtask net-record tests/fixtures/net.txt --expect ip --cases …`).
+# Records: `=== ID`, `args: …`, `code: N`, then `--- stdout LEN` and `--- stderr LEN`, each
+# followed by LEN bytes. Read by src/iproute2_cases.rs.
+=== ip-0-addr
+args: -0 addr
+code: 0
+--- stdout 748
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-4-addr
+args: -4 addr
+code: 0
+--- stdout 824
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-4-neigh
+args: -4 neigh
+code: 0
+--- stdout 100
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-4-route-all
+args: -4 route show table all
+code: 0
+--- stdout 1235
+198.51.100.0/24 dev d0 table 100 scope link 
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+local 10.9.0.1 dev d0 table local proto kernel scope host src 10.9.0.1 
+local 10.9.0.2 dev d0 table local proto kernel scope host src 10.9.0.1 
+broadcast 10.9.0.255 dev d0 table local proto kernel scope link src 10.9.0.1 
+local 10.10.0.1 dev v0 table local proto kernel scope host src 10.10.0.1 
+local 10.10.0.2 dev v1 table local proto kernel scope host src 10.10.0.2 
+broadcast 10.10.0.3 dev v0 table local proto kernel scope link src 10.10.0.1 
+broadcast 10.10.0.3 dev v1 table local proto kernel scope link src 10.10.0.2 
+local 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 
+local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 
+broadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 
+
+--- stderr 0
+
+=== ip-6-addr
+args: -6 addr
+code: 0
+--- stdout 716
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 state UNKNOWN qlen 1000
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 state UNKNOWN qlen 1000
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-6-neigh
+args: -6 neigh
+code: 0
+--- stdout 0
+
+--- stderr 0
+
+=== ip-6-route
+args: -6 route
+code: 0
+--- stdout 525
+2001:db8:9::/64 dev d0 proto kernel metric 256 pref medium
+2001:db8:77::/48 via 2001:db8:9::fe dev d0 metric 1024 pref medium
+2001:db8:88::/48 via 2001:db8:9::fe dev d0 metric 1024 expires 3599sec advmss 1220 hoplimit 64 pref medium
+2001:db8:99::/48 metric 1024 pref medium
+	nexthop via 2001:db8:9::fe dev d0 weight 1 
+	nexthop via fe80::ff:fe00:a1 dev v0 weight 1 
+fe80::/64 dev d0 proto kernel metric 256 pref medium
+fe80::/64 dev v1 proto kernel metric 256 pref medium
+fe80::/64 dev v0 proto kernel metric 256 pref medium
+
+--- stderr 0
+
+=== ip-6-route-all
+args: -6 route show table all
+code: 0
+--- stdout 1111
+2001:db8:9::/64 dev d0 proto kernel metric 256 pref medium
+2001:db8:77::/48 via 2001:db8:9::fe dev d0 metric 1024 pref medium
+2001:db8:88::/48 via 2001:db8:9::fe dev d0 metric 1024 expires 3599sec advmss 1220 hoplimit 64 pref medium
+2001:db8:99::/48 metric 1024 pref medium
+	nexthop via 2001:db8:9::fe dev d0 weight 1 
+	nexthop via fe80::ff:fe00:a1 dev v0 weight 1 
+fe80::/64 dev d0 proto kernel metric 256 pref medium
+fe80::/64 dev v1 proto kernel metric 256 pref medium
+fe80::/64 dev v0 proto kernel metric 256 pref medium
+local ::1 dev lo table local proto kernel metric 0 pref medium
+local 2001:db8:9::1 dev d0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a0 dev v0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a1 dev v1 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:d0 dev d0 table local proto kernel metric 0 pref medium
+multicast ff00::/8 dev d0 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev v1 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev v0 table local proto kernel metric 256 pref medium
+
+--- stderr 0
+
+=== ip-6-route-expires
+args: -6 route
+code: 0
+--- stdout 525
+2001:db8:9::/64 dev d0 proto kernel metric 256 pref medium
+2001:db8:77::/48 via 2001:db8:9::fe dev d0 metric 1024 pref medium
+2001:db8:88::/48 via 2001:db8:9::fe dev d0 metric 1024 expires 3599sec advmss 1220 hoplimit 64 pref medium
+2001:db8:99::/48 metric 1024 pref medium
+	nexthop via 2001:db8:9::fe dev d0 weight 1 
+	nexthop via fe80::ff:fe00:a1 dev v0 weight 1 
+fe80::/64 dev d0 proto kernel metric 256 pref medium
+fe80::/64 dev v1 proto kernel metric 256 pref medium
+fe80::/64 dev v0 proto kernel metric 256 pref medium
+
+--- stderr 0
+
+=== ip-6-route-local
+args: -6 route show table local
+code: 0
+--- stdout 490
+local ::1 dev lo proto kernel metric 0 pref medium
+local 2001:db8:9::1 dev d0 proto kernel metric 0 pref medium
+local fe80::ff:fe00:a0 dev v0 proto kernel metric 0 pref medium
+local fe80::ff:fe00:a1 dev v1 proto kernel metric 0 pref medium
+local fe80::ff:fe00:d0 dev d0 proto kernel metric 0 pref medium
+multicast ff00::/8 dev d0 proto kernel metric 256 pref medium
+multicast ff00::/8 dev v1 proto kernel metric 256 pref medium
+multicast ff00::/8 dev v0 proto kernel metric 256 pref medium
+
+--- stderr 0
+
+=== ip-a
+args: a
+code: 0
+--- stdout 1620
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr
+args: addr
+code: 0
+--- stdout 1620
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-dev
+args: addr show dev d0
+code: 0
+--- stdout 518
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-addr-dynamic
+args: addr show dynamic
+code: 0
+--- stdout 135
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-address-show
+args: address show
+code: 0
+--- stdout 1620
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-help
+args: addr help
+code: 255
+--- stdout 0
+
+--- stderr 1615
+Usage: ip address {add|change|replace} IFADDR dev IFNAME [ LIFETIME ]
+                                                      [ CONFFLAG-LIST ]
+       ip address del IFADDR dev IFNAME [mngtmpaddr]
+       ip address {save|flush} [ dev IFNAME ] [ scope SCOPE-ID ]
+                            [ to PREFIX ] [ FLAG-LIST ] [ label LABEL ] [up]
+       ip address [ show [ dev IFNAME ] [ scope SCOPE-ID ] [ master DEVICE ]
+                         [ nomaster ]
+                         [ type TYPE ] [ to PREFIX ] [ FLAG-LIST ]
+                         [ label LABEL ] [up] [ vrf NAME ] ]
+       ip address {showdump|restore}
+IFADDR := PREFIX | ADDR peer PREFIX
+          [ broadcast ADDR ] [ anycast ADDR ]
+          [ label IFNAME ] [ scope SCOPE-ID ] [ metric METRIC ]
+SCOPE-ID := [ host | link | global | NUMBER ]
+FLAG-LIST := [ FLAG-LIST ] FLAG
+FLAG  := [ permanent | dynamic | secondary | primary |
+           [-]tentative | [-]deprecated | [-]dadfailed | temporary |
+           CONFFLAG-LIST ]
+CONFFLAG-LIST := [ CONFFLAG-LIST ] CONFFLAG
+CONFFLAG  := [ home | nodad | mngtmpaddr | noprefixroute | autojoin ]
+LIFETIME := [ valid_lft LFT ] [ preferred_lft LFT ]
+LFT := forever | SECONDS
+TYPE := { amt | bareudp | bond | bond_slave | bridge | bridge_slave |
+          dsa | dummy | erspan | geneve | gre | gretap | gtp | ifb |
+          ip6erspan | ip6gre | ip6gretap | ip6tnl |
+          ipip | ipoib | ipvlan | ipvtap |
+          macsec | macvlan | macvtap |
+          netdevsim | nlmon | rmnet | sit | team | team_slave |
+          vcan | veth | vlan | vrf | vti | vxcan | vxlan | wwan |
+          xfrm | virt_wifi }
+
+=== ip-addr-label
+args: addr show label d0:sec
+code: 0
+--- stdout 98
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-addr-label-glob
+args: addr show label d0*
+code: 0
+--- stdout 365
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-addr-name
+args: addr show v1
+code: 0
+--- stdout 329
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-addr-nodad
+args: addr show nodad
+code: 0
+--- stdout 382
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-permanent
+args: addr show permanent
+code: 0
+--- stdout 1620
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-primary
+args: addr show primary
+code: 0
+--- stdout 1522
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-scope-all
+args: addr show scope all
+code: 0
+--- stdout 1620
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-scope-global
+args: addr show scope global
+code: 0
+--- stdout 1044
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-scope-host
+args: addr show scope host
+code: 0
+--- stdout 444
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-scope-link
+args: addr show scope link
+code: 0
+--- stdout 865
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-secondary
+args: addr show secondary
+code: 0
+--- stdout 386
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-to
+args: addr show to 10.9.0.2
+code: 0
+--- stdout 196
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-addr-type-dummy
+args: addr show type dummy
+code: 0
+--- stdout 653
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-addr-up
+args: addr show up
+code: 0
+--- stdout 1485
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-a-s
+args: a s
+code: 0
+--- stdout 1620
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-bad-family
+args: -f xyz a
+code: 255
+--- stdout 0
+
+--- stderr 56
+Error: argument "xyz" is wrong: invalid protocol family
+
+=== ip-bad-nud
+args: neigh show nud bogus
+code: 255
+--- stdout 0
+
+--- stderr 51
+Error: argument "bogus" is wrong: nud state is bad
+
+=== ip-bad-proto
+args: route show proto bogus
+code: 255
+--- stdout 0
+
+--- stderr 54
+Error: argument "bogus" is wrong: invalid "protocol"
+
+
+=== ip-bad-scope
+args: addr show scope bogus
+code: 255
+--- stdout 0
+
+--- stderr 51
+Error: argument "bogus" is wrong: invalid "scope"
+
+
+=== ip-bad-type
+args: route show type bogus
+code: 255
+--- stdout 0
+
+--- stderr 62
+Error: argument "bogus" is wrong: node type value is invalid
+
+
+=== ip-br-4-addr
+args: -br -4 addr
+code: 0
+--- stdout 194
+lo               UNKNOWN        127.0.0.1/8 
+d0               UNKNOWN        10.9.0.1/24 10.9.0.2/24 
+v1@v0            UP             10.10.0.2/30 
+v0@v1            UP             10.10.0.1/30 
+
+--- stderr 0
+
+=== ip-br-6-addr
+args: -br -6 addr
+code: 0
+--- stdout 217
+lo               UNKNOWN        ::1/128 
+d0               UNKNOWN        2001:db8:9::1/64 fe80::ff:fe00:d0/64 
+v1@v0            UP             fe80::ff:fe00:a1/64 
+v0@v1            UP             fe80::ff:fe00:a0/64 
+
+--- stderr 0
+
+=== ip-br-addr
+args: -br addr
+code: 0
+--- stdout 312
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+d0               UNKNOWN        10.9.0.1/24 10.9.0.2/24 2001:db8:9::1/64 fe80::ff:fe00:d0/64 
+v1@v0            UP             10.10.0.2/30 fe80::ff:fe00:a1/64 
+v0@v1            UP             10.10.0.1/30 fe80::ff:fe00:a0/64 
+d1               DOWN           
+
+--- stderr 0
+
+=== ip-br-addr-dev
+args: -br addr show d0
+code: 0
+--- stdout 94
+d0               UNKNOWN        10.9.0.1/24 10.9.0.2/24 2001:db8:9::1/64 fe80::ff:fe00:d0/64 
+
+--- stderr 0
+
+=== ip-br-d-link
+args: -br -d link
+code: 0
+--- stdout 394
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+d0               UNKNOWN        02:00:00:00:00:d0 <BROADCAST,NOARP,UP,LOWER_UP> 
+v1@v0            UP             02:00:00:00:00:a1 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+v0@v1            UP             02:00:00:00:00:a0 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+d1               DOWN           02:00:00:00:00:d1 <BROADCAST,NOARP> 
+
+--- stderr 0
+
+=== ip-brief-link
+args: -brief link
+code: 0
+--- stdout 394
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+d0               UNKNOWN        02:00:00:00:00:d0 <BROADCAST,NOARP,UP,LOWER_UP> 
+v1@v0            UP             02:00:00:00:00:a1 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+v0@v1            UP             02:00:00:00:00:a0 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+d1               DOWN           02:00:00:00:00:d1 <BROADCAST,NOARP> 
+
+--- stderr 0
+
+=== ip-br-link
+args: -br link
+code: 0
+--- stdout 394
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+d0               UNKNOWN        02:00:00:00:00:d0 <BROADCAST,NOARP,UP,LOWER_UP> 
+v1@v0            UP             02:00:00:00:00:a1 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+v0@v1            UP             02:00:00:00:00:a0 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+d1               DOWN           02:00:00:00:00:d1 <BROADCAST,NOARP> 
+
+--- stderr 0
+
+=== ip-br-neigh
+args: -br neigh
+code: 0
+--- stdout 150
+10.9.0.7                                d0               02:00:00:00:00:07
+10.9.0.8                                d0               02:00:00:00:00:08
+
+--- stderr 0
+
+=== ip-br-route
+args: -br route
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-d-6-route
+args: -d -6 route
+code: 0
+--- stdout 705
+unicast 2001:db8:9::/64 dev d0 proto kernel scope global metric 256 pref medium
+unicast 2001:db8:77::/48 via 2001:db8:9::fe dev d0 proto boot scope global metric 1024 pref medium
+unicast 2001:db8:88::/48 via 2001:db8:9::fe dev d0 proto boot scope global metric 1024 expires 3599sec advmss 1220 hoplimit 64 pref medium
+unicast 2001:db8:99::/48 proto boot scope global metric 1024 pref medium
+	nexthop via 2001:db8:9::fe dev d0 weight 1 
+	nexthop via fe80::ff:fe00:a1 dev v0 weight 1 
+unicast fe80::/64 dev d0 proto kernel scope global metric 256 pref medium
+unicast fe80::/64 dev v1 proto kernel scope global metric 256 pref medium
+unicast fe80::/64 dev v0 proto kernel scope global metric 256 pref medium
+
+--- stderr 0
+
+=== ip-d-addr
+args: -d addr
+code: 0
+--- stdout 2519
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 
+    dummy numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 
+    veth numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 
+    veth numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 
+    dummy numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 
+
+--- stderr 0
+
+=== ip-dash-help
+args: -help
+code: 255
+--- stdout 0
+
+--- stderr 972
+Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }
+       ip [ -force ] -batch filename
+where  OBJECT := { address | addrlabel | amt | fou | help | ila | ioam | l2tp |
+                   link | macsec | maddress | monitor | mptcp | mroute | mrule |
+                   neighbor | neighbour | netconf | netns | nexthop | ntable |
+                   ntbl | route | rule | sr | tap | tcpmetrics |
+                   token | tunnel | tuntap | vrf | xfrm }
+       OPTIONS := { -V[ersion] | -s[tatistics] | -d[etails] | -r[esolve] |
+                    -h[uman-readable] | -iec | -j[son] | -p[retty] |
+                    -f[amily] { inet | inet6 | mpls | bridge | link } |
+                    -4 | -6 | -M | -B | -0 |
+                    -l[oops] { maximum-addr-flush-attempts } | -br[ief] |
+                    -o[neline] | -t[imestamp] | -ts[hort] | -b[atch] [filename] |
+                    -rc[vbuf] [size] | -n[etns] name | -N[umeric] | -a[ll] |
+                    -c[olor]}
+
+=== ip-d-link
+args: -d link
+code: 0
+--- stdout 1802
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 
+    dummy addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 
+    veth addrgenmode eui64 numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 
+    veth addrgenmode eui64 numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 
+    dummy addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 
+
+--- stderr 0
+
+=== ip-d-route
+args: -d route
+code: 0
+--- stdout 574
+unicast 10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+unicast 10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+unicast 10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+unicast 192.0.2.0/24 via 10.9.0.254 dev d0 proto boot scope global metric 50 
+unicast 192.0.2.128/25 via 10.9.0.254 dev d0 proto boot scope global mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+unicast 198.18.0.0/15 proto boot scope global 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 proto boot scope global 
+
+--- stderr 0
+
+=== ip-d-s-link
+args: -d -s link
+code: 0
+--- stdout 3002
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+    RX:  bytes packets errors dropped  missed   mcast           
+           172       3      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           172       3      0       0       0       0 
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 
+    dummy addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+            70       1      0       0       0       0 
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 
+    veth addrgenmode eui64 numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 
+    veth addrgenmode eui64 numtxqueues 32 numrxqueues 32 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff promiscuity 0  allmulti 0 minmtu 0 maxmtu 0 
+    dummy addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+             0       0      0       0       0       0 
+
+--- stderr 0
+
+=== ip-dup-dev
+args: link show d0 d1
+code: 255
+--- stdout 0
+
+--- stderr 56
+Error: either "dev" is duplicate, or "d1" is a garbage.
+
+=== ip-family-link-a
+args: -family link a
+code: 0
+--- stdout 748
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-f-inet6-a
+args: -f inet6 a
+code: 0
+--- stdout 716
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 state UNKNOWN qlen 1000
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 state UNKNOWN qlen 1000
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-help
+args: help
+code: 255
+--- stdout 0
+
+--- stderr 972
+Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }
+       ip [ -force ] -batch filename
+where  OBJECT := { address | addrlabel | amt | fou | help | ila | ioam | l2tp |
+                   link | macsec | maddress | monitor | mptcp | mroute | mrule |
+                   neighbor | neighbour | netconf | netns | nexthop | ntable |
+                   ntbl | route | rule | sr | tap | tcpmetrics |
+                   token | tunnel | tuntap | vrf | xfrm }
+       OPTIONS := { -V[ersion] | -s[tatistics] | -d[etails] | -r[esolve] |
+                    -h[uman-readable] | -iec | -j[son] | -p[retty] |
+                    -f[amily] { inet | inet6 | mpls | bridge | link } |
+                    -4 | -6 | -M | -B | -0 |
+                    -l[oops] { maximum-addr-flush-attempts } | -br[ief] |
+                    -o[neline] | -t[imestamp] | -ts[hort] | -b[atch] [filename] |
+                    -rc[vbuf] [size] | -n[etns] name | -N[umeric] | -a[ll] |
+                    -c[olor]}
+
+=== ip-incomplete
+args: route show table
+code: 255
+--- stdout 0
+
+--- stderr 48
+Command line is not complete. Try option "help"
+
+=== ip-j-4-addr
+args: -j -4 addr
+code: 0
+--- stdout 1441
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","group":"default","txqlen":1000,"addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host","label":"lo","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"ifindex":2,"ifname":"d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"mtu":1400,"qdisc":"noqueue","operstate":"UNKNOWN","group":"default","txqlen":1000,"addr_info":[{"family":"inet","local":"10.9.0.1","prefixlen":24,"scope":"global","label":"d0","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet","local":"10.9.0.2","prefixlen":24,"scope":"global","secondary":true,"label":"d0:sec","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"ifindex":3,"link":"v0","ifname":"v1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","group":"default","txqlen":1000,"addr_info":[{"family":"inet","local":"10.10.0.2","prefixlen":30,"scope":"global","label":"v1","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"ifindex":4,"link":"v1","ifname":"v0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","group":"default","txqlen":1000,"addr_info":[{"family":"inet","local":"10.10.0.1","prefixlen":30,"scope":"global","label":"v0","valid_life_time":4294967295,"preferred_life_time":4294967295}]}]
+
+--- stderr 0
+
+=== ip-j-6-route
+args: -j -6 route
+code: 0
+--- stdout 848
+[{"dst":"2001:db8:9::/64","dev":"d0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"2001:db8:77::/48","gateway":"2001:db8:9::fe","dev":"d0","metric":1024,"flags":[],"pref":"medium"},{"dst":"2001:db8:88::/48","gateway":"2001:db8:9::fe","dev":"d0","metric":1024,"flags":[],"expires":3598,"metrics":[{"advmss":1220,"hoplimit":64}],"pref":"medium"},{"dst":"2001:db8:99::/48","metric":1024,"flags":[],"pref":"medium","nexthops":[{"gateway":"2001:db8:9::fe","dev":"d0","weight":1,"flags":[]},{"gateway":"fe80::ff:fe00:a1","dev":"v0","weight":1,"flags":[]}]},{"dst":"fe80::/64","dev":"d0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"fe80::/64","dev":"v1","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"fe80::/64","dev":"v0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"}]
+
+--- stderr 0
+
+=== ip-j-addr
+args: -j addr
+code: 0
+--- stdout 2694
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00","broadcast":"00:00:00:00:00:00","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host","label":"lo","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"::1","prefixlen":128,"scope":"host","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"ifindex":2,"ifname":"d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"mtu":1400,"qdisc":"noqueue","operstate":"UNKNOWN","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d0","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"10.9.0.1","prefixlen":24,"scope":"global","label":"d0","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet","local":"10.9.0.2","prefixlen":24,"scope":"global","secondary":true,"label":"d0:sec","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"2001:db8:9::1","prefixlen":64,"scope":"global","nodad":true,"valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"fe80::ff:fe00:d0","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"ifindex":3,"link":"v0","ifname":"v1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a1","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"10.10.0.2","prefixlen":30,"scope":"global","label":"v1","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"fe80::ff:fe00:a1","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"ifindex":4,"link":"v1","ifname":"v0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a0","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"10.10.0.1","prefixlen":30,"scope":"global","label":"v0","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"fe80::ff:fe00:a0","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"ifindex":5,"ifname":"d1","flags":["BROADCAST","NOARP"],"mtu":1500,"qdisc":"noop","operstate":"DOWN","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d1","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[]}]
+
+--- stderr 0
+
+=== ip-j-br-addr
+args: -j -br addr
+code: 0
+--- stdout 661
+[{"ifname":"lo","operstate":"UNKNOWN","addr_info":[{"local":"127.0.0.1","prefixlen":8},{"local":"::1","prefixlen":128}]},{"ifname":"d0","operstate":"UNKNOWN","addr_info":[{"local":"10.9.0.1","prefixlen":24},{"local":"10.9.0.2","prefixlen":24},{"local":"2001:db8:9::1","prefixlen":64},{"local":"fe80::ff:fe00:d0","prefixlen":64}]},{"link":"v0","ifname":"v1","operstate":"UP","addr_info":[{"local":"10.10.0.2","prefixlen":30},{"local":"fe80::ff:fe00:a1","prefixlen":64}]},{"link":"v1","ifname":"v0","operstate":"UP","addr_info":[{"local":"10.10.0.1","prefixlen":30},{"local":"fe80::ff:fe00:a0","prefixlen":64}]},{"ifname":"d1","operstate":"DOWN","addr_info":[]}]
+
+--- stderr 0
+
+=== ip-j-br-link
+args: -j -br link
+code: 0
+--- stdout 566
+[{"ifname":"lo","operstate":"UNKNOWN","address":"00:00:00:00:00:00","flags":["LOOPBACK","UP","LOWER_UP"]},{"ifname":"d0","operstate":"UNKNOWN","address":"02:00:00:00:00:d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"]},{"link":"v0","ifname":"v1","operstate":"UP","address":"02:00:00:00:00:a1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"]},{"link":"v1","ifname":"v0","operstate":"UP","address":"02:00:00:00:00:a0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"]},{"ifname":"d1","operstate":"DOWN","address":"02:00:00:00:00:d1","flags":["BROADCAST","NOARP"]}]
+
+--- stderr 0
+
+=== ip-j-d-link
+args: -j -d link
+code: 0
+--- stdout 2564
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00","broadcast":"00:00:00:00:00:00","promiscuity":0,"allmulti":0,"min_mtu":0,"max_mtu":0,"inet6_addr_gen_mode":"eui64","num_tx_queues":1,"num_rx_queues":1,"gso_max_size":65536,"gso_max_segs":65535,"tso_max_size":524280,"tso_max_segs":65535,"gro_max_size":65536},{"ifindex":2,"ifname":"d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"mtu":1400,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d0","broadcast":"ff:ff:ff:ff:ff:ff","promiscuity":0,"allmulti":0,"min_mtu":0,"max_mtu":0,"linkinfo":{"info_kind":"dummy"},"inet6_addr_gen_mode":"eui64","num_tx_queues":1,"num_rx_queues":1,"gso_max_size":65536,"gso_max_segs":65535,"tso_max_size":65536,"tso_max_segs":65535,"gro_max_size":65536},{"ifindex":3,"link":"v0","ifname":"v1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a1","broadcast":"ff:ff:ff:ff:ff:ff","promiscuity":0,"allmulti":0,"min_mtu":68,"max_mtu":65535,"linkinfo":{"info_kind":"veth"},"inet6_addr_gen_mode":"eui64","num_tx_queues":32,"num_rx_queues":32,"gso_max_size":65536,"gso_max_segs":65535,"tso_max_size":524280,"tso_max_segs":65535,"gro_max_size":65536},{"ifindex":4,"link":"v1","ifname":"v0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a0","broadcast":"ff:ff:ff:ff:ff:ff","promiscuity":0,"allmulti":0,"min_mtu":68,"max_mtu":65535,"linkinfo":{"info_kind":"veth"},"inet6_addr_gen_mode":"eui64","num_tx_queues":32,"num_rx_queues":32,"gso_max_size":65536,"gso_max_segs":65535,"tso_max_size":524280,"tso_max_segs":65535,"gro_max_size":65536},{"ifindex":5,"ifname":"d1","flags":["BROADCAST","NOARP"],"mtu":1500,"qdisc":"noop","operstate":"DOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d1","broadcast":"ff:ff:ff:ff:ff:ff","promiscuity":0,"allmulti":0,"min_mtu":0,"max_mtu":0,"linkinfo":{"info_kind":"dummy"},"inet6_addr_gen_mode":"eui64","num_tx_queues":1,"num_rx_queues":1,"gso_max_size":65536,"gso_max_segs":65535,"tso_max_size":65536,"tso_max_segs":65535,"gro_max_size":65536}]
+
+--- stderr 0
+
+=== ip-j-empty
+args: -j neigh show nud failed
+code: 0
+--- stdout 3
+[]
+
+--- stderr 0
+
+=== ip-j-link
+args: -j link
+code: 0
+--- stdout 1297
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00","broadcast":"00:00:00:00:00:00"},{"ifindex":2,"ifname":"d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"mtu":1400,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d0","broadcast":"ff:ff:ff:ff:ff:ff"},{"ifindex":3,"link":"v0","ifname":"v1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a1","broadcast":"ff:ff:ff:ff:ff:ff"},{"ifindex":4,"link":"v1","ifname":"v0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a0","broadcast":"ff:ff:ff:ff:ff:ff"},{"ifindex":5,"ifname":"d1","flags":["BROADCAST","NOARP"],"mtu":1500,"qdisc":"noop","operstate":"DOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d1","broadcast":"ff:ff:ff:ff:ff:ff"}]
+
+--- stderr 0
+
+=== ip-j-neigh
+args: -j neigh
+code: 0
+--- stdout 160
+[{"dst":"10.9.0.7","dev":"d0","lladdr":"02:00:00:00:00:07","state":["PERMANENT"]},{"dst":"10.9.0.8","dev":"d0","lladdr":"02:00:00:00:00:08","state":["STALE"]}]
+
+--- stderr 0
+
+=== ip-j-o-addr
+args: -j -o addr
+code: 0
+--- stdout 1724
+[{"addr_info":[{"index":1,"dev":"lo","family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host","label":"lo","valid_life_time":4294967295,"preferred_life_time":4294967295},{"index":1,"dev":"lo","family":"inet6","local":"::1","prefixlen":128,"scope":"host","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"addr_info":[{"index":2,"dev":"d0","family":"inet","local":"10.9.0.1","prefixlen":24,"scope":"global","label":"d0","valid_life_time":4294967295,"preferred_life_time":4294967295},{"index":2,"dev":"d0","family":"inet","local":"10.9.0.2","prefixlen":24,"scope":"global","secondary":true,"label":"d0:sec","valid_life_time":4294967295,"preferred_life_time":4294967295},{"index":2,"dev":"d0","family":"inet6","local":"2001:db8:9::1","prefixlen":64,"scope":"global","nodad":true,"valid_life_time":4294967295,"preferred_life_time":4294967295},{"index":2,"dev":"d0","family":"inet6","local":"fe80::ff:fe00:d0","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"addr_info":[{"index":3,"dev":"v1","family":"inet","local":"10.10.0.2","prefixlen":30,"scope":"global","label":"v1","valid_life_time":4294967295,"preferred_life_time":4294967295},{"index":3,"dev":"v1","family":"inet6","local":"fe80::ff:fe00:a1","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"addr_info":[{"index":4,"dev":"v0","family":"inet","local":"10.10.0.1","prefixlen":30,"scope":"global","label":"v0","valid_life_time":4294967295,"preferred_life_time":4294967295},{"index":4,"dev":"v0","family":"inet6","local":"fe80::ff:fe00:a0","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}]},{"addr_info":[]}]
+
+--- stderr 0
+
+=== ip-j-p-addr
+args: -j -p addr
+code: 0
+--- stdout 4696
+[ {
+        "ifindex": 1,
+        "ifname": "lo",
+        "flags": [ "LOOPBACK","UP","LOWER_UP" ],
+        "mtu": 65536,
+        "qdisc": "noqueue",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "loopback",
+        "address": "00:00:00:00:00:00",
+        "broadcast": "00:00:00:00:00:00",
+        "addr_info": [ {
+                "family": "inet",
+                "local": "127.0.0.1",
+                "prefixlen": 8,
+                "scope": "host",
+                "label": "lo",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            },{
+                "family": "inet6",
+                "local": "::1",
+                "prefixlen": 128,
+                "scope": "host",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            } ]
+    },{
+        "ifindex": 2,
+        "ifname": "d0",
+        "flags": [ "BROADCAST","NOARP","UP","LOWER_UP" ],
+        "mtu": 1400,
+        "qdisc": "noqueue",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:d0",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "addr_info": [ {
+                "family": "inet",
+                "local": "10.9.0.1",
+                "prefixlen": 24,
+                "scope": "global",
+                "label": "d0",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            },{
+                "family": "inet",
+                "local": "10.9.0.2",
+                "prefixlen": 24,
+                "scope": "global",
+                "secondary": true,
+                "label": "d0:sec",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            },{
+                "family": "inet6",
+                "local": "2001:db8:9::1",
+                "prefixlen": 64,
+                "scope": "global",
+                "nodad": true,
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            },{
+                "family": "inet6",
+                "local": "fe80::ff:fe00:d0",
+                "prefixlen": 64,
+                "scope": "link",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            } ]
+    },{
+        "ifindex": 3,
+        "link": "v0",
+        "ifname": "v1",
+        "flags": [ "BROADCAST","MULTICAST","UP","LOWER_UP" ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:a1",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "addr_info": [ {
+                "family": "inet",
+                "local": "10.10.0.2",
+                "prefixlen": 30,
+                "scope": "global",
+                "label": "v1",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            },{
+                "family": "inet6",
+                "local": "fe80::ff:fe00:a1",
+                "prefixlen": 64,
+                "scope": "link",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            } ]
+    },{
+        "ifindex": 4,
+        "link": "v1",
+        "ifname": "v0",
+        "flags": [ "BROADCAST","MULTICAST","UP","LOWER_UP" ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:a0",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "addr_info": [ {
+                "family": "inet",
+                "local": "10.10.0.1",
+                "prefixlen": 30,
+                "scope": "global",
+                "label": "v0",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            },{
+                "family": "inet6",
+                "local": "fe80::ff:fe00:a0",
+                "prefixlen": 64,
+                "scope": "link",
+                "valid_life_time": 4294967295,
+                "preferred_life_time": 4294967295
+            } ]
+    },{
+        "ifindex": 5,
+        "ifname": "d1",
+        "flags": [ "BROADCAST","NOARP" ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:d1",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "addr_info": [ ]
+    } ]
+
+--- stderr 0
+
+=== ip-j-p-link
+args: -j -p link
+code: 0
+--- stdout 1954
+[ {
+        "ifindex": 1,
+        "ifname": "lo",
+        "flags": [ "LOOPBACK","UP","LOWER_UP" ],
+        "mtu": 65536,
+        "qdisc": "noqueue",
+        "operstate": "UNKNOWN",
+        "linkmode": "DEFAULT",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "loopback",
+        "address": "00:00:00:00:00:00",
+        "broadcast": "00:00:00:00:00:00"
+    },{
+        "ifindex": 2,
+        "ifname": "d0",
+        "flags": [ "BROADCAST","NOARP","UP","LOWER_UP" ],
+        "mtu": 1400,
+        "qdisc": "noqueue",
+        "operstate": "UNKNOWN",
+        "linkmode": "DEFAULT",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:d0",
+        "broadcast": "ff:ff:ff:ff:ff:ff"
+    },{
+        "ifindex": 3,
+        "link": "v0",
+        "ifname": "v1",
+        "flags": [ "BROADCAST","MULTICAST","UP","LOWER_UP" ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "operstate": "UP",
+        "linkmode": "DEFAULT",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:a1",
+        "broadcast": "ff:ff:ff:ff:ff:ff"
+    },{
+        "ifindex": 4,
+        "link": "v1",
+        "ifname": "v0",
+        "flags": [ "BROADCAST","MULTICAST","UP","LOWER_UP" ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "operstate": "UP",
+        "linkmode": "DEFAULT",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:a0",
+        "broadcast": "ff:ff:ff:ff:ff:ff"
+    },{
+        "ifindex": 5,
+        "ifname": "d1",
+        "flags": [ "BROADCAST","NOARP" ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "linkmode": "DEFAULT",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:d1",
+        "broadcast": "ff:ff:ff:ff:ff:ff"
+    } ]
+
+--- stderr 0
+
+=== ip-j-p-route
+args: -j -p route
+code: 0
+--- stdout 1388
+[ {
+        "dst": "10.9.0.0/24",
+        "dev": "d0",
+        "protocol": "kernel",
+        "scope": "link",
+        "prefsrc": "10.9.0.1",
+        "flags": [ ]
+    },{
+        "dst": "10.10.0.0/30",
+        "dev": "v0",
+        "protocol": "kernel",
+        "scope": "link",
+        "prefsrc": "10.10.0.1",
+        "flags": [ ]
+    },{
+        "dst": "10.10.0.0/30",
+        "dev": "v1",
+        "protocol": "kernel",
+        "scope": "link",
+        "prefsrc": "10.10.0.2",
+        "flags": [ ]
+    },{
+        "dst": "192.0.2.0/24",
+        "gateway": "10.9.0.254",
+        "dev": "d0",
+        "metric": 50,
+        "flags": [ ]
+    },{
+        "dst": "192.0.2.128/25",
+        "gateway": "10.9.0.254",
+        "dev": "d0",
+        "flags": [ ],
+        "metrics": [ {
+                "mtu": 1300,
+                "rtt": 80,
+                "initcwnd": 10,
+                "congestion": "cubic"
+            } ]
+    },{
+        "dst": "198.18.0.0/15",
+        "flags": [ ],
+        "nexthops": [ {
+                "gateway": "10.9.0.254",
+                "dev": "d0",
+                "weight": 1,
+                "flags": [ ]
+            },{
+                "gateway": "10.10.0.2",
+                "dev": "v0",
+                "weight": 3,
+                "flags": [ ]
+            } ]
+    },{
+        "type": "blackhole",
+        "dst": "203.0.113.0/24",
+        "flags": [ ]
+    } ]
+
+--- stderr 0
+
+=== ip-j-route
+args: -j route
+code: 0
+--- stdout 743
+[{"dst":"10.9.0.0/24","dev":"d0","protocol":"kernel","scope":"link","prefsrc":"10.9.0.1","flags":[]},{"dst":"10.10.0.0/30","dev":"v0","protocol":"kernel","scope":"link","prefsrc":"10.10.0.1","flags":[]},{"dst":"10.10.0.0/30","dev":"v1","protocol":"kernel","scope":"link","prefsrc":"10.10.0.2","flags":[]},{"dst":"192.0.2.0/24","gateway":"10.9.0.254","dev":"d0","metric":50,"flags":[]},{"dst":"192.0.2.128/25","gateway":"10.9.0.254","dev":"d0","flags":[],"metrics":[{"mtu":1300,"rtt":80,"initcwnd":10,"congestion":"cubic"}]},{"dst":"198.18.0.0/15","flags":[],"nexthops":[{"gateway":"10.9.0.254","dev":"d0","weight":1,"flags":[]},{"gateway":"10.10.0.2","dev":"v0","weight":3,"flags":[]}]},{"type":"blackhole","dst":"203.0.113.0/24","flags":[]}]
+
+--- stderr 0
+
+=== ip-j-route-all
+args: -j route show table all
+code: 0
+--- stdout 3980
+[{"dst":"198.51.100.0/24","dev":"d0","table":"100","scope":"link","flags":[]},{"dst":"10.9.0.0/24","dev":"d0","protocol":"kernel","scope":"link","prefsrc":"10.9.0.1","flags":[]},{"dst":"10.10.0.0/30","dev":"v0","protocol":"kernel","scope":"link","prefsrc":"10.10.0.1","flags":[]},{"dst":"10.10.0.0/30","dev":"v1","protocol":"kernel","scope":"link","prefsrc":"10.10.0.2","flags":[]},{"dst":"192.0.2.0/24","gateway":"10.9.0.254","dev":"d0","metric":50,"flags":[]},{"dst":"192.0.2.128/25","gateway":"10.9.0.254","dev":"d0","flags":[],"metrics":[{"mtu":1300,"rtt":80,"initcwnd":10,"congestion":"cubic"}]},{"dst":"198.18.0.0/15","flags":[],"nexthops":[{"gateway":"10.9.0.254","dev":"d0","weight":1,"flags":[]},{"gateway":"10.10.0.2","dev":"v0","weight":3,"flags":[]}]},{"type":"blackhole","dst":"203.0.113.0/24","flags":[]},{"type":"local","dst":"10.9.0.1","dev":"d0","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.9.0.1","flags":[]},{"type":"local","dst":"10.9.0.2","dev":"d0","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.9.0.1","flags":[]},{"type":"broadcast","dst":"10.9.0.255","dev":"d0","table":"local","protocol":"kernel","scope":"link","prefsrc":"10.9.0.1","flags":[]},{"type":"local","dst":"10.10.0.1","dev":"v0","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.10.0.1","flags":[]},{"type":"local","dst":"10.10.0.2","dev":"v1","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.10.0.2","flags":[]},{"type":"broadcast","dst":"10.10.0.3","dev":"v0","table":"local","protocol":"kernel","scope":"link","prefsrc":"10.10.0.1","flags":[]},{"type":"broadcast","dst":"10.10.0.3","dev":"v1","table":"local","protocol":"kernel","scope":"link","prefsrc":"10.10.0.2","flags":[]},{"type":"local","dst":"127.0.0.0/8","dev":"lo","table":"local","protocol":"kernel","scope":"host","prefsrc":"127.0.0.1","flags":[]},{"type":"local","dst":"127.0.0.1","dev":"lo","table":"local","protocol":"kernel","scope":"host","prefsrc":"127.0.0.1","flags":[]},{"type":"broadcast","dst":"127.255.255.255","dev":"lo","table":"local","protocol":"kernel","scope":"link","prefsrc":"127.0.0.1","flags":[]},{"dst":"2001:db8:9::/64","dev":"d0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"2001:db8:77::/48","gateway":"2001:db8:9::fe","dev":"d0","metric":1024,"flags":[],"pref":"medium"},{"dst":"2001:db8:88::/48","gateway":"2001:db8:9::fe","dev":"d0","metric":1024,"flags":[],"expires":3598,"metrics":[{"advmss":1220,"hoplimit":64}],"pref":"medium"},{"dst":"2001:db8:99::/48","metric":1024,"flags":[],"pref":"medium","nexthops":[{"gateway":"2001:db8:9::fe","dev":"d0","weight":1,"flags":[]},{"gateway":"fe80::ff:fe00:a1","dev":"v0","weight":1,"flags":[]}]},{"dst":"fe80::/64","dev":"d0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"fe80::/64","dev":"v1","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"fe80::/64","dev":"v0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"type":"local","dst":"::1","dev":"lo","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"2001:db8:9::1","dev":"d0","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"fe80::ff:fe00:a0","dev":"v0","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"fe80::ff:fe00:a1","dev":"v1","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"fe80::ff:fe00:d0","dev":"d0","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"multicast","dst":"ff00::/8","dev":"d0","table":"local","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"type":"multicast","dst":"ff00::/8","dev":"v1","table":"local","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"type":"multicast","dst":"ff00::/8","dev":"v0","table":"local","protocol":"kernel","metric":256,"flags":[],"pref":"medium"}]
+
+--- stderr 0
+
+=== ip-j-route-metrics
+args: -j route show table all
+code: 0
+--- stdout 3980
+[{"dst":"198.51.100.0/24","dev":"d0","table":"100","scope":"link","flags":[]},{"dst":"10.9.0.0/24","dev":"d0","protocol":"kernel","scope":"link","prefsrc":"10.9.0.1","flags":[]},{"dst":"10.10.0.0/30","dev":"v0","protocol":"kernel","scope":"link","prefsrc":"10.10.0.1","flags":[]},{"dst":"10.10.0.0/30","dev":"v1","protocol":"kernel","scope":"link","prefsrc":"10.10.0.2","flags":[]},{"dst":"192.0.2.0/24","gateway":"10.9.0.254","dev":"d0","metric":50,"flags":[]},{"dst":"192.0.2.128/25","gateway":"10.9.0.254","dev":"d0","flags":[],"metrics":[{"mtu":1300,"rtt":80,"initcwnd":10,"congestion":"cubic"}]},{"dst":"198.18.0.0/15","flags":[],"nexthops":[{"gateway":"10.9.0.254","dev":"d0","weight":1,"flags":[]},{"gateway":"10.10.0.2","dev":"v0","weight":3,"flags":[]}]},{"type":"blackhole","dst":"203.0.113.0/24","flags":[]},{"type":"local","dst":"10.9.0.1","dev":"d0","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.9.0.1","flags":[]},{"type":"local","dst":"10.9.0.2","dev":"d0","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.9.0.1","flags":[]},{"type":"broadcast","dst":"10.9.0.255","dev":"d0","table":"local","protocol":"kernel","scope":"link","prefsrc":"10.9.0.1","flags":[]},{"type":"local","dst":"10.10.0.1","dev":"v0","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.10.0.1","flags":[]},{"type":"local","dst":"10.10.0.2","dev":"v1","table":"local","protocol":"kernel","scope":"host","prefsrc":"10.10.0.2","flags":[]},{"type":"broadcast","dst":"10.10.0.3","dev":"v0","table":"local","protocol":"kernel","scope":"link","prefsrc":"10.10.0.1","flags":[]},{"type":"broadcast","dst":"10.10.0.3","dev":"v1","table":"local","protocol":"kernel","scope":"link","prefsrc":"10.10.0.2","flags":[]},{"type":"local","dst":"127.0.0.0/8","dev":"lo","table":"local","protocol":"kernel","scope":"host","prefsrc":"127.0.0.1","flags":[]},{"type":"local","dst":"127.0.0.1","dev":"lo","table":"local","protocol":"kernel","scope":"host","prefsrc":"127.0.0.1","flags":[]},{"type":"broadcast","dst":"127.255.255.255","dev":"lo","table":"local","protocol":"kernel","scope":"link","prefsrc":"127.0.0.1","flags":[]},{"dst":"2001:db8:9::/64","dev":"d0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"2001:db8:77::/48","gateway":"2001:db8:9::fe","dev":"d0","metric":1024,"flags":[],"pref":"medium"},{"dst":"2001:db8:88::/48","gateway":"2001:db8:9::fe","dev":"d0","metric":1024,"flags":[],"expires":3598,"metrics":[{"advmss":1220,"hoplimit":64}],"pref":"medium"},{"dst":"2001:db8:99::/48","metric":1024,"flags":[],"pref":"medium","nexthops":[{"gateway":"2001:db8:9::fe","dev":"d0","weight":1,"flags":[]},{"gateway":"fe80::ff:fe00:a1","dev":"v0","weight":1,"flags":[]}]},{"dst":"fe80::/64","dev":"d0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"fe80::/64","dev":"v1","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"fe80::/64","dev":"v0","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"type":"local","dst":"::1","dev":"lo","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"2001:db8:9::1","dev":"d0","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"fe80::ff:fe00:a0","dev":"v0","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"fe80::ff:fe00:a1","dev":"v1","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"local","dst":"fe80::ff:fe00:d0","dev":"d0","table":"local","protocol":"kernel","metric":0,"flags":[],"pref":"medium"},{"type":"multicast","dst":"ff00::/8","dev":"d0","table":"local","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"type":"multicast","dst":"ff00::/8","dev":"v1","table":"local","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"type":"multicast","dst":"ff00::/8","dev":"v0","table":"local","protocol":"kernel","metric":256,"flags":[],"pref":"medium"}]
+
+--- stderr 0
+
+=== ip-j-s-addr
+args: -j -s addr
+code: 0
+--- stdout 3607
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00","broadcast":"00:00:00:00:00:00","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host","label":"lo","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"::1","prefixlen":128,"scope":"host","valid_life_time":4294967295,"preferred_life_time":4294967295}],"stats64":{"rx":{"bytes":172,"packets":3,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":172,"packets":3,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":2,"ifname":"d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"mtu":1400,"qdisc":"noqueue","operstate":"UNKNOWN","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d0","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"10.9.0.1","prefixlen":24,"scope":"global","label":"d0","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet","local":"10.9.0.2","prefixlen":24,"scope":"global","secondary":true,"label":"d0:sec","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"2001:db8:9::1","prefixlen":64,"scope":"global","nodad":true,"valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"fe80::ff:fe00:d0","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}],"stats64":{"rx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":70,"packets":1,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":3,"link":"v0","ifname":"v1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a1","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"10.10.0.2","prefixlen":30,"scope":"global","label":"v1","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"fe80::ff:fe00:a1","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}],"stats64":{"rx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":4,"link":"v1","ifname":"v0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a0","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[{"family":"inet","local":"10.10.0.1","prefixlen":30,"scope":"global","label":"v0","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"fe80::ff:fe00:a0","prefixlen":64,"scope":"link","valid_life_time":4294967295,"preferred_life_time":4294967295}],"stats64":{"rx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":5,"ifname":"d1","flags":["BROADCAST","NOARP"],"mtu":1500,"qdisc":"noop","operstate":"DOWN","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d1","broadcast":"ff:ff:ff:ff:ff:ff","addr_info":[],"stats64":{"rx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}}]
+
+--- stderr 0
+
+=== ip-j-s-link
+args: -j -s link
+code: 0
+--- stdout 2210
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00","broadcast":"00:00:00:00:00:00","stats64":{"rx":{"bytes":172,"packets":3,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":172,"packets":3,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":2,"ifname":"d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"mtu":1400,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d0","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":70,"packets":1,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":3,"link":"v0","ifname":"v1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a1","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":4,"link":"v1","ifname":"v0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a0","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}},{"ifindex":5,"ifname":"d1","flags":["BROADCAST","NOARP"],"mtu":1500,"qdisc":"noop","operstate":"DOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d1","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"over_errors":0,"multicast":0},"tx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0}}}]
+
+--- stderr 0
+
+=== ip-j-s-s-link
+args: -j -s -s link
+code: 0
+--- stdout 3100
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00","broadcast":"00:00:00:00:00:00","stats64":{"rx":{"bytes":172,"packets":3,"errors":0,"dropped":0,"over_errors":0,"multicast":0,"length_errors":0,"crc_errors":0,"frame_errors":0,"fifo_errors":0,"missed_errors":0},"tx":{"bytes":172,"packets":3,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0,"aborted_errors":0,"fifo_errors":0,"window_errors":0,"heartbeat_errors":0,"carrier_changes":0}}},{"ifindex":2,"ifname":"d0","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"mtu":1400,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d0","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"over_errors":0,"multicast":0,"length_errors":0,"crc_errors":0,"frame_errors":0,"fifo_errors":0,"missed_errors":0},"tx":{"bytes":70,"packets":1,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0,"aborted_errors":0,"fifo_errors":0,"window_errors":0,"heartbeat_errors":0,"carrier_changes":0}}},{"ifindex":3,"link":"v0","ifname":"v1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a1","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"over_errors":0,"multicast":0,"length_errors":0,"crc_errors":0,"frame_errors":0,"fifo_errors":0,"missed_errors":0},"tx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0,"aborted_errors":0,"fifo_errors":0,"window_errors":0,"heartbeat_errors":0,"carrier_changes":2}}},{"ifindex":4,"link":"v1","ifname":"v0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"noqueue","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:a0","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"over_errors":0,"multicast":0,"length_errors":0,"crc_errors":0,"frame_errors":0,"fifo_errors":0,"missed_errors":0},"tx":{"bytes":430,"packets":5,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0,"aborted_errors":0,"fifo_errors":0,"window_errors":0,"heartbeat_errors":0,"carrier_changes":2}}},{"ifindex":5,"ifname":"d1","flags":["BROADCAST","NOARP"],"mtu":1500,"qdisc":"noop","operstate":"DOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:d1","broadcast":"ff:ff:ff:ff:ff:ff","stats64":{"rx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"over_errors":0,"multicast":0,"length_errors":0,"crc_errors":0,"frame_errors":0,"fifo_errors":0,"missed_errors":0},"tx":{"bytes":0,"packets":0,"errors":0,"dropped":0,"carrier_errors":0,"collisions":0,"aborted_errors":0,"fifo_errors":0,"window_errors":0,"heartbeat_errors":0,"carrier_changes":0}}}]
+
+--- stderr 0
+
+=== ip-l
+args: l
+code: 0
+--- stdout 813
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link
+args: link
+code: 0
+--- stdout 813
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-dev
+args: link show dev d0
+code: 0
+--- stdout 166
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-group
+args: link show group default
+code: 0
+--- stdout 813
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-group-0
+args: link show group 0
+code: 0
+--- stdout 813
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-help
+args: link help
+code: 255
+--- stdout 0
+
+--- stderr 2306
+Usage: ip link add [link DEV | parentdev NAME] [ name ] NAME
+		    [ txqueuelen PACKETS ]
+		    [ address LLADDR ]
+		    [ broadcast LLADDR ]
+		    [ mtu MTU ] [index IDX ]
+		    [ numtxqueues QUEUE_COUNT ]
+		    [ numrxqueues QUEUE_COUNT ]
+		    [ netns { PID | NAME } ]
+		    type TYPE [ ARGS ]
+
+	ip link delete { DEVICE | dev DEVICE | group DEVGROUP } type TYPE [ ARGS ]
+
+	ip link set { DEVICE | dev DEVICE | group DEVGROUP }
+			[ { up | down } ]
+			[ type TYPE ARGS ]
+		[ arp { on | off } ]
+		[ dynamic { on | off } ]
+		[ multicast { on | off } ]
+		[ allmulticast { on | off } ]
+		[ promisc { on | off } ]
+		[ trailers { on | off } ]
+		[ carrier { on | off } ]
+		[ txqueuelen PACKETS ]
+		[ name NEWNAME ]
+		[ address LLADDR ]
+		[ broadcast LLADDR ]
+		[ mtu MTU ]
+		[ netns { PID | NAME } ]
+		[ link-netns NAME | link-netnsid ID ]
+		[ alias NAME ]
+		[ vf NUM [ mac LLADDR ]
+			 [ vlan VLANID [ qos VLAN-QOS ] [ proto VLAN-PROTO ] ]
+			 [ rate TXRATE ]
+			 [ max_tx_rate TXRATE ]
+			 [ min_tx_rate TXRATE ]
+			 [ spoofchk { on | off} ]
+			 [ query_rss { on | off} ]
+			 [ state { auto | enable | disable} ]
+			 [ trust { on | off} ]
+			 [ node_guid EUI64 ]
+			 [ port_guid EUI64 ] ]
+		[ { xdp | xdpgeneric | xdpdrv | xdpoffload } { off |
+			  object FILE [ { section | program } NAME ] [ verbose ] |
+			  pinned FILE } ]
+		[ master DEVICE ][ vrf NAME ]
+		[ nomaster ]
+		[ addrgenmode { eui64 | none | stable_secret | random } ]
+		[ protodown { on | off } ]
+		[ protodown_reason PREASON { on | off } ]
+		[ gso_max_size BYTES ] | [ gso_max_segs PACKETS ]
+		[ gro_max_size BYTES ]
+
+	ip link show [ DEVICE | group GROUP ] [up] [master DEV] [vrf NAME] [type TYPE]
+		[nomaster]
+
+	ip link xstats type TYPE [ ARGS ]
+
+	ip link afstats [ dev DEVICE ]
+	ip link property add dev DEVICE [ altname NAME .. ]
+	ip link property del dev DEVICE [ altname NAME .. ]
+
+	ip link help [ TYPE ]
+
+TYPE := { amt | bareudp | bond | bond_slave | bridge | bridge_slave |
+          dsa | dummy | erspan | geneve | gre | gretap | gtp | ifb |
+          ip6erspan | ip6gre | ip6gretap | ip6tnl |
+          ipip | ipoib | ipvlan | ipvtap |
+          macsec | macvlan | macvtap |
+          netdevsim | nlmon | rmnet | sit | team | team_slave |
+          vcan | veth | vlan | vrf | vti | vxcan | vxlan | wwan |
+          xfrm | virt_wifi }
+
+=== ip-link-list
+args: link list
+code: 0
+--- stdout 813
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-name
+args: link show v0
+code: 0
+--- stdout 168
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-show
+args: link show
+code: 0
+--- stdout 813
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-type
+args: link show type veth
+code: 0
+--- stdout 336
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-type-dummy
+args: link show type dummy
+code: 0
+--- stdout 314
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-type-veth
+args: link show type veth
+code: 0
+--- stdout 336
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-link-up
+args: link show up
+code: 0
+--- stdout 665
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-n
+args: n
+code: 0
+--- stdout 100
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-neigh
+args: neigh
+code: 0
+--- stdout 100
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-neigh-addr
+args: neigh show 10.9.0.8
+code: 0
+--- stdout 48
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-neighbour
+args: neighbour show
+code: 0
+--- stdout 100
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-neigh-dev
+args: neigh show dev d0
+code: 0
+--- stdout 86
+10.9.0.7 lladdr 02:00:00:00:00:07 PERMANENT 
+10.9.0.8 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-neigh-help
+args: neigh help
+code: 255
+--- stdout 0
+
+--- stderr 490
+Usage: ip neigh { add | del | change | replace }
+                { ADDR [ lladdr LLADDR ] [ nud STATE ] proxy ADDR }
+                [ dev DEV ] [ router ] [ use ] [ managed ] [ extern_learn ]
+                [ protocol PROTO ]
+
+	ip neigh { show | flush } [ proxy ] [ to PREFIX ] [ dev DEV ] [ nud STATE ]
+				  [ vrf NAME ] [ nomaster ]
+	ip neigh get { ADDR | proxy ADDR } dev DEV
+
+STATE := { delay | failed | incomplete | noarp | none |
+           permanent | probe | reachable | stale }
+
+=== ip-neigh-nud
+args: neigh show nud stale
+code: 0
+--- stdout 48
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-neigh-nud-all
+args: neigh show nud all
+code: 0
+--- stdout 384
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+0.0.0.0 dev lo lladdr 00:00:00:00:00:00 NOARP 
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+ff02::2 dev v0 lladdr 33:33:00:00:00:02 NOARP 
+ff02::16 dev v0 lladdr 33:33:00:00:00:16 NOARP 
+ff02::2 dev d0 lladdr 33:33:00:00:00:02 NOARP 
+ff02::2 dev v1 lladdr 33:33:00:00:00:02 NOARP 
+ff02::16 dev v1 lladdr 33:33:00:00:00:16 NOARP 
+
+--- stderr 0
+
+=== ip-neigh-nud-noarp
+args: neigh show nud noarp
+code: 0
+--- stdout 284
+0.0.0.0 dev lo lladdr 00:00:00:00:00:00 NOARP 
+ff02::2 dev v0 lladdr 33:33:00:00:00:02 NOARP 
+ff02::16 dev v0 lladdr 33:33:00:00:00:16 NOARP 
+ff02::2 dev d0 lladdr 33:33:00:00:00:02 NOARP 
+ff02::2 dev v1 lladdr 33:33:00:00:00:02 NOARP 
+ff02::16 dev v1 lladdr 33:33:00:00:00:16 NOARP 
+
+--- stderr 0
+
+=== ip-neigh-nud-perm
+args: neigh show nud permanent
+code: 0
+--- stdout 52
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+
+--- stderr 0
+
+=== ip-neigh-to
+args: neigh show to 10.9.0.7
+code: 0
+--- stdout 52
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+
+--- stderr 0
+
+=== ip-no-family
+args: -f
+code: 255
+--- stdout 0
+
+--- stderr 972
+Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }
+       ip [ -force ] -batch filename
+where  OBJECT := { address | addrlabel | amt | fou | help | ila | ioam | l2tp |
+                   link | macsec | maddress | monitor | mptcp | mroute | mrule |
+                   neighbor | neighbour | netconf | netns | nexthop | ntable |
+                   ntbl | route | rule | sr | tap | tcpmetrics |
+                   token | tunnel | tuntap | vrf | xfrm }
+       OPTIONS := { -V[ersion] | -s[tatistics] | -d[etails] | -r[esolve] |
+                    -h[uman-readable] | -iec | -j[son] | -p[retty] |
+                    -f[amily] { inet | inet6 | mpls | bridge | link } |
+                    -4 | -6 | -M | -B | -0 |
+                    -l[oops] { maximum-addr-flush-attempts } | -br[ief] |
+                    -o[neline] | -t[imestamp] | -ts[hort] | -b[atch] [filename] |
+                    -rc[vbuf] [size] | -n[etns] name | -N[umeric] | -a[ll] |
+                    -c[olor]}
+
+=== ip-none
+args: 
+code: 255
+--- stdout 0
+
+--- stderr 972
+Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }
+       ip [ -force ] -batch filename
+where  OBJECT := { address | addrlabel | amt | fou | help | ila | ioam | l2tp |
+                   link | macsec | maddress | monitor | mptcp | mroute | mrule |
+                   neighbor | neighbour | netconf | netns | nexthop | ntable |
+                   ntbl | route | rule | sr | tap | tcpmetrics |
+                   token | tunnel | tuntap | vrf | xfrm }
+       OPTIONS := { -V[ersion] | -s[tatistics] | -d[etails] | -r[esolve] |
+                    -h[uman-readable] | -iec | -j[son] | -p[retty] |
+                    -f[amily] { inet | inet6 | mpls | bridge | link } |
+                    -4 | -6 | -M | -B | -0 |
+                    -l[oops] { maximum-addr-flush-attempts } | -br[ief] |
+                    -o[neline] | -t[imestamp] | -ts[hort] | -b[atch] [filename] |
+                    -rc[vbuf] [size] | -n[etns] name | -N[umeric] | -a[ll] |
+                    -c[olor]}
+
+=== ip-o-4-addr
+args: -o -4 addr
+code: 0
+--- stdout 459
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+2: d0    inet 10.9.0.1/24 scope global d0\       valid_lft forever preferred_lft forever
+2: d0    inet 10.9.0.2/24 scope global secondary d0:sec\       valid_lft forever preferred_lft forever
+3: v1    inet 10.10.0.2/30 scope global v1\       valid_lft forever preferred_lft forever
+4: v0    inet 10.10.0.1/30 scope global v0\       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-o-addr
+args: -o addr
+code: 0
+--- stdout 922
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: d0    inet 10.9.0.1/24 scope global d0\       valid_lft forever preferred_lft forever
+2: d0    inet 10.9.0.2/24 scope global secondary d0:sec\       valid_lft forever preferred_lft forever
+2: d0    inet6 2001:db8:9::1/64 scope global nodad \       valid_lft forever preferred_lft forever
+2: d0    inet6 fe80::ff:fe00:d0/64 scope link \       valid_lft forever preferred_lft forever
+3: v1    inet 10.10.0.2/30 scope global v1\       valid_lft forever preferred_lft forever
+3: v1    inet6 fe80::ff:fe00:a1/64 scope link \       valid_lft forever preferred_lft forever
+4: v0    inet 10.10.0.1/30 scope global v0\       valid_lft forever preferred_lft forever
+4: v0    inet6 fe80::ff:fe00:a0/64 scope link \       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-o-addr-dev
+args: -o addr show dev v0
+code: 0
+--- stdout 184
+4: v0    inet 10.10.0.1/30 scope global v0\       valid_lft forever preferred_lft forever
+4: v0    inet6 fe80::ff:fe00:a0/64 scope link \       valid_lft forever preferred_lft forever
+
+--- stderr 0
+
+=== ip-o-link
+args: -o link
+code: 0
+--- stdout 813
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000\    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-o-neigh
+args: -o neigh
+code: 0
+--- stdout 100
+10.9.0.7 dev d0 lladdr 02:00:00:00:00:07 PERMANENT 
+10.9.0.8 dev d0 lladdr 02:00:00:00:00:08 STALE 
+
+--- stderr 0
+
+=== ip-o-route
+args: -o route
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 \	nexthop via 10.9.0.254 dev d0 weight 1 \	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-o-route-nexthops
+args: -o route
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 \	nexthop via 10.9.0.254 dev d0 weight 1 \	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-o-s-link
+args: -o -s link show lo
+code: 0
+--- stdout 403
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\    RX:  bytes packets errors dropped  missed   mcast           \           172       3      0       0       0       0 \    TX:  bytes packets errors dropped carrier collsns           \           172       3      0       0       0       0 
+
+--- stderr 0
+
+=== ip-prefix
+args: a
+code: 0
+--- stdout 1620
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+
+--- stderr 0
+
+=== ip-ro-l
+args: ro l
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-route
+args: route
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-route-all
+args: route show table all
+code: 0
+--- stdout 2346
+198.51.100.0/24 dev d0 table 100 scope link 
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+local 10.9.0.1 dev d0 table local proto kernel scope host src 10.9.0.1 
+local 10.9.0.2 dev d0 table local proto kernel scope host src 10.9.0.1 
+broadcast 10.9.0.255 dev d0 table local proto kernel scope link src 10.9.0.1 
+local 10.10.0.1 dev v0 table local proto kernel scope host src 10.10.0.1 
+local 10.10.0.2 dev v1 table local proto kernel scope host src 10.10.0.2 
+broadcast 10.10.0.3 dev v0 table local proto kernel scope link src 10.10.0.1 
+broadcast 10.10.0.3 dev v1 table local proto kernel scope link src 10.10.0.2 
+local 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 
+local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 
+broadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 
+2001:db8:9::/64 dev d0 proto kernel metric 256 pref medium
+2001:db8:77::/48 via 2001:db8:9::fe dev d0 metric 1024 pref medium
+2001:db8:88::/48 via 2001:db8:9::fe dev d0 metric 1024 expires 3598sec advmss 1220 hoplimit 64 pref medium
+2001:db8:99::/48 metric 1024 pref medium
+	nexthop via 2001:db8:9::fe dev d0 weight 1 
+	nexthop via fe80::ff:fe00:a1 dev v0 weight 1 
+fe80::/64 dev d0 proto kernel metric 256 pref medium
+fe80::/64 dev v1 proto kernel metric 256 pref medium
+fe80::/64 dev v0 proto kernel metric 256 pref medium
+local ::1 dev lo table local proto kernel metric 0 pref medium
+local 2001:db8:9::1 dev d0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a0 dev v0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a1 dev v1 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:d0 dev d0 table local proto kernel metric 0 pref medium
+multicast ff00::/8 dev d0 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev v1 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev v0 table local proto kernel metric 256 pref medium
+
+--- stderr 0
+
+=== ip-route-all-dev
+args: route show table all dev lo
+code: 0
+--- stdout 269
+local 127.0.0.0/8 table local proto kernel scope host src 127.0.0.1 
+local 127.0.0.1 table local proto kernel scope host src 127.0.0.1 
+broadcast 127.255.255.255 table local proto kernel scope link src 127.0.0.1 
+local ::1 table local proto kernel metric 0 pref medium
+
+--- stderr 0
+
+=== ip-route-dev
+args: route show dev d0
+code: 0
+--- stdout 169
+10.9.0.0/24 proto kernel scope link src 10.9.0.1 
+192.0.2.0/24 via 10.9.0.254 metric 50 
+192.0.2.128/25 via 10.9.0.254 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+
+--- stderr 0
+
+=== ip-route-help
+args: route help
+code: 255
+--- stdout 0
+
+--- stderr 2927
+Usage: ip route { list | flush } SELECTOR
+       ip route save SELECTOR
+       ip route restore
+       ip route showdump
+       ip route get [ ROUTE_GET_FLAGS ] ADDRESS
+                            [ from ADDRESS iif STRING ]
+                            [ oif STRING ] [ tos TOS ]
+                            [ mark NUMBER ] [ vrf NAME ]
+                            [ uid NUMBER ] [ ipproto PROTOCOL ]
+                            [ sport NUMBER ] [ dport NUMBER ]
+       ip route { add | del | change | append | replace } ROUTE
+SELECTOR := [ root PREFIX ] [ match PREFIX ] [ exact PREFIX ]
+            [ table TABLE_ID ] [ vrf NAME ] [ proto RTPROTO ]
+            [ type TYPE ] [ scope SCOPE ]
+ROUTE := NODE_SPEC [ INFO_SPEC ]
+NODE_SPEC := [ TYPE ] PREFIX [ tos TOS ]
+             [ table TABLE_ID ] [ proto RTPROTO ]
+             [ scope SCOPE ] [ metric METRIC ]
+             [ ttl-propagate { enabled | disabled } ]
+INFO_SPEC := { NH | nhid ID } OPTIONS FLAGS [ nexthop NH ]...
+NH := [ encap ENCAPTYPE ENCAPHDR ] [ via [ FAMILY ] ADDRESS ]
+      [ dev STRING ] [ weight NUMBER ] NHFLAGS
+FAMILY := [ inet | inet6 | mpls | bridge | link ]
+OPTIONS := FLAGS [ mtu NUMBER ] [ advmss NUMBER ] [ as [ to ] ADDRESS ]
+           [ rtt TIME ] [ rttvar TIME ] [ reordering NUMBER ]
+           [ window NUMBER ] [ cwnd NUMBER ] [ initcwnd NUMBER ]
+           [ ssthresh NUMBER ] [ realms REALM ] [ src ADDRESS ]
+           [ rto_min TIME ] [ hoplimit NUMBER ] [ initrwnd NUMBER ]
+           [ features FEATURES ] [ quickack BOOL ] [ congctl NAME ]
+           [ pref PREF ] [ expires TIME ] [ fastopen_no_cookie BOOL ]
+TYPE := { unicast | local | broadcast | multicast | throw |
+          unreachable | prohibit | blackhole | nat }
+TABLE_ID := [ local | main | default | all | NUMBER ]
+SCOPE := [ host | link | global | NUMBER ]
+NHFLAGS := [ onlink | pervasive ]
+RTPROTO := [ kernel | boot | static | NUMBER ]
+PREF := [ low | medium | high ]
+TIME := NUMBER[s|ms]
+BOOL := [1|0]
+FEATURES := ecn
+ENCAPTYPE := [ mpls | ip | ip6 | seg6 | seg6local | rpl | ioam6 | xfrm ]
+ENCAPHDR := [ MPLSLABEL | SEG6HDR | SEG6LOCAL | IOAM6HDR | XFRMINFO ]
+SEG6HDR := [ mode SEGMODE ] segs ADDR1,ADDRi,ADDRn [hmac HMACKEYID] [cleanup]
+SEGMODE := [ encap | encap.red | inline | l2encap | l2encap.red ]
+SEG6LOCAL := action ACTION [ OPTIONS ] [ count ]
+ACTION := { End | End.X | End.T | End.DX2 | End.DX6 | End.DX4 |
+            End.DT6 | End.DT4 | End.DT46 | End.B6 | End.B6.Encaps |
+            End.BM | End.S | End.AS | End.AM | End.BPF }
+OPTIONS := OPTION [ OPTIONS ]
+OPTION := { flavors FLAVORS | srh SEG6HDR | nh4 ADDR | nh6 ADDR | iif DEV | oif DEV |
+            table TABLEID | vrftable TABLEID | endpoint PROGNAME }
+FLAVORS := { FLAVOR[,FLAVOR] }
+FLAVOR := { psp | usp | usd | next-csid }
+IOAM6HDR := trace prealloc type IOAM6_TRACE_TYPE ns IOAM6_NAMESPACE size IOAM6_TRACE_SIZE
+XFRMINFO := if_id IF_ID [ link_dev LINK ]
+ROUTE_GET_FLAGS := [ fibmatch ]
+
+=== ip-route-metrics
+args: route
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-route-oif
+args: route show oif v0
+code: 0
+--- stdout 52
+10.10.0.0/30 proto kernel scope link src 10.10.0.1 
+
+--- stderr 0
+
+=== ip-route-proto
+args: route show proto kernel
+code: 0
+--- stdout 136
+10.9.0.0/24 dev d0 scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 scope link src 10.10.0.2 
+
+--- stderr 0
+
+=== ip-route-proto-all
+args: route show proto all
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-route-scope
+args: route show scope link
+code: 0
+--- stdout 142
+10.9.0.0/24 dev d0 proto kernel src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel src 10.10.0.2 
+
+--- stderr 0
+
+=== ip-route-table-100
+args: route show table 100
+code: 0
+--- stdout 35
+198.51.100.0/24 dev d0 scope link 
+
+--- stderr 0
+
+=== ip-route-table-all
+args: route show table all
+code: 0
+--- stdout 2346
+198.51.100.0/24 dev d0 table 100 scope link 
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+local 10.9.0.1 dev d0 table local proto kernel scope host src 10.9.0.1 
+local 10.9.0.2 dev d0 table local proto kernel scope host src 10.9.0.1 
+broadcast 10.9.0.255 dev d0 table local proto kernel scope link src 10.9.0.1 
+local 10.10.0.1 dev v0 table local proto kernel scope host src 10.10.0.1 
+local 10.10.0.2 dev v1 table local proto kernel scope host src 10.10.0.2 
+broadcast 10.10.0.3 dev v0 table local proto kernel scope link src 10.10.0.1 
+broadcast 10.10.0.3 dev v1 table local proto kernel scope link src 10.10.0.2 
+local 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 
+local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 
+broadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 
+2001:db8:9::/64 dev d0 proto kernel metric 256 pref medium
+2001:db8:77::/48 via 2001:db8:9::fe dev d0 metric 1024 pref medium
+2001:db8:88::/48 via 2001:db8:9::fe dev d0 metric 1024 expires 3598sec advmss 1220 hoplimit 64 pref medium
+2001:db8:99::/48 metric 1024 pref medium
+	nexthop via 2001:db8:9::fe dev d0 weight 1 
+	nexthop via fe80::ff:fe00:a1 dev v0 weight 1 
+fe80::/64 dev d0 proto kernel metric 256 pref medium
+fe80::/64 dev v1 proto kernel metric 256 pref medium
+fe80::/64 dev v0 proto kernel metric 256 pref medium
+local ::1 dev lo table local proto kernel metric 0 pref medium
+local 2001:db8:9::1 dev d0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a0 dev v0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a1 dev v1 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:d0 dev d0 table local proto kernel metric 0 pref medium
+multicast ff00::/8 dev d0 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev v1 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev v0 table local proto kernel metric 256 pref medium
+
+--- stderr 0
+
+=== ip-route-table-local
+args: route show table local
+code: 0
+--- stdout 640
+local 10.9.0.1 dev d0 proto kernel scope host src 10.9.0.1 
+local 10.9.0.2 dev d0 proto kernel scope host src 10.9.0.1 
+broadcast 10.9.0.255 dev d0 proto kernel scope link src 10.9.0.1 
+local 10.10.0.1 dev v0 proto kernel scope host src 10.10.0.1 
+local 10.10.0.2 dev v1 proto kernel scope host src 10.10.0.2 
+broadcast 10.10.0.3 dev v0 proto kernel scope link src 10.10.0.1 
+broadcast 10.10.0.3 dev v1 proto kernel scope link src 10.10.0.2 
+local 127.0.0.0/8 dev lo proto kernel scope host src 127.0.0.1 
+local 127.0.0.1 dev lo proto kernel scope host src 127.0.0.1 
+broadcast 127.255.255.255 dev lo proto kernel scope link src 127.0.0.1 
+
+--- stderr 0
+
+=== ip-route-table-main
+args: route show table main
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-route-type-bh
+args: route show type blackhole
+code: 0
+--- stdout 26
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-route-type-local
+args: route show table all type local
+code: 0
+--- stdout 806
+local 10.9.0.1 dev d0 table local proto kernel scope host src 10.9.0.1 
+local 10.9.0.2 dev d0 table local proto kernel scope host src 10.9.0.1 
+local 10.10.0.1 dev v0 table local proto kernel scope host src 10.10.0.1 
+local 10.10.0.2 dev v1 table local proto kernel scope host src 10.10.0.2 
+local 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 
+local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 
+local ::1 dev lo table local proto kernel metric 0 pref medium
+local 2001:db8:9::1 dev d0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a0 dev v0 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:a1 dev v1 table local proto kernel metric 0 pref medium
+local fe80::ff:fe00:d0 dev d0 table local proto kernel metric 0 pref medium
+
+--- stderr 0
+
+=== ip-r-s
+args: r s
+code: 0
+--- stdout 430
+10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 
+10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 
+10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 
+192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 
+192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic 
+198.18.0.0/15 
+	nexthop via 10.9.0.254 dev d0 weight 1 
+	nexthop via 10.10.0.2 dev v0 weight 3 
+blackhole 203.0.113.0/24 
+
+--- stderr 0
+
+=== ip-s-addr
+args: -s addr
+code: 0
+--- stdout 2820
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+    RX:  bytes packets errors dropped  missed   mcast           
+           172       3      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           172       3      0       0       0       0 
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    inet 10.9.0.1/24 scope global d0
+       valid_lft forever preferred_lft forever
+    inet 10.9.0.2/24 scope global secondary d0:sec
+       valid_lft forever preferred_lft forever
+    inet6 2001:db8:9::1/64 scope global nodad 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:d0/64 scope link 
+       valid_lft forever preferred_lft forever
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+            70       1      0       0       0       0 
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.2/30 scope global v1
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a1/64 scope link 
+       valid_lft forever preferred_lft forever
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.0.1/30 scope global v0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::ff:fe00:a0/64 scope link 
+       valid_lft forever preferred_lft forever
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+             0       0      0       0       0       0 
+
+--- stderr 0
+
+=== ip-s-addr-lo
+args: -s addr show lo
+code: 0
+--- stdout 549
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+    RX:  bytes packets errors dropped  missed   mcast           
+           172       3      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           172       3      0       0       0       0 
+
+--- stderr 0
+
+=== ip-s-link
+args: -s link
+code: 0
+--- stdout 2013
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    RX:  bytes packets errors dropped  missed   mcast           
+           172       3      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           172       3      0       0       0       0 
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+            70       1      0       0       0       0 
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+             0       0      0       0       0       0 
+
+--- stderr 0
+
+=== ip-s-s-link
+args: -s -s link
+code: 0
+--- stdout 3103
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    RX:  bytes packets errors dropped  missed   mcast           
+           172       3      0       0       0       0 
+    RX errors:  length    crc   frame    fifo overrun
+                     0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           172       3      0       0       0       0 
+    TX errors: aborted   fifo  window heartbt transns
+                     0      0       0       0       0 
+2: d0: <BROADCAST,NOARP,UP,LOWER_UP> mtu 1400 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d0 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    RX errors:  length    crc   frame    fifo overrun
+                     0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+            70       1      0       0       0       0 
+    TX errors: aborted   fifo  window heartbt transns
+                     0      0       0       0       0 
+3: v1@v0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a1 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    RX errors:  length    crc   frame    fifo overrun
+                     0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+    TX errors: aborted   fifo  window heartbt transns
+                     0      0       0       0       2 
+4: v0@v1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:a0 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+           430       5      0       0       0       0 
+    RX errors:  length    crc   frame    fifo overrun
+                     0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           430       5      0       0       0       0 
+    TX errors: aborted   fifo  window heartbt transns
+                     0      0       0       0       2 
+5: d1: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:d1 brd ff:ff:ff:ff:ff:ff
+    RX:  bytes packets errors dropped  missed   mcast           
+             0       0      0       0       0       0 
+    RX errors:  length    crc   frame    fifo overrun
+                     0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+             0       0      0       0       0       0 
+    TX errors: aborted   fifo  window heartbt transns
+                     0      0       0       0       0 
+
+--- stderr 0
+
+=== ip-s-s-link-lo
+args: -s -s link show lo
+code: 0
+--- stdout 621
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    RX:  bytes packets errors dropped  missed   mcast           
+           172       3      0       0       0       0 
+    RX errors:  length    crc   frame    fifo overrun
+                     0      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+           172       3      0       0       0       0 
+    TX errors: aborted   fifo  window heartbt transns
+                     0      0       0       0       0 
+
+--- stderr 0
+
+=== ip-unknown-command
+args: link bogus
+code: 255
+--- stdout 0
+
+--- stderr 48
+Command "bogus" is unknown, try "ip link help".
+
+=== ip-unknown-command-addr
+args: addr bogus
+code: 255
+--- stdout 0
+
+--- stderr 51
+Command "bogus" is unknown, try "ip address help".
+
+=== ip-unknown-command-neigh
+args: neigh bogus
+code: 255
+--- stdout 0
+
+--- stderr 49
+Command "bogus" is unknown, try "ip neigh help".
+
+=== ip-unknown-command-route
+args: route bogus
+code: 255
+--- stdout 0
+
+--- stderr 49
+Command "bogus" is unknown, try "ip route help".
+
+=== ip-unknown-object
+args: foo
+code: 1
+--- stdout 0
+
+--- stderr 40
+Object "foo" is unknown, try "ip help".
+
+=== ip-unknown-option
+args: -Z link
+code: 255
+--- stdout 0
+
+--- stderr 40
+Option "-Z" is unknown, try "ip -help".
+
+=== ip-version
+args: -V
+code: 0
+--- stdout 41
+ip utility, iproute2-6.1.0, libbpf 1.3.0
+
+--- stderr 0
+

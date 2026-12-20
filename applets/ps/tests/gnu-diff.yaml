@@ -1,0 +1,32 @@
+# GNU differential matrix (G5, spec card §9). ps reads the process table, not its input,
+# and two containers never hold the same processes, so the live listings are compared by
+# the namespace differential (tests/procdiff.yaml, `cargo xtask procdiff ps`, which G5
+# runs). This matrix holds what does not depend on the table: the command-line errors, in
+# each grammar.
+applet: ps
+operand: false
+inputs: [empty]
+matrix:
+  - ["-Q"]
+  - ["--bogus"]
+  - ["-p"]
+  - ["-p", "x"]
+  - ["-p", "0"]
+  - ["--pid"]
+  - ["--ppid", "x"]
+  - ["-o"]
+  - ["-o", "bogus"]
+  - ["-o", "pid,bogus"]
+  - ["--format", "bogus"]
+  - ["--sort", "bogus"]
+  - ["--sort"]
+  - ["-l", "-o", "pid"]
+  - ["u", "-o", "pid"]
+  - ["-C"]
+  - ["-U"]
+  - ["-u", "nosuchuserzz"]
+  - ["--User", "nosuchuserzz"]
+  - ["y"]
+  - ["--"]
+  - ["-?"]
+  - ["-"]

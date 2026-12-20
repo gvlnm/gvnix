@@ -1,0 +1,356 @@
+# Golden cases, suite `errors` (G8). Expectations are recorded from the pinned GNU tool
+# (`cargo xtask golden cut --record-from-gnu <id>`), except the gvnix-only auth and actions
+# cases (`skip_gnu: true`, reviewed by Claude).
+applet: cut
+suite: errors
+cases:
+  - id: cut-err-missing-file  # REQUIRED: a missing operand is reported, the run continues
+    args: ["-f", "1", "a.txt", "nope", "b.txt"]
+    files:
+      a.txt: "A1\tA2\n"
+      b.txt: "B1\tB2\n"
+    expect:
+      stdout: |
+        A1
+        B1
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: cut-err-permission  # REQUIRED: an unreadable operand
+    args: ["-f", "1", "locked", "a.txt"]
+    files:
+      a.txt: "A1\tA2\n"
+      locked: { content: "secret\n", mode: "0000" }
+    expect:
+      stdout: |
+        A1
+      stderr: |
+        <prog>: locked: Permission denied
+      code: 1
+  - id: cut-err-usage  # REQUIRED: an invalid option
+    args: ["-x", "-f", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'cut --help' for more information.
+      code: 1
+
+  # --- more of the reference's diagnostics -------------------------------------------
+  - id: cut-err-missing-then-missing  # one message per operand, exit 1
+    args: ["-b", "1", "nope1", "nope2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+  - id: cut-err-quoted-name  # a name that needs quoting is quoted, a plain one is not
+    args: ["-f", "1", "a b", "it's"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a b': No such file or directory
+        <prog>: "it's": No such file or directory
+      code: 1
+  - id: cut-err-is-a-directory  # a directory operand: the reference names it and goes on
+    args: ["-b", "1", "d", "a.txt"]
+    files:
+      d: { dir: true }
+      a.txt: "A1\n"
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: cut-err-directory-only
+    args: ["-f", "1", "d"]
+    files:
+      d: { dir: true }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: cut-err-name-after-dd  # after `--` an option-looking name is an operand
+    args: ["-f", "1", "--", "-z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -z: No such file or directory
+      code: 1
+  - id: cut-err-unrecognized-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-ambiguous-short-c  # the candidates in GNU's `longopts` order (cut.c:109)
+    args: ["--c", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--c' is ambiguous; possibilities: '--characters' '--complement'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-ambiguous-short-o
+    args: ["--o"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--o' is ambiguous; possibilities: '--only-delimited' '--output-delimiter'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-missing-argument
+    args: ["-f"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'f'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-missing-argument-long
+    args: ["--delimiter"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--delimiter' requires an argument
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-flag-with-value  # `--complement` takes no value
+    args: ["--complement=1", "-f", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--complement' doesn't allow an argument
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-help-short  # `-h` is not an option of this tool
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-upstream-only-options  # `-F`, `-w`, `-O`, `-C`, `--no-partial`: no such
+    args: ["-F", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'F'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-upstream-no-partial
+    args: ["--no-partial", "-b", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--no-partial'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-upstream-out-short  # `-O` is long-only in the reference
+    args: ["-O", ":", "-f", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'O'
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-no-list  # spec card §7.3
+    args: []
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must specify a list of bytes, characters, or fields
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-only-flags-no-list
+    args: ["--complement", "-s", "-z", "-d", ","]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must specify a list of bytes, characters, or fields
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-two-lists  # spec card §7.3
+    args: ["-b", "1", "-f", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only one list may be specified
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-same-list-twice
+    args: ["-f", "1", "-f", "2"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: only one list may be specified
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-delimiter-with-bytes
+    args: ["-b", "1", "-d", ","]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: an input delimiter may be specified only when operating on fields
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-only-delimited-with-chars
+    args: ["-c", "1", "-s"]
+    expect:
+      stdout: ''
+      stderr: "<prog>: suppressing non-delimited lines makes sense\n\tonly when operating on fields\nTry 'cut --help' for more information.\n"
+      code: 1
+  - id: cut-err-delimiter-two-chars  # spec card §7.4
+    args: ["-f", "1", "-d", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the delimiter must be a single character
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-delimiter-multibyte  # one character, but two bytes: the reference refuses
+    args: ["-f", "1", "-d", "\u00ad"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the delimiter must be a single character
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-list-empty
+    args: ["-f", ""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: fields are numbered from 1
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-list-zero
+    args: ["-f", "0"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: fields are numbered from 1
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-list-no-endpoint
+    args: ["-b", "-"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid range with no endpoint: -
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-list-decreasing
+    args: ["-f", "2-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid decreasing range
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-list-value  # the part that did not parse is what is named
+    args: ["-f", "7k"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field value ‘k’
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-list-too-large  # `usize::MAX` and above
+    args: ["-b", "1-18446744073709551615"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: byte/character offset ‘18446744073709551615’ is too large
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-list-non-utf8  # a list that is not text is quoted as bytes
+    args: ["-b", "\u00ad"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid byte/character position ‘­’
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-field-name-structured  # a field name on text input: the reference's error
+    args: ["-f", "name,size"]
+    stdin: "a\tb\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid field value ‘name,size’
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-order-delimiter-first  # which error the reference prints first
+    args: ["-d", "ab", "-f", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the delimiter must be a single character
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-order-list-first  # … and the other way round
+    args: ["-f", "x", "-d", "ab"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the delimiter must be a single character
+        Try 'cut --help' for more information.
+      code: 1
+  - id: cut-err-help-ends-options  # `--help` stops the option loop where getopt reaches it
+    args: ["--help", "--definitely-invalid"]
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help text is
+    # gvnix's, not GNU's bytes (G11 asks for the option list, not the wording). What this
+    # pins is the rest: exit 0 and an empty stderr, where a parser that kept scanning
+    # would answer `unrecognized option '--definitely-invalid'` and exit 1.
+    expect:
+      stderr: ''
+      code: 0
+  - id: cut-err-version-ends-options
+    args: ["--version", "-x"]
+    # same: the version text is gvnix's, so only the absence of an error is pinned
+    expect:
+      stderr: ''
+      code: 0
+  - id: cut-err-help-after-a-bad-delimiter  # the option loop refused it before `--help`
+    args: ["-d", "ab", "--help"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the delimiter must be a single character
+        Try 'cut --help' for more information.
+      code: 1
+
+  # --- gvnix-only: the policy and the actions table ----------------------------------
+  - id: cut-auth-denied  # REQUIRED: the test policy denies every path
+    args: ["-f", "1", "a.txt"]
+    files:
+      a.txt: "A\tB\n"
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: cut-actions-1  # REQUIRED: actions table row 1 — always cut.read, Path per operand
+    actions: ["-f", "1,3", "-d,", "--complement", "-s", "-z", "a.txt", "-", "b c"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: cut.read
+          class: Read
+          resources:
+            - path: a.txt
+            - path: b c
+  - id: cut-actions-stdin-only  # the same action with no path resource
+    actions: ["-b", "1-2"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: cut.read
+          class: Read
+          resources: []

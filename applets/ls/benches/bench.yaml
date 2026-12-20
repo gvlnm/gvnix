@@ -1,0 +1,29 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: ls -lR {corpus:tree-10k}
+  - id: ls-1
+    args: ["-lR", "{corpus:tree-10k}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: ls -1 {corpus:dir-100k}
+  - id: ls-2
+    args: ["-1", "{corpus:dir-100k}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # api-0.72: GNU ls -ltR sorts by time within each directory only
+  - id: ls-ltR
+    args: ["-ltR", "{corpus:tree-200k}"]
+  # a tree-wide time sort: gvnix ls -lR --sql against GNU find -printf | sort -n
+  - id: ls-sql-order-by-mtime
+    gvnix_stages: ["ls -lR {corpus:tree-200k} --sql 'SELECT * ORDER BY mtime'"]
+    gnu_stages: ["find {corpus:tree-200k} -printf '%T@ %M %n %u %g %s %p\\n'", "sort -n"]
+  - id: ls-sql-order-by-size-names
+    gvnix_stages: ["ls -lR {corpus:tree-200k} --sql 'SELECT name, size ORDER BY size'"]
+    gnu_stages: ["find {corpus:tree-200k} -printf '%f %s\\n'", "sort -k2,2n"]
+  # bytes per directory, the ten largest: GROUP BY + ORDER BY + LIMIT against find | awk
+  # (sums) | sort -rn | head
+  - id: ls-sql-sum-by-dir
+    gvnix_stages: ["ls -lR {corpus:tree-200k} --sql 'SELECT dir, sum(size) AS s GROUP BY dir ORDER BY s DESC LIMIT 10'"]
+    gnu_stages: ["find {corpus:tree-200k} -type f -printf '%h %s\\n'", "awk '{s[$1]+=$2} END {for (d in s) print s[d], d}'", "sort -rn", "head -n 10"]

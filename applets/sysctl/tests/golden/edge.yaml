@@ -1,0 +1,4 @@
+# Golden cases, suite `edge` (06 §4).
+applet: sysctl
+suite: edge
+cases: []

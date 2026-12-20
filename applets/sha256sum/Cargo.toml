@@ -1,0 +1,25 @@
+[package]
+name = "applet-sha256sum"
+version = "0.1.0"
+description = "gvnix applet `sha256sum` (spec card: docs/applets/sha256sum.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+cfg-if.workspace = true
+# spec card §11: the SHA-256 implementation, the same crate upstream's `Sha256` is
+# (`vendor/uutils-coreutils/src/uucore/src/lib/features/sum.rs`).
+sha2.workspace = true
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,121 @@
+# Golden cases, suite `pipeline` (05 §G7, 06 §4). The first four are the spec card §8's data
+# cases — §8 files them under this suite, not `text`, because `yes` only ever ends when
+# something downstream stops it (pitfall 5), and a golden `args:` case has no downstream: the
+# runner reads all of its stdout. Each is the shortest pipeline that ends the run, so what the
+# case pins is the *line* each operand form produces, recorded from the pinned GNU 9.4 in the
+# reference container with `--record-from-gnu`.
+#
+# A case without `expect` after those four is compared live with the same pipeline run by `sh`
+# and the GNU tools, so it pins that `yes`'s stream, stderr and exit code are GNU's under a
+# real shell pipeline. The `skip_gnu` cases test gvnix-only behaviour (the memory claim, the
+# injected panic, `GVNIX_PIPEFAIL`); their expectations are hand-written and reviewed by Claude.
+#
+# `yes` reads no input (header: `Input: None`), so as a middle stage it drops whatever is in
+# front of it — which is exactly what `sh` does, and why `yes-ignores-its-input` can be
+# compared live. The scaffold's placeholder here was `cat a.txt | yes | cat`, which never
+# ends: the last stage copies an endless stream. That case, with the reader that ends it, is
+# `yes-ignores-its-input`.
+#
+# What the rest of the suite is about is *stopping*: a `head` that takes three lines, a `head`
+# that closes in the middle of a 16 KiB block (pitfall 3: stop quietly, no message), the hash
+# of 200 000 bytes of what came before it (pitfall 6: large blocks, and the stream they
+# produce), and 100 000 lines through two stages. `yes`'s own exit code when its stdout closes
+# — 141, where GNU dies of `SIGPIPE` — is not a pipeline case: it belongs to a `yes` that is
+# its own process, and tests/uutils.rs pins it.
+applet: yes
+suite: pipeline
+cases:
+  - id: yes-default  # §8: no operands, so the line is the literal `y`, three times
+    pipeline: "yes | head -n 3"
+    expect:
+      stdout: |
+        y
+        y
+        y
+      stderr: ''
+      code: 0
+  - id: yes-words  # §8: the operands joined by one space (§2's `STRING…`)
+    pipeline: "yes a b | head -n 2"
+    expect:
+      stdout: |
+        a b
+        a b
+      stderr: ''
+      code: 0
+  - id: yes-empty-string  # §8 and pitfall 1: an empty operand is still an operand, so the
+    # line is empty — an empty line each time, not no line
+    pipeline: "yes '' | head -n 2"
+    expect:
+      stdout: |2+
+      
+      
+      stderr: ''
+      code: 0
+  - id: yes-dashdash  # §8 and pitfall 2: after `--` a word that looks like an option is data
+    pipeline: "yes -- -n | head -n 2"
+    expect:
+      stdout: |
+        -n
+        -n
+      stderr: ''
+      code: 0
+
+  # ---- the rest: compared live against the same pipeline in the reference container ----
+  - id: yes-source-then-text-stage  # the simplest shape: a source feeding two text stages
+    pipeline: "yes abc def | cat | head -n 2"
+  - id: yes-ignores-its-input  # as a middle stage `yes` drops the bytes in front of it, and
+    # both sides print the `y` default
+    pipeline: "cat a.txt | yes | head -n 2"
+    files: { a.txt: "A\nB\nC\n" }
+  - id: yes-close-mid-block  # `head -c 5` stops in the middle of a line, with most of a 16 KiB
+    # block still unwritten: the run ends at the closed reader, quietly (pitfall 3)
+    pipeline: "yes | head -c 5"
+  - id: yes-byte-exact-at-volume  # 200 000 bytes through a hash: not a line count but the
+    # stream itself, so a short write, a stray byte or a reordered block anywhere in the
+    # buffered path shows up as a different digest (pitfall 6)
+    pipeline: "yes | head -c 200000 | sha256sum"
+  - id: yes-many-lines-kept-in-order  # 100 000 lines through two stages, and the last one is
+    # still a line: nothing dropped, nothing reordered, no stall at the block boundary
+    pipeline: "yes | head -n 100000 | tail -n 1"
+  - id: yes-two-readers-close  # two downstreams both stop early; the pipeline still ends, and
+    # the stages that stopped agree with `sh` on the status
+    pipeline: "yes | head -n 2 | head -n 1"
+  - id: yes-usage-failure-in-pipeline  # `yes` fails at its option loop and the last stage
+    # succeeds: without pipefail the pipeline's status is the last stage's, and `yes`'s usage
+    # error still reaches stderr (pitfall 2)
+    pipeline: "yes --bogus | head -n 1"
+
+  # ---- gvnix-only behaviour ----
+  - id: yes-usage-failure-pipefail  # the same pipeline with the statuses of all stages in
+    # play: the failure is `yes`'s, and it is the exit code
+    pipeline: "yes --bogus | head -n 1"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: unrecognized option '--bogus'
+        Try 'yes --help' for more information.
+      code: 1
+  - id: yes-bounded-mem  # 200 MB of lines through a text stage into /dev/null, in a suite that
+    # measures the run: the header's `bounded_memory` claim — "one line is built once and
+    # written again and again" — holds at volume, whatever the operand and however big the
+    # block (pitfall 6). 64 MiB of growth for 200 MB through. NOTES.md gives the measured
+    # numbers, and G10's `yes | head -c 1G` row is the same claim at 1 GiB
+    pipeline: "yes | head -c 200000000 > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64, max_ms: 60000 }
+  - id: yes-empty-operand-bounded-mem  # the same through the *other* arm of the write loop:
+    # an empty operand, so the block is one `\n` byte and the run refills it about 200 million
+    # times — the "never grows by appending one line at a time" half of the claim (§7, run.rs)
+    pipeline: "yes '' | head -c 200000000 > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64, max_ms: 60000 }
+  - id: yes-panic-isolation  # a panic in the native stage stops the other stages, and the
+    # status is the core's EX_SOFTWARE rather than a signal
+    pipeline: "yes | cat | head -n 1"
+    env: { GVNIX_TEST_PANIC: yes }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

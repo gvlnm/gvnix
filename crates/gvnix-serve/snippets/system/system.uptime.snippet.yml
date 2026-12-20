@@ -1,0 +1,6 @@
+version: 1
+id: system.uptime
+title: Uptime and load
+category: system
+help: How long the computer has been on, and how busy it is.
+command: uptime

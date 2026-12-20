@@ -1,0 +1,73 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector;
+# `xtask` runs it against every `inputs` corpus item twice — once with the item on stdin and,
+# because `operand: true`, once with the item written as the file `input` and passed as the
+# operand — in the pinned reference container and here, with the same cwd and environment.
+# stdout, program-name-normalized stderr and the exit status must be identical.
+#
+# `tsort` has no options in scope beyond `--help` and `--version` (spec card §2), so the whole
+# interface this matrix can reach is: what the operands mean, where the option loop stops, and
+# what the sort and its diagnostics produce for a given stream of bytes. The rows are therefore
+# operand grammar and error precedence, run over graphs that are not graphs at all — the corpus
+# items are arbitrary text, and how `tsort` answers for arbitrary text (an odd token count,
+# names made of NULs and invalid UTF-8, a 1 MiB name) is exactly what the golden suites cannot
+# compare against a hand-written expectation.
+#
+# Not rows, on purpose:
+#
+# - `--help` and `--version` *as the option acted on* (`--help`, `--vers`, `--help` after a
+#   FILE): the bytes they print are gvnix's own text, not GNU's (08 §2), and G11 checks that the
+#   text lists the in-scope options. Their recognition, and the glibc order that makes them beat
+#   an invalid option or an extra operand, is pinned by `tests/golden/errors.yaml`
+#   (`tsort-err-help-ends-options`, `tsort-err-version-ends-options`,
+#   `tsort-err-help-after-two-operands`) and by the `args.rs` unit tests. What *is* in the matrix
+#   is their behaviour as data: `-- --help` and `-- --version` are file names, and `--help=x` is
+#   not `--help` at all.
+# - `numbers-1e6` and the other large generated items: a million-node output compared byte for
+#   byte on every row would make the gate a performance test. The million-token graph is a
+#   golden instead (`tsort-edge-million-tokens`, `tsort-volume-million-tokens`) and its cost is
+#   measured by `benches/bench.yaml`.
+applet: tsort
+operand: true
+inputs:
+  - empty
+  - one-line
+  - no-trailing-nl
+  - crlf
+  - utf8-multibyte
+  - invalid-utf8
+  - nul-bytes
+  - csv-sample
+  - jsonl-sample
+  - random-1mib
+matrix:
+  - []                      # no operand: the stage input
+  - ["-"]                   # `-` is the stage input by name
+  - ["--"]                  # `--` alone: still the stage input
+  - ["--", "-"]             # after `--`, `-` is still stdin for this tool
+  - ["--", "--"]            # a second `--` is a file called `--`
+  - [""]                    # the empty operand is a name, not stdin
+  - ["--", ""]
+  - ["input", "input"]      # two operands: the second is the extra one
+  - ["-", "-"]              # two `-` are two operands
+  - ["input", "-"]
+  - ["-", "input"]
+  - ["nope"]                # an operand that cannot be opened
+  - ["nope", "nope2"]       # the extra-operand check runs before anything is opened
+  - ["a b"]                 # a name with a space: quotef in the message
+  - ["--", "input", "input"]  # `--` does not lift the one-operand limit
+  - ["--", "-x"]            # after `--`, `-x` is a file name
+  - ["--", "--help"]        # after `--`, `--help` is a file name
+  - ["-x"]                  # GNU 9.4 has no option with a letter
+  - ["-w"]                  # not even the hidden no-op that uutils accepts
+  - ["-h"]
+  - ["-V"]
+  - ["-x", "-y"]            # the first bad option is the one reported
+  - ["-x", "nope"]          # the option error wins over the operand
+  - ["nope", "-x"]          # glibc permutes: an option after an operand is still an option
+  - ["-x", "--", "nope"]
+  - ["--bogus"]
+  - ["--definitely-invalid"]
+  - ["--help=x"]            # not an abbreviation of `--help`: an unrecognized option
+  - ["--version=x"]
+  - ["--v=x"]               # an abbreviation that names more than one option
+  - ["--="]

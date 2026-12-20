@@ -1,0 +1,21 @@
+version: 1
+id: files.same-size
+title: Possible duplicate files (same size)
+category: files
+help: "Large files that have exactly the same size: likely duplicates worth a look."
+command: find {path} -type f --sql "SELECT size, count(*) AS copies WHERE size > {min} GROUP BY size HAVING count(*) > 1 ORDER BY size DESC LIMIT {limit}"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: min
+    label: Larger than
+    type: size
+    default: 1M
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

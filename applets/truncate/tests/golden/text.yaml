@@ -1,0 +1,246 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference: `cargo xtask golden truncate --record-from-gnu all` (GNU coreutils 9.4 in
+# gvnix-gnu-ref). None was typed by hand.
+#
+# What `truncate` does is the length of a file, and a successful run is silent, so a case
+# pins the length two ways:
+#
+# - `record_files:` — the reference's bytes for the file after the run are part of the
+#   expectation (`cp` and `sed` do the same). Only files that are *shorter than a kilobyte*
+#   afterwards can travel this way, so it carries the modes (`+`, `-`, `<`, `>`, `%`, `/`)
+#   and `-r`; every case keeps the operands' content visible so a padding is seen as NULs.
+# - an operand of `/dev/null` — `ftruncate` refuses a character device with
+#   `failed to truncate '/dev/null' at N bytes: Invalid argument`, and **N is the length the
+#   run computed**. One line of stderr therefore pins a size far too big to record as bytes
+#   (a unit, an I/O block count) — with exit 1 on both sides, which is the reference's own
+#   answer, not a gvnix deviation (NOTES.md, `a_special_file_fails_at_the_truncate`).
+#
+# One run has one `-s` (GNU reads the size in its option loop and sizes *every* operand with
+# the last value: measured `-s 5 a -s 10 b` makes both 10), so where card §8 names two forms
+# in one case id — `%4` with `/3`, `<2` with `>9` — the id covers the first and a sibling
+# case of this suite covers the second.
+applet: truncate
+suite: text
+cases:
+  - id: truncate-shrink  # card §7 pitfall 1: `-s 3` on "12345" leaves "123"
+    args: ["-s", "3", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: '123'
+
+  - id: truncate-grow-relative  # pitfall 1: `-s +2` on "123" gives 5 bytes
+    args: ["-s", "+2", "f"]
+    files: { f: "123" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "123\0\0"
+
+  - id: truncate-shrink-relative  # pitfall 1: `-s -1` on "12345" gives 4
+    args: ["-s", "-1", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: '1234'
+
+  - id: truncate-grow-absolute  # §2 `-s`: an absolute size grows a short file with NULs
+    args: ["-s", "7", "f"]
+    files: { f: "12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "12345\0\0"
+
+  - id: truncate-round  # §8: `-s %4` rounds the length *up* to a multiple (5→8, 3→4)
+    args: ["-s", "%4", "a", "b"]
+    files: { a: "12345", b: "123" }
+    record_files: [a, b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: "12345\0\0\0"
+        b: "123\0"
+
+  - id: truncate-round-down  # the `/3` half of §8 `truncate-round`: round *down* (4→3, 5→3)
+    args: ["-s", "/3", "a", "b"]
+    files: { a: "1234", b: "12345" }
+    record_files: [a, b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: '123'
+        b: '123'
+
+  - id: truncate-at-most-least  # §8: `-s '<2'` is "at most": 5→2, and 1 byte is left alone
+    args: ["-s", "<2", "a", "b"]
+    files: { a: "12345", b: "x" }
+    record_files: [a, b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: '12'
+        b: x
+
+  - id: truncate-at-least  # the `>9` half of §8 `truncate-at-most-least`: 5→9, 12 left alone
+    args: ["-s", ">9", "a", "b"]
+    files: { a: "12345", b: "123456789012" }
+    record_files: [a, b]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: "12345\0\0\0\0"
+        b: '123456789012'
+
+  - id: truncate-units  # §7 pitfall 2: `-s 1K` is 1024 bytes
+    args: ["-s", "1K", "/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to truncate '/dev/null' at 1024 bytes: Invalid argument
+      code: 1
+
+  - id: truncate-units-decimal  # §7 pitfall 2: `-s 1KB` is 1000, not 1024
+    args: ["-s", "1KB", "/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to truncate '/dev/null' at 1000 bytes: Invalid argument
+      code: 1
+
+  - id: truncate-units-kib  # §2: the binary spelling `1KiB` is 1024 as well
+    args: ["-s", "1KiB", "/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to truncate '/dev/null' at 1024 bytes: Invalid argument
+      code: 1
+
+  # The three `-o` cases below are `live: true`, not recordings. The number they make the
+  # reference print is `st_blksize` times the operand, and `st_blksize` belongs to the disk
+  # the case runs on (4096 on the ext4 and devtmpfs of the machine these were written on,
+  # 512 on others), which no token can carry (docs/12 §2 rule 1c). Live is also the stronger
+  # check: GNU runs now, beside gvnix, on the same directory.
+  - id: truncate-io-blocks  # §7 pitfall 3: `-o -s 2` is 2 blocks of the file's `st_blksize`
+      # (8192 where that is 4096, 512 where that is 512)
+    args: ["-o", "-s", "2", "/dev/null"]
+    files: {}
+    stdin: null
+    live: true
+    expect: null
+
+  - id: truncate-io-blocks-grow  # `-o` scales a *relative* `-s` too: 0 + 1 block
+    args: ["-o", "-s", "+1", "/dev/null"]
+    files: {}
+    stdin: null
+    live: true
+    expect: null
+
+  - id: truncate-io-blocks-clamp  # pitfall 3's last clause: `-o -s -99` cannot go below 0,
+      # whatever a block is worth on this disk
+    args: ["-o", "-s", "-99", "/dev/null"]
+    files: {}
+    stdin: null
+    live: true
+    expect: null
+
+  - id: truncate-no-create  # §7 pitfall 4: `-c` with a name that is not there creates
+      # nothing and exits 0. The absence of `nope` is not something a golden can name (an
+      # `expect: files:` entry asserts content, not absence), so it is pinned by
+      # `run::c_neither_creates_nor_complains`, which stats the name back.
+    args: ["-c", "-s", "5", "nope"]
+    files: { keep: "xyz" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  - id: truncate-create  # §7 pitfall 4: without `-c` a new file is created at the size
+    args: ["-s", "5", "newf"]
+    files: {}
+    record_files: [newf]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        newf: "\0\0\0\0\0"
+
+  - id: truncate-reference  # §8 `-r`: the operand takes the reference's length
+    args: ["-r", "ref", "f"]
+    files: { ref: "123456789", f: "12345" }
+    record_files: [f, ref]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "12345\0\0\0\0"
+        ref: '123456789'
+
+  - id: truncate-reference-relative  # §7 pitfall 7: with `-r`, a relative `-s` counts from
+      # the *reference's* length (9 + 2), not the operand's
+    args: ["-r", "ref", "-s", "+2", "f"]
+    files: { ref: "123456789", f: "12345" }
+    record_files: [f, ref]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "12345\0\0\0\0\0\0"
+        ref: '123456789'
+
+  - id: truncate-two-operands  # §2: one size, several operands; the bytes each keeps differ
+    args: ["-s", "2", "a", "b", "c"]
+    files: { a: "12345", b: "abc", c: "x" }
+    record_files: [a, b, c]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: '12'
+        b: ab
+        c: "x\0"

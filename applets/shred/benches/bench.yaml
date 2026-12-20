@@ -1,0 +1,17 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. hyperfine discards stdout.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: `shred -n 1` of a 256 MiB file (I/O bound; measure with
+  # `--random-source=/dev/zero`). The corpus has no 256 MiB item, so the row asks for
+  # the same volume the way `shred` takes it: `-s 268435456` over the committed `empty`
+  # file, which `-s` extends to exactly 256 MiB before the single pass writes it (both
+  # sides do the same 256 MiB of writes from a zero source; verified locally:
+  # `shred -n 1 -s 268435456 --random-source=/dev/zero empty` leaves a 268435456-byte
+  # file). `writable: true` because the row changes the file it names; the harness
+  # restores a fresh empty copy before every timed run (06 §9).
+  - id: shred-1
+    args: ["-n", "1", "-s", "268435456", "--random-source=/dev/zero", "{corpus:empty}"]
+    writable: true
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

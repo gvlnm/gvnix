@@ -1,0 +1,423 @@
+# Golden cases, suite `errors` (06 §4.3, G8). Recorded from the pinned GNU 9.4 with
+# `cargo xtask golden mktemp --record-from-gnu <id>`, except the `skip_gnu` ones (the
+# actions and auth cases), which are written by hand from the spec card's §5 Actions table
+# and 04 §4's auth contract.
+#
+# mktemp's usage errors exit **1**, not 2: `usage (EXIT_FAILURE)` (src/mktemp.c:57-58,
+# 196-202). The template diagnostics are `error (EXIT_FAILURE, 0, …)` calls, which print
+# the message and exit without the "Try 'mktemp --help'" line (src/mktemp.c:212, 237, 241).
+applet: mktemp
+suite: errors
+cases:
+  # ---- the cases the spec card §8 requires -------------------------------------------
+  - id: mktemp-too-few-x  # card §8: fewer than 3 consecutive X's in the last component
+    args: ["aXX"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘aXX’
+      code: 1
+
+  - id: mktemp-err-missing-file  # for mktemp the missing file is a missing directory
+    args: ["-p", "nope"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create file via template ‘nope/tmp.XXXXXXXXXX’: No such file or directory
+      code: 1
+
+  - id: mktemp-err-permission  # a directory the user cannot write
+    args: ["-p", "nw", "fXXX"]
+    files: { nw: { dir: true, mode: "0000" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create file via template ‘nw/fXXX’: Permission denied
+      code: 1
+
+  - id: mktemp-err-usage  # an option GNU does not have
+    args: ["-x"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-auth-denied  # G8.5: the test policy refuses the action; nothing is created
+    args: ["-p", "sub", "fXXX"]
+    files: { sub: { dir: true } }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    # the refusal itself is the core's message on stderr (04 §4); what matters here is
+    # that nothing is created and the exit code is the auth-denied one.
+    expect: { stdout: "", code: 126 }
+
+  - id: mktemp-actions-1  # card §5 row 1 (always): mktemp.create, Write,
+    actions: ["-d", "-u", "-p", "sub", "a/bXXX"]  # Path(the target directory)
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mktemp.create
+          class: Write
+          resources:
+            - { path: "sub" }
+
+  - id: mktemp-actions-default  # the same action with the default TEMPLATE: /tmp
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mktemp.create
+          class: Write
+          resources:
+            - { path: "/tmp" }
+
+  # `gvnix actions` answers from `parse()` with an empty stage environment (the core builds
+  # no stage env for it), so a case here cannot depend on $TMPDIR; the environment rules
+  # are pinned by the `args`/`upstream` model tests in src/ and by the text suite.
+  - id: mktemp-actions-tmpdir-empty  # an empty --tmpdir value falls back to /tmp
+    actions: ["--tmpdir=", "fXXX"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mktemp.create
+          class: Write
+          resources:
+            - { path: "/tmp" }
+
+  - id: mktemp-actions-template-parent  # a bare TEMPLATE names its own directory
+    actions: ["a/bXXX"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: mktemp.create
+          class: Write
+          resources:
+            - { path: "a" }
+
+  # ---- template diagnostics (exit 1, no Try line) ----------------------------------
+  - id: mktemp-err-x-empty-template  # the empty TEMPLATE has no X at all
+    args: [""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘’
+      code: 1
+
+  - id: mktemp-err-x-one  # one X
+    args: ["aX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘aX’
+      code: 1
+
+  - id: mktemp-err-x-scattered  # X's that are not consecutive
+    args: ["aXbXcX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘aXbXcX’
+      code: 1
+
+  - id: mktemp-err-x-earlier-block  # a block of 3 X's earlier than the last one does not
+    args: ["XXXaXX"]  # count: only those ending at the suffix do
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘XXXaXX’
+      code: 1
+
+  - id: mktemp-err-x-two-blocks-short  # `XXX_XX`: 2 X's after the last separator
+    args: ["XXX_XX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘XXX_XX’
+      code: 1
+
+  - id: mktemp-err-slash-template  # a TEMPLATE that is only a separator
+    args: ["/"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘/’
+      code: 1
+
+  - id: mktemp-err-x-quoted  # GNU quotes the TEMPLATE: ‘a bXX’
+    args: ["a bXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘a bXX’
+      code: 1
+
+  - id: mktemp-err-x-quoted-non-ascii
+    args: ["aÿbXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘aÿbXX’
+      code: 1
+
+  - id: mktemp-err-suffix-separator  # the suffix may not contain a separator
+    args: ["aXXX/b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix ‘/b’, contains directory separator
+      code: 1
+
+  - id: mktemp-err-suffix-separator-opt  # …from --suffix either
+    args: ["--suffix=/x", "aXXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix ‘/x’, contains directory separator
+      code: 1
+
+  - id: mktemp-err-suffix-not-end-x  # the TEMPLATE must end in X when --suffix is given
+    args: ["--suffix=x", "aXXXb"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: with --suffix, template ‘aXXXb’ must end in X
+      code: 1
+
+  - id: mktemp-err-suffix-empty-template  # …even when --suffix is the empty string
+    args: ["--suffix=", "aXXXb"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: with --suffix, template ‘aXXXb’ must end in X
+      code: 1
+
+  - id: mktemp-err-suffix-count  # the concatenated TEMPLATE is what the message quotes
+    args: ["--suffix=x", "aXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘aXXx’
+      code: 1
+
+  - id: mktemp-err-absolute-with-tmpdir  # -p/--tmpdir: the TEMPLATE may not be absolute
+    args: ["-p", ".", "/XXX"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid template, ‘/XXX’; with --tmpdir, it may not be absolute
+      code: 1
+
+  - id: mktemp-err-absolute-with-tmpdir-long
+    args: ["--tmpdir=a", "/XXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid template, ‘/XXX’; with --tmpdir, it may not be absolute
+      code: 1
+
+  - id: mktemp-err-t-separator  # -t: the TEMPLATE is one component
+    args: ["-t", "a/bXXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid template, ‘a/bXXX’, contains directory separator
+      code: 1
+
+  - id: mktemp-err-t-absolute  # -t says so differently from -p
+    args: ["-t", "/XXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid template, ‘/XXX’, contains directory separator
+      code: 1
+
+  - id: mktemp-err-check-order  # the suffix check comes before the X count (mktemp.c:235
+    args: ["-p", ".", "aXX/b"]  # before :240) — upstream answers "too few X's" here
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix ‘/b’, contains directory separator
+      code: 1
+
+  - id: mktemp-err-quiet-usage  # -q suppresses only file-creation diagnostics
+    args: ["-q", "aXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too few X's in template ‘aXX’
+      code: 1
+
+  - id: mktemp-err-quiet  # a failed create: silent, exit 1
+    args: ["-q", "-p", "nope"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  - id: mktemp-err-dir-create  # -d names the directory in the message
+    args: ["-d", "-p", "nope"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create directory via template ‘nope/tmp.XXXXXXXXXX’: No such file or directory
+      code: 1
+
+  - id: mktemp-err-u-permission  # -u still looks the name up (try_nocreate)
+    args: ["-u", "-p", "nw", "fXXX"]
+    files: { nw: { dir: true, mode: "0000" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create file via template ‘nw/fXXX’: Permission denied
+      code: 1
+
+  - id: mktemp-err-eisdir  # a trailing separator in the suffix reaches the file system:
+    args: ["aXXXb/"]  # last_component("b/") == "b/"
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create file via template ‘aXXXb/’: Is a directory
+      code: 1
+
+  - id: mktemp-err-notdir  # a name under a file
+    args: ["f.txt/XXX"]
+    files: { "f.txt": "x\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create file via template ‘f.txt/XXX’: Not a directory
+      code: 1
+
+  - id: mktemp-err-dev-null-parent  # a parent that exists but is not a directory
+    args: ["-p", "/dev/null", "fXXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create file via template ‘/dev/null/fXXX’: Not a directory
+      code: 1
+
+  # ---- usage errors (the core's glibc messages; exit 1 + Try line) -----------------
+  - id: mktemp-err-usage-two-templates
+    args: ["aXXX", "bXXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many templates
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-two-templates-quiet
+    args: ["-q", "a", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many templates
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-tmpdir-word  # --tmpdir's value is optional: `sub` is a TEMPLATE
+    args: ["--tmpdir", "sub", "aXXX"]
+    files: { sub: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many templates
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-p-no-value
+    args: ["-p"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'p'
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-suffix-no-value
+    args: ["--suffix"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--suffix' requires an argument
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-bad-option  # `-h` is not in GNU's optstring "dp:qtuV"
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-unknown-long  # `--u` is no long option's prefix
+    args: ["--u", "aXXX"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--u'
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-ambiguous  # the possibilities are listed in long_options order
+    args: ["--d"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--d' is ambiguous; possibilities: '--directory' '--dry-run'
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-usage-ambiguous-tmp  # `--tmp` abbreviates --tmpdir, and is not
+    args: ["--tmp", "-q"]  # ambiguous with anything else
+    env: { TMPDIR: "t" }
+    files: { t: { dir: true } }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: t/tmp\.[A-Za-z0-9]{10}\n
+
+  - id: mktemp-err-usage-no-argument  # --tmpdir does not allow a separate argument
+    args: ["--tmpdir=x", "aXXX", "b"]
+    files: {}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many templates
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-posixly-correct  # glibc stops at the first operand
+    args: ["aXXXX", "--suffix=b"]
+    env: { POSIXLY_CORRECT: "1" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: too many templates
+        Try 'mktemp --help' for more information.
+      code: 1
+
+  - id: mktemp-err-posixly-correct-ok  # the TEMPLATE last is fine
+    args: ["--suffix=b", "aXXXX"]
+    env: { POSIXLY_CORRECT: "1" }
+    files: {}
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: a[A-Za-z0-9]{4}b\n

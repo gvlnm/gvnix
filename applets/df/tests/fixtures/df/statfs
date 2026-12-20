@@ -1,0 +1,25 @@
+# `GVNIX_TEST_STATFS` (docs/04 §0 row 0.46): one line per mount point,
+# `TARGET BSIZE BLOCKS BFREE BAVAIL FILES FFREE`, the counters of `statvfs`.
+# The numbers are round on purpose: every printed value can be checked against these by
+# hand, which is what the `text.yaml` cases expect byte for byte.
+/ 4096 1000000 300000 200000 65536 60000
+/home 4096 900000 100 50 30 10
+/dev 4096 16384 16384 16384 100000 99999
+/dev/pts 4096 0 0 0 0 0
+/proc 4096 0 0 0 0 0
+/sys 4096 0 0 0 0 0
+/mnt/nfs 131072 8000 2000 1000 500 400
+/mnt/empty 4096 0 0 0 0 0
+/opt 4096 2000 1000 900 100 50
+/mnt/bind 4096 500 250 250 100 100
+/media/My Disk 4096 1000 512 488 64 32
+/mnt/data 4096 4000 100 100 80 8
+/mnt/srv 4096 4000 100 100 80 8
+/mnt/a 4096 1000 400 300 20 10
+/mnt/b 4096 1000 400 300 20 10
+# The two `ME_DUMMY_0` rows the Ubuntu patch adds (mountinfo lines 18 and 19): the
+# devtmpfs counters are the tmpfs-sized ones of `/dev` above, so the numbers it prints
+# under `-a` are the same; the squashfs image is read-only and full (used == total,
+# nothing available: 100%).
+/run/udev 4096 16384 16384 16384 100000 99999
+/dev/shm 4096 2000 0 0 1000 0

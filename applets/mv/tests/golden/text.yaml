@@ -1,0 +1,629 @@
+# Golden cases, suite `text` (06 §4). Every expectation was recorded from the pinned
+# reference (`cargo xtask golden mv --record-from-gnu <id>` — GNU coreutils 9.4 in
+# gvnix-gnu-ref). No expectation here was typed by hand.
+#
+# The paths are relative: the case directory is mounted at `/work` in the container and is
+# the working directory of the live run, so both sides see the same names. (`/tmp` is a
+# *different device* in the container and the same one on the host, so no case names a path
+# outside its own directory: a cross-device move could not be recorded and replayed.)
+#
+# A move's visible effect is the file at its destination, so every successful case lists
+# that file in `record_files:` — its contents are recorded from GNU and checked against our
+# run. `mv -v` prints the pair of names, which pins the rest.
+applet: mv
+suite: text
+cases:
+  - id: mv-rename  # card §8: rename a file
+    args: ["a", "b"]
+    files:
+      a: "one\n"
+    stdin: null
+    record_files: [b]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          one
+  - id: mv-rename-v  # the same with `-v` (card §8: `-v`)
+    args: ["-v", "a", "b"]
+    files:
+      a: "one\n"
+    stdin: null
+    record_files: [b]
+    expect:
+      stdout: |
+        renamed 'a' -> 'b'
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          one
+  - id: mv-into-dir  # card §8: into a directory
+    args: ["a", "d"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+  - id: mv-v  # card §8: `-v` into a directory
+    args: ["-v", "a", "d"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+  - id: mv-dir  # card §8: rename a directory
+    args: ["-v", "x", "y"]
+    files:
+      x: { dir: true }
+      "x/f": "one\n"
+      "x/s/g": "two\n"
+    stdin: null
+    record_files: ["y/f", "y/s/g"]
+    expect:
+      stdout: |
+        renamed 'x' -> 'y'
+      stderr: ''
+      code: 0
+      files:
+        y/f: |
+          one
+        y/s/g: |
+          two
+  - id: mv-dir-into-dir  # a directory into another one
+    args: ["-v", "x", "d"]
+    files:
+      x: { dir: true }
+      "x/f": "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/x/f"]
+    expect:
+      stdout: |
+        renamed 'x' -> 'd/x'
+      stderr: ''
+      code: 0
+      files:
+        d/x/f: |
+          one
+  - id: mv-onto-dir  # card §7 pitfall 2: a file onto a directory moves into it
+    args: ["-v", "a", "d"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+  - id: mv-T  # card §8: `-T` treats DEST as a normal file: it is replaced, not entered
+    args: ["-vT", "a", "b"]
+    files:
+      a: "one\n"
+      b: "old\n"
+    stdin: null
+    record_files: [b]
+    expect:
+      stdout: |
+        renamed 'a' -> 'b'
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          one
+  - id: mv-t  # card §8: `-t DIR`
+    args: ["-t", "d", "a", "b"]
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a", "d/b"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+        d/b: |
+          two
+  - id: mv-t-v  # `-t` with `-v`: the names are the ones GNU builds (mv.c:540-545)
+    args: ["-vt", "d", "a", "./sub/b"]
+    files:
+      a: "one\n"
+      sub: { dir: true }
+      "sub/b": "two\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a", "d/b"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+        renamed './sub/b' -> 'd/b'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+        d/b: |
+          two
+  - id: mv-n  # card §8: `-n` leaves an existing destination alone
+    args: ["-n", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not replacing 'd/a'
+      code: 1
+      files:
+        d/a: |
+          old
+  - id: mv-n-v  # `-n -v`: the skip is reported, and `-v` adds nothing
+    args: ["-n", "-v", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not replacing 'd/a'
+      code: 1
+      files:
+        d/a: |
+          old
+  - id: mv-n-new  # with no destination, `-n` moves
+    args: ["-n", "-v", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          new
+  - id: mv-u  # card §8: `-u` with a newer destination
+    args: ["-u", "-v", "a", "d"]
+    files:
+      a: { content: "new\n", mtime: 946684800 }
+      d: { dir: true }
+      "d/a": { content: "old\n", mtime: 1577836800 }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          old
+  - id: mv-u-replaces  # `-u` with an older destination: the source wins
+    args: ["-u", "-v", "a", "d"]
+    files:
+      a: { content: "new\n", mtime: 1577836800 }
+      d: { dir: true }
+      "d/a": { content: "old\n", mtime: 946684800 }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          new
+  - id: mv-update-none  # `--update=none` skips silently and succeeds
+    args: ["--update=none", "-v", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          old
+  - id: mv-update-all  # `--update=all` is the default move
+    args: ["--update=all", "-v", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          new
+  - id: mv-update-older  # `--update=older` is `-u`
+    args: ["--update=older", "-v", "a", "d"]
+    files:
+      a: { content: "new\n", mtime: 946684800 }
+      d: { dir: true }
+      "d/a": { content: "old\n", mtime: 1577836800 }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          old
+  - id: mv-update-bare  # a bare `--update` is `-u`
+    args: ["--update", "-v", "a", "d"]
+    files:
+      a: { content: "new\n", mtime: 946684800 }
+      d: { dir: true }
+      "d/a": { content: "old\n", mtime: 1577836800 }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          old
+  - id: mv-f  # `-f` replaces a destination that is not writable
+    args: ["-f", "-v", "a", "b"]
+    files:
+      a: "new\n"
+      b: { content: "old\n", mode: "0444" }
+    stdin: null
+    record_files: [b]
+    expect:
+      stdout: |
+        renamed 'a' -> 'b'
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          new
+  - id: mv-f-dir  # `-f` with a destination inside a directory
+    args: ["-f", "-v", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": { content: "old\n", mode: "0444" }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          new
+  - id: mv-last-flag-wins  # "If you specify more than one of -i, -f, -n, only the final
+    args: ["-f", "-n", "-v", "a", "d"]  # one takes effect" (mv's own help)
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not replacing 'd/a'
+      code: 1
+      files:
+        d/a: |
+          old
+  - id: mv-f-after-n  # the other order
+    args: ["-n", "-f", "-v", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          new
+  - id: mv-cluster  # options in one cluster
+    args: ["-vn", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not replacing 'd/a'
+      code: 1
+      files:
+        d/a: |
+          old
+  - id: mv-options-after-operands  # GNU's optstring has no `+`
+    args: ["a", "d", "-v"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+  - id: mv-abbrev  # long options by an unambiguous abbreviation
+    args: ["--no-clob", "--verb", "a", "d"]
+    files:
+      a: "new\n"
+      d: { dir: true }
+      "d/a": "old\n"
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: not replacing 'd/a'
+      code: 1
+      files:
+        d/a: |
+          old
+  - id: mv-strip-trailing-slashes  # card §2: `--strip-trailing-slashes`
+    args: ["--strip-trailing-slashes", "-v", "a/", "d/"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+
+  - id: mv-symlink-source  # a symlink is moved as a symlink
+    args: ["-v", "l", "d"]
+    files:
+      d: { dir: true }
+      l: { symlink: target }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'l' -> 'd/l'
+      stderr: ''
+      code: 0
+  - id: mv-symlink-source-slash-stripped  # the same with `--strip-trailing-slashes`:
+    args: ["--strip-trailing-slashes", "-v", "l/", "d"]  # the link itself moves
+    files:
+      dd: { dir: true }
+      "dd/f": "one\n"
+      l: { symlink: dd }
+      d: { dir: true }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'l' -> 'd/l'
+      stderr: ''
+      code: 0
+  - id: mv-dangling-symlink-source  # a symlink to nothing moves
+    args: ["-v", "l", "m"]
+    files:
+      l: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'l' -> 'm'
+      stderr: ''
+      code: 0
+  - id: mv-onto-dangling-symlink  # the destination link is replaced
+    args: ["-v", "a", "l"]
+    files:
+      a: "one\n"
+      l: { symlink: nowhere }
+    stdin: null
+    expect:
+      stdout: |
+        renamed 'a' -> 'l'
+      stderr: ''
+      code: 0
+  - id: mv-symlink-to-dir-dest  # `-t`-style discovery through a symlink to a directory
+    args: ["-v", "a", "sl"]
+    files:
+      a: "one\n"
+      d: { dir: true }
+      sl: { symlink: d }
+    stdin: null
+    record_files: ["sl/a"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'sl/a'
+      stderr: ''
+      code: 0
+      files:
+        sl/a: |
+          one
+  - id: mv-space-name  # names with a space, quoted with GNU's `quoteaf`
+    args: ["-v", "a b", "d"]
+    files:
+      "a b": "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a b"]
+    expect:
+      stdout: |
+        renamed 'a b' -> 'd/a b'
+      stderr: ''
+      code: 0
+      files:
+        d/a b: |
+          one
+  - id: mv-quote-name  # a name with a single quote
+    args: ["-v", "we'ird", "d"]
+    files:
+      "we'ird": "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/we'ird"]
+    expect:
+      stdout: |
+        renamed "we'ird" -> "d/we'ird"
+      stderr: ''
+      code: 0
+      files:
+        d/we'ird: |
+          one
+  - id: mv-newline-name
+    args: ["-v", "nl\nname", "d"]
+    files:
+      "nl\nname": "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/nl\nname"]
+    expect:
+      stdout: |
+        renamed 'nl'$'\n''name' -> 'd/nl'$'\n''name'
+      stderr: ''
+      code: 0
+      files:
+        ? |-
+          d/nl
+          name
+        : |
+          one
+  - id: mv-dash-name  # `--` ends the options: `-x` is a file name
+    args: ["--", "-x", "d"]
+    files:
+      "-x": "one\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/-x"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/-x: |
+          one
+  - id: mv-several-sources  # two sources into a directory
+    args: ["-v", "a", "b", "d"]
+    files:
+      a: "one\n"
+      b: "two\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/a", "d/b"]
+    expect:
+      stdout: |
+        renamed 'a' -> 'd/a'
+        renamed 'b' -> 'd/b'
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          one
+        d/b: |
+          two
+  - id: mv-same-base  # two sources with the same name: the second is refused
+    args: ["-v", "p1/f", "p2/f", "d"]
+    files:
+      p1: { dir: true }
+      "p1/f": "one\n"
+      p2: { dir: true }
+      "p2/f": "two\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/f"]
+    expect:
+      stdout: |
+        renamed 'p1/f' -> 'd/f'
+      stderr: |
+        <prog>: will not overwrite just-created 'd/f' with 'p2/f'
+      code: 1
+      files:
+        d/f: |
+          one
+  - id: mv-dot-dest  # `.` as the destination
+    args: ["-v", "a", "."]
+    files:
+      a: "one\n"
+    stdin: null
+    record_files: ["./a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a' and './a' are the same file
+      code: 1
+      files:
+        ./a: |
+          one
+  - id: mv-subdir-source  # a source under a directory: only its name is used
+    args: ["-v", "sub/b", "d"]
+    files:
+      sub: { dir: true }
+      "sub/b": "two\n"
+      d: { dir: true }
+    stdin: null
+    record_files: ["d/b"]
+    expect:
+      stdout: |
+        renamed 'sub/b' -> 'd/b'
+      stderr: ''
+      code: 0
+      files:
+        d/b: |
+          two

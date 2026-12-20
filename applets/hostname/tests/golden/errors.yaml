@@ -1,0 +1,447 @@
+# Golden cases, suite `errors` (06 §4). Expectations are recorded from the pinned GNU with
+# `cargo xtask golden hostname --record-from-gnu <id>` — none of them is written by hand.
+#
+# The usage paths (`-x`, `--all`, the operand clashes) print the whole 33-line usage text
+# with exit 255 (hostname.c:145-181: `usage()` ends in `exit(-1)`); the set paths refuse
+# with the reference's own message (§3). `hostname-unresolved` and `hostname-nis` are
+# `skip_gnu: true`: the former pins the resolver hook's miss (the container's own failure
+# depends on its DNS), the latter is the NIS deviation NOTES.md records (§3 is out of
+# scope). Their expectations are hand-written and reviewed by Claude.
+applet: hostname
+suite: errors
+cases:
+  - id: hostname-unresolved  # pitfall 2: the resolver hook misses the nodename
+    args: ["-f"]
+    env:
+      GVNIX_TEST_UNAME: "Linux nowhere.example 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64"
+      GVNIX_TEST_RESOLVE: "other.example=10.0.0.1"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: Name or service not known\n"
+      code: 1
+  - id: hostname-set-denied  # §3: a name operand refuses; the reference's own message
+    args: ["newname"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you must be root to change the host name
+      code: 1
+  - id: hostname-help  # `-h`: the usage text on stdout, exit 255 (glibc's `exit(-1)`)
+    args: ["-h"]
+    expect:
+      stdout: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      stderr: ''
+      code: 255
+  - id: hostname-bad-option  # an unknown option: getopt's message plus the usage
+    args: ["-x"]
+    expect:
+      stdout: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      stderr: |
+        <prog>: invalid option -- 'x'
+      code: 255
+  - id: hostname-ambiguous-long  # `--all` is a prefix of two longs
+    args: ["--all"]
+    expect:
+      stdout: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      stderr: |
+        <prog>: option '--all' is ambiguous; possibilities: '--all-fqdns' '--all-ip-addresses'
+      code: 255
+  - id: hostname-file-missing  # `-F` with a file that is not there: `strerror` alone
+    args: ["-F", "gvnix-nosuch-hostname-file.txt"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: No such file or directory
+      code: 1
+  - id: hostname-second-operand  # a second operand: the usage text, exit 255
+    args: ["a", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      code: 255
+  - id: hostname-name-file-clash  # a name operand with a `-F` file that reads: usage, 255
+    args: ["newname", "-F", "/etc/hostname"]
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      code: 255
+  # Review round 1 (job 267): a display option together with a name to set is a usage
+  # error in the reference — the whole usage text on stderr, nothing on stdout, exit 255
+  # (measured on /usr/bin/hostname 3.23, 15 combinations, all 255). The `-F` cases carry
+  # their file via `files:` so both sides read the same tree.
+  - id: hostname-type-with-name  # `-s newname`: the usage text on stderr, exit 255
+    args: ["-s", "newname"]
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      code: 255
+  - id: hostname-name-with-type  # `newname -s`: the usage text on stderr, exit 255
+    args: ["newname", "-s"]
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      code: 255
+  - id: hostname-type-with-file  # `-f -F FILE` (the file reads): usage, exit 255
+    args: ["-f", "-F", "good.txt"]
+    files: { good.txt: "goodname\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      code: 255
+  - id: hostname-boot-missing-file-type  # `-b -s -F MISSING`: `-b`'s fallback is a name
+    args: ["-b", "-s", "-F", "nosuchfile.txt"]
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      code: 255
+  - id: hostname-short-empty-name  # `-s ''`: the empty operand is a name to set, usage 255
+    args: ["-s", ""]
+    expect:
+      stdout: ''
+      stderr: |
+        Usage: hostname [-b] {hostname|-F file}         set host name (from file)
+               hostname [-a|-A|-d|-f|-i|-I|-s|-y]       display formatted name
+               hostname                                 display host name
+      
+               {yp,nis,}domainname {nisdomain|-F file}  set NIS domain name (from file)
+               {yp,nis,}domainname                      display NIS domain name
+      
+               dnsdomainname                            display dns domain name
+      
+               hostname -V|--version|-h|--help          print info and exit
+      
+        Program name:
+               {yp,nis,}domainname=hostname -y
+               dnsdomainname=hostname -d
+      
+        Program options:
+            -a, --alias            alias names
+            -A, --all-fqdns        all long host names (FQDNs)
+            -b, --boot             set default hostname if none available
+            -d, --domain           DNS domain name
+            -f, --fqdn, --long     long host name (FQDN)
+            -F, --file             read host name or NIS domain name from given file
+            -i, --ip-address       addresses for the host name
+            -I, --all-ip-addresses all addresses for the host
+            -s, --short            short host name
+            -y, --yp, --nis        NIS/YP domain name
+      
+        Description:
+           This command can get or set the host name or the NIS domain name. You can
+           also get the DNS domain or the FQDN (fully qualified domain name).
+           Unless you are using bind or NIS for host lookups you can change the
+           FQDN (Fully Qualified Domain Name) and the DNS domain name (which is
+           part of the FQDN) in the /etc/hosts file.
+      code: 255
+  - id: hostname-invalid-name  # `""` fails the RFC 1035 check before the syscall
+    args: [""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: the specified hostname is invalid
+      code: 1
+  - id: hostname-nis  # §3: NIS is out of scope (NOTES.md)
+    args: ["-y"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: NIS is not supported\n"
+      code: 1

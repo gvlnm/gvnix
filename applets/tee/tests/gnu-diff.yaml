@@ -1,0 +1,65 @@
+# GNU differential matrix (G5, spec card §9): every argument vector below is run against
+# the pinned GNU coreutils 9.4 `tee` and against us in the reference container; stdout,
+# normalized stderr and the exit code must be identical. `operand: true` runs each row a
+# second time with the corpus item passed as a FILE operand instead of on stdin — for `tee`
+# that is the *sink* half of the interface, and the file it names is truncated.
+#
+# The spec card's two rows are "the golden set" and "--output-error modes": the golden set
+# is `-a`/`-i`/`-p`/operands, and the four MODEs appear alone and combined with an output
+# that really fails. The failing outputs are `/dev/full` (a write error, ENOSPC, which the
+# MODES treat differently) and `.` (an open error, EISDIR), plus `/dev/mem` (EACCES on
+# open); a broken pipe cannot appear here because stdout is a file in this harness, so the
+# pipe half of the MODE table is covered by the ported upstream tests in tests/uutils.rs,
+# which run `tee` with a closed stdout. `--help`/`--version` are not rows: their *text* is
+# gvnix's by design (08 §2) and G11 checks that the in-scope flags are listed. `-h`/`-V`
+# are rows: the reference refuses them and so do we, with the same text and status.
+applet: tee
+operand: true
+inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
+matrix:
+  - []
+  - ["-a"]
+  - ["--append"]
+  - ["-i"]
+  - ["--ignore-interrupts"]
+  - ["-p"]
+  - ["--output-error"]
+  - ["--output-error=warn"]
+  - ["--output-error=warn-nopipe"]
+  - ["--output-error=exit"]
+  - ["--output-error=exit-nopipe"]
+  - ["--output-error=warn-"]  # argmatch matches an unambiguous prefix
+  - ["--output-error=exit-"]
+  - ["--output-error=w"]  # ambiguous: two MODEs start with `w`
+  - ["--output-error=e"]
+  - ["--output-error="]
+  - ["--output-error=bogus"]
+  - ["-ap"]
+  - ["-pi"]
+  - ["--appe", "--ignor", "--outp=warn"]  # glibc matches unambiguous prefixes
+  - ["--output-error=warn", "-p"]  # one variable, the last assignment wins
+  - ["-p", "--output-error=warn"]
+  - ["--", "-i"]  # after `--`, `-i` is a file name
+  - ["-"]  # POSIX: `-` names a file
+  - ["-x"]
+  - ["-h"]  # tee's optstring is "aip": no short help
+  - ["-V"]
+  - ["--bogus"]
+  - ["--append=1"]  # a flag never takes a value
+  - ["-p=x"]  # …and neither does `-p`, in short form
+  - ["/dev/full"]  # a write error on a non-pipe output
+  - ["/dev/full", "out1"]  # the other output must still get everything
+  - ["out1", "/dev/full"]
+  - ["-p", "/dev/full"]
+  - ["--output-error=warn", "/dev/full"]
+  - ["--output-error=warn-nopipe", "/dev/full"]
+  - ["--output-error=exit", "/dev/full"]
+  - ["--output-error=exit-nopipe", "/dev/full"]
+  - ["."]  # an open error
+  - ["./.", "out1"]
+  - ["/dev/mem"]
+  - ["--output-error=exit", "."]
+  - ["--output-error=exit-nopipe", "."]
+  - ["--output-error=warn", "."]
+  - ["-p", "."]
+  - ["nodir/x"]  # ENOENT on open

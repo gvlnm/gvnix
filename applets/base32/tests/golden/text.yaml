@@ -1,0 +1,267 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden base32 --record-from-gnu <id>`. Never write them by hand.
+applet: base32
+suite: text
+cases:
+  - id: base32-basic-stdin  # reads stdin
+    args: []
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: |
+        N5XGKCTUO5XQU===
+      stderr: ''
+      code: 0
+  - id: base32-multi-operand  # more than one operand
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "A\n", b.txt: "B\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: extra operand ‘b.txt’
+        Try 'base32 --help' for more information.
+      code: 1
+  - id: base32-encode  # encode text
+    args: []
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-decode  # decode
+    args: ["-d"]
+    stdin: "NBSWY3DPEB3W64TMMQFA====\n"
+    expect:
+      stdout: |
+        hello world
+      stderr: ''
+      code: 0
+  - id: base32-w0  # `-w 0`
+    args: ["-w", "0"]
+    stdin: "hello world\n"
+    expect:
+      stdout: NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-w10  # `-w 10`
+    args: ["-w", "10"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        NBSWY3DPEB
+        3W64TMMQFA
+        ====
+      stderr: ''
+      code: 0
+  - id: base32-i  # `-di` with garbage
+    args: ["-d", "-i"]
+    stdin: "NB\x01SWY3DP\nEB3W-64TMMQ\x02FA===="
+    expect:
+      stdout: |
+        hello world
+      stderr: ''
+      code: 0
+  - id: base32-invalid  # invalid input
+    args: ["-d"]
+    stdin: "MFRGG===MFRG"
+    expect:
+      stdout: abc
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base32-empty  # empty input
+    args: []
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: base32-binary  # binary input
+    args: []
+    stdin: { hex: "00010203feff0a0d0900ff" }
+    expect:
+      stdout: |
+        AAAQEA7674FA2CIA74======
+      stderr: ''
+      code: 0
+
+  # --- beyond the required set: the places the format is decided byte by byte ---
+  - id: base32-encode-operand  # the operand, not stdin
+    args: ["a.txt"]
+    files: { a.txt: "hello world\n" }
+    expect:
+      stdout: |
+        NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-dash-operand  # `-` is the stage input
+    args: ["-"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-default-wrap  # 76 columns: two full lines and the empty tail
+    args: []
+    stdin: { corpus: one-line }
+    expect:
+      stdout: |
+        NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-w4-exact-column  # the output is exactly two columns: two newlines
+    args: ["-w", "4"]
+    stdin: "abc"
+    expect:
+      stdout: |
+        MFRG
+        G===
+      stderr: ''
+      code: 0
+  - id: base32-w4-two-bytes  # 2 bytes: 4 characters + padding, one column each
+    args: ["-w", "4"]
+    stdin: "ab"
+    expect:
+      stdout: |
+        MFRA
+        ====
+      stderr: ''
+      code: 0
+  - id: base32-w-idx-max  # the last column count GNU wraps at
+    args: ["-w", "9223372036854775807"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-w-above-idx-max  # above it GNU turns wrapping off, not an error
+    args: ["-w", "9223372036854775808"]
+    stdin: "hello world\n"
+    expect:
+      stdout: NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-w-last-run  # a repeated `-w`: the last value is the one that runs
+    args: ["-w", "5", "--wrap=0"]
+    stdin: "hello world\n"
+    expect:
+      stdout: NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-no-trailing-nl  # input without a final newline
+    args: []
+    stdin: "abc"
+    expect:
+      stdout: |
+        MFRGG===
+      stderr: ''
+      code: 0
+  - id: base32-round-trip-binary  # decode what the encode of the same bytes gives
+    args: ["-d"]
+    stdin: "AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYPSAIJCEMSCKJRHFAUSUKZMFUXC6MBRGIZTINJWG44DSOR3HQ6T4PY="
+    expect:
+      stdout: "\0\x01\x02\x03\x04\x05\x06\a\b\t\n\v\f\r\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\e\x1C\x1D\x1E\x1F !\"#$%&'()*+,-./0123456789:;<=>?"
+      stderr: ''
+      code: 0
+  - id: base32-nul-bytes  # NULs through encode and decode
+    args: []
+    stdin: { hex: "0000414200430000" }
+    expect:
+      stdout: |
+        AAAECQQAIMAAA===
+      stderr: ''
+      code: 0
+  - id: base32-lowercase  # the alphabet has no lowercase (B32() has no lowercase entries)
+    args: ["-d"]
+    stdin: "mfrgg==="
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base32-garbage-no-i  # without `-i` a garbage byte still fills its group
+    args: ["-d"]
+    stdin: "MFR!!G==="
+    expect:
+      stdout: a
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base32-invalid-tails  # the partial-group endings: nothing is written
+    args: ["-d"]
+    stdin: "MFRG"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base32-padding-six  # 2 characters + six `=`
+    args: ["-d"]
+    stdin: "MF======"
+    expect:
+      stdout: a
+      stderr: ''
+      code: 0
+  - id: base32-padding-four  # 4 characters + four `=`
+    args: ["-d"]
+    stdin: "MFRG===="
+    expect:
+      stdout: ab
+      stderr: ''
+      code: 0
+  - id: base32-padding-one  # 7 characters + one `=`
+    args: ["-d"]
+    stdin: "MFRGGZJ="
+    expect:
+      stdout: abce
+      stderr: ''
+      code: 0
+  - id: base32-padding-bad  # padding that is not canonical
+    args: ["-d"]
+    stdin: "MFR====="
+    expect:
+      stdout: a
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base32-trailing-bits  # GNU discards the bits it does not look at
+    args: ["-d"]
+    stdin: "MNUE===="
+    expect:
+      stdout: ch
+      stderr: ''
+      code: 0
+  - id: base32-cr-is-garbage  # `\r` is not a newline to the decoder
+    args: ["-d"]
+    stdin: { hex: "4d465247473d3d3d0d" }
+    expect:
+      stdout: abc
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base32-decode-operand  # decode with a bad byte in the operand
+    args: ["-d", "a.txt"]
+    files: { a.txt: "MFR!!G===" }
+    expect:
+      stdout: a
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: base32-ignore-garbage-encode  # `-i` does not change encoding
+    args: ["-i"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: base32-high-bytes-decode  # bytes outside the alphabet, high half
+    args: ["-d"]
+    stdin: { hex: "c3a9c2bc4d46" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input
+      code: 1

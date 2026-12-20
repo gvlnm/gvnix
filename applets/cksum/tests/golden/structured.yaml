@@ -1,0 +1,340 @@
+# Golden cases, suite `structured` (06 §4.1). All gvnix-only: `--emit`, `describe`, `--sql`,
+# `--select` and routing have no GNU equivalent, so every `expect:` here is written by hand
+# (never `null`, never recorded) and reviewed by Claude in G12. The field *values* are not
+# invented: each is the number GNU prints for the same bytes, measured with the reference
+# (`cargo xtask gnu-run cksum -- …`).
+#
+# What this applet adds to the family's schema is the fifth field, `size`, and the rule for
+# it (spec card §4.1): the line `<SUM> <SIZE> <NAME>` of `crc`, `sysv` and `bsd` is the size
+# itself, in the units of the chosen algorithm (bytes, 512-byte blocks, 1024-byte blocks), so
+# a row carries it and `algo` says which unit it is in. A digest row does not carry it, even
+# though the text line of `cksum a.txt` would have had one: with `-a md5` there is no size on
+# the line at all.
+applet: cksum
+suite: structured
+cases:
+  # ---- --emit ----
+  - id: cksum-jsonl-crc  # the default: `hash` is the CRC, `size` the byte count
+    args: ["a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "1219131554"
+          algo: "crc"
+          size: 3
+        - file: "b.txt"
+          hash: "462184121"
+          algo: "crc"
+          size: 4
+      absent: [status]
+      code: 0
+  - id: cksum-jsonl-sysv  # the same file, the other units: 294 in 512-byte blocks
+    args: ["-a", "sysv", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", hash: "294", algo: "sysv", size: 1 }
+      code: 0
+  - id: cksum-jsonl-bsd  # … and `bsd`'s 1024-byte blocks
+    args: ["-a", "bsd", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", hash: "16556", algo: "bsd", size: 1 }
+      code: 0
+  - id: cksum-jsonl-md5-no-size  # a digest line carries no size, so no row does
+    args: ["-a", "md5", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "900150983cd24fb0d6963f7d28e17f72"
+          algo: "md5"
+      absent: [size, status]
+      code: 0
+  - id: cksum-jsonl-blake2b-length  # `-l` is in the algorithm's name, as it is in the tag
+    args: ["-a", "blake2b", "-l", "256", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
+          algo: "blake2b-256"
+      code: 0
+  - id: cksum-jsonl-base64  # the encoding the arguments chose is what `hash` holds
+    args: ["-a", "sha256", "--base64", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
+          algo: "sha256"
+      code: 0
+  - id: cksum-jsonl-untagged  # `--untagged` changes the text, not the rows
+    args: ["-a", "md5", "--untagged", "-b", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", hash: "900150983cd24fb0d6963f7d28e17f72", algo: "md5" }
+      code: 0
+  - id: cksum-jsonl-escaped-name  # the row holds the name as it is; the escaping is a
+    args: ["a\nb", "--emit", "jsonl"]      # property of GNU's line, not of the data
+    files: { "a\nb": "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a\nb", hash: "1219131554", algo: "crc", size: 3 }
+      code: 0
+  - id: cksum-jsonl-check  # spec card §4.1: `-c` presents file and status; neither the
+    args: ["-c", "sums.md5", "--emit", "jsonl"]  # digest nor the size is there at all
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nMD5 (b.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", status: "OK" }
+        - { file: "b.txt", status: "FAILED" }
+      absent: [hash, algo, size]
+      code: 1
+  - id: cksum-jsonl-check-open  # the third GNU verdict
+    args: ["-c", "sums.md5", "--emit", "jsonl"]
+    files:
+      sums.md5: "MD5 (gone.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "gone.txt", status: "FAILED open or read" } ]
+      code: 1
+  - id: cksum-jsonl-check-ignore  # `--ignore-missing` reports the file as `missing`
+    args: ["-c", "--ignore-missing", "sums.md5", "--emit", "jsonl"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nMD5 (gone.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", status: "OK" }
+        - { file: "gone.txt", status: "missing" }
+      code: 0
+  - id: cksum-jsonl-check-status  # `--status` hides GNU's stdout; the rows are the run's
+    args: ["-c", "--status", "sums.md5", "--emit", "jsonl"]  # knowledge, and stay
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 00000000000000000000000000000000\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "a.txt", status: "FAILED" } ]
+      code: 1
+  - id: cksum-jsonl-bad-line  # a line that is not a checksum line is not a row either; the
+    args: ["-c", "sums.md5", "--emit", "jsonl"]  # WARNING is a diagnostic, not a row
+    files:
+      a.txt: "abc"
+      sums.md5: "nonsense\nMD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "a.txt", status: "OK" } ]
+      stderr: "<prog>: WARNING: 1 line is improperly formatted\n"
+      code: 0
+  - id: cksum-select-two-fields  # a projection names the fields it keeps, and a row holds
+    args: ["a.txt", "--select", "hash,size", "--emit", "jsonl"]  # exactly them
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows: [ { hash: "1219131554", size: 3 } ]
+      absent: [algo, file, status]
+      code: 0
+
+  # ---- describe (spec card §4.1) ----
+  - id: cksum-describe  # the default algorithm is a checksum, so the size is in the mask
+    describe: []
+    expect:
+      present: [file, hash, algo, size]
+  - id: cksum-describe-md5  # a digest has no size to present
+    describe: ["-a", "md5"]
+    expect:
+      present: [file, hash, algo]
+  - id: cksum-describe-sysv  # each of the three checksums has one
+    describe: ["-a", "sysv"]
+    expect:
+      present: [file, hash, algo, size]
+  - id: cksum-describe-bsd
+    describe: ["-a", "bsd"]
+    expect:
+      present: [file, hash, algo, size]
+  - id: cksum-describe-check  # `-c` presents the verdict instead
+    describe: ["-c"]
+    expect:
+      present: [file, status]
+  - id: cksum-describe-flags  # no other option changes the mask
+    describe: ["--untagged", "-z", "-b", "--tag", "-a", "crc", "a.txt"]
+    expect:
+      present: [file, hash, algo, size]
+  - id: cksum-describe-check-flags
+    describe: ["-c", "--quiet", "--strict", "--ignore-missing", "-a", "md5", "sums.md5"]
+    expect:
+      present: [file, status]
+
+  # ---- --sql on this applet's five fields (§4 schema) ----
+  - id: cksum-sql-size  # WHERE on `size`: the surviving rows are rendered by our formatter,
+    args: ["a.txt", "b.txt", "--sql", "WHERE size > 3"]  # byte for byte as GNU's line
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "462184121 4 b.txt\n"
+      code: 0
+  - id: cksum-sql-size-none  # a WHERE that keeps nothing prints nothing (and exits 0)
+    args: ["a.txt", "--sql", "WHERE size > 100"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: cksum-sql-hash  # WHERE on the sum itself
+    args: ["a.txt", "b.txt", "--sql", "WHERE hash = '1219131554'"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "1219131554 3 a.txt\n"
+      code: 0
+  - id: cksum-sql-algo  # WHERE on `algo`, which names the algorithm and the size's units
+    args: ["a.txt", "--sql", "WHERE algo = 'crc'"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: "1219131554 3 a.txt\n"
+      code: 0
+  - id: cksum-sql-md5-no-size  # `size` is not a field of a digest run at all
+    args: ["-a", "md5", "a.txt", "--sql", "WHERE size > 0"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE size > 0': column 7: field 'size' is not computed by cksum with these arguments
+      code: 1
+  - id: cksum-sql-order  # ORDER BY is one sort over the whole input
+    args: ["a.txt", "b.txt", "--sql", "ORDER BY size DESC"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "462184121 4 b.txt\n1219131554 3 a.txt\n"
+      code: 0
+  - id: cksum-sql-limit
+    args: ["a.txt", "b.txt", "--sql", "LIMIT 1"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "1219131554 3 a.txt\n"
+      code: 0
+  - id: cksum-sql-sum-size  # an aggregate over the rows: how many bytes were checksummed
+    args: ["a.txt", "b.txt", "--sql", "SELECT sum(size) AS bytes", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { bytes: 7 } ]
+      code: 0
+  - id: cksum-sql-check-status  # WHERE on `status`, the check mode's field
+    args: ["-c", "sums.md5", "--sql", "WHERE status = 'OK'"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nMD5 (gone.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      stderr: "<prog>: gone.txt: No such file or directory\n<prog>: WARNING: 1 listed file could not be read\n"
+      code: 1
+
+  # ---- --select / SELECT ----
+  - id: cksum-select-size  # §4.3 declares no pushdown: the sum is still computed, and the
+    args: ["a.txt", "--select", "size", "--emit", "jsonl"]  # projection keeps only `size`
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows: [ { size: 3 } ]
+      code: 0
+  - id: cksum-select-rename  # `AS x` renames (05 G6.4)
+    args: ["a.txt", "--select", "hash AS sum", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows: [ { sum: "1219131554" } ]
+      code: 0
+  - id: cksum-sql-select  # the same projection as a SQL fragment
+    args: ["a.txt", "b.txt", "--sql", "SELECT file, size", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", size: 3 }
+        - { file: "b.txt", size: 4 }
+      code: 0
+  - id: cksum-select-check  # `status` is a field of the `-c` mask only
+    args: ["-c", "sums.md5", "--select", "status", "--emit", "jsonl"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      rows: [ { status: "OK" } ]
+      code: 0
+
+  # ---- routing (02 §6, api-0.32) ----
+  - id: cksum-route-size  # a row per condition: b.txt leaves stdout for the port
+    args: ["a.txt", "b.txt", "--out_Big=size > 3", "--port", "Big=big.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "1219131554 3 a.txt\n"
+      files:
+        big.txt: "462184121 4 b.txt\n"
+      code: 0
+  - id: cksum-route-status  # routing the check verdicts: the FAILED lines to a port
+    args: ["-c", "sums.md5", "--out_Bad=status <> 'OK'", "--port", "Bad=bad.txt"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\nMD5 (b.txt) = 00000000000000000000000000000000\n"
+      b.txt: "x\ny\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      files:
+        bad.txt: "b.txt: FAILED\n"
+      code: 1
+
+  # ---- plan-time errors ----
+  - id: cksum-unknown-field  # §8: the field list a bad name is answered with
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: file, hash, algo, status, size)
+      code: 1
+  - id: cksum-select-other-mode  # `hash` is not a field of a `-c` run (spec card §4.1)
+    args: ["-c", "sums.md5", "--select", "hash"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --select 'hash': column 8: field 'hash' is not computed by cksum with these arguments
+      code: 1
+  - id: cksum-sql-size-in-check  # … nor is `size` a field of a check run
+    args: ["-c", "sums.md5", "--sql", "WHERE size > 0"]
+    files:
+      a.txt: "abc"
+      sums.md5: "MD5 (a.txt) = 900150983cd24fb0d6963f7d28e17f72\n"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1

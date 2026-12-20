@@ -1,0 +1,25 @@
+# Golden cases, suite `edge` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden nl --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: nl
+suite: edge
+cases:
+  # A `-bp` line the matcher cannot answer inside its bounds ends the run the way the
+  # line-number overflow does: what is already written is written, `nl.c`'s own message for
+  # a failed `re_search`, exit 1 (../NOTES.md, "Styles and POSIX BRE"). skip_gnu because the
+  # reference has no budget to exceed and no end to its search: on this very pattern it had
+  # still not answered after 120 s in the container, for a 20-character line as well as a
+  # 40-character one. The errors suite does not take skip_gnu cases (06 §4, xtask's check),
+  # so this resource-bound regression lives here, next to the other bound regressions.
+  - id: nl-err-regex-search-budget
+    args: ['-bp^\(.*\)\(.*\)\(.*\)\(.*\)\(.*\)\(.*\)\(.*\)\(.*\)\1\2\3\4\5\6\7\8$']
+    stdin: |
+      first line
+      aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    skip_gnu: true
+    expect:
+      stdout: "       first line\n"
+      stderr: |
+        <prog>: error in regular expression search
+      code: 1
+

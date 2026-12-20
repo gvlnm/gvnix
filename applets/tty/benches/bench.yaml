@@ -1,0 +1,17 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: tty — the start-up bound.
+  #
+  # A one-stage pipeline row, not `args: []`: the reference run has no terminal (spec
+  # card §8), so `tty`'s exit status there is its not-a-terminal one — 1 — and hyperfine
+  # stops on a non-zero timed status (as in `applets/whoami`'s row, whose status depended
+  # on the runner's uid). `|| true` — the stages-row convention, a pipeline's status is
+  # its last stage's — normalises the two sides alike, after the same work: the look-up
+  # of the terminal, on the same stdin pipe, to the same `not a tty` line.
+  - id: tty-1
+    gvnix_stages: ["tty || true"]
+    gnu_stages: ["tty || true"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

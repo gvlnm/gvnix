@@ -1,0 +1,97 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the recording
+# (tests/fixtures/net.txt, see text.yaml), written from gvnix's output and reviewed by Claude.
+applet: ip
+suite: structured
+x-files: &files
+  net.txt: { content: { file: "../fixtures/net.txt" } }
+  ip2: { tree: ../fixtures/iproute2 }
+x-env: &env
+  GVNIX_TEST_NETLINK: net.txt
+  GVNIX_TEST_IPROUTE2_DIR: ip2
+  COLUMNS: "200"
+cases:
+  - id: ip-jsonl  # a link's rows: net.link@1 (selected fields)
+    args: ["link", "--emit", "jsonl", "--select", "ifindex,ifname,flags,mtu,operstate,kind"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"operstate\":\"UNKNOWN\",\"kind\":null}\n{\"ifindex\":2,\"ifname\":\"d0\",\"flags\":[\"BROADCAST\",\"NOARP\",\"UP\",\"LOWER_UP\"],\"mtu\":1400,\"operstate\":\"UNKNOWN\",\"kind\":\"dummy\"}\n{\"ifindex\":3,\"ifname\":\"v1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"operstate\":\"UP\",\"kind\":\"veth\"}\n{\"ifindex\":4,\"ifname\":\"v0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"operstate\":\"UP\",\"kind\":\"veth\"}\n{\"ifindex\":5,\"ifname\":\"d1\",\"flags\":[\"BROADCAST\",\"NOARP\"],\"mtu\":1500,\"operstate\":\"DOWN\",\"kind\":\"dummy\"}\n"
+      stderr: ''
+      code: 0
+  - id: ip-describe  # every field of the object's schema is present
+    describe: ["route"]
+    skip_gnu: true
+    expect:
+      present: [family, type, dst, gateway, dev, oif, protocol, scope, prefsrc, metric, table, tos, flags, pref, mtu, expires, nexthops, metrics]
+  - id: ip-describe-addr  # the object decides the schema
+    describe: ["addr"]
+    skip_gnu: true
+    expect:
+      present: [ifindex, ifname, family, local, prefixlen, peer, broadcast, scope, label, flags, valid_lft, preferred_lft, metric]
+  - id: ip-sql-1  # the exit gate's form: brief addresses as name and address
+    args: ["-br", "addr", "--select", "ifname,local"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "lo\t127.0.0.1\nlo\t::1\nd0\t10.9.0.1\nd0\t10.9.0.2\nd0\t2001:db8:9::1\nd0\tfe80::ff:fe00:d0\nv1\t10.10.0.2\nv1\tfe80::ff:fe00:a1\nv0\t10.10.0.1\nv0\tfe80::ff:fe00:a0\n"
+      stderr: ''
+      code: 0
+  - id: ip-sql-2  # every table: the local IPv4 routes, sorted, as rows
+    args: ["route", "show", "table", "all", "--emit", "jsonl", "--sql", "SELECT dst, dev, table WHERE type = 'local' AND family = 'inet' ORDER BY dst LIMIT 3"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"dst\":\"10.10.0.1\",\"dev\":\"v0\",\"table\":\"local\"}\n{\"dst\":\"10.10.0.2\",\"dev\":\"v1\",\"table\":\"local\"}\n{\"dst\":\"10.9.0.1\",\"dev\":\"d0\",\"table\":\"local\"}\n"
+      stderr: ''
+      code: 0
+  - id: ip-sql-group  # addresses per interface
+    args: ["addr", "--emit", "jsonl", "--sql", "SELECT ifname, count(*) AS n GROUP BY ifname ORDER BY n DESC, ifname"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "{\"ifname\":\"d0\",\"n\":4}\n{\"ifname\":\"lo\",\"n\":2}\n{\"ifname\":\"v0\",\"n\":2}\n{\"ifname\":\"v1\",\"n\":2}\n"
+      stderr: ''
+      code: 0
+  - id: ip-sql-text  # --sql with text output: the rows kept, in ip's layout
+    args: ["route", "--sql", "WHERE protocol = 'kernel'"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 \n10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 \n10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 \n"
+      stderr: ''
+      code: 0
+  - id: ip-select  # --select over IPv4 addresses: tab-separated (addresses come in a fixed order)
+    args: ["-4", "addr", "--select", "ifname,local,prefixlen,scope"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "lo\t127.0.0.1\t8\thost\nd0\t10.9.0.1\t24\tglobal\nd0\t10.9.0.2\t24\tglobal\nv1\t10.10.0.2\t30\tglobal\nv0\t10.10.0.1\t30\tglobal\n"
+      stderr: ''
+      code: 0
+  - id: ip-route  # the kernel's routes to a named port, in ip's layout; the rest to stdout
+    args: ["route", "--out_K=protocol = 'kernel'", "--port", "K=file:k.txt"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "192.0.2.0/24 via 10.9.0.254 dev d0 metric 50 \n192.0.2.128/25 via 10.9.0.254 dev d0 mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic \n198.18.0.0/15 \n\tnexthop via 10.9.0.254 dev d0 weight 1 \n\tnexthop via 10.10.0.2 dev v0 weight 3 \nblackhole 203.0.113.0/24 \n"
+      stderr: ''
+      files:
+        k.txt: "10.9.0.0/24 dev d0 proto kernel scope link src 10.9.0.1 \n10.10.0.0/30 dev v0 proto kernel scope link src 10.10.0.1 \n10.10.0.0/30 dev v1 proto kernel scope link src 10.10.0.2 \n"
+      code: 0
+  - id: ip-unknown-field
+    args: ["link", "--sql", "WHERE bogus = 1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE bogus = 1': column 7: unknown field 'bogus' (fields: ifindex, ifname, flags, mtu, qdisc, operstate, linkmode, group, txqlen, link_type, address, broadcast, link, master, kind, alias, promiscuity, min_mtu, max_mtu, rx_bytes, rx_packets, rx_errors, rx_dropped, tx_bytes, tx_packets, tx_errors, tx_dropped)
+      code: 1

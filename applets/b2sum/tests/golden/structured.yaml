@@ -1,0 +1,324 @@
+# Golden cases, suite `structured` (06 §4.1). All gvnix-only: `--emit`, `describe`, `--sql`,
+# `--select` and routing have no GNU equivalent, so every `expect:` here is written by hand
+# (never `null`, never recorded) and reviewed by Claude in G12.
+#
+# The rows are what the card's §4 schema says they are: one row per file this run spoke
+# about, with `file` and either the digest (`hash`, `algo`) or the verdict (`status`). Two
+# rules the cases below pin:
+#
+#   * the mask follows spec card §4.1 — the digest fields for a digest run, `file, status`
+#     for `-c` — and no other option changes it. `--status` suppresses GNU's *stdout*, not
+#     the result of a check: `-c --status --emit jsonl` still reports each file (the exit
+#     status is the same 1 GNU gives, so the information is what `--status` hides on
+#     stdout, not what the run knows);
+#   * the text a row renders is GNU's line (`src/text.rs`), so a `--sql WHERE` that keeps
+#     the schema prints the surviving lines exactly as GNU would have printed them, and a
+#     `--select`/`SELECT` projection switches to the core's own rendering of the projection.
+applet: b2sum
+suite: structured
+cases:
+  # ---- --emit ----
+  - id: b2sum-jsonl
+    args: ["a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+          algo: "blake2b"
+        - file: "b.txt"
+          hash: "78b10b21aa684c46a37f4aa1dd25cdaf0bb630f3d2712e668e4efdbba58dc9fdd4aa290b2ae0b5d14157afc080908b8ffec607451a82154037a4dce12b77de03"
+          algo: "blake2b"
+      absent: [status]
+      code: 0
+  - id: b2sum-jsonl-escaped-name  # the row holds the name as it is; the escaping is a
+    args: ["a\nb", "--emit", "jsonl"]  # property of GNU's line, not of the data
+    files: { "a\nb": "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a\nb"
+          hash: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+          algo: "blake2b"
+      code: 0
+  - id: b2sum-jsonl-tag  # --tag changes the text, not the rows
+    args: ["--tag", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+          algo: "blake2b"
+      code: 0
+  - id: b2sum-jsonl-check  # spec card §4.1: `-c` presents file and status, and `hash`
+    args: ["-c", "sums.txt", "--emit", "jsonl"]  # is not there at all
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\nba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  b.txt\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", status: "OK" }
+        - { file: "b.txt", status: "FAILED" }
+      absent: [hash, algo]
+      code: 1
+  - id: b2sum-jsonl-check-open  # the third GNU verdict, `FAILED open or read`
+    args: ["-c", "sums.txt", "--emit", "jsonl"]
+    files:
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "gone.txt", status: "FAILED open or read" } ]
+      code: 1
+  - id: b2sum-jsonl-check-ignore  # `--ignore-missing`: the file is reported as
+    args: ["-c", "--ignore-missing", "sums.txt", "--emit", "jsonl"]  # `missing`, and prints
+    files:  # nothing in GNU's text form (`src/text.rs`)
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\nba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", status: "OK" }
+        - { file: "gone.txt", status: "missing" }
+      code: 0
+  - id: b2sum-jsonl-check-status  # `--status` hides stdout; the rows are the run's
+    args: ["-c", "--status", "sums.txt", "--emit", "jsonl"]  # knowledge, and stay
+    files:
+      a.txt: "abc"
+      sums.txt: "786a02f742015903c6c6fd852552d272912f4740e15847618a86e217f71f5419d25e1031afee585313896444934eb04b903a685b1448b755d56f701afe9be2ce  a.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "a.txt", status: "FAILED" } ]
+      code: 1
+  - id: b2sum-jsonl-bad-line  # a line that is not a checksum line is not a row either;
+    args: ["-c", "sums.txt", "--emit", "jsonl"]  # the WARNING is a diagnostic, not a row
+    files:
+      a.txt: "abc"
+      sums.txt: "nonsense\nba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "a.txt", status: "OK" } ]
+      stderr: "<prog>: WARNING: 1 line is improperly formatted\n"
+      code: 0
+
+  # ---- describe (spec card §4.1) ----
+  - id: b2sum-describe
+    describe: []
+    expect:
+      present: [file, hash, algo]
+  - id: b2sum-describe-check
+    describe: ["-c"]
+    expect:
+      present: [file, status]
+  - id: b2sum-describe-flags  # no other option changes the mask
+    describe: ["--tag", "-z", "-b", "a.txt"]
+    expect:
+      present: [file, hash, algo]
+  - id: b2sum-describe-check-flags
+    describe: ["-c", "--quiet", "--strict", "--ignore-missing", "sums.txt"]
+    expect:
+      present: [file, status]
+
+  # ---- --sql on this applet's fields (§4 schema) ----
+  - id: b2sum-sql-1  # WHERE on `hash`: the surviving rows are rendered by our
+    args: ["a.txt", "b.txt", "--sql", "WHERE hash <> '78b10b21aa684c46a37f4aa1dd25cdaf0bb630f3d2712e668e4efdbba58dc9fdd4aa290b2ae0b5d14157afc080908b8ffec607451a82154037a4dce12b77de03'"]  # formatter, byte for byte as GNU
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+      code: 0
+  - id: b2sum-sql-2  # WHERE on `file`
+    args: ["a.txt", "b.txt", "--sql", "WHERE file = 'b.txt'"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "78b10b21aa684c46a37f4aa1dd25cdaf0bb630f3d2712e668e4efdbba58dc9fdd4aa290b2ae0b5d14157afc080908b8ffec607451a82154037a4dce12b77de03  b.txt\n"
+      code: 0
+  - id: b2sum-jsonl-length  # `-l 256`: the row's `algo` names the length (`blake2b-256`),
+    args: ["-l", "256", "a.txt", "--emit", "jsonl"]  # the hash is that length's digest
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
+          algo: "blake2b-256"
+      code: 0
+  - id: b2sum-sql-algo  # WHERE on `algo`, the field that names the algorithm
+    args: ["a.txt", "--sql", "WHERE algo = 'blake2b'"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+      code: 0
+  - id: b2sum-sql-none  # a WHERE that keeps nothing prints nothing (and exits 0:
+    args: ["a.txt", "--sql", "WHERE algo = 'md5'"]  # nothing failed)
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: b2sum-sql-order  # ORDER BY is one sort over the whole input, so every row is
+    args: ["a.txt", "b.txt", "--sql", "ORDER BY file DESC"]  # reprinted after the sort
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "78b10b21aa684c46a37f4aa1dd25cdaf0bb630f3d2712e668e4efdbba58dc9fdd4aa290b2ae0b5d14157afc080908b8ffec607451a82154037a4dce12b77de03  b.txt\nba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+      code: 0
+  - id: b2sum-sql-limit
+    args: ["a.txt", "b.txt", "--sql", "LIMIT 1"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+      code: 0
+  - id: b2sum-sql-count  # an aggregate over the rows: how many files were hashed
+    args: ["a.txt", "b.txt", "--sql", "SELECT count(*) AS n", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { n: 2 } ]
+      code: 0
+  - id: b2sum-sql-check-status  # WHERE on `status`, the check mode's field
+    args: ["-c", "sums.txt", "--sql", "WHERE status = 'OK'"]
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\nba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      stderr: "<prog>: gone.txt: No such file or directory\n<prog>: WARNING: 1 listed file could not be read\n"
+      code: 1
+
+  # ---- --select / SELECT ----
+  - id: b2sum-select  # §4.3 declares no pushdown: the digest is still computed, and the
+    args: ["a.txt", "--select", "hash", "--emit", "jsonl"]  # projection keeps only `hash`
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - hash: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+      absent: [algo, status]
+      code: 0
+  - id: b2sum-select-rename  # `AS x` renames (05 G6.4)
+    args: ["a.txt", "--select", "hash AS digest", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - digest: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+      code: 0
+  - id: b2sum-sql-select  # the same projection as a SQL fragment
+    args: ["a.txt", "b.txt", "--sql", "SELECT file, algo", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", algo: "blake2b" }
+        - { file: "b.txt", algo: "blake2b" }
+      code: 0
+  - id: b2sum-select-check  # `status` is a field of the `-c` mask only
+    args: ["-c", "sums.txt", "--select", "status", "--emit", "jsonl"]
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { status: "OK" } ]
+      code: 0
+
+  # ---- routing (02 §6, api-0.32) ----
+  - id: b2sum-route  # a row per condition: b.txt leaves stdout for the port
+    args: ["a.txt", "b.txt", "--out_Big=file = 'b.txt'", "--port", "Big=big.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+      files:
+        big.txt: "78b10b21aa684c46a37f4aa1dd25cdaf0bb630f3d2712e668e4efdbba58dc9fdd4aa290b2ae0b5d14157afc080908b8ffec607451a82154037a4dce12b77de03  b.txt\n"
+      code: 0
+  - id: b2sum-route-status  # routing the check verdicts: the FAILED lines to a port
+    args: ["-c", "sums.txt", "--out_Bad=status <> 'OK'", "--port", "Bad=bad.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\nba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      files:
+        bad.txt: "gone.txt: FAILED open or read\n"
+      code: 1
+  - id: b2sum-err-route-enoent  # `--err_*` routes on the record's fields, so an I/O
+    args: ["nope.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]  # error
+    skip_gnu: true                                     # must carry its errno (04 §8)
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "b2sum: nope.txt: No such file or directory\n"
+      code: 1
+  - id: b2sum-err-route-check  # the same record from inside `-c`: the listed file that
+    args: ["-c", "sums.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    # could not be opened still prints its GNU line on stdout, and its record goes to the
+    # port instead of stderr
+    files:
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  gone.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "gone.txt: FAILED open or read\n"
+      stderr: "<prog>: WARNING: 1 listed file could not be read\n"
+      files:
+        m.txt: "b2sum: gone.txt: No such file or directory\n"
+      code: 1
+  - id: b2sum-err-route-eisdir  # a directory: GNU opens it and fails on the read
+    args: ["d", "--err_Dir=errno = 'EISDIR'", "--port", "Dir=dir.txt"]
+    files: { d: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        dir.txt: "b2sum: d: Is a directory\n"
+      code: 1
+  - id: b2sum-warning-is-not-an-error-record  # the `WARNING:` lines are diagnostics,
+    args: ["-c", "sums.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]  # not
+    # records with an errno, so an `errno =` rule leaves them on stderr (04 §8, and
+    # NOTES.md "Warnings do not fail a run")
+    files:
+      a.txt: "abc"
+      sums.txt: "nonsense\nba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      stderr: "<prog>: WARNING: 1 line is improperly formatted\n"
+      code: 0
+
+  # ---- plan-time errors ----
+  - id: b2sum-unknown-field  # §8: a field the schema does not have
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: file, hash, algo, status)
+      code: 1
+  - id: b2sum-select-other-mode  # `hash` is not a field of a `-c` run (spec card §4.1)
+    args: ["-c", "sums.txt", "--select", "hash"]
+    files:
+      a.txt: "abc"
+      sums.txt: "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923  a.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --select 'hash': column 8: field 'hash' is not computed by b2sum with these arguments
+      code: 1
+  - id: b2sum-sql-other-mode  # … nor is `status` a field of a digest run
+    args: ["a.txt", "--sql", "WHERE status = 'OK'"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1

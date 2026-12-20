@@ -1,0 +1,314 @@
+# Golden cases, suite `structured` (06 §4.1). All gvnix-only: `--emit`, `describe`, `--sql`,
+# `--select` and routing have no GNU equivalent, so every `expect:` here is written by hand
+# (never `null`, never recorded) and reviewed by Claude in G12.
+#
+# The rows are what the card's §4 schema says they are: one row per file this run spoke
+# about, with `file` and either the digest (`hash`, `algo`) or the verdict (`status`). Two
+# rules the cases below pin:
+#
+#   * the mask follows spec card §4.1 — the digest fields for a digest run, `file, status`
+#     for `-c` — and no other option changes it. `--status` suppresses GNU's *stdout*, not
+#     the result of a check: `-c --status --emit jsonl` still reports each file (the exit
+#     status is the same 1 GNU gives, so the information is what `--status` hides on
+#     stdout, not what the run knows);
+#   * the text a row renders is GNU's line (`src/text.rs`), so a `--sql WHERE` that keeps
+#     the schema prints the surviving lines exactly as GNU would have printed them, and a
+#     `--select`/`SELECT` projection switches to the core's own rendering of the projection.
+applet: sha1sum
+suite: structured
+cases:
+  # ---- --emit ----
+  - id: sha1sum-jsonl
+    args: ["a.txt", "b.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "a9993e364706816aba3e25717850c26c9cd0d89d"
+          algo: "sha1"
+        - file: "b.txt"
+          hash: "a08bad768ec43befe49b97938f4318c450d1f7c4"
+          algo: "sha1"
+      absent: [status]
+      code: 0
+  - id: sha1sum-jsonl-escaped-name  # the row holds the name as it is; the escaping is a
+    args: ["a\nb", "--emit", "jsonl"]  # property of GNU's line, not of the data
+    files: { "a\nb": "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a\nb"
+          hash: "a9993e364706816aba3e25717850c26c9cd0d89d"
+          algo: "sha1"
+      code: 0
+  - id: sha1sum-jsonl-tag  # --tag changes the text, not the rows
+    args: ["--tag", "a.txt", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - file: "a.txt"
+          hash: "a9993e364706816aba3e25717850c26c9cd0d89d"
+          algo: "sha1"
+      code: 0
+  - id: sha1sum-jsonl-check  # spec card §4.1: `-c` presents file and status, and `hash`
+    args: ["-c", "sums.txt", "--emit", "jsonl"]  # is not there at all
+    files:
+      a.txt: "abc"
+      b.txt: "x\ny\n"
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\na9993e364706816aba3e25717850c26c9cd0d89d  b.txt\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", status: "OK" }
+        - { file: "b.txt", status: "FAILED" }
+      absent: [hash, algo]
+      code: 1
+  - id: sha1sum-jsonl-check-open  # the third GNU verdict, `FAILED open or read`
+    args: ["-c", "sums.txt", "--emit", "jsonl"]
+    files:
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  gone.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "gone.txt", status: "FAILED open or read" } ]
+      code: 1
+  - id: sha1sum-jsonl-check-ignore  # `--ignore-missing`: the file is reported as
+    args: ["-c", "--ignore-missing", "sums.txt", "--emit", "jsonl"]  # `missing`, and prints
+    files:  # nothing in GNU's text form (`src/text.rs`)
+      a.txt: "abc"
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\na9993e364706816aba3e25717850c26c9cd0d89d  gone.txt\n"
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", status: "OK" }
+        - { file: "gone.txt", status: "missing" }
+      code: 0
+  - id: sha1sum-jsonl-check-status  # `--status` hides stdout; the rows are the run's
+    args: ["-c", "--status", "sums.txt", "--emit", "jsonl"]  # knowledge, and stay
+    files:
+      a.txt: "abc"
+      sums.txt: "da39a3ee5e6b4b0d3255bfef95601890afd80709  a.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "a.txt", status: "FAILED" } ]
+      code: 1
+  - id: sha1sum-jsonl-bad-line  # a line that is not a checksum line is not a row either;
+    args: ["-c", "sums.txt", "--emit", "jsonl"]  # the WARNING is a diagnostic, not a row
+    files:
+      a.txt: "abc"
+      sums.txt: "nonsense\na9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { file: "a.txt", status: "OK" } ]
+      stderr: "<prog>: WARNING: 1 line is improperly formatted\n"
+      code: 0
+
+  # ---- describe (spec card §4.1) ----
+  - id: sha1sum-describe
+    describe: []
+    expect:
+      present: [file, hash, algo]
+  - id: sha1sum-describe-check
+    describe: ["-c"]
+    expect:
+      present: [file, status]
+  - id: sha1sum-describe-flags  # no other option changes the mask
+    describe: ["--tag", "-z", "-b", "a.txt"]
+    expect:
+      present: [file, hash, algo]
+  - id: sha1sum-describe-check-flags
+    describe: ["-c", "--quiet", "--strict", "--ignore-missing", "sums.txt"]
+    expect:
+      present: [file, status]
+
+  # ---- --sql on this applet's fields (§4 schema) ----
+  - id: sha1sum-sql-1  # WHERE on `hash`: the surviving rows are rendered by our
+    args: ["a.txt", "b.txt", "--sql", "WHERE hash <> 'a08bad768ec43befe49b97938f4318c450d1f7c4'"]  # formatter, byte for byte as GNU
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+      code: 0
+  - id: sha1sum-sql-2  # WHERE on `file`
+    args: ["a.txt", "b.txt", "--sql", "WHERE file = 'b.txt'"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a08bad768ec43befe49b97938f4318c450d1f7c4  b.txt\n"
+      code: 0
+  - id: sha1sum-sql-algo  # WHERE on `algo`, the field that names the algorithm
+    args: ["a.txt", "--sql", "WHERE algo = 'sha1'"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+      code: 0
+  - id: sha1sum-sql-none  # a WHERE that keeps nothing prints nothing (and exits 0:
+    args: ["a.txt", "--sql", "WHERE algo = 'md5'"]  # nothing failed)
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: sha1sum-sql-order  # ORDER BY is one sort over the whole input, so every row is
+    args: ["a.txt", "b.txt", "--sql", "ORDER BY file DESC"]  # reprinted after the sort
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a08bad768ec43befe49b97938f4318c450d1f7c4  b.txt\na9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+      code: 0
+  - id: sha1sum-sql-limit
+    args: ["a.txt", "b.txt", "--sql", "LIMIT 1"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+      code: 0
+  - id: sha1sum-sql-count  # an aggregate over the rows: how many files were hashed
+    args: ["a.txt", "b.txt", "--sql", "SELECT count(*) AS n", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows: [ { n: 2 } ]
+      code: 0
+  - id: sha1sum-sql-check-status  # WHERE on `status`, the check mode's field
+    args: ["-c", "sums.txt", "--sql", "WHERE status = 'OK'"]
+    files:
+      a.txt: "abc"
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\na9993e364706816aba3e25717850c26c9cd0d89d  gone.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      stderr: "<prog>: gone.txt: No such file or directory\n<prog>: WARNING: 1 listed file could not be read\n"
+      code: 1
+
+  # ---- --select / SELECT ----
+  - id: sha1sum-select  # §4.3 declares no pushdown: the digest is still computed, and the
+    args: ["a.txt", "--select", "hash", "--emit", "jsonl"]  # projection keeps only `hash`
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - hash: "a9993e364706816aba3e25717850c26c9cd0d89d"
+      absent: [algo, status]
+      code: 0
+  - id: sha1sum-select-rename  # `AS x` renames (05 G6.4)
+    args: ["a.txt", "--select", "hash AS digest", "--emit", "jsonl"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      rows:
+        - digest: "a9993e364706816aba3e25717850c26c9cd0d89d"
+      code: 0
+  - id: sha1sum-sql-select  # the same projection as a SQL fragment
+    args: ["a.txt", "b.txt", "--sql", "SELECT file, algo", "--emit", "jsonl"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { file: "a.txt", algo: "sha1" }
+        - { file: "b.txt", algo: "sha1" }
+      code: 0
+  - id: sha1sum-select-check  # `status` is a field of the `-c` mask only
+    args: ["-c", "sums.txt", "--select", "status", "--emit", "jsonl"]
+    files:
+      a.txt: "abc"
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+    skip_gnu: true
+    expect:
+      rows: [ { status: "OK" } ]
+      code: 0
+
+  # ---- routing (02 §6, api-0.32) ----
+  - id: sha1sum-route  # a row per condition: b.txt leaves stdout for the port
+    args: ["a.txt", "b.txt", "--out_Big=file = 'b.txt'", "--port", "Big=big.txt"]
+    files: { a.txt: "abc", b.txt: "x\ny\n" }
+    skip_gnu: true
+    expect:
+      stdout: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+      files:
+        big.txt: "a08bad768ec43befe49b97938f4318c450d1f7c4  b.txt\n"
+      code: 0
+  - id: sha1sum-route-status  # routing the check verdicts: the FAILED lines to a port
+    args: ["-c", "sums.txt", "--out_Bad=status <> 'OK'", "--port", "Bad=bad.txt"]
+    files:
+      a.txt: "abc"
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\na9993e364706816aba3e25717850c26c9cd0d89d  gone.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      files:
+        bad.txt: "gone.txt: FAILED open or read\n"
+      code: 1
+  - id: sha1sum-err-route-enoent  # `--err_*` routes on the record's fields, so an I/O
+    args: ["nope.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]  # error
+    skip_gnu: true                                     # must carry its errno (04 §8)
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        m.txt: "sha1sum: nope.txt: No such file or directory\n"
+      code: 1
+  - id: sha1sum-err-route-check  # the same record from inside `-c`: the listed file that
+    args: ["-c", "sums.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    # could not be opened still prints its GNU line on stdout, and its record goes to the
+    # port instead of stderr
+    files:
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  gone.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "gone.txt: FAILED open or read\n"
+      stderr: "<prog>: WARNING: 1 listed file could not be read\n"
+      files:
+        m.txt: "sha1sum: gone.txt: No such file or directory\n"
+      code: 1
+  - id: sha1sum-err-route-eisdir  # a directory: GNU opens it and fails on the read
+    args: ["d", "--err_Dir=errno = 'EISDIR'", "--port", "Dir=dir.txt"]
+    files: { d: { dir: true } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      files:
+        dir.txt: "sha1sum: d: Is a directory\n"
+      code: 1
+  - id: sha1sum-warning-is-not-an-error-record  # the `WARNING:` lines are diagnostics,
+    args: ["-c", "sums.txt", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]  # not
+    # records with an errno, so an `errno =` rule leaves them on stderr (04 §8, and
+    # NOTES.md "Warnings do not fail a run")
+    files:
+      a.txt: "abc"
+      sums.txt: "nonsense\na9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: "a.txt: OK\n"
+      stderr: "<prog>: WARNING: 1 line is improperly formatted\n"
+      code: 0
+
+  # ---- plan-time errors ----
+  - id: sha1sum-unknown-field  # §8: a field the schema does not have
+    args: ["a.txt", "--sql", "WHERE nope = 1"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: file, hash, algo, status)
+      code: 1
+  - id: sha1sum-select-other-mode  # `hash` is not a field of a `-c` run (spec card §4.1)
+    args: ["-c", "sums.txt", "--select", "hash"]
+    files:
+      a.txt: "abc"
+      sums.txt: "a9993e364706816aba3e25717850c26c9cd0d89d  a.txt\n"
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --select 'hash': column 8: field 'hash' is not computed by sha1sum with these arguments
+      code: 1
+  - id: sha1sum-sql-other-mode  # … nor is `status` a field of a digest run
+    args: ["a.txt", "--sql", "WHERE status = 'OK'"]
+    files: { a.txt: "abc" }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      code: 1

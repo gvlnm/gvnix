@@ -1,0 +1,11 @@
+# Golden cases, suite `pipeline` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden demo --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: demo
+suite: pipeline
+cases:
+  - id: demo-middle-stage
+    pipeline: "cat a.txt | demo | cat"
+    files: { a.txt: "1\n2\n" }
+    skip_gnu: true  # `demo` has no GNU twin in a shell pipeline; GNU's `true` prints nothing
+    expect: { stdout: "", code: 0 }

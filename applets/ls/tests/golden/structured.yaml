@@ -1,0 +1,160 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are written here and
+# reviewed by Claude. Cases needing `--emit` or routing are SKIP until M4.
+#
+# ls's rows are `coreutils.ls@1` (spec card §4): one per listed entry, with the fields its
+# arguments activate (§4.1) or, under pushdown, exactly the fields downstream reads. A
+# fragment that keeps the schema (WHERE / ORDER BY / LIMIT) is rendered by ls's own
+# formatter, headers and `total` included; a SELECT list is rendered as tab-separated
+# fields.
+applet: ls
+suite: structured
+cases:
+  - id: ls-jsonl
+    args: ["--emit", "jsonl", "d"]
+    files: { d/a: "x", d/bb: "yy" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { name: "a", path: "d/a", dir: "d" }
+        - { name: "bb", path: "d/bb", dir: "d" }
+      absent: [size, owner, btime]
+      code: 0
+  - id: ls-describe
+    describe: ["-l"]
+    expect:
+      present: [name, path, dir, kind, size, blocks, mode, mode_str, nlink, uid, gid, owner, group, mtime, target, major, minor]
+  - id: ls-describe-default
+    describe: []
+    expect:
+      present: [name, path, dir]
+  - id: ls-describe-numeric-inode
+    describe: ["-lni", "--time=ctime"]
+    expect:
+      present: [name, path, dir, kind, size, blocks, mode, mode_str, nlink, uid, gid, inode, ctime, target, major, minor]
+  - id: ls-sql-1  # WHERE keeps the schema: ls's own text
+    args: ["d", "--sql", "WHERE size > 1"]
+    files: { d/a: "x", d/bb: "yy", d/ccc: "zzz" }
+    skip_gnu: true
+    expect: { stdout: "bb\nccc\n", code: 0 }
+  - id: ls-sql-2  # LIKE on names
+    args: ["d", "--sql", "WHERE name LIKE '%.log'"]
+    files: { d/a.log: "", d/b.txt: "", d/c.log: "" }
+    skip_gnu: true
+    expect: { stdout: "a.log\nc.log\n", code: 0 }
+  - id: ls-exit-gate  # M3 exit gate (docs/01): -l, SELECT, size literal, ORDER BY, LIMIT
+    args: ["-l", "d", "--sql", "SELECT name,size WHERE size > 1K ORDER BY size DESC LIMIT 5"]
+    files:
+      d/s1023: { file: data/s1023 }
+      d/s1024: { file: data/s1024 }
+      d/s1536: { file: data/s1536 }
+      d/s5000: { file: data/s5000 }
+      d/s10241: { file: data/s10241 }
+    skip_gnu: true
+    expect: { stdout: "s10241\t10241\ns5000\t5000\ns1536\t1536\n", code: 0 }
+  - id: ls-sql-long-order-by-total  # ORDER BY holds the rows: the group end waits for them (api-0.26)
+    args: ["-ln", "d", "--sql", "ORDER BY size DESC LIMIT 2"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "x", mode: "0664", mtime: 1766658600 }, d/b: { content: "yy", mode: "0664", mtime: 1766658600 }, d/c: { content: "", mode: "0664", mtime: 1766658600 } }
+    skip_gnu: true
+    expect: { stdout: "total 8\n-rw-rw-r-- 1 {uid} {gid} 2 Dec 25 10:30 b\n-rw-rw-r-- 1 {uid} {gid} 1 Dec 25 10:30 a\n", code: 0 }
+  - id: ls-sql-long-human-order-by  # -h applies when the result keeps ls's schema
+    args: ["-lnh", "d", "--sql", "ORDER BY size DESC"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/s1536: { file: data/s1536, mtime: 1766658600 }, d/s10241: { file: data/s10241, mtime: 1766658600 } }
+    skip_gnu: true
+    expect: { stdout: "total 16K\n-rw-r--r-- 1 {uid} {gid}  11K Dec 25 10:30 s10241\n-rw-r--r-- 1 {uid} {gid} 1.5K Dec 25 10:30 s1536\n", code: 0 }  # fixtures under the fixed umask 0022 (docs/12 §2 rule 2)
+  - id: ls-sql-long-keeps-format  # -l with WHERE: ls -l text, the total of what is kept
+    args: ["-ln", "d", "--sql", "WHERE name = 'a'"]
+    files: { d: { dir: true, mtime: 1766658600 }, d/a: { content: "x", mode: "0664", mtime: 1766658600 }, d/b: { content: "y", mode: "0664", mtime: 1766658600 } }
+    skip_gnu: true
+    expect: { stdout: "total 4\n-rw-rw-r-- 1 {uid} {gid} 1 Dec 25 10:30 a\n", code: 0 }
+  - id: ls-sql-recursive-groups  # -R with WHERE: headers stay, empty groups too
+    args: ["-R", "d", "--sql", "WHERE name LIKE 'k%'"]
+    files: { d/keep: "", d/drop: "", d/sub/keep2: "", d/sub/drop2: "", d/empty: { dir: true } }
+    skip_gnu: true
+    expect: { stdout: "d:\nkeep\n\nd/empty:\n\nd/sub:\nkeep2\n", code: 0 }
+  - id: ls-sql-recursive-order-by  # ORDER BY across directories: another directory's rows show their path, no empty headers (0.1.4)
+    args: ["-R", "d", "--sql", "WHERE kind = 'file' ORDER BY size DESC"]
+    files: { d/a: "x", d/sub/b: "xxx", d/sub/deep/c: "xx" }
+    skip_gnu: true
+    expect: { stdout: "d:\nd/sub/b\nd/sub/deep/c\na\n", code: 0 }
+  - id: ls-sql-group-by-dir  # aggregates over a recursive listing
+    args: ["-R", "d", "--sql", "SELECT dir, count(*) AS n GROUP BY dir ORDER BY dir"]
+    files: { d/a: "", d/b: "", d/sub/c: "" }
+    skip_gnu: true
+    expect: { stdout: "d\t3\nd/sub\t1\n", code: 0 }
+  - id: ls-sql-pushdown-size  # size is not activated by the arguments: pushdown asks for it
+    args: ["d", "--sql", "SELECT name WHERE size = 0 ORDER BY name"]
+    files: { d/empty: "", d/full: "x" }
+    skip_gnu: true
+    expect: { stdout: "empty\n", code: 0 }
+  - id: ls-sql-kind  # kind and ext()
+    args: ["d", "--sql", "SELECT name, kind, ext(name) AS e ORDER BY name"]
+    files: { d/a.tar.gz: "", d/sub: { dir: true }, d/link: { symlink: sub } }
+    skip_gnu: true
+    expect: { stdout: "a.tar.gz\tfile\tgz\nlink\tsymlink\t\nsub\tdir\t\n", code: 0 }
+  - id: ls-select
+    args: ["d", "--select", "name", "--emit", "jsonl"]
+    files: { d/a: "" }
+    skip_gnu: true
+    expect:
+      rows: [ { name: "a" } ]
+      absent: [path, dir]
+  - id: ls-select-text  # --select without --emit: the fields, tab-separated
+    args: ["d", "--select", "name, size AS bytes"]
+    files: { d/a: "xx", d/b: "" }
+    skip_gnu: true
+    expect: { stdout: "a\t2\nb\t0\n", code: 0 }
+  - id: ls-route
+    args: ["d", "--out_Big=size > 1", "--port", "Big=file:big.txt"]
+    files: { d/a: "x", d/bb: "yy" }
+    skip_gnu: true
+    expect:
+      stdout: "a\n"
+      files: { big.txt: "bb\n" }
+      code: 0
+  - id: ls-unknown-field
+    args: ["d", "--sql", "WHERE nope = 1"]
+    files: { d/a: "" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: ls-platform-field-error  # a type error names the field and the column
+    args: ["d", "--sql", "WHERE size > 'big'"]
+    files: { d/a: "" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  # Predicate pushdown (api-0.28): a `WHERE` term on `name`/`path` is tested after readdir,
+  # before the stat, so an entry it rejects is never stat'ed and cannot fail to be. With -L
+  # the dangling link would be "cannot access" (code 1) if it were stat'ed.
+  - id: ls-sql-name-filter-skips-stat
+    args: ["-lL", "d", "--sql", "WHERE name LIKE '%.log'", "--select", "name"]
+    files: { d/a.log: "", d/b.txt: "", d/zz: { symlink: missing } }
+    skip_gnu: true
+    expect: { stdout: "a.log\n", stderr: "", code: 0 }
+  - id: ls-sql-name-filter-and-late-term  # the size term stays with the query stage
+    args: ["-l", "d", "--sql", "WHERE name LIKE '%.log' AND size > 1", "--select", "name"]
+    files: { d/a.log: "xx", d/b.log: "", d/c.txt: "xxx" }
+    skip_gnu: true
+    expect: { stdout: "a.log\n", code: 0 }
+  - id: ls-sql-name-filter-or-is-not-pushed  # an OR over a stat field: every entry stat'ed
+    # (zz is stat'ed, reported, and then dropped by the query: its size is NULL)
+    args: ["-lL", "d", "--sql", "WHERE name LIKE '%.log' OR size > 1", "--select", "name"]
+    files: { d/a.log: "", d/zz: { symlink: missing } }
+    skip_gnu: true
+    expect:
+      stdout: "a.log\n"
+      stderr: "<prog>: cannot access 'd/zz': No such file or directory\n"
+      code: 1
+  - id: ls-emit-widen  # the width rule is the text layer's only: the rows stay exactly the
+    # entries a listing prints. The command-line directory operand that widens the file
+    # group's columns (`args::Gobbled`) never becomes a row of its own.
+    args: ["-l", "--emit", "jsonl", "d/f", "d"]
+    files:
+      d: { dir: true, mtime: 1766658600 }
+      d/f: { content: "a\n", mtime: 1766658600 }
+    skip_gnu: true
+    expect:
+      rows:
+        # the file operand, then the entry of the directory operand: `d` itself is absent
+        - { name: "d/f", path: "d/f", dir: "" }
+        - { name: "f", path: "d/f", dir: "d", size: 2 }
+      absent: [inode]
+      code: 0

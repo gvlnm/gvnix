@@ -1,0 +1,793 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden realpath --record-from-gnu <id>` — never written by hand.
+#
+# The first six ids are the cases spec card §8 requires. Every case runs in its own
+# directory, which is the stage's working directory on both sides, so a relative operand
+# resolves under it (spec card §7.1: `ctx.cwd()`, never the process cwd).
+#
+# A resolved path is absolute, and the two sides run in different temporary directories —
+# the GNU reference container in `/work/cN`, the gvnix side in `target/xtask/tmp/…/cN` —
+# so a case whose output contains that directory states it with `stdout_regex`, the same
+# device as for output that is random in part (06 §4): the pattern pins everything after
+# the case directory, and the recorder fills `stderr:` and `code:` from GNU around it. The
+# separator `[^\n]` keeps a line anchored: one row per operand, in order. Cases that do not
+# need the fixtures (absolute paths, errors, `--relative-*`) state their bytes exactly.
+applet: realpath
+suite: text
+cases:
+  # ---- spec card §8: the required cases -------------------------------------------
+  - id: realpath-basic  # spec card §8: a symlinked path is followed
+    args: ["link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/f\n'
+  - id: realpath-m  # spec card §8: `-m` with missing parts
+    args: ["-m", "/tmp/gvnix-a/../b/./c"]
+    expect:
+      stdout: |
+        /tmp/b/c
+      stderr: ''
+      code: 0
+  - id: realpath-s  # spec card §8: `-s` does not expand links
+    args: ["-s", "link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/link\n'
+  - id: realpath-relative-to  # spec card §8
+    args: ["--relative-to=d", "d/e"]
+    files:
+      d/e/g: "g"
+    expect:
+      stdout: |
+        e
+      stderr: ''
+      code: 0
+  - id: realpath-relative-base  # spec card §8
+    args: ["--relative-base=d", "d/e/g"]
+    files:
+      d/e/g: "g"
+    expect:
+      stdout: |
+        e/g
+      stderr: ''
+      code: 0
+  - id: realpath-z  # spec card §8: NUL-terminated rows
+    args: ["-z", "--relative-to=.", "f", "link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: "f\0f\0"
+      stderr: ''
+      code: 0
+
+  # ---- the default mode: all but the last component must exist (spec card §7.2) ----
+  - id: realpath-file  # a plain file
+    args: ["--relative-to=.", "f"]
+    files:
+      f: "x"
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+  - id: realpath-dir  # a directory
+    args: ["--relative-to=.", "d"]
+    files:
+      d/e: "x"
+    expect:
+      stdout: |
+        d
+      stderr: ''
+      code: 0
+  - id: realpath-dot  # `.` is the working directory itself
+    args: ["."]
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: realpath-dot-dot-of-dir  # `d/..` is the working directory (`..` alone would leave
+    args: ["d/.."]  # the case directory, which is not `<tmp>`-normalizable)
+    files:
+      d: { dir: true }
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+  - id: realpath-symlink-to-dir  # a link to a directory, and through it
+    args: ["--relative-to=.", "l2d", "l2d/e/g"]
+    files:
+      d/e/g: "g"
+      l2d: { symlink: d }
+    expect:
+      stdout: |
+        d
+        d/e/g
+      stderr: ''
+      code: 0
+  - id: realpath-dangling  # a dangling link: its target is the last component
+    args: ["--relative-to=.", "dang"]
+    files:
+      dang: { symlink: missing }
+    expect:
+      stdout: |
+        missing
+      stderr: ''
+      code: 0
+  - id: realpath-missing-last  # the last component may be missing
+    args: ["/tmp/gvnix-nope"]
+    expect:
+      stdout: |
+        /tmp/gvnix-nope
+      stderr: ''
+      code: 0
+  - id: realpath-missing-middle  # an earlier one may not
+    args: ["/tmp/gvnix-nope/x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /tmp/gvnix-nope/x: No such file or directory
+      code: 1
+  - id: realpath-parent-through-link  # physical: `..` applies to the resolved path
+    args: ["--relative-to=.", "sub/deeper/up/g", "sub/deeper/up/.."]
+    files:
+      realdir/g: "g"
+      sub/deeper/up: { symlink: ../../realdir }
+    expect:
+      stdout: |
+        realdir/g
+        .
+      stderr: ''
+      code: 0
+  - id: realpath-trailing-slash-of-dir  # `d/` is a directory, so it is accepted
+    args: ["--relative-to=.", "d/"]
+    files:
+      d/e: "x"
+    expect:
+      stdout: |
+        d
+      stderr: ''
+      code: 0
+  - id: realpath-dot-component  # `d/.` and `d/./` name the directory
+    args: ["--relative-to=.", "d/.", "d/./"]
+    files:
+      d/e: "x"
+    expect:
+      stdout: |
+        d
+        d
+      stderr: ''
+      code: 0
+  - id: realpath-nonexistent-dot  # `nonexistent/.` says "must be a directory"
+    args: ["nonexistent/."]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nonexistent/.: No such file or directory
+      code: 1
+  - id: realpath-nonexistent-dot-slash  # as does `nonexistent/./`
+    args: ["nonexistent/./"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nonexistent/./: No such file or directory
+      code: 1
+  - id: realpath-slashes-collapse  # repeated separators and `.` components collapse
+    args: ["--relative-to=.", "./././f", "d//e", "d/./e", ".//"]
+    files:
+      f: "x"
+      d/e: "y"
+    expect:
+      stdout: |
+        f
+        d/e
+        d/e
+        .
+      stderr: ''
+      code: 0
+  - id: realpath-abs-dots  # the same algebra on an absolute path, with `-m` so that
+    args: ["-m", "/nope-x/../y/./z"]  # neither side's file system can change the answer
+    expect:
+      stdout: |
+        /y/z
+      stderr: ''
+      code: 0
+  - id: realpath-abs-parents  # `..` at the root stays at the root
+    args: ["/..", "/../..", "/usr/bin/.."]
+    expect:
+      stdout: |
+        /
+        /
+        /usr
+      stderr: ''
+      code: 0
+  - id: realpath-root  # `/`, `//` and `///` are the root on Linux
+    args: ["/", "//", "///"]
+    expect:
+      stdout: |
+        /
+        /
+        /
+      stderr: ''
+      code: 0
+
+  # ---- -e: every component must exist ----------------------------------------------
+  - id: realpath-e-ok  # a symlink whose target exists
+    args: ["-e", "--relative-to=.", "link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+  - id: realpath-e-dangling  # a dangling link does not exist
+    args: ["-e", "dang"]
+    files:
+      dang: { symlink: missing }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dang: No such file or directory
+      code: 1
+  - id: realpath-e-trailing-slash-link-file  # `-e l/` is not a directory
+    args: ["-e", "link/"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: link/: Not a directory
+      code: 1
+  - id: realpath-e-trailing-slash-link-dir  # `-e l2d/` is
+    args: ["-e", "--relative-to=.", "l2d/"]
+    files:
+      d/e: "x"
+      l2d: { symlink: d }
+    expect:
+      stdout: |
+        d
+      stderr: ''
+      code: 0
+  - id: realpath-e-missing-operand  # `-e` on a name that does not exist at all
+    args: ["-e", "nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+
+  # ---- -m: nothing need exist ------------------------------------------------------
+  - id: realpath-m-components  # a whole missing chain, resolved lexically
+    args: ["-m", "/tmp/gvnix-nope/x/y"]
+    expect:
+      stdout: |
+        /tmp/gvnix-nope/x/y
+      stderr: ''
+      code: 0
+  - id: realpath-m-through-link  # `-m` still follows links (it is not `-s`)
+    args: ["-m", "--relative-to=.", "link/x"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: |
+        f/x
+      stderr: ''
+      code: 0
+  - id: realpath-m-dot  # with `-m` nothing is asked, so `nonexistent/.` is dropped
+    args: ["-m", "/tmp/gvnix-nonexistent/."]
+    expect:
+      stdout: |
+        /tmp/gvnix-nonexistent
+      stderr: ''
+      code: 0
+  - id: realpath-m-above-root  # `..` above the root
+    args: ["-m", "/../../x"]
+    expect:
+      stdout: |
+        /x
+      stderr: ''
+      code: 0
+  - id: realpath-m-trailing-slash  # `-m` does not require a directory for `f/`
+    args: ["-m", "--relative-to=.", "link/", "f/"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: |
+        f
+        f
+      stderr: ''
+      code: 0
+
+  # ---- -s / --strip / --no-symlinks ------------------------------------------------
+  - id: realpath-s-long  # `--strip`
+    args: ["--strip", "--relative-to=.", "link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: |
+        link
+      stderr: ''
+      code: 0
+  - id: realpath-s-alias  # `--no-symlinks`
+    args: ["--no-symlinks", "--relative-to=.", "link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: |
+        link
+      stderr: ''
+      code: 0
+  - id: realpath-s-abbrev  # a unique long prefix, as glibc allows
+    args: ["--no-sym", "--relative-to=.", "link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: |
+        link
+      stderr: ''
+      code: 0
+  - id: realpath-s-no-expansion  # a link chain, a nested path: nothing is followed
+    args: ["-s", "--relative-to=.", "l2d/e/g", "sub/deeper/up/g", "dang"]
+    files:
+      d/e/g: "g"
+      l2d: { symlink: d }
+      sub/deeper/up: { symlink: ../../realdir }
+      dang: { symlink: missing }
+    expect:
+      stdout: |
+        l2d/e/g
+        sub/deeper/up/g
+        dang
+      stderr: ''
+      code: 0
+  - id: realpath-s-trailing-slash  # `-s` still requires a directory for `l/`
+    args: ["-s", "link/"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: link/: Not a directory
+      code: 1
+  - id: realpath-s-parent  # `-s` cuts components lexically only
+    args: ["-s", "--relative-to=.", "l2d/.."]
+    files:
+      d/e: "x"
+      l2d: { symlink: d }
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: realpath-s-existing  # `-e -s`: every component must exist, links or not
+    args: ["-e", "-s", "nope/x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope/x: No such file or directory
+      code: 1
+
+  # ---- -L / -P ---------------------------------------------------------------------
+  - id: realpath-L-parent  # `-L` cuts `..` before following links (spec card §2)
+    args: ["-L", "--relative-to=.", "sub/deeper/up/.."]
+    files:
+      realdir/g: "g"
+      sub/deeper/up: { symlink: ../../realdir }
+    expect:
+      stdout: |
+        sub/deeper
+      stderr: ''
+      code: 0
+  - id: realpath-L-link  # `-L` still resolves links, in its second pass
+    args: ["-L", "--relative-to=.", "link", "sub/deeper/up/g"]
+    files:
+      f: "x"
+      link: { symlink: f }
+      realdir/g: "g"
+      sub/deeper/up: { symlink: ../../realdir }
+    expect:
+      stdout: |
+        f
+        realdir/g
+      stderr: ''
+      code: 0
+  - id: realpath-L-existing  # `-e -L`: the second pass keeps `-e` (realpath.c:102)
+    args: ["-e", "-L", "--relative-to=.", "sub/deeper/up/g"]
+    files:
+      realdir/g: "g"
+      sub/deeper/up: { symlink: ../../realdir }
+    expect:
+      stdout: |
+        realdir/g
+      stderr: ''
+      code: 0
+  - id: realpath-L-strip-order  # `-L -s`: the last option sets both halves of the flag
+    args: ["-L", "-s", "--relative-to=.", "sub/deeper/up/.."]  # word (realpath.c:202-213)
+    files:
+      realdir/g: "g"
+      sub/deeper/up: { symlink: ../../realdir }
+    expect:
+      stdout: |
+        sub/deeper
+      stderr: ''
+      code: 0
+  - id: realpath-s-then-L  # the other order is `-s`'s
+    args: ["-s", "-L", "--relative-to=.", "sub/deeper/up/.."]
+    files:
+      realdir/g: "g"
+      sub/deeper/up: { symlink: ../../realdir }
+    expect:
+      stdout: |
+        sub/deeper
+      stderr: ''
+      code: 0
+  - id: realpath-P-after-L  # `-P` clears both bits
+    args: ["-L", "-P", "--relative-to=.", "sub/deeper/up/.."]
+    files:
+      realdir/g: "g"
+      sub/deeper/up: { symlink: ../../realdir }
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: realpath-P-cluster  # `-P` alone, in a cluster with `-e`
+    args: ["-eP", "--relative-to=.", "l2d/"]
+    files:
+      d/e: "x"
+      l2d: { symlink: d }
+    expect:
+      stdout: |
+        d
+      stderr: ''
+      code: 0
+  - id: realpath-P-dangling-parent  # physical, spelled out: `dang/..` needs the target
+    args: ["-P", "dang/.."]
+    files:
+      dang: { symlink: missing }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: dang/..: No such file or directory
+      code: 1
+
+  # ---- -q --------------------------------------------------------------------------
+  - id: realpath-quiet  # `-q` hides the per-operand message; the exit code stays 1
+    args: ["-q", "-e", "nope"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: realpath-quiet-continues  # the other operands are still printed
+    args: ["-q", "-e", "nope", "--relative-to=.", "f", "dang"]
+    files:
+      f: "x"
+      dang: { symlink: missing }
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 1
+  - id: realpath-quiet-long  # `--quiet`, in a cluster
+    args: ["--quiet", "--canonicalize-existing", "-z", "-e", "nope", "/tmp/gvnix-ok"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+
+  # ---- option spelling and order ---------------------------------------------------
+  - id: realpath-option-after-operand  # GNU's optstring has no `+`, so options are read
+    args: ["-z", "--relative-to=.", "f", "-z"]  # anywhere, before or after an operand
+    files:
+      f: "x"
+    expect:
+      stdout: "f\0"
+      stderr: ''
+      code: 0
+  - id: realpath-e-then-m  # the last of the mutually exclusive modes wins
+    args: ["-e", "-m", "/tmp/gvnix-nope/x"]
+    expect:
+      stdout: |
+        /tmp/gvnix-nope/x
+      stderr: ''
+      code: 0
+  - id: realpath-m-then-e
+    args: ["-m", "-e", "/tmp/gvnix-nope/x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /tmp/gvnix-nope/x: No such file or directory
+      code: 1
+  - id: realpath-cluster-em  # in a cluster, left to right
+    args: ["-em", "/tmp/gvnix-nope/x"]
+    expect:
+      stdout: |
+        /tmp/gvnix-nope/x
+      stderr: ''
+      code: 0
+  - id: realpath-cluster-me
+    args: ["-me", "/tmp/gvnix-nope/x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: /tmp/gvnix-nope/x: No such file or directory
+      code: 1
+  - id: realpath-repeated  # repeating an option is allowed
+    args: ["-z", "-z", "--relative-to=.", "f", "--zero", "link"]
+    files:
+      f: "x"
+      link: { symlink: f }
+    expect:
+      stdout: "f\0f\0"
+      stderr: ''
+      code: 0
+  - id: realpath-double-dash  # after `--` everything is an operand
+    args: ["--", "-z", "--help"]
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/-z\n[^\n]*/c[0-9]+/--help\n'
+  - id: realpath-abbrev-long  # unique long prefixes
+    args: ["--canonicalize-m", "/tmp/gvnix-nope/x"]
+    expect:
+      stdout: |
+        /tmp/gvnix-nope/x
+      stderr: ''
+      code: 0
+  - id: realpath-many-operands  # every operand, in order
+    args: ["--relative-to=.", "f", "link", "d", "d/e/g", ".", "dang", "nope"]
+    files:
+      f: "x"
+      link: { symlink: f }
+      d/e/g: "g"
+      dang: { symlink: missing }
+    expect:
+      stdout: |
+        f
+        f
+        d
+        d/e/g
+        .
+        missing
+        nope
+      stderr: ''
+      code: 0
+
+  # ---- --relative-to / --relative-base --------------------------------------------
+  - id: realpath-relative-to-absolute  # the manual's own example
+    args: ["--relative-to=/usr/bin", "/usr/share/doc"]
+    expect:
+      stdout: |
+        ../share/doc
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-dot  # the working directory, relative to a subdirectory
+    args: ["--relative-to=d", "."]
+    files:
+      d/e: "x"
+    expect:
+      stdout: |
+        ..
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-self  # a directory relative to itself is `.`
+    args: ["--relative-to=d", "d"]
+    files:
+      d/e: "x"
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-through-link  # the resolved path is what is made relative
+    args: ["--relative-to=d", "l2d/e/g"]
+    files:
+      d/e/g: "g"
+      l2d: { symlink: d }
+    expect:
+      stdout: |
+        e/g
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-missing  # the value is resolved like an operand
+    args: ["--relative-to=nope", "d"]
+    files:
+      d: { dir: true }
+    expect:
+      stdout: |
+        ../d
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-prefix-trap  # a name-prefix is not a path prefix
+    args: ["-m", "--relative-to=/tmp/gvnix-prefix", "/tmp/gvnix-prefixed/1"]
+    expect:
+      stdout: |
+        ../gvnix-prefixed/1
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-prefix-trap-2
+    args: ["-m", "--relative-to=/tmp/gvnix-prefixed", "/tmp/gvnix-prefix/1"]
+    expect:
+      stdout: |
+        ../gvnix-prefix/1
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-equal  # the same path is `.`
+    args: ["-m", "--relative-to=/tmp/gvnix-prefixed", "/tmp/gvnix-prefixed/1"]
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+  - id: realpath-relative-base-outside  # a path outside the base stays absolute
+    args: ["--relative-base=d", "other"]
+    files:
+      d/e: "x"
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/other\n'
+  - id: realpath-relative-base-and-to  # `--relative-to` wins inside the base
+    args: ["--relative-base=d", "--relative-to=d/e", "d/e/g"]
+    files:
+      d/e/g: "g"
+    expect:
+      stdout: |
+        g
+      stderr: ''
+      code: 0
+  - id: realpath-relative-base-root  # the forms from the upstream test `test_relative`
+    args: ["-sm", "--relative-base=/usr", "--relative-to=/usr", "/tmp", "/usr"]
+    expect:
+      stdout: |
+        /tmp
+        .
+      stderr: ''
+      code: 0
+  - id: realpath-relative-base-root-2
+    args: ["-sm", "--relative-base=/", "--relative-to=/", "/", "/usr"]
+    expect:
+      stdout: |
+        .
+        usr
+      stderr: ''
+      code: 0
+  - id: realpath-relative-base-only
+    args: ["-sm", "--relative-base=/usr", "/tmp", "/usr"]
+    expect:
+      stdout: |
+        /tmp
+        .
+      stderr: ''
+      code: 0
+  - id: realpath-relative-to-not-under-base  # then `--relative-to` is a no-op
+    args: ["-sm", "--relative-base=/usr/local", "--relative-to=/usr", "/usr", "/usr/local"]
+    expect:
+      stdout: |
+        /usr
+        /usr/local
+      stderr: ''
+      code: 0
+  - id: realpath-relative-z  # with `-z`, and a relative option value
+    args: ["-z", "--relative-to=d", "d/e", "."]
+    files:
+      d/e: "x"
+    expect:
+      stdout: "e\0..\0"
+      stderr: ''
+      code: 0
+
+  # ---- errors that belong to a row --------------------------------------------------
+  - id: realpath-link-loop  # a cycle of two links
+    args: ["loop1"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: loop1: Too many levels of symbolic links
+      code: 1
+  - id: realpath-link-loop-m  # `-m` walks past a cycle it does not have to resolve
+    args: ["-m", "--relative-to=.", "loop1", "loop1/x"]
+    files:
+      loop1: { symlink: loop2 }
+      loop2: { symlink: loop1 }
+    expect:
+      stdout: |
+        loop1
+        loop1/x
+      stderr: ''
+      code: 0
+  - id: realpath-link-self  # a link to itself
+    args: ["self"]
+    files:
+      self: { symlink: self }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: self: Too many levels of symbolic links
+      code: 1
+  - id: realpath-link-chain  # a chain of four links
+    args: ["--relative-to=.", "c1"]
+    files:
+      f: "x"
+      c1: { symlink: c2 }
+      c2: { symlink: c3 }
+      c3: { symlink: c4 }
+      c4: { symlink: f }
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+  - id: realpath-empty-operand  # the empty operand is ENOENT, and quoted
+    args: [""]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+  - id: realpath-name-with-space  # quoting of names that need shell quoting
+    args: ["-e", "a b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'a b': No such file or directory
+      code: 1
+  - id: realpath-name-with-quote
+    args: ["-e", "it's"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: "it's": No such file or directory
+      code: 1
+  - id: realpath-name-with-tab
+    args: ["-e", "tab\there"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'tab'$'\t''here': No such file or directory
+      code: 1
+  - id: realpath-name-utf8  # a multi-byte name is bytes, not characters
+    args: ["--relative-to=.", "bé/🌍"]
+    files:
+      "bé/🌍": "x"
+    expect:
+      stdout: |
+        bé/🌍
+      stderr: ''
+      code: 0
+  - id: realpath-name-leading-dash  # after `--`, a name that looks like an option is one
+    args: ["-e", "--", "-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -x: No such file or directory
+      code: 1
+  - id: realpath-not-a-directory  # a component in the middle is a file
+    args: ["f/x"]
+    files:
+      f: "x"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f/x: Not a directory
+      code: 1

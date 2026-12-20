@@ -1,0 +1,112 @@
+# Golden cases, suite `edge` (06 §4): regressions for the rules the spec card's §7 states,
+# over the fixture tree. Written from gvnix's output and reviewed by Claude; the same command
+# lines against procps are in tests/procdiff.yaml (which has `-d ""`, `-l -d,`, `-c -v` and
+# the long-name pair as `same`).
+applet: pgrep
+suite: edge
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  pw: "root:x:0:0:root:/root:/bin/sh\nubuntu:x:1000:1000::/home/ubuntu:/bin/bash\n"
+  gr: "root:x:0:\nubuntu:x:1000:\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  GVNIX_TEST_NOW: "2026-01-02T00:01:40Z"
+  GVNIX_TEST_PASSWD: pw
+  GVNIX_TEST_GROUP: gr
+  TZ: UTC
+cases:
+  - id: pgrep-self-is-never-listed  # §7.2: the only `bash` in the fixture is the `self` link
+    args: ["bash"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: pgrep-long-name-warning  # §7.3: a plain pattern longer than the 15-byte name
+    # matches nothing and says so (pgrep.c:808-812). The fixture's name is truncated to
+    # `averyverylongna`, so the 17-byte pattern below cannot match it.
+    args: ["averyverylongname"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: pattern that searches for process name longer than 15 characters will result in zero matches
+        Try `pgrep -f' option to match against the complete command line.
+      code: 1
+  - id: pgrep-long-name-full  # the same pattern with `-f` finds it, and stays silent
+    args: ["-f", "averyverylongname"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        95
+      stderr: ''
+      code: 0
+  - id: pgrep-count-none  # `-c` prints 0 and still exits 1 (pgrep.c:1195-1201)
+    args: ["-c", "nosuchprocess"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+  - id: pgrep-count-inverse  # `-c` counts what `-v` leaves: everything but the two sleeps
+    args: ["-c", "-v", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        5
+      stderr: ''
+      code: 0
+  - id: pgrep-empty-delimiter  # `-d ""`: no separator at all
+    args: ["-d", "", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "8081\n"
+      stderr: ''
+      code: 0
+  - id: pgrep-list-name-delimiter  # `-d` separates the records, never the pid from its name
+    args: ["-l", "-d,", "slee"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "80 sleep,81 sleep\n"
+      stderr: ''
+      code: 0
+  - id: pgrep-defunct-zombie  # `-a` of a process with no command line: procps' brackets, and
+    # the zombie's ` <defunct>` (escape_command, library/escape.c:130-157)
+    args: ["-a", "-x", "sleep"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        80 sleep 600
+        81 [sleep] <defunct>
+      stderr: ''
+      code: 0
+  - id: pgrep-list-full-control-chars  # `-a` of the fixture process whose command line
+    # holds a tab and a newline (tests/tools/make_fixture.py): `read_unvectored` has turned
+    # the newline into a space as it read the file (readproc.c:1089), so only the tab is left
+    # for `escape_str` to answer `?` for (review 0.1.1, finding 3)
+    args: ["-a", "avery"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        95 /opt/averyverylongname/bin/run --with arguments that?need escaping two lines
+      stderr: ''
+      code: 0

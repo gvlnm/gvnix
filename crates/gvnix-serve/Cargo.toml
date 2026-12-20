@@ -1,0 +1,42 @@
+[package]
+name = "gvnix-serve"
+description = "gvnix serve: the playground page (snippets, a parameter form, a result table) over read-only commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-runner.workspace = true
+gvnix-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+httparse.workspace = true
+
+# Linux only in 0.1 (owner: Linux servers and home labs first): ring's build script needs a C
+# compiler for the target, which the Windows/macOS checks do not have (as gvnix-http).
+[target.'cfg(target_os = "linux")'.dependencies]
+ring.workspace = true
+rustls.workspace = true
+nix = { workspace = true, features = ["hostname"] }
+libc.workspace = true
+
+# macOS preview (owner 2026-12-12): the same crates, behind the `mac` feature, because ring
+# needs a C compiler for the Mac. The release builds it with `cargo zigbuild --features
+# gvnix-cli/mac-serve`; the plain `cargo check --target aarch64-apple-darwin` leaves it off.
+[target.'cfg(target_os = "macos")'.dependencies]
+ring = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+nix = { workspace = true, optional = true, features = ["hostname"] }
+libc = { workspace = true, optional = true }
+
+[features]
+mac = ["dep:ring", "dep:rustls", "dep:nix", "dep:libc"]
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

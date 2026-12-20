@@ -1,0 +1,27 @@
+version: 1
+id: files.old-big
+title: Old large files
+category: files
+help: "Large files not changed for a long time: candidates to archive."
+command: find {path} -type f -mtime +{days} --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: days
+    label: Not changed for (days)
+    type: int
+    default: 365
+    min: 1
+    max: 36500
+  - name: min
+    label: Larger than
+    type: size
+    default: 50M
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

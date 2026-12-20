@@ -1,0 +1,11 @@
+version: 1
+id: system.file-details
+title: Details of a file or folder
+category: system
+help: Size, owner, permissions and change time of one file or folder.
+command: stat {path} --select path,kind,owner,size,mode_str,mtime
+params:
+  - name: path
+    label: File or folder
+    type: path
+    default: "~"

@@ -1,0 +1,159 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the same input against the pinned GNU 9.4 and against us in the reference container;
+# stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: true, stdin: false`: the corpus item is copied into the case directory and
+# handed over as the last operand — `empty` is a plain file named `input`, `tree` is the
+# corpus tree (subdirectories, a name with a space, a name with a newline, a name starting
+# with `-`, and the special files of `xtask/src/corpus.rs`'s `make_tree_specials`). Every
+# option combination is therefore tried against a real file and against a real tree, which
+# is where the order of the removals, the `-v` lines and the "one error per subtree" rule
+# show up.
+#
+# With `operand: true` the case's stdin stays whatever the runner gives it (an empty file):
+# a prompting row therefore asks every question and gets EOF for every answer, which is
+# exactly GNU's `yesno()` answering no (`lib/yesno.c:41-42`). Both sides print the same
+# questions in the same order and remove nothing, so `-i`, `-I` and `--interactive` are
+# comparable here too.
+#
+# `--help` and `--version` are deliberately *not* rows: the text they print is gvnix's, not
+# GNU's (see NOTES.md). Their exit code, and the fact that they end option processing, are
+# pinned by the `errors` suite and by `src/args.rs`.
+#
+# `/` with `--no-preserve-root` is not a row either: the reference would then delete the
+# container's whole root file system (`measured`: `rm -r --no-preserve-root /` reports
+# thousands of `Permission denied` lines and takes `/work` with it), which would make the
+# comparison depend on what the runner had left. That combination is pinned by
+# `run::tests::no_preserve_root_asks_about_the_root` and the golden case `rm-root`.
+applet: rm
+operand: true
+stdin: false
+inputs: [empty, tree]
+matrix:
+  # ---- every in-scope option, alone --------------------------------------------------
+  - ["-f"]
+  - ["-r"]
+  - ["-R"]
+  - ["-d"]
+  - ["-v"]
+  - ["--force"]
+  - ["--recursive"]
+  - ["--dir"]
+  - ["--verbose"]
+  - ["--one-file-system"]
+  - ["--no-preserve-root"]
+  - ["--preserve-root"]
+  - ["--preserve-root=all"]
+  # ---- combinations of two and three (card §2 says "alone and in combinations") ------
+  - ["-rf"]
+  - ["-fr"]
+  - ["-rR"]
+  - ["-rr"]
+  - ["-rd"]
+  - ["-dr"]
+  - ["-rv"]
+  - ["-vr"]
+  - ["-vf"]
+  - ["-vd"]
+  - ["-rfv"]
+  - ["-fvr"]
+  - ["-vrf"]
+  - ["-Rf"]
+  - ["-Rv"]
+  - ["--recursive", "--verbose"]
+  - ["--force", "--recursive"]
+  - ["--dir", "--verbose"]
+  - ["-r", "--one-file-system"]
+  - ["-r", "--preserve-root"]
+  - ["-r", "--preserve-root=all"]
+  - ["-rv", "--one-file-system"]
+  - ["-rv", "--preserve-root=all"]
+  - ["-f", "--no-preserve-root"]
+  # ---- the option spellings that the core's glibc check handles ----------------------
+  - ["--rec", "x"]  # an abbreviation
+  - ["--force", "--verbose", "x"]
+  - ["--preserve", "x"]  # `--preserve-root`, abbreviated
+  # ---- the prompting family (card §2, §7 pitfall 7) --------------------------------
+  # With the case's stdin at EOF, every question is answered "no": the whole set of
+  # questions, in the walk's order, lands on stderr and nothing is removed. That is what
+  # the reference does with the same pipe (measured), so the rows compare the question
+  # texts, their order and the exit status. The golden `text`/`errors` suites carry the
+  # same options with real answers.
+  - ["-i"]
+  - ["-I"]
+  - ["--interactive"]
+  - ["--interactive=never"]
+  - ["--interactive=no"]
+  - ["--interactive=none"]
+  - ["--interactive=once"]
+  - ["--interactive=always"]
+  - ["--interactive=yes"]
+  - ["--interactive=n"]  # an unambiguous prefix: never/no/none are one value
+  - ["--int=never"]  # the long-option abbreviation, then its value
+  - ["-r", "-i"]
+  - ["-ri"]
+  - ["-rv", "-i"]
+  - ["-i", "-f"]  # the last of the two wins (src/rm.c:235-251)
+  - ["-f", "-i"]
+  - ["-I", "-r"]
+  - ["--interactive=bogus"]  # gnulib's argmatch error
+  - ["--interactive="]  # and the ambiguous one
+  # ---- names that are not there, and names that are ---------------------------------
+  - ["nope"]
+  - ["-f", "nope"]
+  - ["-v", "nope"]
+  - ["-r", "nope/deeper"]
+  - ["nope", "input"]  # a failure first, then a real removal
+  - ["-v", "nope", "input", "nope2"]
+  - [""]
+  - ["-f", ""]
+  - ["-"]  # `-` names no file here, and is not the stage input
+  - ["--", "-f"]
+  # ---- `.` / `..` / `/` (spec card §7 pitfalls 1-2) --------------------------------
+  - ["."]
+  - [".."]
+  - ["-r", "."]
+  - ["-r", ".."]
+  - ["-r", "./"]
+  - ["-r", "..//"]
+  - ["-rd", "."]
+  - ["-d", "."]
+  - ["-d", ".."]
+  - ["-r", "/"]
+  - ["-rf", "/"]
+  - ["-rv", "/"]
+  - ["-d", "/"]
+  - ["-r", "/./"]
+  - ["-r", "//"]
+  # ---- the spelling of an operand (lib/fts.c:469-478) -------------------------------
+  - ["-rv", "input/"]
+  - ["-rv", "input//"]
+  - ["-rv", "input///"]
+  - ["-rv", "./input"]
+  - ["-rv", "input/."]
+  - ["-rv", "input/.."]
+  - ["-r", "input/../input"]
+  # ---- odd names, quoted the reference's way ---------------------------------------
+  - ["-v", "a b"]
+  - ["-v", "we'ird"]
+  - ["-v", "nl\nname"]
+  - ["-v", "--", "-weird"]
+  # ---- a read-only file system (the container's `/sys`) -----------------------------
+  # `xtask gnu-diff` gives a case directory it can write to, so a read-only file system
+  # has to come from the container itself. `/sys` is sysfs: `unlinkat` there answers
+  # `EROFS` for a name that exists, and the entries under `/sys/kernel/boot_params` are a
+  # six-line tree that makes the "one error per subtree" rule and `excise`'s
+  # `EROFS`→`ENOENT` re-stat (`src/remove.c:405-416`) observable. Which entries a
+  # machine's kernel exposes varies; both commands see the same ones.
+  - ["/sys/kernel/notes"]  # an existing file: `EROFS`, and `-f` does not silence it
+  - ["-f", "/sys/kernel/notes"]
+  - ["-r", "/sys/kernel/boot_params"]
+  - ["-rv", "/sys/kernel/boot_params"]
+  - ["-d", "/sys/kernel/mm"]  # a non-empty directory: `ENOTEMPTY`, not `EROFS`
+  - ["/sys/nope-xyz"]  # a name that is not there on a read-only file system
+  - ["-f", "/sys/nope-xyz"]
+  - ["-v", "/proc/self/nope"]
+  # ---- several operands, in order, with the errors in the middle -------------------
+  - ["-v", "input", "input"]
+  - ["-rv", "input", "nope", "input"]
+  - ["-v", "nope", "input"]

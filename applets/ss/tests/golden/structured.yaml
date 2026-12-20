@@ -1,0 +1,143 @@
+# Golden cases, suite `structured` (06 §4): gvnix-only features over the recording
+# (tests/fixtures/net.txt, see text.yaml), written from gvnix's output and reviewed by Claude.
+applet: ss
+suite: structured
+cases:
+  - id: ss-jsonl  # every field of `net.socket@1` the table prints, as one object per row
+    args: ["-tln", "--emit", "jsonl"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"family\":\"inet6\",\"state\":\"LISTEN\",\"recv_q\":0,\"send_q\":5,\"local_addr\":\"*\",\"local_port\":2222,\"remote_addr\":\"*\",\"remote_port\":null,\"uid\":0,\"inode\":62618390}\n{\"family\":\"inet6\",\"state\":\"LISTEN\",\"recv_q\":0,\"send_q\":5,\"local_addr\":\"::\",\"local_port\":2223,\"remote_addr\":\"::\",\"remote_port\":null,\"uid\":0,\"inode\":62656088}\n"
+      stderr: ""
+      code: 0
+  - id: ss-jsonl-unix  # the unix dump: `local_addr` is the path, `*` when unnamed
+    args: ["-xl", "--emit", "jsonl", "--select", "netid,state,local_addr,uid,inode"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"netid\":\"u_str\",\"state\":\"LISTEN\",\"local_addr\":\"/tmp/u.sock\",\"uid\":0,\"inode\":62608688}\n"
+      stderr: ""
+      code: 0
+  - id: ss-jsonl-proc  # `-p` over the process fixture: the owning task, as fields
+    args: ["-tlnp", "--emit", "jsonl", "--select", "local_port,uid,user,pid,program,fd"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+      proc: { tree: ../fixtures/proc }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt", GVNIX_TEST_PROC: "proc" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"local_port\":2222,\"uid\":0,\"user\":\"root\",\"pid\":27,\"program\":\"socat\",\"fd\":5}\n{\"local_port\":2223,\"uid\":0,\"user\":\"root\",\"pid\":28,\"program\":\"socat\",\"fd\":5}\n"
+      stderr: ""
+      code: 0
+  - id: ss-sql-1  # the exit gate's form: a `WHERE` on the port, in ss's own layout.
+                  # The rows come back through ss's formatter, so the header is the one
+                  # `-tlnp` prints with no rows: `Netid` stays hidden because `-t` consults
+                  # one database (ss.c:5809; the same layout the recorded GNU text golden
+                  # ss-tlnp shows), and a bare `WHERE` selects none of the fixture's ports.
+    args: ["-tlnp", "--sql", "WHERE local_port < 1024"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+      proc: { tree: ../fixtures/proc }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt", GVNIX_TEST_PROC: "proc" }
+    skip_gnu: true
+    expect:
+      stdout: "State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\n"
+      stderr: ""
+      code: 0
+  - id: ss-sql-text  # a `WHERE` on state: the two listening rows, in ss's layout
+    args: ["-tan", "--sql", "WHERE state = 'LISTEN'"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      5                  *:2222            *:*          \nLISTEN 0      5               [::]:2223         [::]:*          \n"
+      stderr: ""
+      code: 0
+  - id: ss-sql-2  # SELECT/ORDER BY over the ports
+    args: ["-tln", "--emit", "jsonl", "--sql", "SELECT netid, state, local_port WHERE local_port > 2000 ORDER BY local_port"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"netid\":\"tcp\",\"state\":\"LISTEN\",\"local_port\":2222}\n{\"netid\":\"tcp\",\"state\":\"LISTEN\",\"local_port\":2223}\n"
+      stderr: ""
+      code: 0
+  - id: ss-sql-group  # one row per Netid
+    args: ["-an", "--emit", "jsonl", "--sql", "SELECT netid, count(*) AS n GROUP BY netid ORDER BY netid"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: "{\"netid\":\"tcp\",\"n\":4}\n{\"netid\":\"u_dgr\",\"n\":18}\n{\"netid\":\"u_str\",\"n\":9}\n{\"netid\":\"udp\",\"n\":2}\n"
+      stderr: ""
+      code: 0
+  - id: ss-select  # four fields, tab-separated (no header: a projection prints rows only)
+    args: ["-tln", "--select", "netid,state,local_addr,local_port"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: "tcp\tLISTEN\t*\t2222\ntcp\tLISTEN\t::\t2223\n"
+      stderr: ""
+      code: 0
+  - id: ss-route  # the listening socket on 2222 to a named port, the rest to stdout
+    args: ["-tln", "--out_K=state = 'LISTEN' AND local_port = 2222", "--port", "K=file:k.txt"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      5               [::]:2223         [::]:*          \n"
+      stderr: ""
+      files:
+        k.txt: "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      5                  *:2222            *:*          \n"
+      code: 0
+  - id: ss-unknown-field  # a field the schema has not: the core's answer, exit 1
+    args: ["-tln", "--select", "nosuchfield"]
+    files:
+      net.txt: { content: { file: "../fixtures/net.txt" } }
+      services: { content: { file: "../fixtures/services" } }
+      cgroups: { content: { file: "../fixtures/cgroups" } }
+    env: { COLUMNS: "200", GVNIX_TEST_CGROUP: "cgroups", GVNIX_TEST_ETC_SERVICES: "services", GVNIX_TEST_NETLINK: "net.txt" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'nosuchfield': column 8: unknown field 'nosuchfield' (fields: netid, family, state, recv_q, send_q, local_addr, local_port, remote_addr, remote_port, iface, uid, user, inode, cookie, v6only, peer_inode, pid, program, fd, users, timer, timer_left, retrans, congestion, rtt, rttvar, cwnd, bytes_sent, bytes_received, rmem, rcvbuf, wmem, sndbuf, drops)\n"
+      code: 1
+  - id: ss-describe  # every field the flags make present
+    describe: ["-tln"]
+    skip_gnu: true
+    expect:
+      present: [family, state, recv_q, send_q, local_addr, local_port, remote_addr, remote_port, uid, inode]
+  - id: ss-describe-details  # every field the flags make present
+    describe: ["-tinmp"]
+    skip_gnu: true
+    expect:
+      present: [family, state, recv_q, send_q, local_addr, local_port, remote_addr, remote_port, uid, inode, pid, program, fd, users, congestion, rtt, rttvar, cwnd, bytes_sent, bytes_received, rmem, rcvbuf, wmem, sndbuf, drops]

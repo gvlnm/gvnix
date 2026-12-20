@@ -1,0 +1,97 @@
+# Golden cases, suite `structured` (06 §4): rows of `gvnix.find@1`; gvnix-only (skip_gnu).
+applet: find
+suite: structured
+cases:
+  - id: find-jsonl
+    args: ["d", "--emit", "jsonl", "--sql", "ORDER BY path"]
+    files: { d: { dir: true }, d/a: "x", d/bb: "yy" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { path: "d" }
+        - { path: "d/a" }
+        - { path: "d/bb" }
+      absent: [name, size, owner, btime]
+      code: 0
+  - id: find-jsonl-test-fields  # the fields the tests read are present (spec card §4.1)
+    args: ["d", "-type", "f", "-size", "-2", "--emit", "jsonl"]
+    files: { d: { dir: true }, d/a: "x" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { path: "d/a", kind: "file", size: 1 }
+      code: 0
+  - id: find-describe
+    describe: ["d", "-name", "x", "-mtime", "-1", "-user", "root"]
+    expect:
+      present: [path, name, uid, mtime]
+  - id: find-describe-default
+    describe: []
+    expect:
+      present: [path]
+  - id: find-describe-printf-is-text  # -printf, -ls, -exec write text lines
+    describe: ["-printf", "%p %s\\n"]
+    expect:
+      present: [line, lineno]
+  - id: find-sql-1  # WHERE keeps the schema: find's own text
+    args: ["d", "-type", "f", "--sql", "WHERE size > 1 ORDER BY path"]
+    files: { d: { dir: true }, d/a: "x", d/bb: "yy", d/ccc: "zzz" }
+    skip_gnu: true
+    expect: { stdout: "d/bb\nd/ccc\n", code: 0 }
+  - id: find-sql-2  # LIKE on names, depth, ORDER BY
+    args: ["d", "--sql", "SELECT path, depth WHERE name LIKE '%.log' ORDER BY depth DESC"]
+    files: { d/a.log: "", d/sub/b.log: "", d/c.txt: "" }
+    skip_gnu: true
+    expect: { stdout: "d/sub/b.log\t2\nd/a.log\t1\n", code: 0 }
+  - id: find-sql-print0  # -print0 rows keep their NUL
+    args: ["d", "-type", "f", "-print0", "--sql", "WHERE name = 'a'"]
+    files: { d/a: "", d/b: "" }
+    skip_gnu: true
+    expect: { stdout: "d/a\u0000", code: 0 }
+  - id: find-sql-on-printf-lines  # -printf output is text: --sql sees `line`
+    args: ["d", "-type", "f", "-printf", "%f %s\\n", "--sql", "WHERE line LIKE 'b%'"]
+    files: { d/a: "x", d/b: "yy" }
+    skip_gnu: true
+    expect: { stdout: "b 2\n", code: 0 }
+  - id: find-select
+    args: ["d", "--sql", "SELECT name, kind ORDER BY depth", "--emit", "jsonl"]
+    files: { d: { dir: true }, d/a: "" }
+    skip_gnu: true
+    expect:
+      rows: [ { name: "d", kind: "dir" }, { name: "a", kind: "file" } ]
+      absent: [path, depth]
+  - id: find-select-owner-target
+    args: ["d", "-type", "l", "--select", "name, target"]
+    files: { d/a: "", d/l: { symlink: a } }
+    skip_gnu: true
+    expect: { stdout: "l\ta\n", code: 0 }
+  - id: find-route
+    args: ["d", "-type", "f", "--out_Big=size > 1", "--port", "Big=file:big.txt"]
+    files: { d/a: "x", d/bb: "yy" }
+    skip_gnu: true
+    expect:
+      stdout: "d/a\n"
+      files: { big.txt: "d/bb\n" }
+      code: 0
+  - id: find-unknown-field
+    args: ["d", "--sql", "WHERE nope = 1"]
+    files: { d/a: "" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  # Predicate pushdown (spec card §4.3): a WHERE term on path/name/depth is tested before
+  # the entry is stat'ed. The size test on the dangling link under -L would stat it.
+  - id: find-sql-name-filter-skips-stat
+    args: ["-L", "d", "-size", "-10", "--sql", "WHERE name LIKE '%.log'"]
+    files: { d/a.log: "", d/zz: { symlink: missing } }
+    skip_gnu: true
+    expect: { stdout: "d/a.log\n", stderr: "", code: 0 }
+  - id: find-sql-pushdown-never-prunes  # a directory the WHERE drops is still walked
+    args: ["d", "--sql", "WHERE name LIKE '%.rs'"]
+    files: { d/src/main.rs: "", d/src/x.txt: "", d/top.txt: "" }
+    skip_gnu: true
+    expect: { stdout: "d/src/main.rs\n", code: 0 }
+  - id: find-sql-prune-sees-every-entry  # with -prune the expression runs for every entry
+    args: ["d", "-name", "skip", "-prune", "-o", "-print", "--sql", "WHERE depth = 2"]
+    files: { d/skip/x: "", d/keep/y: "" }
+    skip_gnu: true
+    expect: { stdout: "d/keep/y\n", code: 0 }

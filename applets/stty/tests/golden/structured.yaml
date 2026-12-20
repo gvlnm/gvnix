@@ -1,0 +1,70 @@
+# Golden cases, suite `structured` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden stty --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+#
+# G12 #8 (G6): every case is gvnix-only (`skip_gnu: true`), measured on gvnix-dev before
+# being written down, as the tty suite's cases are. The mask of spec card §4.1 is two
+# fields wide — `line` and `lineno` (Claude changes card §4.1 to list `lineno`) — and
+# nothing is pushed down (§4.3).
+#
+# Why `stdout:` and not `rows:` on the pty cases: a `pty: true` case gets `[pty]
+# SETTINGS ROWS COLS` appended to stdout by the runner (golden.rs), and `rows:` parses
+# the whole stdout as JSONL, so the two cannot coexist while stty's rows must come from
+# a real terminal. The expected text below is exactly those bytes; the `describe` and
+# plan-error cases need no terminal and use `present:`/`stderr:`. Reconciling `rows:`
+# with `pty: true` is a core item (like the `env:`/byte-argument ones in the review).
+applet: stty
+suite: structured
+cases:
+  - id: stty-jsonl  # the default call with a terminal: the changed display as rows (§4.1)
+    args: ["--emit", "jsonl"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"line":"speed 38400 baud; line = 0;","lineno":1}
+        {"line":"-brkint -imaxbel","lineno":2}
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+
+  # G6.2: the mask `describe` announces: both fields, whichever way stty is invoked
+  - id: stty-describe
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line, lineno]
+
+  # G6.3: `--sql WHERE` over the fields of the schema (spec card §4)
+  - id: stty-sql-like  # LIKE over `-a`: the speed row comes through, as its own text
+    args: ["-a", "--sql", "WHERE line LIKE 'speed%'"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        speed 38400 baud; rows 24; columns 80; line = 0;
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+
+  - id: stty-sql-lineno  # a WHERE on lineno itself, as JSONL: line and lineno
+    args: ["-a", "--emit", "jsonl", "--sql", "WHERE lineno = 2"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        {"line":"intr = ^C; quit = ^\\; erase = ^?; kill = ^U; eof = ^D; eol = <undef>;","lineno":2}
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: ''
+      code: 0
+
+  - id: stty-unknown-field  # G6.7: a field this schema does not have, at plan time
+    args: ["-a", "--sql", "WHERE nosuch = 1"]
+    pty: true
+    skip_gnu: true
+    expect:
+      stdout: |
+        [pty] 500:5:bf:8a3b:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0 24 80
+      stderr: |
+        <prog>: --sql 'WHERE nosuch = 1': column 7: unknown field 'nosuch' (fields: line, lineno)
+      code: 1

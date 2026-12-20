@@ -1,0 +1,356 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden printf --record-from-gnu <id>`. Never write them by hand.
+applet: printf
+suite: text
+cases:
+  - id: printf-s  # `'%s\n' a b`
+    args: ['%s\n', a, b]
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: printf-d-width  # `'%5d\|\n' 42`
+    args: ['%5d|\n', 42]
+    expect:
+      stdout: |2
+           42|
+      stderr: ''
+      code: 0
+  - id: printf-f-prec  # `'%.2f\n' 3.14159`
+    args: ['%.2f\n', 3.14159]
+    expect:
+      stdout: |
+        3.14
+      stderr: ''
+      code: 0
+  - id: printf-x  # `'%x %X %o\n' 255 255 8`
+    args: ['%x %X %o\n', 255, 255, 8]
+    expect:
+      stdout: |
+        ff FF 10
+      stderr: ''
+      code: 0
+  - id: printf-reuse  # the format is reused until the arguments run out
+    args: ['%d-%d\n', 1, 2, 3, 4, 5]
+    expect:
+      stdout: |
+        1-2
+        3-4
+        5-0
+      stderr: ''
+      code: 0
+  - id: printf-b  # `%b` with escapes
+    args: ['%b\n', 'a\tb\nc\v0101\x41\\']
+    expect:
+      stdout: "a\tb\nc\v0101A\\\n"
+      stderr: ''
+      code: 0
+  - id: printf-q  # `%q` quoting
+    args: ['%q %q %q\n', 'hi there', "it's", 'a b']
+    expect:
+      stdout: |
+        'hi there' "it's" 'a b'
+      stderr: ''
+      code: 0
+  - id: printf-char-code  # `%d "'A"`
+    args: ['%d', "'A"]
+    expect:
+      stdout: '65'
+      stderr: ''
+      code: 0
+  - id: printf-star  # `'%*d' 5 1`
+    args: ['%*d', 5, 1]
+    expect:
+      stdout: '    1'
+      stderr: ''
+      code: 0
+  - id: printf-escapes  # the FORMAT's own escapes (spec card §2)
+    args: ['a\tb\nc\v0101\x41\r\f\\\"\012\a\b\e']
+    expect:
+      stdout: "a\tb\nc\v0101A\r\f\\\"\n\a\b\e"
+      stderr: ''
+      code: 0
+  - id: printf-universal  # \u and \U name characters by code point
+    args: ['\u00e9\U0001F600\041\x41']
+    expect:
+      stdout: é😀!A
+      stderr: ''
+      code: 0
+  - id: printf-esc-nul  # a NUL escape ends the escape, not the format
+    args: ['a\0b', '%b', 'x\0y']
+    expect:
+      stdout: "a\0b"
+      stderr: |
+        <prog>: warning: ignoring excess arguments, starting with ‘%b’
+      code: 0
+  - id: printf-esc-stop  # `\c` stops all output
+    args: ['a\cb']
+    expect:
+      stdout: a
+      stderr: ''
+      code: 0
+  - id: printf-c  # `%c` takes one byte of the argument
+    args: ['%c|%c|%5c|\n', ab, '', xyz]
+    expect:
+      stdout: "a|\0|    x|\n"
+      stderr: ''
+      code: 0
+  - id: printf-flags  # every flag on the numeric conversions
+    args: ['%+d % d|%05d|%#x|%#o|%#08x|\n', -1, -2, 255, 8, 255]
+    expect:
+      stdout: |
+        -1 -2|00255|0x8|0377|00000000|
+      stderr: ''
+      code: 0
+  - id: printf-e-g  # %e, %g and their defaults
+    args: ['%e|%E|%g|%G|%a|%A|\n', 100000, 1000000, 0.0001, 1e-5, 0.5, 255]
+    expect:
+      stdout: |
+        1.000000e+05|1.000000E+06|0.0001|1E-05|0x8p-4|0XF.FP+4|
+      stderr: ''
+      code: 0
+  - id: printf-big-int  # the integer range, as glibc's strtoimax
+    args: ['%d|%u|%x|%o\n', 9223372036854775808, -1, -1, -1]
+    expect:
+      stdout: |
+        9223372036854775807|18446744073709551615|ffffffffffffffff|1777777777777777777777
+      stderr: |
+        <prog>: ‘9223372036854775808’: Numerical result out of range
+      code: 1
+  - id: printf-hex-float  # an exact hex float: no decimal rounding anywhere
+    args: ['%a %.5a %x\n', 3.14159, 3.14159, 0x7fffffffffffffff]
+    expect:
+      stdout: |
+        0xc.90fcf80dc33721dp-2 0xc.90fd0p-2 7fffffffffffffff
+      stderr: ''
+      code: 0
+  - id: printf-long-double  # the x87 long double really is what formats
+    args: ['%.30f|%.20f\n', 0.1, 2.675]
+    expect:
+      stdout: |
+        0.100000000000000000001355252716|2.67499999999999999996
+      stderr: ''
+      code: 0
+  - id: printf-empty-args  # a missing argument is the empty string
+    args: ['%s|%d|%f|%c|']
+    expect:
+      stdout: "|0|0.000000|\0|"
+      stderr: ''
+      code: 0
+  - id: printf-percent  # `%%`, and a `%` at the end of the format
+    args: ['%%|%']
+    expect:
+      stdout: '%|'
+      stderr: |
+        <prog>: %: invalid conversion specification
+      code: 1
+  - id: printf-trunc-precision  # precision cuts strings, not numbers
+    args: ['%.3s|%.0s|%.2b|\n', abcdef, x, yz]
+    expect:
+      stdout: abc||
+      stderr: |
+        <prog>: %.2b: invalid conversion specification
+      code: 1
+  - id: printf-verbatim  # spec card §6.1: reserved words are data
+    args: ['%s', '--emit', 'jsonl']
+    expect:
+      stdout: --emitjsonl
+      stderr: ''
+      code: 0
+  - id: printf-double-dash  # a leading `--` ends the options
+    args: ['--', '--']
+    expect:
+      stdout: --
+      stderr: ''
+      code: 0
+  # review follow-up 1, point 3: `strtold` rounds the exact decimal value to nearest,
+  # half-to-even. Expectations recorded from the reference.
+  - id: printf-round-30digits
+    args: ['%La\n', '235936285028119307576295304100']
+    expect:
+      stdout: |
+        0xb.e967aedf21152d2p+94
+      stderr: ''
+      code: 0
+  - id: printf-round-exp-int
+    args: ['%La\n', '5012366239676119073e42']
+    expect:
+      stdout: |
+        0xc.7a10653ddafbd14p+198
+      stderr: ''
+      code: 0
+  - id: printf-round-30digits-g
+    args: ['%.20g\n', '123456789012345678901234567890']
+    expect:
+      stdout: |
+        1.234567890123456789e+29
+      stderr: ''
+      code: 0
+  - id: printf-round-30digits-a
+    args: ['%a\n', '123456789012345678901234567890']
+    expect:
+      stdout: |
+        0xc.77487fb61b9f077p+93
+      stderr: ''
+      code: 0
+  - id: printf-round-40digits-point
+    args: ['%La\n', '0842185946858501775486597166380498379864.27983580696659917340e5']
+    expect:
+      stdout: |
+        0xf.1b20d2a7e050fc9p+142
+      stderr: ''
+      code: 0
+  - id: printf-round-100digits
+    args: ['%La\n', '3795096467188089734282365961447915216727256444121560842802625803756591320708019009508394948136005269e-5']
+    expect:
+      stdout: |
+        0x9.18cf76ecdfed15fp+311
+      stderr: ''
+      code: 0
+  - id: printf-round-halfway-integers
+    args: ['%La;%La;%La\n', '18446744073709551616', '18446744073709551617', '36893488147419103233']
+    expect:
+      stdout: |
+        0x8p+61;0x8p+61;0x8p+62
+      stderr: ''
+      code: 0
+  # review follow-up 1, point 4: a hex operand may end its digits at a point, and the p
+  # exponent belongs to the whole operand.
+  - id: printf-hex-point-p3
+    args: ['%La\n', '0x5.p3']
+    expect:
+      stdout: |
+        0xap+2
+      stderr: ''
+      code: 0
+  - id: printf-hex-point-long
+    args: ['%La\n', '0x7d4486d14d88f98.p64']
+    expect:
+      stdout: |
+        0xf.a890da29b11f3p+119
+      stderr: ''
+      code: 0
+  - id: printf-hex-point-noexp
+    args: ['%La;%La;%La;%La\n', '0x5.', '0x5.p', '0x5.pp3', '0X5.P3']
+    expect:
+      stdout: |
+        0xap-1;0xap-1;0xap-1;0xap+2
+      stderr: |
+        <prog>: ‘0x5.p’: value not completely converted
+        <prog>: ‘0x5.pp3’: value not completely converted
+      code: 1
+  - id: printf-hex-point-notahex
+    args: ['%La;%La;%La\n', '0x.', '0x.p3', '0x5.p-3']
+    expect:
+      stdout: |
+        0x0p+0;0x0p+0;0xap-4
+      stderr: |
+        <prog>: ‘0x.’: value not completely converted
+        <prog>: ‘0x.p3’: value not completely converted
+      code: 1
+  # review follow-up 1, point 5: a character constant is a canonical long double, so %a
+  # prints its significand the way the reference does.
+  - id: printf-charconst-a
+    args: ['%a\n', "'a"]
+    expect:
+      stdout: |
+        0xc.2p+3
+      stderr: ''
+      code: 0
+  - id: printf-charconst-a-utf8
+    args: ['%a\n', '"é']
+    expect:
+      stdout: |
+        0xe.9p+4
+      stderr: ''
+      code: 0
+  - id: printf-charconst-a-width-upper
+    args: ['%10zA\n', "'ab"]
+    expect:
+      stdout: |2
+          0XC.2P+3
+      stderr: |
+        <prog>: warning: b: character(s) following character constant have been ignored
+      code: 0
+  # review follow-up 1, points 1 and 2: every hex exponent from one binade above the
+  # smallest normal to six below the smallest subnormal (71 of them, in one case).
+  # The reference's rendering is recorded here; the model invariant is unit-tested.
+  - id: printf-subnormal-exponents
+    args: ['%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;%La;\n', '0x1p-16380', '0x1p-16381', '0x1p-16382', '0x1p-16383', '0x1p-16384', '0x1p-16385', '0x1p-16386', '0x1p-16387', '0x1p-16388', '0x1p-16389', '0x1p-16390', '0x1p-16391', '0x1p-16392', '0x1p-16393', '0x1p-16394', '0x1p-16395', '0x1p-16396', '0x1p-16397', '0x1p-16398', '0x1p-16399', '0x1p-16400', '0x1p-16401', '0x1p-16402', '0x1p-16403', '0x1p-16404', '0x1p-16405', '0x1p-16406', '0x1p-16407', '0x1p-16408', '0x1p-16409', '0x1p-16410', '0x1p-16411', '0x1p-16412', '0x1p-16413', '0x1p-16414', '0x1p-16415', '0x1p-16416', '0x1p-16417', '0x1p-16418', '0x1p-16419', '0x1p-16420', '0x1p-16421', '0x1p-16422', '0x1p-16423', '0x1p-16424', '0x1p-16425', '0x1p-16426', '0x1p-16427', '0x1p-16428', '0x1p-16429', '0x1p-16430', '0x1p-16431', '0x1p-16432', '0x1p-16433', '0x1p-16434', '0x1p-16435', '0x1p-16436', '0x1p-16437', '0x1p-16438', '0x1p-16439', '0x1p-16440', '0x1p-16441', '0x1p-16442', '0x1p-16443', '0x1p-16444', '0x1p-16445', '0x1p-16446', '0x1p-16447', '0x1p-16448', '0x1p-16449', '0x1p-16450']
+    expect:
+      stdout: |
+        0x8p-16383;0x8p-16384;0x8p-16385;0x4p-16385;0x2p-16385;0x1p-16385;0x0.8p-16385;0x0.4p-16385;0x0.2p-16385;0x0.1p-16385;0x0.08p-16385;0x0.04p-16385;0x0.02p-16385;0x0.01p-16385;0x0.008p-16385;0x0.004p-16385;0x0.002p-16385;0x0.001p-16385;0x0.0008p-16385;0x0.0004p-16385;0x0.0002p-16385;0x0.0001p-16385;0x0.00008p-16385;0x0.00004p-16385;0x0.00002p-16385;0x0.00001p-16385;0x0.000008p-16385;0x0.000004p-16385;0x0.000002p-16385;0x0.000001p-16385;0x0.0000008p-16385;0x0.0000004p-16385;0x0.0000002p-16385;0x0.0000001p-16385;0x0.00000008p-16385;0x0.00000004p-16385;0x0.00000002p-16385;0x0.00000001p-16385;0x0.000000008p-16385;0x0.000000004p-16385;0x0.000000002p-16385;0x0.000000001p-16385;0x0.0000000008p-16385;0x0.0000000004p-16385;0x0.0000000002p-16385;0x0.0000000001p-16385;0x0.00000000008p-16385;0x0.00000000004p-16385;0x0.00000000002p-16385;0x0.00000000001p-16385;0x0.000000000008p-16385;0x0.000000000004p-16385;0x0.000000000002p-16385;0x0.000000000001p-16385;0x0.0000000000008p-16385;0x0.0000000000004p-16385;0x0.0000000000002p-16385;0x0.0000000000001p-16385;0x0.00000000000008p-16385;0x0.00000000000004p-16385;0x0.00000000000002p-16385;0x0.00000000000001p-16385;0x0.000000000000008p-16385;0x0.000000000000004p-16385;0x0.000000000000002p-16385;0x0.000000000000001p-16385;0x0p+0;0x0p+0;0x0p+0;0x0p+0;0x0p+0;
+      stderr: |
+        <prog>: ‘0x1p-16446’: Numerical result out of range
+        <prog>: ‘0x1p-16447’: Numerical result out of range
+        <prog>: ‘0x1p-16448’: Numerical result out of range
+        <prog>: ‘0x1p-16449’: Numerical result out of range
+        <prog>: ‘0x1p-16450’: Numerical result out of range
+      code: 1
+  # review follow-up 1, point 2: the field form of a subnormal reaches every conversion.
+  - id: printf-subnormal-a-upper
+    args: ['%A\n', '0x1p-16445']
+    expect:
+      stdout: |
+        0X0.000000000000001P-16385
+      stderr: ''
+      code: 0
+  - id: printf-subnormal-g
+    args: ['%g\n', '0x1p-16445']
+    expect:
+      stdout: |
+        3.6452e-4951
+      stderr: ''
+      code: 0
+  - id: printf-subnormal-long-e
+    args: ['%.40Le\n', '0x6f.5aec11da2c1c1c6ep-16445']
+    expect:
+      stdout: |
+        4.0461714803895468088065305863175559962029e-4949
+      stderr: |
+        <prog>: ‘0x6f.5aec11da2c1c1c6ep-16445’: Numerical result out of range
+      code: 1
+  # review follow-up 1, point 9c: an over-wide field is dropped, not fatal.
+  - id: printf-field-over-limit
+    args: ['a%2147483646db\n', '1', '2']
+    expect:
+      stdout: |
+        ab
+        ab
+      stderr: |
+        <prog>: write error
+      code: 1
+  - id: printf-field-over-limit-mixed
+    args: ['%2147483646d %d\n', '1', '2']
+    expect:
+      stdout: |2
+         2
+      stderr: |
+        <prog>: write error
+      code: 1
+  # found by the review's own harness at 2000 cases (not one of its nine points): the
+  # padding is glibc's `int` arithmetic, so a `*` width of INT_MIN with an empty field is
+  # no padding and no refusal, and with one byte of field it is INT_MAX and a refusal.
+  - id: printf-int-min-width-empty-field
+    args: ['%*.*d|', '-2147483648', '0', '0']
+    expect:
+      stdout: '|'
+      stderr: ''
+      code: 0
+  - id: printf-int-min-width-one-byte-field
+    args: ['%*d|', '-2147483648', '7']
+    expect:
+      stdout: '|'
+      stderr: |
+        <prog>: write error
+      code: 1
+  - id: printf-int-min-width-string
+    args: ['%*s|%*s|\n', '-2147483648', '', '-2147483648', 'ab']
+    expect:
+      stdout: |
+        ||
+      stderr: |
+        <prog>: write error
+      code: 1

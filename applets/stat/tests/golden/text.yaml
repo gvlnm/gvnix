@@ -1,0 +1,828 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU stat 9.4 in the
+# reference container: `cargo xtask golden stat --record-from-gnu <id>`.
+#
+# What makes `stat` text depend on where it runs, and how the cases are written around it:
+# - times: `mtime:` pins a file's modification time (epoch seconds; the runner's clock is
+#   2026-01-01T00:00:00Z), so `%y %Y` are exact. A file's access time, status-change time
+#   and birth time are the moment the case materialized it, which differs between the
+#   recording run and the live one — those cases match stdout with `stdout_regex`, with the
+#   pinned parts written out exactly (06 §4).
+# - owner and group names: the recording runs as uid 1000 in the container (`ubuntu`), the
+#   live run as uid 1000 on the host (another name). `GVNIX_TEST_PASSWD`/`GVNIX_TEST_GROUP`
+#   give gvnix the container's accounts, so `%U %G` and the default format's names compare
+#   (chown does the same).
+# - inode and device numbers: the case directory is bind-mounted into the container, so both
+#   sides see the same file on the same device. The *number* of that device is the machine's
+#   and is not fixed by its disks: a partition's device minor is assigned when it is
+#   mounted, so a reboot moves it (this host answered 66305/`10301`/`259,1` for the case
+#   directory when these cases were first recorded, and 66310/`10306`/`259,6` since it
+#   was remounted). `stat-flags`, `stat-number-flags` and `stat-bad-directive-number`
+#   write it, and are re-recorded with `--record-from-gnu` after such a change rather
+#   than hand-edited; `stat-directives` pins its parts inside a `stdout_regex`, which
+#   the recorder leaves alone, so that pattern is updated by hand from the same
+#   measurement.
+# - only the file-system *counters* of `-f` move between two runs of one boot, hence
+#   `stat-f`'s pattern.
+applet: stat
+suite: text
+cases:
+  - id: stat-default  # the default multi-line format (card §7 pitfall 1)
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1766658600 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    stdin: null
+    expect:
+      # the four time lines are the case's own clock; every other byte is literal
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nModify: 2025-12-25 10:30:00\.000000000 \+0000\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000|-)\n'
+  - id: stat-c-basic  # `-c '%n %s %a'`
+    args: ["-c", "%n %s %a", "f"]
+    files:
+      f: { content: "hi\n", mode: "0664" }
+    stdin: null
+    expect:
+      stdout: |
+        f 3 664
+      stderr: ''
+      code: 0
+  - id: stat-printf  # `--printf '%n\n'`
+    args: ["--printf", '%n\n', "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+  - id: stat-t  # `-t` (card §7 pitfall 4: the field order is fixed)
+    args: ["-t", "f"]
+    files:
+      f: { content: "hi\n", mode: "0664", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout_regex: 'f 3 \d+ 81b4 {uid} {gid} [0-9a-f]+ \d+ 1 0 0 1766658600 1766658600 \d+ \d+ \d+\n'
+  - id: stat-L  # `-L` follows the link: the row is the target's, and `%N` has no arrow
+    args: ["-L", "l"]
+    files:
+      f: { content: "hi\n", mode: "0664", mtime: 1766658600 }
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout_regex: '  File: l\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/ *\w+\)   Gid: \( *{gid}/ *\w+\)\nAccess: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nModify: 2025-12-25 10:30:00\.000000000 \+0000\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000|-)\n'
+  - id: stat-symlink  # without `-L`: the link itself, with `%N`'s ` -> target`
+    args: ["l"]
+    files:
+      f: { content: "hi\n" }
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout_regex: '  File: l -> f\n  Size: 1         \tBlocks: \d+ +IO Block: \d+ +symbolic link\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0777/lrwxrwxrwx\)  Uid: \( *{uid}/ *\w+\)   Gid: \( *{gid}/ *\w+\)\nAccess: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nModify: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000|-)\n'
+  - id: stat-dir  # a directory: `%F` and the mode letter
+    args: ["d"]
+    files:
+      d: { dir: true, mode: "0750", mtime: 1766658600 }
+      d/x: { content: "" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: d\n  Size: \d+ +\tBlocks: \d+ +IO Block: \d+ +directory\nDevice: \d+,\d+\tInode: \d+ +Links: 2\nAccess: \(0750/drwxr-x---\)  Uid: \( *{uid}/ *\w+\)   Gid: \( *{gid}/ *\w+\)\nAccess: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nModify: 2025-12-25 10:30:00\.000000000 \+0000\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000|-)\n'
+  - id: stat-f  # `-f /` (card §2): the file-system block
+    args: ["-f", "."]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      # Only the block/inode *counters* are left as patterns: they move between the recording
+      # run and the live one (`stat -f -c '%b %f %a %d %c' .` twice in the same minute
+      # gives different numbers on a mounted file system that is in use). `ID:`, `Namelen:`
+      # and `Type:` are the case directory's own file system, which both sides see through
+      # the same bind mount and which does not change between the runs — but the *number*
+      # it prints is that machine's (the id and the name of the reference container's
+      # overlay file system answer differently on every boot: measured twice, `10ce0773d39a1
+      # ffc` then `3537f63ec5155d63`), so this case keeps them as shapes while
+      # `tests/gnu-diff.yaml` compares them exactly on one file system and
+      # `stat-jsonl-fs`/`stat-sql-fs` on procfs, whose answers are the same on every
+      # Linux.
+      stdout_regex: '  File: "\."\n    ID: [0-9a-z]+ +Namelen: 255 +Type: [A-Za-z0-9/_.-]+\nBlock size: \d+ +Fundamental block size: \d+\nBlocks: Total: \d+ +Free: \d+ +Available: \d+\nInodes: Total: \d+ +Free: \d+\n'
+  - id: stat-times  # `-c '%y %Y %w %W'`: mtime is pinned, birth time is the run's
+    args: ["-c", "%y %Y %w %W", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout_regex: '2025-12-25 10:30:00\.000000000 \+0000 1766658600 (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000|-) \d+\n'
+  - id: stat-times-atime  # `%x %X %z %Z`: read and change times, the run's own
+    args: ["-c", "%x %X %z %Z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout_regex: '\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000 \d{9,10} \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000 \d{9,10}\n'
+  # ---- the run's zone (api-0.92: `ctx.tz()` reads TZ, TZDIR and /etc/localtime) ------
+  # `human_time` (stat.c:660, the `%x %y %z %w` and the built-in formats' time lines) is
+  # strftime with the *run's* zone. TZDIR is the pinned `vendor/tzdata/2026f` on both
+  # sides (xtask/src/exec.rs:129) and the reference container mounts the same files at
+  # /usr/share/zoneinfo, so `TZ=America/New_York` names one zone on both. A POSIX string
+  # needs no files at all. Every case pins an mtime with `mtime:` and the runner sets the
+  # access time to the same value (xtask/src/golden.rs `set_mtime`, utimensat), so
+  # `%x`/`%y` and the `Access:`/`Modify:` lines are literal; the status-change and birth
+  # times belong to the run, so those cases carry a `stdout_regex` whose wildcard is only
+  # those fields, and its offset is `[-+]\d{4}` because the change time is *now*, which is
+  # on the other side of a zone's DST rule whenever the suite runs in the other season.
+  # Two mtimes per zone: a July one and a January one, to catch a zone's DST half (and
+  # Lord Howe's half-hour step, and Dublin's negative-DST spelling).
+  - id: stat-tz-ny-july  # TZ=America/New_York, July: -0400
+    args: ["-c", "%x|%y|%z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1752580800 }
+    env: { TZ: "America/New_York" }
+    stdin: null
+    expect:
+      stdout_regex: '2025-07-15 08:00:00\.000000000 -0400\|2025-07-15 08:00:00\.000000000 -0400\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-ny-january  # the same file in January: -0500
+    args: ["-c", "%x|%y|%z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1768478400 }
+    env: { TZ: "America/New_York" }
+    stdin: null
+    expect:
+      stdout_regex: '2026-01-15 07:00:00\.000000000 -0500\|2026-01-15 07:00:00\.000000000 -0500\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-ny-plain-july  # the built-in format shows the same zone
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1752580800 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "America/New_York" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2025-07-15 08:00:00\.000000000 -0400\nModify: 2025-07-15 08:00:00\.000000000 -0400\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-ny-plain-january
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1768478400 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "America/New_York" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2026-01-15 07:00:00\.000000000 -0500\nModify: 2026-01-15 07:00:00\.000000000 -0500\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-kolkata-july  # TZ=Asia/Kolkata: +0530, no DST, the half-hour offset
+    args: ["-c", "%x|%y|%z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1752580800 }
+    env: { TZ: "Asia/Kolkata" }
+    stdin: null
+    expect:
+      stdout_regex: '2025-07-15 17:30:00\.000000000 \+0530\|2025-07-15 17:30:00\.000000000 \+0530\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-kolkata-january
+    args: ["-c", "%x|%y|%z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1768478400 }
+    env: { TZ: "Asia/Kolkata" }
+    stdin: null
+    expect:
+      stdout_regex: '2026-01-15 17:30:00\.000000000 \+0530\|2026-01-15 17:30:00\.000000000 \+0530\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-kolkata-plain-july
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1752580800 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "Asia/Kolkata" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2025-07-15 17:30:00\.000000000 \+0530\nModify: 2025-07-15 17:30:00\.000000000 \+0530\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-kolkata-plain-january
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1768478400 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "Asia/Kolkata" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2026-01-15 17:30:00\.000000000 \+0530\nModify: 2026-01-15 17:30:00\.000000000 \+0530\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-lord-howe-july  # TZ=Australia/Lord_Howe: +1030 in winter, +1100 in
+    args: ["-c", "%x|%y|%z", "f"]  # summer, and the DST step is half an hour
+    files:
+      f: { content: "hi\n", mtime: 1752580800 }
+    env: { TZ: "Australia/Lord_Howe" }
+    stdin: null
+    expect:
+      stdout_regex: '2025-07-15 22:30:00\.000000000 \+1030\|2025-07-15 22:30:00\.000000000 \+1030\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-lord-howe-january  # southern summer: +1100
+    args: ["-c", "%x|%y|%z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1768478400 }
+    env: { TZ: "Australia/Lord_Howe" }
+    stdin: null
+    expect:
+      stdout_regex: '2026-01-15 23:00:00\.000000000 \+1100\|2026-01-15 23:00:00\.000000000 \+1100\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-lord-howe-plain-july
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1752580800 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "Australia/Lord_Howe" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2025-07-15 22:30:00\.000000000 \+1030\nModify: 2025-07-15 22:30:00\.000000000 \+1030\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-lord-howe-plain-january
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1768478400 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "Australia/Lord_Howe" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2026-01-15 23:00:00\.000000000 \+1100\nModify: 2026-01-15 23:00:00\.000000000 \+1100\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-dublin-july  # TZ=Europe/Dublin: Irish Standard Time +0100 in summer;
+    args: ["-c", "%x|%y|%z", "f"]  # glibc spells it a negative DST, which is what a
+    files:                   # zone name reads as, not a POSIX string
+      f: { content: "hi\n", mtime: 1752580800 }
+    env: { TZ: "Europe/Dublin" }
+    stdin: null
+    expect:
+      stdout_regex: '2025-07-15 13:00:00\.000000000 \+0100\|2025-07-15 13:00:00\.000000000 \+0100\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-dublin-january  # +0000 in winter
+    args: ["-c", "%x|%y|%z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1768478400 }
+    env: { TZ: "Europe/Dublin" }
+    stdin: null
+    expect:
+      stdout_regex: '2026-01-15 12:00:00\.000000000 \+0000\|2026-01-15 12:00:00\.000000000 \+0000\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-dublin-plain-july
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1752580800 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "Europe/Dublin" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2025-07-15 13:00:00\.000000000 \+0100\nModify: 2025-07-15 13:00:00\.000000000 \+0100\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-dublin-plain-january
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1768478400 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "Europe/Dublin" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2026-01-15 12:00:00\.000000000 \+0000\nModify: 2026-01-15 12:00:00\.000000000 \+0000\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-posix-string-july  # a POSIX TZ string: no zone file is read, and the
+    args: ["-c", "%x|%y|%z", "f"]  # M3.2.0/M11.1.0 rule decides the side
+    files:
+      f: { content: "hi\n", mtime: 1752580800 }
+    env: { TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    stdin: null
+    expect:
+      stdout_regex: '2025-07-15 08:00:00\.000000000 -0400\|2025-07-15 08:00:00\.000000000 -0400\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-posix-string-january
+    args: ["-c", "%x|%y|%z", "f"]
+    files:
+      f: { content: "hi\n", mtime: 1768478400 }
+    env: { TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    stdin: null
+    expect:
+      stdout_regex: '2026-01-15 07:00:00\.000000000 -0500\|2026-01-15 07:00:00\.000000000 -0500\|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-posix-string-plain-july
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1752580800 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2025-07-15 08:00:00\.000000000 -0400\nModify: 2025-07-15 08:00:00\.000000000 -0400\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-tz-posix-string-plain-january
+    args: ["f"]
+    files:
+      pwd: |
+        root:x:0:0:root:/root:/bin/sh
+        ubuntu:x:{uid}:{gid}:ubuntu:/home/ubuntu:/bin/bash
+      grp: |
+        root:x:0:
+        ubuntu:x:{gid}:
+      f: { content: "hi\n", mode: "0664", mtime: 1768478400 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp, TZ: "EST5EDT,M3.2.0,M11.1.0" }
+    stdin: null
+    expect:
+      stdout_regex: '  File: f\n  Size: 3         \tBlocks: \d+ +IO Block: \d+ +regular file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0664/-rw-rw-r--\)  Uid: \( *{uid}/  ubuntu\)   Gid: \( *{gid}/  ubuntu\)\nAccess: 2026-01-15 07:00:00\.000000000 -0500\nModify: 2026-01-15 07:00:00\.000000000 -0500\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} [-+]\d{4}|-)\n'
+      stderr: ''
+      code: 0
+  - id: stat-precision  # `out_epoch_sec`: truncated fractions (GNU stat.c:727-828)
+    args: ["-c", "%Y %.Y %.0Y %.1Y %.3Y %.9Y %.12Y %13.6Y %013.6Y %-13.6Y %5Y", "k"]
+    files:
+      k: { content: "", mtime: 67413 }
+    stdin: null
+    expect:
+      stdout: |
+        67413 67413.000000000 67413 67413.0 67413.000 67413.000000000 67413.000000000000  67413.000000 067413.000000 67413.000000  67413
+      stderr: ''
+      code: 0
+  # glibc's `read_int`, which parses a printf width or precision, stops above INT_MAX and
+  # the conversion then writes nothing; `?` for a directive stat does not know is written by
+  # stat itself. Measured: `stat -c 'x%2147483648n y' f` → `x y`, `stat -c '%2147483648q' f`
+  # → `?`, while `%2147483647n` pads to that width (2 GiB of spaces, streamed).
+  - id: stat-width-above-int-max
+    args: ["-c", "x%2147483648n y%02147483650d%.99999999999999999999s", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: |
+        x y
+      stderr: ''
+      code: 0
+  - id: stat-unknown-directive-huge-width
+    args: ["-c", "%2147483648q%2147483648v", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: |
+        ??
+      stderr: ''
+      code: 0
+  # printf's number rules on a directive: the precision is a minimum digit count, `%.` and
+  # `%.0` print no digits for a value of 0, the `0` flag pads after a `#` prefix, and a
+  # precision makes it pad with spaces instead. `%020.5Y` is the other rule: a time goes
+  # through the floating-point path, where `0` pads after the sign (see
+  # `the_precision_and_the_zero_flag_of_a_time` for the measurements).
+  - id: stat-number-flags
+    # live (docs/12 §2): the device number zero-padded to a width depends on its digits, i.e. on the run's disk
+    live: true
+    args:
+      - "-c"
+      - "|%#08D| %08.3D| %08.6D| %.0t| %.t| %-08.3D| % .5X| %020.5Y|"
+      - f
+    files:
+      f: { content: "hi\n", mtime: 1766658600 }
+    stdin: null
+    expect:
+      stdout: |
+        |0x010306|    10306|   010306| | | 10306   |  1766658600.00000| 00001766658600.00000|
+      stderr: ''
+      code: 0
+  - id: stat-before-epoch  # a time below the epoch keeps the sign GNU gives it
+    args: ["-c", "%Y %.1Y %.3Y %.9Y %y", "n"]
+    files:
+      n: { content: "", mtime: -1 }
+    stdin: null
+    expect:
+      stdout: |
+        -1 -1.0 -1.000 -1.000000000 1969-12-31 23:59:59.000000000 +0000
+      stderr: ''
+      code: 0
+  - id: stat-directives  # every directive whose value is the same in both runs
+    args:
+      [
+        "-c",
+        "%n|%s|%b|%B|%f|%F|%a|%A|%u|%g|%h|%i|%d|%D|%o|%t|%T|%r|%R|%Hd|%Ld|",
+        "f",
+      ]
+    files:
+      f: { content: "hello", mode: "0644" }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: f\|5\|8\|512\|81a4\|regular file\|644\|-rw-r--r--\|{uid}\|{gid}\|1\|[0-9]+\|{dev}\|{devhex}\|4096\|0\|0\|0\|0\|{devmaj}\|{devmin}\|\n
+  - id: stat-directives-device  # `%F %t %T %r %R` of a character device: the `st_rdev`
+    # fields (card §2). `/dev/null` is major 1, minor 3 on both sides.
+    args: ["-c", "%F|%s|%t|%T|%r|%R|%f|%a|%A|%Hr|%Lr|", "/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        character special file|0|1|3|259|103|21b6|666|crw-rw-rw-|1|3|
+      stderr: ''
+      code: 0
+  # `%o` is the file's own `st_blksize`, not its file system's block size (CONTRACT_REQUEST
+  # §1, answered by api-0.65's `FileMeta::blksize`). The workaround that read `statfs` instead
+  # got these wrong in both directions, and printed 0 for `-`: there is no path to ask about
+  # (`statfs("-")` fails). Measured with the reference on the pseudo files, and on the host
+  # too (`stat -c '%o' /dev/pts/ptmx /proc/self/status` → 1024 1024 there as well, while
+  # `stat -f -c %S /dev/pts` → 4096), so the recording in the container and the live run on
+  # the host answer the same number.
+  - id: stat-io-block-pseudo
+    args: ["-c", "%o|%o|%o|", "/dev/pts/ptmx", "/proc/self/status", "/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        1024|1024|1024|
+        1024|1024|1024|
+        4096|4096|4096|
+      stderr: ''
+      code: 0
+  - id: stat-dash-stdin-file  # `-` where stdin is a regular file: `%o` of the file fd 0
+    # `stdin:` is written to a file and redirected, on both sides (`exec::run_container`
+    # writes `/work/$n.in`, `exec::run_host` an unnamed temp file), so both stat one.
+    args: ["-c", "%o|%s|%F|", "-"]
+    stdin: "hello\n"
+    files: {}
+    expect:
+      stdout: |
+        4096|6|regular file|
+      stderr: ''
+      code: 0
+  - id: stat-dash-stdin-devnull  # `-` where stdin is /dev/null (live) — the recording run's
+    # stdin is the harness's empty file, so no `%F` here: that answer is the runner's, not
+    # the applet's. `IO Block:` and `Size:` are 4096 and 0 for both, which is what this
+    # case pins: the old code printed 0 for IO Block, because it had no path to `statfs`.
+    args: ["-c", "%o|%s|", "-"]
+    stdin: null
+    files: {}
+    expect:
+      stdout: |
+        4096|0|
+      stderr: ''
+      code: 0
+  - id: stat-device-format  # the second built-in format: the `Device type:` line
+    args: ["/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      # `/dev/null` is created with the container: its device number, inode and times are
+      # the run's; the rest of the bytes are the same everywhere.
+      stdout_regex: '  File: /dev/null\n  Size: 0         \tBlocks: 0          IO Block: [0-9]+   character special file\nDevice: \d+,\d+\tInode: \d+ +Links: 1     Device type: 1,3\nAccess: \(0666/crw-rw-rw-\)  Uid: \(    0/    root\)   Gid: \(    0/    root\)\nAccess: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nModify: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000|-)\n'
+  - id: stat-flags  # the printf-style flags, and the ones a conversion drops
+    # live (docs/12 §2): %010d pads the device number to a width: the run's disk decides the padding
+    live: true
+    args:
+      ["-c", "[%10n][%-10n][%5s][%-5s][%010d][%#a][%#D][%.3n][%10.3s][%+d][% d]", "f"]
+    files:
+      f: { content: "hello", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        [         f][f         ][    5][5    ][0000066310][0644][0x10306][f][       005][66310][66310]
+      stderr: ''
+      code: 0
+  - id: stat-modes  # setuid, setgid, sticky and the no-exec forms (`%A`, `%a`, `%f`)
+    args: ["-c", "%a %A %f %F", "su", "sg", "st", "noexec"]
+    files:
+      su: { content: "", mode: "4755" }
+      sg: { content: "", mode: "2755" }
+      st: { content: "", mode: "1755" }
+      noexec: { content: "", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: |
+        4755 -rwsr-xr-x 89ed regular empty file
+        2755 -rwxr-sr-x 85ed regular empty file
+        1755 -rwxr-xr-t 83ed regular empty file
+        644 -rw-r--r-- 81a4 regular empty file
+      stderr: ''
+      code: 0
+  - id: stat-terse-device  # `-t` on a character device: the `%t %T` fields
+    args: ["-t", "/dev/null"]
+    files: {}
+    stdin: null
+    expect:
+      stdout_regex: '/dev/null 0 0 21b6 0 0 [0-9a-f]+ \d+ 1 1 3 \d+ \d+ \d+ \d+ \d+\n'
+  - id: stat-empty-format  # an empty `-c` prints the newline only; `--printf` nothing
+    args: ["-c", "", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: stat-empty-printf  # `--printf=''`
+    args: ["--printf", "", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: stat-format-trailing-newline  # `-c` adds exactly one newline, always
+    args: ["-c", "%n\n", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: |+
+        f
+      
+      stderr: ''
+      code: 0
+  - id: stat-escapes  # `--printf` interprets escapes; `-c` does not
+    args: ["--printf", 'a\tb\nc\d\e\\f\g\012\377\400\x41\x', "f"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout:
+        hex: 6109620a63641b5c66670aff004178
+      stderr: |
+        <prog>: warning: unrecognized escape '\d'
+        <prog>: warning: unrecognized escape '\g'
+        <prog>: warning: unrecognized escape '\x'
+      code: 0
+  - id: stat-percent  # `%%`, a trailing `%`, and an unknown directive
+    args: ["-c", "%%%n% %q %v %?", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: '%f'
+      stderr: |
+        <prog>: ‘% %’: invalid directive
+      code: 1
+  - id: stat-bad-directive  # `‘%-’: invalid directive`, after the text before it
+    args: ["-c", "a%-", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: a
+      stderr: |
+        <prog>: ‘%-’: invalid directive
+      code: 1
+  - id: stat-bad-directive-number  # `%9`, `%9%` and `%.3` name the whole directive
+    args: ["-c", "%d%.3", "f"]
+    files:
+      f: { content: "hi\n" }
+    stdin: null
+    expect:
+      stdout: '{dev}'
+      stderr: |
+        <prog>: ‘%.3’: invalid directive
+      code: 1
+  - id: stat-names-raw  # `%n` is the operand as given, quoted by nothing
+    args: ["-c", "%n", "with space", "tab\tname", "quote'and\"dq"]
+    files:
+      with space: { content: "" }
+      "tab\tname": { content: "" }
+      'quote''and"dq': { content: "" }
+    stdin: null
+    expect:
+      stdout: "with space\ntab\tname\nquote'and\"dq\n"
+      stderr: ''
+      code: 0
+  - id: stat-names-quoted  # `%N` quotes, in the style QUOTING_STYLE gives (card §7.3)
+    args: ["-c", "%N", "with space", "new\nline", "quote'x"]
+    files:
+      with space: { content: "" }
+      "new\nline": { content: "" }
+      "quote'x": { content: "" }
+    stdin: null
+    expect:
+      stdout: |
+        'with space'
+        'new'$'\n''line'
+        "quote'x"
+      stderr: ''
+      code: 0
+  - id: stat-quoting-c  # QUOTING_STYLE=c
+    args: ["-c", "%N", "with space", "new\nline"]
+    files:
+      with space: { content: "" }
+      "new\nline": { content: "" }
+    env: { QUOTING_STYLE: c }
+    stdin: null
+    expect:
+      stdout: |
+        "with space"
+        "new\nline"
+      stderr: ''
+      code: 0
+  - id: stat-quoting-locale  # QUOTING_STYLE=locale
+    args: ["-c", "%N", "with space", "new\nline"]
+    files:
+      with space: { content: "" }
+      "new\nline": { content: "" }
+    env: { QUOTING_STYLE: locale }
+    stdin: null
+    expect:
+      stdout: |
+        ‘with space’
+        ‘new\nline’
+      stderr: ''
+      code: 0
+  # The marks of the `locale` and `clocale` styles come from the run's locale (gnulib's
+  # `gettext_quote`): the typographic pair where the locale's codeset has one, and in a
+  # single-byte locale `'` for `locale` and `"` for `clocale`. These two cases set
+  # LC_ALL=C for both sides; the case above runs in the reference environment's C.UTF-8.
+  - id: stat-quoting-locale-c-locale
+    args: ["-c", "%N", "with space", "it's"]
+    files:
+      with space: { content: "" }
+      "it's": { content: "" }
+    env: { QUOTING_STYLE: locale, LC_ALL: C }
+    stdin: null
+    expect:
+      stdout: |
+        'with space'
+        'it\'s'
+      stderr: ''
+      code: 0
+  - id: stat-quoting-clocale-c-locale
+    args: ["-c", "%N", "with space", "it's"]
+    files:
+      with space: { content: "" }
+      "it's": { content: "" }
+    env: { QUOTING_STYLE: clocale, LC_ALL: C }
+    stdin: null
+    expect:
+      stdout: |
+        "with space"
+        "it's"
+      stderr: ''
+      code: 0
+  - id: stat-quoting-literal  # QUOTING_STYLE=literal, and `escape`
+    args: ["-c", "%N", "with space", "new\nline"]
+    files:
+      with space: { content: "" }
+      "new\nline": { content: "" }
+    env: { QUOTING_STYLE: literal }
+    stdin: null
+    expect:
+      stdout: |
+        with space
+        new
+        line
+      stderr: ''
+      code: 0
+  - id: stat-quoting-shell  # QUOTING_STYLE=shell quotes only when needed
+    args: ["-c", "%N", "plain", "with space"]
+    files:
+      plain: { content: "" }
+      with space: { content: "" }
+    env: { QUOTING_STYLE: shell }
+    stdin: null
+    expect:
+      stdout: |
+        plain
+        'with space'
+      stderr: ''
+      code: 0
+  - id: stat-quoting-invalid  # an unknown QUOTING_STYLE warns once and falls back
+    args: ["-c", "%N", "f"]
+    files:
+      f: { content: "" }
+    env: { QUOTING_STYLE: fromage }
+    stdin: null
+    expect:
+      stdout: |
+        'f'
+      stderr: |
+        <prog>: ignoring invalid value of environment variable QUOTING_STYLE: ‘fromage’
+      code: 0
+  - id: stat-quoting-unused  # a format without %N never reads QUOTING_STYLE
+    args: ["-c", "n=%n s=%s", "f"]
+    files:
+      f: { content: "" }
+    env: { QUOTING_STYLE: fromage }
+    stdin: null
+    expect:
+      stdout: |
+        n=f s=0
+      stderr: ''
+      code: 0
+  - id: stat-default-not-quoted  # the built-in format never quotes a name
+    args: ["with space"]
+    files:
+      with space: { content: "", mode: "0644" }
+    env: { QUOTING_STYLE: c }
+    stdin: null
+    expect:
+      stdout_regex: '  File: with space\n  Size: 0         \tBlocks: \d+ +IO Block: \d+ +regular empty file\nDevice: \d+,\d+\tInode: \d+ +Links: 1\nAccess: \(0644/-rw-r--r--\)  Uid: \( *{uid}/ *\w+\)   Gid: \( *{gid}/ *\w+\)\nAccess: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nModify: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\nChange: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000\n Birth: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000|-)\n'
+  - id: stat-many  # several operands: one line each, in order, `--printf` with no separator
+    args: ["--printf", '%n\n', "a", "b", "sub/c"]
+    files:
+      a: { content: "" }
+      b: { content: "" }
+      sub/c: { content: "" }
+    stdin: null
+    expect:
+      stdout: |
+        a
+        b
+        sub/c
+      stderr: ''
+      code: 0
+  - id: stat-mount-point  # `%m` names the mount point of the file system the file is on.
+    # Only `/` is the same answer on the host and in the container: the case directory is a
+    # bind mount, so its mount point differs between the two sides.
+    args: ["-c", "%m|%m|", "/", "/dev"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: |
+        /|/|
+        /dev|/dev|
+      stderr: ''
+      code: 0
+  - id: stat-hyphen-format  # a format that begins with `-` is the option's value
+    args: ["-c", "-%n", "f"]
+    files:
+      f: { content: "" }
+    stdin: null
+    expect:
+      stdout: |
+        -f
+      stderr: ''
+      code: 0
+  - id: stat-nul-byte  # a NUL byte in a name, and `--printf` writing one
+    args: ["--printf", '%n\0', "a"]
+    files:
+      a: { content: "" }
+    stdin: null
+    expect:
+      stdout: "a\0"
+      stderr: ''
+      code: 0

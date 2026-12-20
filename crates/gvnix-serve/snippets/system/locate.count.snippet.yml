@@ -1,0 +1,12 @@
+version: 1
+id: locate.count
+title: How many files match a name (fast index)
+category: locate
+help: Counts the names in the file index (made by updatedb) that contain a word.
+command: locate -c -i {pattern}
+params:
+  - name: pattern
+    label: Name contains
+    type: pattern
+    default: report
+    required: true

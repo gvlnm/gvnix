@@ -1,0 +1,137 @@
+# Golden cases, suite `structured` (05 §G6, 06 §4.1). Everything here is gvnix-only — `--emit`,
+# `describe`, `--sql`, `--select` and routing have no GNU equivalent — so every case is
+# `skip_gnu: true` with a hand-written expectation for Claude to review, in the shape of
+# applets/echo/tests/golden/structured.yaml (the other source that emits `gvnix.text@1`).
+#
+# The schema is spec card §4: the one field `yes` produces is `line`, the operands joined by
+# one space, or the literal `y` with no operands. §4.1 is the part these cases exist to pin:
+# `lineno` is **absent**, because `yes` reads no input stream to number, so every row object
+# here carries `line` only — including the case that *filters* on `lineno`, where the core's
+# own row numbering answers the query while the emitted row still omits the field.
+#
+# `yes` lowers `opaque` (§4.2) and declares no pushdown at all (§4.3: "None"), and it reads no
+# input (header: `Input: None`), so there is no `--in` case and no pushdown case: the query
+# always runs
+# in a core stage after this one.
+#
+# What is specific to an applet whose output never ends is the bound. A `--sql` fragment that
+# keeps only some rows can leave the run waiting for rows that never arrive
+# (`WHERE line = 'no' LIMIT 1` is such a fragment, and it does not terminate), so each case
+# below asks for something the stream can satisfy, and the fragment ends it. `ORDER BY` and
+# `GROUP BY` need the whole input, so the core refuses them at plan time with exit 2 — that
+# refusal is `yes-order-by-refused`, and it is `yes`'s structured suite saying out loud that
+# its output has no end (05 §G6).
+applet: yes
+suite: structured
+cases:
+  - id: yes-jsonl  # one row per printed line: the operands joined by one space (§4), and no
+    args: ["a", "b", "--emit", "jsonl", "--sql", "LIMIT 2"]  # lineno in the row, ever (§4.1)
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a b" }
+        - { line: "a b" }
+      absent: [lineno]
+      code: 0
+  - id: yes-jsonl-empty-line  # `yes ''`: the line is empty, and it is still a row (pitfall 1)
+    args: ["", "--emit", "jsonl", "--sql", "LIMIT 2"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "" }
+        - { line: "" }
+      absent: [lineno]
+      code: 0
+  - id: yes-jsonl-dashdash  # the word after `--` is an operand, so it is what the row holds
+    # (§3) — which also means `--` comes last here: the options in front of it are gvnix's, and
+    # anything behind it, `-n` included, is data
+    args: ["--emit", "jsonl", "--sql", "LIMIT 2", "--", "-n"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "-n" }
+        - { line: "-n" }
+      absent: [lineno]
+      code: 0
+
+  - id: yes-describe  # spec card §4: `line` present, and nothing changes that
+    describe: []
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: yes-describe-words  # operands, and a word after `--`, are data: same mask (§4.1)
+    describe: ["a", "b", "--", "-n"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: yes-describe-empty  # the empty operand is still one operand: same mask
+    describe: [""]
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  # ---- 05 §G6: `--sql` over the two fields of the schema, and the fragments that stream ----
+  - id: yes-sql-where-line  # WHERE over `line`, the field §4 names
+    args: ["x y", "--sql", "WHERE line = 'x y' LIMIT 2"]
+    skip_gnu: true
+    expect: { stdout: "x y\nx y\n", code: 0 }
+  - id: yes-sql-where-line-like  # the second shape over the same field: a pattern, not an equality
+    args: ["abc", "--sql", "WHERE line LIKE 'a%' LIMIT 2"]
+    skip_gnu: true
+    expect: { stdout: "abc\nabc\n", code: 0 }
+  - id: yes-sql-where-lineno  # WHERE over `lineno`, the other field of `gvnix.text@1`: the core
+    # numbers the rows for the query, and the emitted line is still just the line (§4.1)
+    args: ["--sql", "WHERE lineno <= 3 LIMIT 3"]
+    skip_gnu: true
+    expect: { stdout: "y\ny\ny\n", code: 0 }
+  - id: yes-sql-select  # a projection fragment: same rows, same text rendering
+    args: ["q", "--sql", "SELECT line LIMIT 2"]
+    skip_gnu: true
+    expect: { stdout: "q\nq\n", code: 0 }
+  - id: yes-select  # `--select` with no pushdown declared (§4.3): the core projects
+    args: ["a", "--select", "line", "--emit", "jsonl", "--sql", "LIMIT 2"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "a" }, { line: "a" }]
+      absent: [lineno]
+      code: 0
+
+  # ---- 05 §G6: content-based routing to a named port ----
+  - id: yes-route  # every row matches, so all three go to the port and stdout stays empty
+    args: ["a", "b", "--sql", "LIMIT 3", "--out_Y", "line = 'a b'", "--port", "Y=file:r.txt"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files: { r.txt: "a b\na b\na b\n" }
+      code: 0
+  - id: yes-route-no-match  # nothing matches: the port is created and stays empty, and every
+    # row goes to stdout instead
+    args: ["--sql", "LIMIT 2", "--out_N", "line = 'no'", "--port", "N=file:n.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "y\ny\n"
+      files: { n.txt: "" }
+      code: 0
+
+  # ---- the refusals (05 §G6: unbounded output, and a field that is not in the schema) ----
+  - id: yes-order-by-refused  # `ORDER BY` needs the whole input, and there is no whole input
+    args: ["--sql", "ORDER BY line"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'ORDER BY line': ORDER BY needs the whole input, and this command's output never ends (only WHERE, SELECT, DISTINCT and LIMIT work on it)\n"
+      code: 2
+  - id: yes-group-by-refused  # the same refusal for the other whole-input fragment (05 §G6)
+    args: ["--sql", "GROUP BY line"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'GROUP BY line': GROUP BY needs the whole input, and this command's output never ends (only WHERE, SELECT, DISTINCT and LIMIT work on it)\n"
+      code: 2
+  - id: yes-unknown-field  # a field of no schema at all: the plan fails before any output
+    args: ["--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: line, lineno)\n"
+      code: 1

@@ -1,0 +1,75 @@
+# Golden cases, suite `pipeline` (06 §4.2). A case without `expect` is compared live with
+# the same pipeline run by `sh` and the GNU tools in the reference container, each in its own
+# copy of the `files:`. `skip_gnu` cases test gvnix-only behaviour; their bytes are
+# `<prog>`-normalized, as the runner writes them.
+#
+# `id` reads no port and writes one record per operand (or one for the process), so as a
+# middle stage it *drops* its input — exactly what a shell does with `cat F | id -u | cat`,
+# which is why those cases compare live with GNU.
+#
+# The live cases print bytes that are equal on the host (where the golden runner runs gvnix)
+# and in the reference container (where it runs GNU), so they use the **numeric** forms
+# `-u`/`-g` only: the container runs as the caller's uid/gid (api-0.42's `--user`), which is
+# the same number on both sides, while a *name* would be the host's or the container's. They
+# also never set `GVNIX_TEST_*`, which GNU would ignore. The `skip_gnu` cases pin the names,
+# the multiple-user records and the memory claim with the fakes.
+#
+# G7.3 asks for 1 GiB streamed *through* the applet. A stage that reads nothing cannot
+# stream it, so the case keeps the shape (a 1 GiB upstream edge that is never read must not
+# turn into a buffer in the runner) and checks the observable contract: right bytes, no hang,
+# flat RSS.
+applet: id
+suite: pipeline
+cases:
+  - id: id-middle-stage  # the input is dropped; one uid reaches the next stage
+    pipeline: 'cat a.txt | id -u | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: id-first-stage  # as the first stage it feeds a stage that reads its own file
+    pipeline: 'id -g | cat a.txt | cat'
+    files: { a.txt: "A\nB\n" }
+  - id: id-flags-then-stage  # a flag on this stage, a flag on the next
+    pipeline: 'cat a.txt | id -z -u | cat -n | cat'
+    files: { a.txt: "ignored\n" }
+  - id: id-unknown-user-in-pipeline  # the reference's message and status, through a stage
+    pipeline: 'id -u nouser-xyz | cat'
+  - id: id-early-close  # the downstream stops after the first line: the upstream is never
+    pipeline: 'seq 1 3000000 | id -u | head -n 1'  # read, and both sides finish at once
+  - id: id-records-of-several-users  # three records through two stages, in operand order
+    pipeline: 'id -u root daemon nouser-xyz | cat | head -n 2'
+  - id: id-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | id -u | cat > out.txt'
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000" }
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: "1000\n"
+  - id: id-pipefail  # a failing id in the middle: its status is the pipeline's
+    pipeline: 'id -u nouser-abc | cat'
+    env: { GVNIX_PIPEFAIL: "1", GVNIX_TEST_IDS: "1000 1000 1000 1000" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: ‘nouser-abc’: no such user\n"
+      code: 1
+  - id: id-pipefail-many  # several operands, one of them bad: the records still come out
+    pipeline: 'id -u root nouser-abc daemon | cat'
+    env: { GVNIX_PIPEFAIL: "1", GVNIX_TEST_IDS: "1000 1000 1000 1000" }
+    skip_gnu: true
+    expect:
+      stdout: "0\n1\n"
+      stderr: "<prog>: ‘nouser-abc’: no such user\n"
+      code: 1
+  - id: id-cancel  # SIGINT while the pipeline is still alive (the next stage waits)
+    pipeline: 'id -u | sleep 30 | cat'
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 1500 }
+  - id: id-panic-isolation  # a panic in the native stage; the other stages stop
+    pipeline: 'id -u | cat | head -n 1'
+    env: { GVNIX_TEST_PANIC: id }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

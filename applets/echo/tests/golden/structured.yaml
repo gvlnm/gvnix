@@ -1,0 +1,59 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are hand-written and
+# reviewed by Claude. `echo` sets VERBATIM_ARGS (spec card §6.1), so its gvnix options follow
+# the `--gvnix` marker: `echo a b --gvnix --emit jsonl`.
+applet: echo
+suite: structured
+cases:
+  - id: echo-jsonl  # one row: the arguments joined by spaces; no lineno (spec card §4.1)
+    args: ["a", "b", "--gvnix", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a b" }
+      absent: [lineno]
+      code: 0
+  - id: echo-jsonl-escapes  # `-e` with escapes can produce several lines = several rows
+    args: ["-e", 'a\nb\n', "--gvnix", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { line: "a" }
+        - { line: "b" }
+        - { line: "" }  # 'a\nb\n' plus echo's newline: GNU prints an empty third line
+      absent: [lineno]
+      code: 0
+  - id: echo-describe
+    describe: ["-n", "x"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: echo-describe-e  # no flag changes the mask (spec card §4.1)
+    describe: ["-e", "-E", "x"]
+    skip_gnu: true
+    expect:
+      present: [line]
+  - id: echo-sql-1
+    args: ["a b", "--gvnix", "--sql", "WHERE line LIKE 'a%'"]
+    skip_gnu: true
+    expect: { stdout: "a b\n", code: 0 }
+  - id: echo-sql-2
+    args: ["a b", "--gvnix", "--sql", "WHERE line = 'no'"]
+    skip_gnu: true
+    expect: { stdout: "", code: 0 }
+  - id: echo-select  # projection: only the asked-for field is computed
+    args: ["a", "--gvnix", "--select", "line", "--emit", "jsonl"]
+    skip_gnu: true
+    expect:
+      rows: [{ line: "a" }]
+      absent: [lineno]
+  - id: echo-route
+    args: ["-e", 'a\nb\n', "--gvnix", "--out_Two=line = 'b'", "--port", "Two=file:two.txt"]
+    skip_gnu: true
+    expect:
+      stdout: "a\n\n"  # echo adds a newline after 'a\nb\n': the third, empty line stays
+      files: { two.txt: "b\n" }
+      code: 0
+  - id: echo-unknown-field
+    args: ["a", "--gvnix", "--sql", "WHERE nope = 1"]
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }

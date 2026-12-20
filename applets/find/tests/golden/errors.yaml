@@ -1,0 +1,236 @@
+# Golden cases, suite `errors` (06 §4): GNU's messages and exit codes, recorded from GNU
+# findutils 4.9.0; the auth and actions cases are gvnix-only (skip_gnu).
+# find's argument errors exit 1 with no "Try --help" line.
+applet: find
+suite: errors
+cases:
+  - id: find-unreadable  # error, continues: the locked directory is printed, then reported
+    live: true   # the listing order / disk is the run's: compared with GNU now (docs/12 §2 rule 1c)
+    args: ["d"]
+    files:
+      d: { dir: true }
+      d/a: ""
+      d/locked: { dir: true, mode: "0000" }
+      d/z: ""
+    expect:
+      stdout: |
+        d
+        d/a
+        d/locked
+        d/z
+      stderr: |
+        <prog>: ‘d/locked’: Permission denied
+      code: 1
+  - id: find-unsearchable  # a directory without x: its entries cannot be stat'ed
+    args: ["d", "-type", "d"]
+    files:
+      d: { dir: true }
+      d/n: { dir: true, mode: "0600" }
+      d/n/in: { dir: true }
+    expect:
+      stdout: |
+        d
+        d/n
+      stderr: |
+        <prog>: ‘d/n/in’: Permission denied
+      code: 1
+  - id: find-err-missing-file
+    args: ["nope", "d"]
+    files: { d/a: "" }
+    expect:
+      stdout: |
+        d
+        d/a
+      stderr: |
+        <prog>: ‘nope’: No such file or directory
+      code: 1
+  - id: find-err-permission  # -empty must read the directory
+    args: ["d", "-empty"]
+    files: { d/locked: { dir: true, mode: "0000" }, d/e: { dir: true } }
+    expect:
+      stdout: |
+        d/e
+      stderr: |
+        <prog>: ‘d/locked’: Permission denied
+        <prog>: ‘d/locked’: Permission denied
+      code: 1
+  - id: find-err-usage
+    args: ["d", "-bogus"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unknown predicate `-bogus'
+      code: 1
+  - id: find-err-missing-arg
+    args: ["d", "-name"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing argument to `-name'
+      code: 1
+  - id: find-err-paths-after-expression
+    args: ["d", "-name", "a", "b"]
+    files: { d/a: "", b: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: paths must precede expression: `b'
+        <prog>: possible unquoted pattern after predicate `-name'?
+      code: 1
+  - id: find-err-expression
+    args: ["d", "(", "-name", "a"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid expression; I was expecting to find a ')' somewhere but did not see one.
+      code: 1
+  - id: find-err-binary-op
+    args: ["d", "-o", "-print"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid expression; you have used a binary operator '-o' with nothing before it.
+      code: 1
+  - id: find-err-type
+    args: ["d", "-type", "fd"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Must separate multiple arguments to -type using: ','
+      code: 1
+  - id: find-err-size
+    args: ["d", "-size", "3x"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid -size type `x'
+      code: 1
+  - id: find-err-maxdepth
+    args: ["d", "-maxdepth", "-1"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Expected a positive decimal integer argument to -maxdepth, but got ‘-1’
+      code: 1
+  - id: find-err-perm
+    args: ["d", "-perm", "u+q"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid mode ‘u+q’
+      code: 1
+  - id: find-err-user
+    args: ["d", "-user", "no-such-user-gvnix"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘no-such-user-gvnix’ is not the name of a known user
+      code: 1
+  - id: find-err-newer
+    args: ["d", "-newer", "nope"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘nope’: No such file or directory
+      code: 1
+  - id: find-err-regex
+    args: ["d", "-regex", "\\("]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to compile regular expression '\(': Unmatched ( or \(
+      code: 1
+  - id: find-err-exec-plus
+    args: ["d", "-exec", "echo", "{}", "{}", "+"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Only one instance of {} is supported with -exec ... +
+      code: 1
+  - id: find-err-delete-prune
+    args: ["d", "-name", "x", "-prune", "-o", "-delete"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: The -delete action automatically turns on -depth, but -prune does nothing when -depth is in effect.  If you want to carry on anyway, just explicitly use the -depth option.
+      code: 1
+  - id: find-delete-nonempty  # rmdir of a directory that keeps an entry
+    args: ["d", "-name", "keep", "-o", "-delete"]
+    files: { d/keep: "", d/sub/x: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot delete ‘d’: Directory not empty
+      code: 1
+  - id: find-exec-fails  # a command that fails is false; a missing command is reported
+    args: ["d", "-type", "f", "-exec", "false", ";", "-o", "-exec", "no-such-command-gvnix", "{}", ";"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘no-such-command-gvnix’: No such file or directory
+        <prog>: ‘no-such-command-gvnix’: No such file or directory
+      code: 0
+  - id: find-exec-plus-fails  # the batch's failure is find's status
+    args: ["d", "-type", "f", "-exec", "false", "{}", "+"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: find-printf-warning
+    args: ["d", "-printf", "%q%p\\n"]
+    files: { d/a: "" }
+    expect:
+      stdout: |
+        %qd
+        %qd/a
+      stderr: |
+        <prog>: warning: unrecognized format directive `%q'
+      code: 0
+  - id: find-auth-denied
+    args: ["d"]
+    files: { d/a: "" }
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: find-actions-1  # actions table row 1: find.read on the start points, recursive
+    actions: ["a", "b", "-name", "x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: find.read, class: Read, resources: [{ path: a }, { path: b }], attrs: { recursive: true } }
+  - id: find-actions-2  # actions table row 2: -delete
+    actions: ["d", "-name", "*.tmp", "-delete"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: find.read, class: Read, resources: [{ path: d }], attrs: { recursive: true } }
+        - { name: find.delete, class: Delete, resources: [{ path: d }] }
+  - id: find-actions-3  # actions table row 3: -exec/-execdir
+    actions: ["-exec", "rm", "{}", ";"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: find.read, class: Read, resources: [{ path: "." }], attrs: { recursive: true } }
+        - { name: find.exec, class: Exec, resources: [{ path: rm }] }
+  - id: find-actions-4  # actions table row 4: -fprint FILE
+    actions: ["d", "-fprint", "out.txt"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: find.read, class: Read, resources: [{ path: d }], attrs: { recursive: true } }
+        - { name: find.write, class: Write, resources: [{ path: out.txt }] }

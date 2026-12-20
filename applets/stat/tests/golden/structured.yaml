@@ -1,0 +1,229 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: expectations are written here by
+# hand and reviewed by Claude (`--record-from-gnu` cannot produce them: GNU has no rows).
+#
+# stat's rows are `coreutils.stat@1` (spec card §4): one per operand, with the fields its
+# arguments activate (§4.1) or, under pushdown, exactly the fields downstream reads. A
+# fragment that keeps the schema (`WHERE`, `ORDER BY`, `LIMIT`) is rendered by stat's own
+# formatter — the GNU text of the rows that survive; a `SELECT`/`--select` list is rendered
+# as the tab-separated fields the core projects.
+#
+# `--select name` is *not* a field of this schema (the card's §4 names the operand `path`),
+# so `stat-unknown-field` shows what the core answers for a name that is not there.
+applet: stat
+suite: structured
+cases:
+  - id: stat-jsonl  # `-c` activates only the fields its directives name (§4.1)
+    args: ["-c", "%n %s %a", "--emit", "jsonl", "f"]
+    files:
+      f: { content: "hi\n", mode: "0644" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { path: "f", size: 3, mode: 420 }
+      absent: [kind, blocks, io_block, dev, inode, nlink, mode_str, uid, gid, owner, group, atime, mtime, ctime, btime, target, rdev, mount]
+      code: 0
+  - id: stat-jsonl-default  # no format: the card's "default" row of §4.1, every field
+    args: ["--emit", "jsonl", "f"]
+    files:
+      f: { content: "hi\n", mode: "0644", mtime: 1766658600 }
+    env: { GVNIX_TEST_PASSWD: pwd, GVNIX_TEST_GROUP: grp }
+    skip_gnu: true
+    expect:
+      files: {}
+      code: 0
+  - id: stat-jsonl-symlink  # `target` carries the link's destination, `%N` renders it
+    args: ["-c", "%N", "--emit", "jsonl", "l"]
+    files:
+      f: { content: "hi\n" }
+      l: { symlink: f }
+    skip_gnu: true
+    expect:
+      rows:
+        - { path: "l", kind: "symlink", target: "f" }
+      code: 0
+  - id: stat-describe  # the field activation of the default arguments (all fields)
+    describe: ["f"]
+    files:
+      f: { content: "hi\n" }
+    expect:
+      present: [path, kind, size, blocks, io_block, dev, inode, nlink, mode, mode_str, uid, gid, owner, group, atime, mtime, ctime, btime, target, rdev, mount]
+  - id: stat-describe-format  # `-c` and `--printf`: only the fields their directives use
+    describe: ["-c", "%n %s", "f"]
+    files:
+      f: { content: "hi\n" }
+    expect:
+      present: [path, size]
+  - id: stat-describe-terse  # the built-in terse format: the card's "default" row again
+    describe: ["-t", "f"]
+    files:
+      f: { content: "hi\n" }
+    expect:
+      present: [path, kind, size, blocks, io_block, dev, inode, nlink, mode, mode_str, uid, gid, owner, group, atime, mtime, ctime, btime, target, rdev, mount]
+  - id: stat-describe-mount  # `%m` and `%t %T` are the two extra fields (CONTRACT_REQUEST)
+    describe: ["-c", "%m %t %T %r %R", "f"]
+    files:
+      f: { content: "hi\n" }
+    expect:
+      present: [rdev, mount]
+  # Card §4.0: `-f` describes rows of `coreutils.stat.fs@1`, and §4.1's "default" row
+  # applies to them: the built-in `-f` formats can name every field, so all are present.
+  - id: stat-describe-fs
+    describe: ["-f", "/"]
+    expect:
+      present: [path, fsid, name_max, fs_type, type_name, io_size, block_size, blocks, blocks_free, blocks_avail, files, files_free]
+  - id: stat-describe-fs-format  # §4.0's last line: `-f -c` activates only what it names
+    describe: ["-f", "-c", "%n %T", "/"]
+    expect:
+      present: [path, type_name]
+  - id: stat-sql-1  # WHERE keeps the schema: stat's own text renders the rows it keeps
+    args: ["-c", "%n %s", "--sql", "WHERE size > 1", "a", "b"]
+    files:
+      a: { content: "hi\n" }
+      b: { content: "" }
+    skip_gnu: true
+    expect: { stdout: "a 3\n", code: 0 }
+  - id: stat-sql-2  # a second field of the schema
+    args: ["-c", "%n %F", "--sql", "WHERE kind = 'symlink'", "f", "l"]
+    files:
+      f: { content: "hi\n" }
+      l: { symlink: f }
+    skip_gnu: true
+    expect: { stdout: "l symbolic link\n", code: 0 }
+  - id: stat-sql-select-where-order  # a projection with a filter and a sort (M3 gate form)
+    args:
+      [
+        "--sql",
+        "SELECT path,size WHERE kind = 'file' ORDER BY size DESC LIMIT 2",
+        "--emit",
+        "jsonl",
+        "big",
+        "small",
+        "link",
+      ]
+    files:
+      big: { content: "aaaa" }
+      small: { content: "a" }
+      link: { symlink: big }
+    skip_gnu: true
+    expect:
+      rows:
+        - { path: "big", size: 4 }
+        - { path: "small", size: 1 }
+      code: 0
+  - id: stat-select  # projection pushdown: only the fields asked for are computed
+    args: ["--select", "path,size", "--emit", "jsonl", "f"]
+    files:
+      f: { content: "hi\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ path: "f", size: 3 }]
+      absent: [kind, mode, mtime, owner, target]
+      code: 0
+  - id: stat-select-rename  # `AS` renames the projected field
+    args: ["--select", "path AS n,size", "--emit", "jsonl", "f"]
+    files:
+      f: { content: "hi\n" }
+    skip_gnu: true
+    expect:
+      rows: [{ n: "f", size: 3 }]
+      code: 0
+  - id: stat-select-pushdown  # the fields a query names are the fields the stage computes
+    args: ["--sql", "SELECT size", "--explain", "f"]
+    files:
+      f: { content: "hi\n" }
+    skip_gnu: true
+    expect: { code: 0 }
+  - id: stat-route  # `--out_*` splits the rows; the rest stay on stdout
+    args:
+      ["-c", "%n %s", "--out_Big=size > 2", "--port", "Big=file:big.txt", "a", "b"]
+    files:
+      a: { content: "hi\n" }
+      b: { content: "" }
+    skip_gnu: true
+    expect:
+      stdout: "b 0\n"
+      files: { big.txt: "a 3\n" }
+      code: 0
+  - id: stat-route-errors  # `--err_*` routes the error records by their errno
+    args:
+      ["--err_Missing=errno = 'ENOENT'", "--port", "Missing=file:missing.txt", "nope"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: ""
+      files: { "missing.txt": "stat: cannot statx 'nope': No such file or directory\n" }
+      code: 1
+  - id: stat-unknown-field  # the card's schema has no `name`; the core answers at plan time
+    args: ["--select", "name,size", "--emit", "jsonl", "f"]
+    files:
+      f: { content: "hi\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: stat-unknown-field-sql  # the same through --sql
+    args: ["--sql", "WHERE nope = 1", "f"]
+    files:
+      f: { content: "hi\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: stat-emit-csv  # another encoding of the same rows
+    args: ["-c", "%n %s", "--emit", "csv", "f"]
+    files:
+      f: { content: "hi\n" }
+    skip_gnu: true
+    expect:
+      stdout: |
+        path,size
+        f,3
+      code: 0
+  - id: stat-jsonl-device  # `rdev` of a character device (the field `%t %T %r %R` render)
+    args: ["-c", "%r %R %t %T", "--emit", "jsonl", "/dev/null"]
+    files: {}
+    skip_gnu: true
+    expect:
+      # the format names only the device directives, so only `rdev` is computed (§4.1)
+      rows:
+        - { rdev: 259 }
+      code: 0
+  # Card §4.0 as rows. `/proc` is the operand rather than `/`: the file system of the
+  # case directory is the host's in the live run and the container's bind mount in the
+  # recording one, and `/`'s id inside the reference container is overlay's, which answers
+  # a different number on every boot (measured twice: `10ce0773d39a1ffc`, then
+  # `3537f63ec5155d63`). procfs answers the same magic, name, size and name limit on
+  # every Linux, and its counters are 0, so what is pinned here holds wherever G6 runs;
+  # `fsid` is left out (it is the machine's). The same values on a machine's own root
+  # file system are compared with GNU by the gnu-diff rows `-f -c '%t %T %i %l'` and by
+  # the ported `test_fs_format`/`test_terse_fs_format`.
+  - id: stat-jsonl-fs  # `stat -f --emit jsonl /proc` — one row of coreutils.stat.fs@1
+    args: ["-f", "--emit", "jsonl", "/proc"]
+    files: {}
+    skip_gnu: true
+    expect:
+      rows:
+        - {
+            path: "/proc",
+            name_max: 255,
+            fs_type: 40864,
+            type_name: "proc",
+            io_size: 4096,
+            block_size: 4096,
+            blocks: 0,
+            blocks_free: 0,
+            blocks_avail: 0,
+            files: 0,
+            files_free: 0,
+          }
+      code: 0
+  - id: stat-sql-fs  # a query over the `-f` rows: the projection the core renders itself
+    args: ["-f", "--sql", "SELECT path,type_name,name_max", "/proc"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: "/proc\tproc\t255\n"
+      code: 0
+  - id: stat-sql-fs-where  # a fragment that keeps §4.0's schema: `-f`'s own text renders it
+    args: ["-f", "--sql", "WHERE name_max > 0", "--printf", "%n %T", "/proc", "/dev/shm"]
+    files: {}
+    skip_gnu: true
+    expect:
+      stdout: "/proc proc/dev/shm tmpfs"
+      code: 0

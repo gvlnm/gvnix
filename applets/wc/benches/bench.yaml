@@ -1,0 +1,30 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+benches:
+  # from the spec card: wc -l {corpus:numbers-1e6}
+  - id: wc-1
+    args: ["-l", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # from the spec card: wc {corpus:random-1mib}
+  - id: wc-2
+    args: ["{corpus:random-1mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # review round 1, point 2: the three modes over 100 MiB, where the difference between
+  # reading bytes and asking a file for its size shows up. `wc -c` is GNU's fstat + lseek
+  # path (api-0.17's ChunkIter::skip_sized); `-l` is its memchr path; the last is the full
+  # multibyte loop.
+  - id: wc-c-big
+    args: ["-c", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: wc-l-big
+    args: ["-l", "{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: wc-all-big
+    args: ["{corpus:random-1mib-x100}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

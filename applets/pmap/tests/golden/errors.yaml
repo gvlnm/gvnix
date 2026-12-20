@@ -1,0 +1,154 @@
+# Golden cases, suite `errors` (06 §4). The syntax errors do not depend on the process
+# table, so they are recorded from procps: `cargo xtask golden pmap --record-from-gnu <id>`.
+# The rc-file refusal is gvnix's own message (card §3: the rc options are out of scope), so
+# it is a `skip_gnu` case written by hand.
+applet: pmap
+suite: errors
+x-files: &files
+  nm: { tree: ../fixtures/pmap/proc-nomaps }
+x-env: &env
+  GVNIX_TEST_PROC: nm
+cases:
+  - id: pmap-usage  # no operand at all: the reference prints its whole usage text (with a
+    # leading blank line) to stderr and exits 1 (card §7: `pmap` with no arguments)
+    args: []
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        Usage:
+         pmap [options] PID [PID ...]
+      
+        Options:
+         -x, --extended              show details
+         -X                          show even more details
+                    WARNING: format changes according to /proc/PID/smaps
+         -XX                         show everything the kernel provides
+         -c, --read-rc               read the default rc
+         -C, --read-rc-from=<file>   read the rc from file
+         -n, --create-rc             create new default rc
+         -N, --create-rc-to=<file>   create new rc to file
+                    NOTE: pid arguments are not allowed with -n, -N
+         -d, --device                show the device format
+         -q, --quiet                 do not display header and footer
+         -p, --show-path             show path in the mapping
+         -A, --range=<low>[,<high>]  limit results to the given range
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pmap(1).
+      code: 1
+  - id: pmap-argument-missing  # a flag but no operand (`pmap -q`): the one-line form, not
+    # the usage text (measured: `--` and `-p` also take this branch)
+    args: ["-q"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: argument missing
+      code: 1
+  - id: pmap-mutually-exclusive  # two of the seven `-c -C -d -n -N -x -X` options: the
+    # reference's mutual-exclusion message, which wins over the rc refusal
+    args: ["-x", "-d", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: options -c, -C, -d, -n, -N, -x, -X are mutually exclusive
+      code: 1
+  - id: pmap-bad-range  # `-A` with a value that is not hex: the parse failure, which wins
+    # over the mutual-exclusion message (measured: `-A zz -dx`)
+    args: ["-A", "zz", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to parse argument: 'zz'
+      code: 1
+  - id: pmap-rc-refused  # card §3: `-c`, `-C`, `-n`, `-N` are out of scope; gvnix says so
+    # itself (procps would read or write an rc file instead)
+    args: ["-c", "1"]
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: "<prog>: config files are not supported\n"
+      code: 1
+  - id: pmap-missing  # pitfall 4: a pid with no `/proc/<pid>/cmdline` prints nothing and
+    # exits 42 (measured: `pmap 999999`)
+    args: ["999999"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 42
+  # --- review round 1 (job 293), items 5 and 8 ---
+  - id: pmap-invalid-option  # an invalid option: the reference prints its line and then
+    # its whole usage text (item 8)
+    args: ["-z", "1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'z'
+      
+        Usage:
+         pmap [options] PID [PID ...]
+      
+        Options:
+         -x, --extended              show details
+         -X                          show even more details
+                    WARNING: format changes according to /proc/PID/smaps
+         -XX                         show everything the kernel provides
+         -c, --read-rc               read the default rc
+         -C, --read-rc-from=<file>   read the rc from file
+         -n, --create-rc             create new default rc
+         -N, --create-rc-to=<file>   create new rc to file
+                    NOTE: pid arguments are not allowed with -n, -N
+         -d, --device                show the device format
+         -q, --quiet                 do not display header and footer
+         -p, --show-path             show path in the mapping
+         -A, --range=<low>[,<high>]  limit results to the given range
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pmap(1).
+      code: 1
+  - id: pmap-missing-arg  # an option with its argument missing: same shape
+    args: ["-A"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option requires an argument -- 'A'
+      
+        Usage:
+         pmap [options] PID [PID ...]
+      
+        Options:
+         -x, --extended              show details
+         -X                          show even more details
+                    WARNING: format changes according to /proc/PID/smaps
+         -XX                         show everything the kernel provides
+         -c, --read-rc               read the default rc
+         -C, --read-rc-from=<file>   read the rc from file
+         -n, --create-rc             create new default rc
+         -N, --create-rc-to=<file>   create new rc to file
+                    NOTE: pid arguments are not allowed with -n, -N
+         -d, --device                show the device format
+         -q, --quiet                 do not display header and footer
+         -p, --show-path             show path in the mapping
+         -A, --range=<low>[,<high>]  limit results to the given range
+      
+         -h, --help     display this help and exit
+         -V, --version  output version information and exit
+      
+        For more details see pmap(1).
+      code: 1
+  - id: pmap-device-nomaps  # `-d` reads the maps before its column header: an
+    # unreadable maps leaves only the pid's header line, exit 1, and no message
+    # (procps returns 1 from a failed fopen silently, pmap.c 562-563)
+    args: ["-d", "1"]
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |
+        1:   /bin/sh -c echo hi
+      stderr: ''
+      code: 1

@@ -1,0 +1,83 @@
+# GNU differential matrix (G5, card §9: "the golden set"). Each `matrix` row is run with
+# the same (empty) input against the pinned GNU 9.4 and against us in the reference
+# container; stdout, normalized stderr and the exit code must be identical.
+#
+# `operand: false` and one empty input: `mkfifo` reads no port (card: Input = None), and
+# the file the runner would hand as an operand is one more `File exists` row — which the
+# rows below produce themselves, by naming the same path twice, or by naming `.` or `/`.
+# Keeping the matrix to one input keeps it fast; every path shape that GNU and we must
+# agree on is a row here or a golden case (tests/golden/, recorded from the same
+# reference).
+#
+# `--help` and `--version` are deliberately *not* rows: the text they print is gvnix's, not
+# GNU's (see NOTES.md). Their exit code and the fact that they end option processing are
+# pinned by the errors suite and by `src/args.rs` tests.
+#
+# The modes themselves are not in the output of any row (a successful `mkfifo` prints
+# nothing): the `-m` rows pin that nothing is printed and no error is given. The modes
+# are checked where the test can stat the FIFO: `tests/uutils.rs` (ported upstream tests,
+# `display_permissions`) and `src/run.rs` (measured tables).
+applet: mkfifo
+operand: false
+inputs: [empty]
+matrix:
+  # one operand, and several in one run
+  - ["d"]
+  - ["a", "b"]
+  - ["a", "a"]  # the second one is EEXIST, made by the first
+  - ["-m", "600", "a", "a"]
+  # names that exist before anything runs
+  - ["."]
+  - [".."]
+  - ["/"]
+  - ["/dev/null"]
+  # -m: octal and symbolic; a hyphen value, as glibc's `m:` takes it
+  - ["-m", "600", "d"]
+  - ["-m", "0", "d"]
+  - ["-m", "777", "d"]
+  - ["-m", "a=rw", "d"]
+  - ["-m", "a=rw,u+x", "d"]
+  - ["-m", "u+x", "d"]
+  - ["-m", "-w", "d"]
+  - ["-m600", "d"]
+  - ["--mode=600", "d"]
+  - ["--mode", "u=rx", "d"]
+  - ["--mo", "600", "d"]
+  - ["d", "-m", "600"]  # GNU's optstring has no `+`: options may follow operands
+  # -m with a bad specification: one line, exit 1, no "Try" line
+  - ["-m", "", "d"]
+  - ["-m", "bogus", "d"]
+  - ["-m", "u+rw?x", "d"]
+  - ["-m", "0999", "d"]
+  # -m naming the special bits: refused before anything is made (measured)
+  - ["-m", "1777", "d"]
+  - ["-m", "2755", "d"]
+  - ["-m", "07777", "d"]
+  - ["-m", "+t", "d"]
+  - ["-m", "u+s", "d"]
+  # names: quoting, dots and separators are ordinary bytes
+  - ["na me"]
+  - ["we'ird"]
+  - ["nl\nname"]
+  - [".hidden", "test.", "...test", "test "]
+  - ["--", "-m"]
+  # a missing parent names the operand as typed
+  - ["nodir/x"]
+  - ["na me/x"]
+  # empty operand
+  - [""]
+  # the usage paths, so the error text and exit code are compared too
+  - []
+  - ["-m", "600"]
+  - ["-x"]
+  - ["-h"]
+  - ["-V"]
+  - ["--definitely-invalid"]
+  - ["--m"]
+  - ["--mode"]
+  - ["-m"]
+  # Out of scope (card §3): GNU accepts -Z and --context (with no SELinux it only warns
+  # for --context), so these are not comparable rows here — we refuse all of them.
+  # tests/golden/errors.yaml (mkfifo-context, mkfifo-context-value-refused,
+  # mkfifo-context-bare-refused) pins what we do instead.
+  #   ["-Z", "d"]   ["--context=x", "d"]   ["--context", "d"]   ["--co", "d"]

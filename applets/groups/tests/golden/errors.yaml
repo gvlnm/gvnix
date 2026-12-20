@@ -1,0 +1,187 @@
+# Golden cases, suite `errors` (06 §4): what the reference says, and with which status,
+# recorded with `cargo xtask golden groups --record-from-gnu <id>` except where a case is
+# marked gvnix-only (`skip_gnu`, reviewed by Claude).
+#
+# The cases with USERNAME operands set the same fakes as the text suite (see its header):
+# the reference's own ids and databases, so the recorded bytes replay on the host. A usage
+# error needs no fakes — nothing is looked up.
+applet: groups
+suite: errors
+cases:
+  - id: groups-unknown  # card §8; pitfall 3: an operand that is not a user (`groups.c:113-116`)
+    args: ["nouser-xyz"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘nouser-xyz’: no such user
+      code: 1
+
+  - id: groups-unknown-empty  # the empty operand is quoted like any other
+    args: [""]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘’: no such user
+      code: 1
+
+  - id: groups-unknown-in-list  # the run goes on after a bad operand, and its message
+    # follows the output written before it (`error()` flushes stdout: 04 §4, api-0.14)
+    args: ["root", "nouser-xyz", "ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: |
+        root : root
+        ubuntu : ubuntu adm dialout cdrom floppy sudo audio dip video plugdev
+      stderr: |
+        <prog>: ‘nouser-xyz’: no such user
+      code: 1
+
+  # GNU's `groups` has no numeric operand form — `groups.c:113` is `getpwnam`, and the
+  # container has no user *named* `1000`, `+0`, ` 1000` or `0x10` — so every number form is
+  # the no-such-user message (`id` differs here; NOTES.md).
+  - id: groups-number-operand
+    args: ["1000"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘1000’: no such user
+      code: 1
+      literal: true
+
+  - id: groups-plus-operand
+    args: ["+0"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘+0’: no such user
+      code: 1
+      literal: true
+
+  - id: groups-space-operand
+    args: [" 1000"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘ 1000’: no such user
+      code: 1
+      literal: true
+
+  - id: groups-err-usage  # glibc's words for the empty optstring (`groups.c:87`), the Try
+    # line, status 1
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'groups --help' for more information.
+      code: 1
+
+  - id: groups-err-usage-hyphen-number  # `-1` is an option, not a uid: GNU has no numeric
+    # operands to compare with
+    args: ["-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '1'
+        Try 'groups --help' for more information.
+      code: 1
+
+  - id: groups-err-usage-long  # an unknown long option
+    args: ["--foo"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--foo'
+        Try 'groups --help' for more information.
+      code: 1
+
+  - id: groups-err-usage-h  # `-h` is not GNU's help (`groups.c:87`): an invalid option
+    args: ["-h"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'groups --help' for more information.
+      code: 1
+
+  - id: groups-err-usage-after-operand  # glibc permutes (`groups.c:87`): the bad option is
+    # found even after a good operand
+    args: ["root", "-x"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/groups/passwd" } }
+      group: { content: { file: "../fixtures/groups/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'groups --help' for more information.
+      code: 1
+
+  # G8.5: the test policy refuses the only action; nothing is printed.
+  - id: groups-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: groups-auth-denied-user  # with operands it is the same ask, refused the same way
+    args: ["root", "ubuntu"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, card §5 row 1: the one action, Read, with `User(each USERNAME)` — or `None` for
+  # the current process, which is what "no operands" asks for.
+  - id: groups-actions-self  # the default: the current process
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - name: groups.read
+          class: Read
+          resources:
+            - "none"
+  - id: groups-actions-users  # every operand, as written, in order
+    actions: ["root", "1000", "no such user"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: groups.read
+          class: Read
+          resources:
+            - { user: "root" }
+            - { user: "1000" }
+            - { user: "no such user" }
+  - id: groups-actions-dash-operand  # `-` after `--` is a user named `-`, not a port
+    actions: ["--", "-", "-x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: groups.read
+          class: Read
+          resources:
+            - { user: "-" }
+            - { user: "-x" }

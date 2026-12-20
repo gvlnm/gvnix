@@ -1,0 +1,247 @@
+# Golden cases, suite `errors` (06 §4): what the reference says, and with which status,
+# recorded with `cargo xtask golden id --record-from-gnu <id>` except where a case is
+# marked gvnix-only (`skip_gnu`, reviewed by Claude).
+#
+# The cases with USER operands set the same fakes as the text suite (see its header): the
+# reference's own ids and databases, so the recorded bytes replay on the host. A usage error
+# needs no fakes — nothing is looked up.
+applet: id
+suite: errors
+cases:
+  - id: id-unknown-user  # card §8: a USER operand that is not a user (`id.c:245-247`)
+    args: ["nouser-xyz"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘nouser-xyz’: no such user
+      code: 1
+
+  - id: id-unknown-user-numeric  # an id no user has; the range of `userspec.c:171`
+    args: ["100000"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘100000’: no such user
+      code: 1
+
+  - id: id-unknown-user-max  # `(uid_t) tmp != (uid_t) -1` (`userspec.c:171`)
+    args: ["4294967295"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘4294967295’: no such user
+      code: 1
+
+  - id: id-unknown-user-overflow  # digits past `unsigned long`: `strtoul`'s ERANGE is
+    # printed with the message (`xstrtol.c:113-118`, `id.c:248`)
+    args: ["18446744073709551616"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘18446744073709551616’: no such user: Numerical result out of range
+      code: 1
+
+  - id: id-unknown-user-in-list  # the run goes on after a bad operand, and its message
+    # follows the output written before it (`error()` flushes stdout: 04 §4, api-0.14)
+    args: ["root", "nouser-xyz", "ubuntu"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd, GVNIX_TEST_GROUP: group }
+    files:
+      passwd: { content: { file: "../fixtures/id/passwd" } }
+      group: { content: { file: "../fixtures/id/group" } }
+    expect:
+      stdout: |
+        uid=0(root) gid=0(root) groups=0(root)
+        uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu),4(adm),20(dialout),24(cdrom),25(floppy),27(sudo),29(audio),30(dip),44(video),46(plugdev)
+      stderr: |
+        <prog>: ‘nouser-xyz’: no such user
+      code: 1
+
+  - id: id-err-usage  # an unknown short option: glibc's words, the Try line, status 1
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'id --help' for more information.
+      code: 1
+
+  - id: id-err-usage-hyphen-number  # `-1` is an option, not a negative uid
+    args: ["-1"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '1'
+        Try 'id --help' for more information.
+      code: 1
+
+  - id: id-err-usage-long  # an unknown long option
+    args: ["--foo"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--foo'
+        Try 'id --help' for more information.
+      code: 1
+
+  - id: id-err-usage-ambiguous  # `--gro` matches `--group` and `--groups`; the list is in
+    # GNU's `long_options` order (`id.c:73-85`), which is `command()`'s order (04 §2)
+    args: ["--gro"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--gro' is ambiguous; possibilities: '--group' '--groups'
+        Try 'id --help' for more information.
+      code: 1
+
+  - id: id-err-usage-value-not-allowed  # `--name` takes no argument
+    args: ["--name=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--name' doesn't allow an argument
+        Try 'id --help' for more information.
+      code: 1
+
+  - id: id-err-two-only-flags  # `id.c:191-192`, without the Try line, status 1
+    args: ["-ug"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot print "only" of more than one choice
+      code: 1
+
+  - id: id-err-name-in-default-format  # `id.c:199-201`
+    args: ["-n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot print only names or real IDs in default format
+      code: 1
+
+  - id: id-err-real-in-default-format  # the same message for `-r`
+    args: ["-r"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot print only names or real IDs in default format
+      code: 1
+
+  - id: id-err-zero-in-default-format  # `id.c:203-205`
+    args: ["-z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option --zero not permitted in default format
+      code: 1
+
+  - id: id-err-check-order  # the "more than one choice" check comes first (`id.c:191`)
+    args: ["-ugz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot print "only" of more than one choice
+      code: 1
+
+  - id: id-err-names-before-zero  # and names/real before `--zero` (`id.c:199`, `:203`)
+    args: ["-z", "-n"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot print only names or real IDs in default format
+      code: 1
+
+  # Card §3: `-Z`/`--context` stay in `--help` and are refused by `parse()`. The reference
+  # has its own message for a kernel without a security context (`id.c:145-158`), so the
+  # comparison is gvnix's own; `GVNIX_TEST_POLICY: allow` marks the case as an gvnix-only
+  # error case (06 §4), as applets/mkdir does for its `-Z`.
+  - id: id-err-z-refused
+    args: ["-Z"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '-Z' is not supported by gvnix yet
+        Try 'id --help' for more information.
+      code: 1
+  - id: id-err-context-refused  # the long spelling is named as typed
+    args: ["--context"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--context' is not supported by gvnix yet
+        Try 'id --help' for more information.
+      code: 1
+  - id: id-err-context-abbrev-refused  # and its abbreviation
+    args: ["--cont", "root"]
+    env: { GVNIX_TEST_POLICY: allow }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: option '--context' is not supported by gvnix yet
+        Try 'id --help' for more information.
+      code: 1
+
+  # G8.5: the test policy refuses the only action; nothing is printed.
+  - id: id-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: id-auth-denied-user  # with USER operands it is the same ask, refused the same way
+    args: ["root", "ubuntu"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  # G8.4, card §5 row 1: the one action, Read, with `User(each USER)` — or `None` for the
+  # current process, which is what "no operands" asks for.
+  - id: id-actions-1  # the default: the current process
+    actions: []
+    skip_gnu: true
+    expect:
+      actions:
+        - name: id.read
+          class: Read
+          resources:
+            - "none"
+  - id: id-actions-users  # every operand, as written, in order
+    actions: ["-Gn", "root", "1000", "no such user"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: id.read
+          class: Read
+          resources:
+            - { user: "root" }
+            - { user: "1000" }
+            - { user: "no such user" }
+  - id: id-actions-dash-operand  # `-` after `--` is a user named `-`, not a port
+    actions: ["--", "-", "-x"]
+    skip_gnu: true
+    expect:
+      actions:
+        - name: id.read
+          class: Read
+          resources:
+            - { user: "-" }
+            - { user: "-x" }

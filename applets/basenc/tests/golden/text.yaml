@@ -1,0 +1,287 @@
+# Golden cases, suite `text` (06 §4). Expectations for GNU's options are recorded from
+# GNU: `cargo xtask golden basenc --record-from-gnu <id>`. Never write them by hand.
+# The gvnix extras (spec card §2.1) carry hand-written expectations: the output of the
+# reference command named in each case's comment (the card's `skip_gnu` marker; the
+# harness forbids the flag in the text suite for a GNU applet — golden.rs since M0 —
+# and G4's required-id check pins these cases here, so the marker lives in the comments).
+applet: basenc
+suite: text
+cases:
+  - id: basenc-base64  # `--base64` encode, stdin
+    args: ["--base64"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: basenc-base64url  # §7.5: `printf 'hi?'` → `aGk_`
+    args: ["--base64url"]
+    stdin: "hi?"
+    expect:
+      stdout: |
+        aGk_
+      stderr: ''
+      code: 0
+  - id: basenc-base32  # `--base32`
+    args: ["--base32"]
+    stdin: "hello world\n"
+    expect:
+      stdout: |
+        NBSWY3DPEB3W64TMMQFA====
+      stderr: ''
+      code: 0
+  - id: basenc-base32hex-d  # `--base32hex -d`: the base32hex of `nice>base?` (RFC 4648 §7)
+    args: ["--base32hex", "-d"]
+    stdin: "DPKM6P9UC9GN6P9V"
+    expect:
+      stdout: nice>base?
+      stderr: ''
+      code: 0
+  - id: basenc-base16  # encode: `Hello, World!` upper case (GNU 9.4)
+    args: ["--base16"]
+    stdin: "Hello, World!"
+    expect:
+      stdout: |
+        48656C6C6F2C20576F726C6421
+      stderr: ''
+      code: 0
+  - id: basenc-base16-d-lower  # §7.3: lower case decodes to the valid prefix, then fails
+    args: ["--base16", "-d"]
+    stdin: "68656c6c6f"
+    expect:
+      stdout: he
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: basenc-base2msbf  # §7.2: `printf Hi`
+    args: ["--base2msbf"]
+    stdin: "Hi"
+    expect:
+      stdout: |
+        0100100001101001
+      stderr: ''
+      code: 0
+  - id: basenc-base2lsbf-d  # decode of the base2lsbf of `Hi`
+    args: ["--base2lsbf", "-d"]
+    stdin: "0001001010010110"
+    expect:
+      stdout: Hi
+      stderr: ''
+      code: 0
+  - id: basenc-base2-bad-length  # §7.2: a bit count that is not a multiple of 8
+    args: ["--base2msbf", "-d"]
+    stdin: "1"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input
+      code: 1
+  - id: basenc-z85  # encode 4n bytes: `abcd` → `vpA.S`
+    args: ["--z85"]
+    stdin: "abcd"
+    expect:
+      stdout: |
+        vpA.S
+      stderr: ''
+      code: 0
+  - id: basenc-z85-bad-length  # §7.4: a length that is not a multiple of 4
+    args: ["--z85"]
+    stdin: "abc"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid input (length must be multiple of 4 characters)
+      code: 1
+  - id: basenc-missing-type  # §7.1: no encoding option
+    args: []
+    stdin: "hello\n"
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing encoding type
+        Try 'basenc --help' for more information.
+      code: 1
+  - id: basenc-last-wins  # §7.1: the last encoding option wins
+    args: ["--base64", "--base32"]
+    stdin: "hi?"
+    expect:
+      stdout: |
+        NBUT6===
+      stderr: ''
+      code: 0
+  - id: basenc-w4  # §7.6: `-w 4` wraps every encoding
+    args: ["--base32", "-w", "4"]
+    stdin: "xyz"
+    expect:
+      stdout: |
+        PB4X
+        U===
+      stderr: ''
+      code: 0
+  - id: basenc-w0  # `-w 0`: no wrapping
+    args: ["--base64", "-w", "0"]
+    stdin: "hello world\n"
+    expect:
+      stdout: aGVsbG8gd29ybGQK
+      stderr: ''
+      code: 0
+  - id: basenc-i  # `-di` with garbage: everything outside the alphabet is skipped
+    args: ["-di", "--base64"]
+    stdin: "aGVsbG8gd29ybGQK!!!"
+    expect:
+      stdout: |
+        hello world
+      stderr: ''
+      code: 0
+  # All 256 byte values through --base64. The base2msbf round trip over all 256 byte
+  # values is `run::tests::binary_round_trips`; a golden case is one invocation, so the
+  # recorded expectation is GNU's encoding of the 256 bytes (and decoding it back is the
+  # lib test).
+  - id: basenc-binary
+    args: ["--base64"]
+    stdin: { hex: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" }
+    expect:
+      stdout: |
+        AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4
+        OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3Bx
+        cnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmq
+        q6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj
+        5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w==
+      stderr: ''
+      code: 0
+  # ── the gvnix extras (spec card §2.1): skip_gnu, reference in each comment ──────────
+  - id: basenc-ascii85  # extra: `hello` → `<~BOu!rDZ~>` (§7.10: the frame plus a newline)
+    # python3 -c 'import base64,sys; sys.stdout.buffer.write(
+    #   base64.a85encode(b"hello", adobe=True) + b"\n")'
+    args: ["--ascii85"]
+    stdin: "hello"
+    expect:
+      stdout: |
+        <~BOu!rDZ~>
+      stderr: ''
+      code: 0
+  - id: basenc-ascii85-z  # extra: four zero bytes → `z` (§7.10)
+    # python3 -c 'import base64,sys; sys.stdout.buffer.write(
+    #   base64.a85encode(bytes(4), adobe=True) + b"\n")'
+    args: ["--ascii85"]
+    stdin: { hex: "00000000" }
+    expect:
+      stdout: |
+        <~z~>
+      stderr: ''
+      code: 0
+  - id: basenc-ascii85-d-bare  # extra: decode without `<~ ~>` and with spaces (Adobe's
+    # whitespace rule)
+    # python3 -c 'import base64,sys; sys.stdout.buffer.write(base64.a85decode(b"BOu! rDZ"))'
+    args: ["--ascii85", "-d"]
+    stdin: "BOu! rDZ"
+    expect:
+      stdout: "hello"
+      stderr: ''
+      code: 0
+  - id: basenc-base85  # extra: `hello` → `Xk~0{Zv`
+    # python3 -c 'import base64,sys; sys.stdout.buffer.write(
+    #   base64.b85encode(b"hello") + b"\n")'
+    args: ["--base85"]
+    stdin: "hello"
+    expect:
+      stdout: |
+        Xk~0{Zv
+      stderr: ''
+      code: 0
+  - id: basenc-base58  # extra: leading zero bytes → one `1` each (uutils' Base58 rule)
+    # applets/basenc/tests/ref/encodings.py: int.from_bytes → digits, zeros kept
+    args: ["--base58"]
+    stdin: { hex: "000061" }
+    expect:
+      stdout: |
+        112g
+      stderr: ''
+      code: 0
+  - id: basenc-base58-too-large  # §7.9: over the 256 KiB cap (G12 review: the limit is of
+    # number, both directions), nothing written. 256 KiB + 1 bytes, exactly one over.
+    # No reference command: the cap is ours (spec card §7.9), GNU has no base58.
+    args: ["--base58"]
+    stdin: { file: "../fixtures/basenc/base58-over-limit.bin" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: input too large for --base58 (limit 256 KiB)
+      code: 1
+  - id: basenc-base58-decode-too-large  # §7.9, decode half: text with more significant
+    # symbols than a 256 KiB number can carry (400 026 here, the ceiling is ⌈256 KiB × 8 /
+    # log2 58⌉ = 358 000), counted before the conversion; nothing written.
+    # No reference command: same as above.
+    args: ["--base58", "-d"]
+    stdin: { file: "../fixtures/basenc/base58-over-limit-text.txt" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: input too large for --base58 (limit 256 KiB)
+      code: 1
+  - id: basenc-base58-zeros-too-large  # §7.9 / job 224: the decode half of the zero rule —
+    # a run of leading zero symbols past 256 KiB (300 000 `1`s here) is refused the same
+    # way, counted as it arrives: each `1` stands for one zero byte held until the end.
+    # No reference command: the cap is ours (spec card §7.9), GNU has no base58.
+    args: ["--base58", "-d"]
+    stdin: { file: "../fixtures/basenc/base58-zeros-over-limit.txt" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: input too large for --base58 (limit 256 KiB)
+      code: 1
+  - id: basenc-base36  # extra: decode of upper case (spec card §2.1: decode accepts it)
+    # applets/basenc/tests/ref/encodings.py: int(s, 36) over the lower-cased digits
+    args: ["--base36", "-d"]
+    stdin: "5PZCSZU7"
+    expect:
+      stdout: "hello"
+      stderr: ''
+      code: 0
+  - id: basenc-base58-i  # §2.1 / job 224: `-i` applies to the extras — the `*` is outside
+    # base58 and skipped, `11Cn8eVZg` is the ref's encoding of `\x00\x00hello`.
+    # applets/basenc/tests/ref/encodings.py: dec("11" + digits of int(b"hello")) after
+    # dropping every character outside the alphabet (as `-i` does in every decoder).
+    args: ["-di", "--base58"]
+    stdin: "11Cn8*eVZg"
+    expect:
+      stdout: { hex: "000068656c6c6f" }
+      stderr: ''
+      code: 0
+  - id: basenc-base36-i  # §2.1 / job 224: the same, base36 — every letter of
+    # `11Cn8eVZg` is a digit (decode is case-insensitive), `*` is dropped;
+    # int("11Cn8eVZg", 36) = 0x2a97ed05d6c (encodings.py: int(s, 36)).
+    args: ["-di", "--base36"]
+    stdin: "11Cn8*eVZg"
+    expect:
+      stdout: { hex: "02a97ed05d6c" }
+      stderr: ''
+      code: 0
+  - id: basenc-base91  # extra: encode. ref/encodings.py ports Henke's reference C
+    # `basE91_encode`: `base91.encode(b"foobar")` → `dr/2s)uC`. The decode half is
+    # `basenc-base91-d` below.
+    args: ["--base91"]
+    stdin: "foobar"
+    expect:
+      stdout: |
+        dr/2s)uC
+      stderr: ''
+      code: 0
+  - id: basenc-base91-d  # extra: the decode half of the row above (`basE91_decode`)
+    args: ["--base91", "-d"]
+    stdin: "dr/2s)uC"
+    expect:
+      stdout: "foobar"
+      stderr: ''
+      code: 0
+  - id: basenc-extras-invalid  # extra: a character outside the alphabet → `invalid input`
+    # after the valid prefix was written, as GNU's decoders do (spec card §2.1). Here:
+    # `'` is outside basE91's alphabet; `dr/2s)` decodes to `foob` first.
+    args: ["--base91", "-d"]
+    stdin: "dr/2s)u'C"
+    expect:
+      stdout: "foob"
+      stderr: |
+        <prog>: invalid input
+      code: 1

@@ -1,0 +1,548 @@
+# Golden cases, suite `edge` (06 §4). Everything 05 §G9 generates (empty operands, names
+# with spaces, newlines, a leading `-`, `/dev/null`, unreadable entries, the huge-value
+# vectors) runs in addition to this file; for `readlink` the operand-shaped ones are the
+# interesting half, since it reads no input port.
+#
+# What is added here are the shapes only a link tool has: chains of links long enough to
+# matter, a cycle, a stored target as long as the file system allows (4095 bytes: the
+# default mode prints it whole, `-f` cannot resolve it), a name longer than `NAME_MAX`, a
+# path that walks out of the case directory, and the shell-quoting of an operand that
+# `readlink -v` reports (readlink.c:172 `quotef (fname)`).
+#
+# Where an answer is an absolute path it contains the case directory, and the case states
+# `stdout_regex` instead of `stdout`; the `stderr` and `code` beside it are GNU's.
+applet: readlink
+suite: edge
+cases:
+  - id: readlink-edge-chain-45-default  # the default mode reads one link, however long the
+    args: ["c0"]  # chain behind it
+    files:
+      c0: { symlink: c1 }
+      c1: { symlink: c2 }
+      c2: { symlink: c3 }
+      c3: { symlink: c4 }
+      c4: { symlink: c5 }
+      c5: { symlink: c6 }
+      c6: { symlink: c7 }
+      c7: { symlink: c8 }
+      c8: { symlink: c9 }
+      c9: { symlink: c10 }
+      c10: { symlink: c11 }
+      c11: { symlink: c12 }
+      c12: { symlink: c13 }
+      c13: { symlink: c14 }
+      c14: { symlink: c15 }
+      c15: { symlink: c16 }
+      c16: { symlink: c17 }
+      c17: { symlink: c18 }
+      c18: { symlink: c19 }
+      c19: { symlink: c20 }
+      c20: { symlink: c21 }
+      c21: { symlink: c22 }
+      c22: { symlink: c23 }
+      c23: { symlink: c24 }
+      c24: { symlink: c25 }
+      c25: { symlink: c26 }
+      c26: { symlink: c27 }
+      c27: { symlink: c28 }
+      c28: { symlink: c29 }
+      c29: { symlink: c30 }
+      c30: { symlink: c31 }
+      c31: { symlink: c32 }
+      c32: { symlink: c33 }
+      c33: { symlink: c34 }
+      c34: { symlink: c35 }
+      c35: { symlink: c36 }
+      c36: { symlink: c37 }
+      c37: { symlink: c38 }
+      c38: { symlink: c39 }
+      c39: { symlink: c40 }
+      c40: { symlink: c41 }
+      c41: { symlink: c42 }
+      c42: { symlink: c43 }
+      c43: { symlink: c44 }
+      c44: { symlink: f }
+      f: "x"
+    stdin: null
+    expect:
+      stdout: |
+        c1
+      stderr: ''
+      code: 0
+  - id: readlink-edge-chain-45-f  # the same chain, resolved: GNU's own walk (canonicalize.c)
+    args: ["-f", "c0"]  # follows 45 links and reports the file, not `ELOOP`
+    files:
+      c0: { symlink: c1 }
+      c1: { symlink: c2 }
+      c2: { symlink: c3 }
+      c3: { symlink: c4 }
+      c4: { symlink: c5 }
+      c5: { symlink: c6 }
+      c6: { symlink: c7 }
+      c7: { symlink: c8 }
+      c8: { symlink: c9 }
+      c9: { symlink: c10 }
+      c10: { symlink: c11 }
+      c11: { symlink: c12 }
+      c12: { symlink: c13 }
+      c13: { symlink: c14 }
+      c14: { symlink: c15 }
+      c15: { symlink: c16 }
+      c16: { symlink: c17 }
+      c17: { symlink: c18 }
+      c18: { symlink: c19 }
+      c19: { symlink: c20 }
+      c20: { symlink: c21 }
+      c21: { symlink: c22 }
+      c22: { symlink: c23 }
+      c23: { symlink: c24 }
+      c24: { symlink: c25 }
+      c25: { symlink: c26 }
+      c26: { symlink: c27 }
+      c27: { symlink: c28 }
+      c28: { symlink: c29 }
+      c29: { symlink: c30 }
+      c30: { symlink: c31 }
+      c31: { symlink: c32 }
+      c32: { symlink: c33 }
+      c33: { symlink: c34 }
+      c34: { symlink: c35 }
+      c35: { symlink: c36 }
+      c36: { symlink: c37 }
+      c37: { symlink: c38 }
+      c38: { symlink: c39 }
+      c39: { symlink: c40 }
+      c40: { symlink: c41 }
+      c41: { symlink: c42 }
+      c42: { symlink: c43 }
+      c43: { symlink: c44 }
+      c44: { symlink: f }
+      f: "x"
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/f\n'
+  - id: readlink-edge-chain-45-m  # `-m` over the same chain
+    args: ["-m", "c0"]
+    files:
+      c0: { symlink: c1 }
+      c1: { symlink: c2 }
+      c2: { symlink: c3 }
+      c3: { symlink: c4 }
+      c4: { symlink: c5 }
+      c5: { symlink: c6 }
+      c6: { symlink: c7 }
+      c7: { symlink: c8 }
+      c8: { symlink: c9 }
+      c9: { symlink: c10 }
+      c10: { symlink: c11 }
+      c11: { symlink: c12 }
+      c12: { symlink: c13 }
+      c13: { symlink: c14 }
+      c14: { symlink: c15 }
+      c15: { symlink: c16 }
+      c16: { symlink: c17 }
+      c17: { symlink: c18 }
+      c18: { symlink: c19 }
+      c19: { symlink: c20 }
+      c20: { symlink: c21 }
+      c21: { symlink: c22 }
+      c22: { symlink: c23 }
+      c23: { symlink: c24 }
+      c24: { symlink: c25 }
+      c25: { symlink: c26 }
+      c26: { symlink: c27 }
+      c27: { symlink: c28 }
+      c28: { symlink: c29 }
+      c29: { symlink: c30 }
+      c30: { symlink: c31 }
+      c31: { symlink: c32 }
+      c32: { symlink: c33 }
+      c33: { symlink: c34 }
+      c34: { symlink: c35 }
+      c35: { symlink: c36 }
+      c36: { symlink: c37 }
+      c37: { symlink: c38 }
+      c38: { symlink: c39 }
+      c39: { symlink: c40 }
+      c40: { symlink: c41 }
+      c41: { symlink: c42 }
+      c42: { symlink: c43 }
+      c43: { symlink: c44 }
+      c44: { symlink: f }
+      f: "x"
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/f\n'
+  - id: readlink-edge-cycle-default  # a cycle is no obstacle to one `readlink(2)`
+    args: ["lp1"]
+    files:
+      lp1: { symlink: lp2 }
+      lp2: { symlink: lp1 }
+    stdin: null
+    expect:
+      stdout: |
+        lp2
+      stderr: ''
+      code: 0
+  - id: readlink-edge-cycle-f  # the kernel's `ELOOP`, with the kernel's wording
+    args: ["-v", "-f", "lp1"]
+    files:
+      lp1: { symlink: lp2 }
+      lp2: { symlink: lp1 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: lp1: Too many levels of symbolic links
+      code: 1
+  - id: readlink-edge-cycle-e  # `-e` walks the same cycle
+    args: ["-v", "-e", "lp1"]
+    files:
+      lp1: { symlink: lp2 }
+      lp2: { symlink: lp1 }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: lp1: Too many levels of symbolic links
+      code: 1
+  - id: readlink-edge-cycle-m  # `-m` gives up one link earlier: the cycle is broken by the
+    args: ["-m", "lp1"]  # name it was allowed not to resolve
+    files:
+      lp1: { symlink: lp2 }
+      lp2: { symlink: lp1 }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/lp1\n'
+  - id: readlink-edge-name-300-default  # one component past `NAME_MAX` (255 on ext4)
+    args: ["-v", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: File name too long
+      code: 1
+  - id: readlink-edge-name-300-m  # `-m` asks nothing of the file system: the name is printed
+    args: ["-m", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
+  - id: readlink-edge-target-4095-default  # a stored target as long as a symlink may hold
+    args: ["lg"]  # the default mode prints it whole
+    files:
+      lg: { symlink: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+    stdin: null
+    expect:
+      stdout: |
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      stderr: ''
+      code: 0
+  - id: readlink-edge-target-4095-f  # the same link, resolved: the name is longer than
+    args: ["-v", "-f", "lg"]  # `PATH_MAX` once the directory is put in front of it
+    files:
+      lg: { symlink: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: lg: File name too long
+      code: 1
+  - id: readlink-edge-target-newline-default  # one row is not one line: the target has a
+    args: ["nl"]  # newline in it, and the bytes go out as they are
+    files:
+      nl: { symlink: "p\nq" }
+    stdin: null
+    expect:
+      stdout: |
+        p
+        q
+      stderr: ''
+      code: 0
+  - id: readlink-edge-target-newline-f  # `-f` resolves the name inside it, newline and all
+    args: ["-f", "nl"]
+    files:
+      nl: { symlink: "p\nq" }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/p\nq\n'
+  - id: readlink-edge-target-newline-verbose  # `quotef` shell-quotes an operand it reports
+    args: ["-v", "p\nq"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'p'$'\n''q': No such file or directory
+      code: 1
+  - id: readlink-edge-dev-null-e  # `/dev/null` is resolved, never opened
+    args: ["-e", "/dev/null", "/dev/zero"]
+    stdin: null
+    expect:
+      stdout: |
+        /dev/null
+        /dev/zero
+      stderr: ''
+      code: 0
+  - id: readlink-edge-dev-null-default  # and it is not a link: silence, exit 1
+    args: ["/dev/null"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 1
+  - id: readlink-edge-slash-operands  # the root: `-e`/`-m` answer `/`, the default mode says
+    args: ["-e", "/", "-m", "/"]  # nothing at all (spec card §7.1 pitfall 1)
+    stdin: null
+    expect:
+      stdout: |
+        /
+        /
+      stderr: ''
+      code: 0
+  - id: readlink-edge-space-in-operand  # `quotef (fname)` shell-quotes what it reports
+    args: ["-v", "-e", "sp ace/x"]
+    files:
+      "sp ace": "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'sp ace/x': Not a directory
+      code: 1
+
+  - id: readlink-edge-tab-in-operand  # a tab becomes ANSI-C quoting: `'tab'$'\t''x'`
+    args: ["-v", "tab\tx"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: 'tab'$'\t''x': No such file or directory
+      code: 1
+
+  - id: readlink-edge-leading-dash-name  # a name that looks like an option, behind `--`
+    args: ["--", "-dash"]
+    files:
+      f: "x"
+      "-dash": { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+      stderr: ''
+      code: 0
+
+  - id: readlink-edge-leading-dash-missing  # and the same shape, reported by `-v`
+    args: ["-v", "--", "-nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -nope: No such file or directory
+      code: 1
+
+  - id: readlink-edge-chain-through-missing-f  # the target's own prefix does not exist
+    args: ["-v", "-f", "sub/rel"]
+    files:
+      sub/rel: { symlink: "../up/../f" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: sub/rel: No such file or directory
+      code: 1
+
+  - id: readlink-edge-chain-through-missing-m  # `-m` still answers, missing prefix and all
+    args: ["-m", "sub/rel"]
+    files:
+      sub/rel: { symlink: "../up/../f" }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/f\n'
+
+  - id: readlink-edge-dot-operand  # `.` is a directory, not a link
+    args: ["-v", "."]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: .: Invalid argument
+      code: 1
+
+  - id: readlink-edge-walk-out-of-case-dir  # `..`s take the answer above the case directory,
+    args: ["-m", "a/b/../.."]  # which is why the case states a pattern for it
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/golden-readlink-[^\n]+\n'
+
+  - id: readlink-edge-target-is-dot  # a link that stores `.`: the default mode prints `.`
+    args: ["pd"]
+    files:
+      pd: { symlink: "." }
+    stdin: null
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+
+  - id: readlink-edge-target-is-dot-f  # and `-f` resolves it to the directory itself
+    args: ["-f", "pd"]
+    files:
+      pd: { symlink: "." }
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+\n'
+
+  - id: readlink-edge-many-operands  # 60 operands: one row each, in order, no buffering
+    args: ["l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l"]
+    files:
+      f: "x"
+      l: { symlink: f }
+    stdin: null
+    expect:
+      stdout: |
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+        f
+      stderr: ''
+      code: 0
+
+  - id: readlink-edge-trailing-slashes-of-file  # `f//` asserts that `f` is a directory
+    args: ["-v", "-e", "f//"]
+    files:
+      f: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f//: Not a directory
+      code: 1
+
+  - id: readlink-edge-empty-with-m  # the empty operand, with the most forgiving mode
+    args: ["-v", "-m", ""]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+
+  - id: readlink-edge-empty-with-e  # and with the strictest
+    args: ["-v", "-e", ""]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: '': No such file or directory
+      code: 1
+
+  - id: readlink-edge-unreadable-target  # a link into a directory that cannot be searched
+    args: ["-v", "-f", "l"]
+    files:
+      noperm: { dir: true, mode: "0000" }
+      l: { symlink: noperm/x }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: l: Permission denied
+      code: 1
+
+  - id: readlink-edge-n-of-dev-null  # `-n` really drops the terminator for one operand
+    args: ["-n", "-e", "/dev/null"]
+    stdin: null
+    expect:
+      stdout: /dev/null
+      stderr: ''
+      code: 0
+
+  - id: readlink-edge-z-and-failure  # `-z` cannot terminate a row that was never printed
+    args: ["-v", "-z", "nope"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+
+  - id: readlink-edge-name-at-limit  # a name of exactly `NAME_MAX` bytes, which does exist
+    args: ["-f", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaax"]
+    files:
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaax": "x"
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[^\n]*/c[0-9]+/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaax\n'

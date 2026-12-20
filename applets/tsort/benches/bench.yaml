@@ -1,0 +1,25 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. Defaults: wall time <= 1.5x GNU,
+# peak RSS <= 2x GNU + 8 MiB.
+#
+# The row reads its graph from `stdin`, not from an operand, because a bench row can only
+# name a corpus file in `args` or in `stdin` (`xtask/src/tools.rs`'s `Bench`), and the stage
+# input is where a filter's graph arrives anyway; `stdin` is fed to both sides (hyperfine
+# `--input`, `/usr/bin/time` with a redirect).
+benches:
+  # Spec card §10: "tsort of a 100 000-edge random DAG (build it in the case)". There is no
+  # 100 000-edge DAG in the corpus (`docs/06-testing.md` §6, and `xtask/src/corpus.rs` is
+  # core's to extend), and a bench row cannot build its own input, so this is the closest
+  # item there is: `numbers-1e6` is the tokens 1…1 000 000, i.e. 500 000 edges `1→2`, `3→4`,
+  # … — acyclic, five times the edges the card names, and 1 000 000 nodes, so the cost is in
+  # the interner, the pair walk and the node queue, which is where a DAG's cost is too.
+  # CONTRACT_REQUEST.md §1 asks for the DAG item the card describes.
+  #
+  # Measured before recording the row (2026-12-03, this worktree, debug `gvnix-dev` against the
+  # container's GNU 9.4): 3.75 s and 85 MiB here, 4.9 s of wall (container start included)
+  # there. A row of this shape is therefore not near a threshold; what it can catch is a
+  # queue refill that turns quadratic on a large node count.
+  - id: tsort-500k-edges
+    stdin: "{corpus:numbers-1e6}"
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

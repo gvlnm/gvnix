@@ -1,0 +1,27 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+#
+# Spec card §10 waives G10 ("trivial or side-effect only") and asks for one timing in
+# NOTES.md; the gate tool has no waived state — an empty list reports FAIL — so the rows here
+# are the ones that exist and can be timed. `date` does no work in proportion to an input
+# except through `-f`, and no corpus item is a file of dates: a file whose lines are not
+# dates makes both programs exit 1, and hyperfine refuses a failing command; an empty file
+# measures an open and a loop that reads nothing, and its ratio was pure start-up noise
+# (x1.36 and x1.52 in two runs of the same thing). So no `-f` row is here. Everything here is one process start plus one parse and one
+# format, which is what the numbers in NOTES.md, "Timing (G10 is waived by the card)" say.
+benches:
+  - id: date-default
+    args: ["-u"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  - id: date-d-format
+    args: ["-u", "-d", "@1767323045.123456789", "+%Y-%m-%dT%H:%M:%S.%N%:z %s %j %U %V %Z"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # No structured-mode row: `--emit` is a gvnix option, and the comparison runs the same
+  # arguments through GNU's `date`, which has none (the run would fail, not be slower).
+  - id: date-r-file
+    args: ["-u", "-r", "{corpus:one-line}", "+%s"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,50 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2.0x GNU + 8 MiB.
+#
+# The card names `{corpus:sorted-a-1e6}` and `{corpus:sorted-b-1e6}`; `xtask corpus` has
+# no such items (its list is `empty, one-line, no-trailing-nl, crlf, utf8-multibyte,
+# invalid-utf8, nul-bytes, csv-sample, jsonl-sample, random-1mib, random-1mib-x100,
+# numbers-1e6, jsonl-1e6, long-line-64mib, 1g-lines, tree, tree-10k, dir-100k`). The
+# shape it asks for is 1e6 sorted lines on both sides, so the generated `numbers-1e6`
+# (sorted, 1..1000000) is joined with itself (every line pairs) and with `jsonl-1e6`
+# (no keys in common). NOTES.md records it for the review, as `comm`'s does.
+benches:
+  # from the card: join {corpus:sorted-a-1e6} {corpus:sorted-b-1e6}: every line pairs
+  - id: join-1
+    args: ["{corpus:numbers-1e6}", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # nothing in common: every line of both inputs is unpairable. With no output
+  # at all the case measures the reader alone, where this applet pays its
+  # per-line bookkeeping (`-v1`/`-a1`-free runs stop as soon as one side ends);
+  # `-v1` is the same two inputs with FILE1's lines printed, which is the shape
+  # the card asks of a run whose keys never pair. `--nocheck-order` because
+  # neither generated file is in text order, and hyperfine needs a command that
+  # succeeds - the reference would exit 1 on the order check alone.
+  - id: join-2
+    args: ["-v1", "--nocheck-order", "{corpus:numbers-1e6}", "{corpus:jsonl-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # the widest output of the same pair: every line of both inputs is printed once
+  - id: join-3
+    args: ["-a1", "-a2", "--nocheck-order", "{corpus:numbers-1e6}", "{corpus:jsonl-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # an explicit field list: the format path instead of the default one
+  - id: join-4
+    args: ["-o", "0,1.1,2.1", "{corpus:numbers-1e6}", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # `-o auto`: the field count is taken from each first line and applied to every
+  # pair, with the missing fields padded
+  - id: join-5
+    args: ["-o", "auto", "-e", "-", "{corpus:numbers-1e6}", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0
+  # `-z` over the same bytes: one line per input, so the whole file is one field
+  # and one group; this is the input the text suite's `join-z` cases use at 1 MiB
+  - id: join-6
+    args: ["-z", "{corpus:random-1mib}", "{corpus:random-1mib}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

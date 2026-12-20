@@ -1,0 +1,54 @@
+# Golden cases, suite `text` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden shred --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: shred
+suite: text
+cases:
+  # Card §8: `-z` leaves the file all zeros afterwards. The final zero pass overwrites every
+  # byte regardless of the random source, so `record_files` carries the exact content and the
+  # two runs of this suite (text path and rows path) check the same bytes.
+  - id: shred-zero-final
+    args: ["-z", "-x", "-s", "16", "f"]
+    files: { f: "HELLOWORLD12345" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+
+  # Card §7 pitfall 2: with `-x` the size is exact (10 bytes, not rounded up to the file
+  # system block size). `--random-source=/dev/zero` makes the written bytes deterministic
+  # (all zero), so the recorded content pins the length: 10 NULs, not 4096.
+  - id: shred-exact
+    args: ["-x", "-s", "10", "--random-source=/dev/zero", "f"]
+    files: { f: "AA" }
+    record_files: [f]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: "\0\0\0\0\0\0\0\0\0\0"
+
+  # Card §7 pitfall 3: `-u` renames the file through progressively shorter names before
+  # unlinking it, and `-v` reports each step. A four-character name exercises the whole
+  # shrinking sequence (0000, 000, 00, 0) in a fresh directory, where no target exists.
+  - id: shred-remove
+    args: ["-n", "1", "-u", "-v", "abcd"]
+    files: { abcd: "AAAAAAAAAA" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: abcd: pass 1/1 (random)...
+        <prog>: abcd: removing
+        <prog>: abcd: renamed to 0000
+        <prog>: 0000: renamed to 000
+        <prog>: 000: renamed to 00
+        <prog>: 00: renamed to 0
+        <prog>: abcd: removed
+      code: 0

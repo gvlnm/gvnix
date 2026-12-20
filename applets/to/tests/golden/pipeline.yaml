@@ -1,0 +1,107 @@
+# Golden cases, suite `pipeline` (06 §4.2). `to` is gvnix-native (spec card §9), so every
+# case is `skip_gnu` with a hand-written expectation, reviewed by Claude: the gvnix-only
+# behaviour is a closed downstream (card §7.4, 04 §4), the status of a cancelled run, the
+# atomicity of a FILE (§7.2) and a panic in the native stage.
+applet: to
+suite: pipeline
+cases:
+  # Card §8 `to-file-atomic`: a run that is torn down mid-stream leaves nothing under FILE's
+  # name. 1 GiB goes through at debug speed, so 300 ms is always mid-stream, and the signal
+  # arrives while the temporary file is being written to. The temporary is a hidden random
+  # name (`.f.to-tmp-xxxxxx`) in FILE's directory, so a case cannot name it: what it can
+  # name is FILE, and that is the one the user would see half-written. That the random name
+  # goes with it is `run::tests::a_schema_change_stops_csv_and_continues_the_rest`
+  # (`leftovers`), and `Temp`'s `cancel`/`Drop` is the one path every way out takes.
+  - id: to-file-atomic
+    pipeline: "cat {corpus:1g-lines} | to jsonl f.jsonl | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { stdout: "", code: 130, absent: [f.jsonl], max_ms: 2000 }
+
+  # A sink between two other stages: nothing goes downstream (card §4.1: no row output), and
+  # the bytes are in the file it renamed into place.
+  - id: to-middle-stage
+    pipeline: "seq 3 | to jsonl mid.jsonl | cat"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      code: 0
+      files:
+        mid.jsonl: "{\"n\":1,\"line\":\"1\"}\n{\"n\":2,\"line\":\"2\"}\n{\"n\":3,\"line\":\"3\"}\n"
+
+  # Card §7.4 and 04 §4: a downstream that stops reading ends the run quietly, with the
+  # bytes it took and no diagnostic; 10^6 rows are not encoded to the end.
+  - id: to-early-close
+    pipeline: "seq 1 100000000 | to jsonl | head -n 1"
+    skip_gnu: true
+    expect: { stdout: "{\"n\":1,\"line\":\"1\"}\n", code: 0, max_ms: 5000 }
+
+  # Card §11 and 04 §11: 1 GiB through a sink in batches of 64 KiB, so the peak is the batch
+  # and the compressor's window, not the stream.
+  - id: to-bounded-mem
+    pipeline: "cat {corpus:1g-lines} | to jsonl - | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 120000
+    expect: { code: 0, max_rss_growth_mib: 64 }
+
+  # A FILE whose directory is not there, with the failing stage in the middle: with
+  # `GVNIX_PIPEFAIL` its status is the pipeline's (what `sh` does not do).
+  - id: to-pipefail
+    pipeline: "seq 3 | to jsonl nodir/f.jsonl | cat"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nodir/f.jsonl: No such file or directory\n"
+      code: 1
+
+  # Without it the last stage's status wins, exactly as in `sh`, and the diagnosis is still
+  # the failing stage's.
+  - id: to-no-pipefail
+    pipeline: "seq 3 | to jsonl nodir/f.jsonl | cat"
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: nodir/f.jsonl: No such file or directory\n"
+      code: 0
+
+  # Card §7.4 and 04 §4: a cancelled run ends with the cancellation's status (130), and the
+  # file it was writing is not there (see `to-file-atomic`).
+  - id: to-cancel
+    pipeline: "cat {corpus:1g-lines} | to jsonl c.jsonl | cat > /dev/null"
+    skip_gnu: true
+    signal: { after_ms: 300 }
+    timeout_ms: 10000
+    expect: { stdout: "", code: 130, absent: [c.jsonl], max_ms: 2000 }
+
+  # A panic in the native stage: the other stages stop and the pipeline's status is the
+  # internal-error one (70); the temporary file goes with the stage that panicked.
+  - id: to-panic-isolation
+    pipeline: "seq 1 100000000 | to jsonl p.jsonl | cat"
+    env: { GVNIX_TEST_PANIC: to }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, absent: [p.jsonl], max_ms: 5000 }
+  # `from FORMAT | to FORMAT` converts (USAGE §6, the card's bench row): without `--schema`
+  # the fields are known only once `from` has read the first records, and `to` takes them
+  # from the rows (2026-12-07: before, the rows were encoded back into `from`'s format and
+  # `to` saw text lines, `{"line":"{\"a\":1}","lineno":1}`).
+  - id: to-from-csv-to-jsonl
+    pipeline: "from csv u.csv | to jsonl"
+    files: { u.csv: "name,n\nab,1\ncd,2\n" }
+    skip_gnu: true
+    expect: { stdout: "{\"name\":\"ab\",\"n\":\"1\"}\n{\"name\":\"cd\",\"n\":\"2\"}\n", code: 0 }
+
+  - id: to-from-jsonl-stdin-to-csv
+    pipeline: "cat a.jsonl | from jsonl | to csv"
+    files: { a.jsonl: "{\"a\":1,\"b\":\"x\"}\n{\"a\":2,\"b\":\"y\"}\n" }
+    skip_gnu: true
+    expect: { stdout: "a,b\n1,x\n2,y\n", code: 0 }
+
+  # A query on `to` names fields when the pipeline is planned: it still needs `from`'s
+  # `--schema` (or the query on `from`), and says so.
+  - id: to-from-query-needs-schema
+    pipeline: "from csv u.csv | to jsonl --sql \"WHERE n > 1\""
+    files: { u.csv: "name,n\nab,1\ncd,2\n" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1, stderr_contains: "unknown field 'n'" }

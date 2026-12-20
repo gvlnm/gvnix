@@ -1,0 +1,45 @@
+# netstat's network differential (docs/03 C56.5, spec card §9): net-tools 2.10 and gvnix on
+# the same container network, one container per run. Every in-scope flag of the socket table
+# alone and in pairs: `-t -u -x` × `-a -l` default × `-n` × `-e`, the `-4`/`-6`/`-A` family
+# words, `-W`, and `-p` (both sides read the same live process table, so the pids agree).
+#
+# Not here yet, and NOTES.md says which blocks each:
+#   - the `Active UNIX domain sockets` rows, because `RefCnt` is `sk_refcnt` and sock_diag
+#     does not carry it (CONTRACT_REQUEST.md); that takes `-x`, `-A unix`, `-A inet,unix` and
+#     the default run's second section out of every case below, so `-u`/`-t` cases are used;
+#   - `-r -6` (`ns-rn6`): net-tools reads `/proc/net/ipv6_route`, whose `Ref` and `Use`
+#     columns and the `e` (expired) flag are live kernel counters that a netlink dump does
+#     not carry (CONTRACT_REQUEST.md §4); every IPv6 line would differ. `-r`, `-rn` and
+#     `-i` are here; `-i`'s counters move between the two reads, so it masks them.
+applet: netstat
+mask: []
+cases:
+  - {"id": "ns-tan", "args": ["-t", "-a", "-n"]}
+  - {"id": "ns-tl", "args": ["-t", "-l", "-n"]}
+  - {"id": "ns-tal", "args": ["-t", "-a", "-l", "-n"]}
+  - {"id": "ns-uan", "args": ["-u", "-a", "-n"]}
+  - {"id": "ns-ul", "args": ["-u", "-l", "-n"]}
+  - {"id": "ns-tuan", "args": ["-t", "-u", "-a", "-n"]}
+  - {"id": "ns-tlnp", "args": ["-t", "-l", "-n", "-p"]}
+  - {"id": "ns-tanp", "args": ["-t", "-a", "-n", "-p"]}
+  - {"id": "ns-tanv", "args": ["-t", "-a", "-n", "-v"]}
+  - {"id": "ns-tane", "args": ["-t", "-a", "-n", "-e"]}
+  - {"id": "ns-tanee", "args": ["-t", "-a", "-n", "-e", "-e"]}
+  - {"id": "ns-uane", "args": ["-u", "-a", "-n", "-e"]}
+  - {"id": "ns-taWn", "args": ["-t", "-a", "-W", "-n"]}
+  - {"id": "ns-4an", "args": ["-4", "-a", "-n"]}
+  - {"id": "ns-6an", "args": ["-6", "-a", "-n"]}
+  - {"id": "ns-t4an", "args": ["-t", "-4", "-a", "-n"]}
+  - {"id": "ns-t6an", "args": ["-t", "-6", "-a", "-n"]}
+  - {"id": "ns-u4an", "args": ["-u", "-4", "-a", "-n"]}
+  - {"id": "ns-u6an", "args": ["-u", "-6", "-a", "-n"]}
+  - {"id": "ns-A-inet", "args": ["-A", "inet", "-a", "-n"]}
+  - {"id": "ns-A-inet6", "args": ["-A", "inet6", "-a", "-n"]}
+  - {"id": "ns-A-inet-t", "args": ["-A", "inet", "-t", "-a", "-n"]}
+  - {"id": "ns-inet-long", "args": ["--inet", "-a", "-n"]}
+  - {"id": "ns-inet6-long", "args": ["--inet6", "-a", "-n"]}
+  - {"id": "ns-tcp-long", "args": ["--tcp", "-a", "-n"]}
+  - {"id": "ns-udp-long", "args": ["--udp", "-a", "-n"]}
+  - {"id": "ns-r", "args": ["-r"]}
+  - {"id": "ns-rn", "args": ["-r", "-n"]}
+  - {"id": "ns-i", "args": ["-i"], "mask": ["\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+"]}

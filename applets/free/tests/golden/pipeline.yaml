@@ -1,0 +1,54 @@
+# Golden cases, suite `pipeline` (06 §4). free reads the fixture tree (tests/fixtures/proc):
+# a live run would differ from procps's in the memory numbers, so these are written by
+# hand (skip_gnu) and reviewed.
+applet: free
+suite: pipeline
+x-files: &files
+  proc: { tree: ../fixtures/proc }
+  a.txt: "A\nB\n"
+x-env: &env
+  GVNIX_TEST_PROC: proc
+  TZ: UTC
+cases:
+  - id: free-middle-stage  # free reads no input: it drops the file and prints its own report
+    pipeline: 'cat a.txt | free | cat'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+        Mem:        10485760     4194304     2097152      131072     1900544     6291456
+        Swap:        2097152     1048576     1048576
+      code: 0
+  - id: free-early-close  # the downstream stops after the header
+    pipeline: 'free | head -n 1'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: |2
+                       total        used        free      shared  buff/cache   available
+      code: 0
+  - id: free-text-stage  # a text stage downstream reads free's text
+    pipeline: 'free | grep Swap'
+    files: *files
+    env: *env
+    skip_gnu: true
+    expect:
+      stdout: "Swap:        2097152     1048576     1048576\n"
+      code: 0
+  - id: free-bounded-mem  # 1 GiB offered to a stage that reads nothing: no buffering
+    pipeline: 'cat {corpus:1g-lines} | free | cat > out.txt'
+    files: *files
+    env: *env
+    skip_gnu: true
+    timeout_ms: 120000
+    expect:
+      code: 0
+      max_rss_growth_mib: 64
+      files:
+        out.txt: |2
+                         total        used        free      shared  buff/cache   available
+          Mem:        10485760     4194304     2097152      131072     1900544     6291456
+          Swap:        2097152     1048576     1048576

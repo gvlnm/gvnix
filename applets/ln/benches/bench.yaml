@@ -1,0 +1,20 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+# Defaults: wall time <= 1.5x GNU, peak RSS <= 2x GNU + 8 MiB.
+
+# Spec card §10 waives G10 for this applet ("trivial or side-effect only"); a list is
+# provided anyway because the gate tool has no "waived" state — an empty file reports FAIL —
+# and one row is what NOTES.md's recorded timing comes from. For a command that links one
+# name the wall time is process startup, so the ratio tracks the machine's load more than
+# the applet. What is kept does per-operand work: 20 destinations, each replaced with
+# `-f` — for every operand an `fstatat` of the destination, a `symlinkat` under a temporary
+# name, a `rename` over the destination and an `unlink` (`src/force-link.c:151-184`) — and
+# it is repeatable, which is what hyperfine's 3 warm-ups and 10 runs need: `ln -sf` exits 0
+# whether or not the name was there, and no name is created that a later run would trip
+# over. Each link's target is its own name, which is not a file: a symbolic link may
+# dangle, so neither binary is asked to resolve anything and both do the same calls.
+benches:
+  - id: ln-20-forced-symlinks
+    args: ["-sf", "-t", "/tmp", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "l11", "l12", "l13", "l14", "l15", "l16", "l17", "l18", "l19", "l20"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -1,0 +1,277 @@
+# Golden cases, suite `text` (06 §4). Every expectation below was recorded from the
+# reference with `cargo xtask golden tac --record-from-gnu <id>`; none was typed by hand.
+# The same cases, as byte strings, are the `CASES` table in `src/run.rs`, and each of those
+# was re-measured with `cargo xtask gnu-run tac` (see NOTES.md, "Measuring the reference").
+#
+# `-r` is step 2's: its recorded GNU answer (`tac-regex`) waits in NOTES.md ("Step 2: the
+# recorded -r case") and comes back here with step 2; step 1's suites are all green
+# (Claude, 2026-12-03: a branch merges only when every case passes).
+
+applet: tac
+suite: text
+cases:
+  - id: tac-basic  # lines of a file
+    args: ["a.txt"]
+    files: { a.txt: "one\ntwo\nthree\n" }
+    stdin: null
+    expect:
+      stdout: |
+        three
+        two
+        one
+      stderr: ''
+      code: 0
+  - id: tac-stdin  # standard input
+    args: []
+    files: {}
+    stdin: "one\ntwo\n"
+    expect:
+      stdout: |
+        two
+        one
+      stderr: ''
+      code: 0
+  - id: tac-no-trailing-nl  # last line without newline (pitfall 1)
+    args: []
+    files: {}
+    stdin: "a\nb\nc"
+    expect:
+      stdout: |
+        cb
+        a
+      stderr: ''
+      code: 0
+  - id: tac-before  # `-b`
+    args: ["-b"]
+    files: {}
+    stdin: "a\nb\n"
+    expect:
+      stdout: |2-
+      
+      
+        ba
+      stderr: ''
+      code: 0
+  - id: tac-separator  # `-s ,`
+    args: ["-s", ","]
+    files: {}
+    stdin: "a,b,c,"
+    expect:
+      stdout: c,b,a,
+      stderr: ''
+      code: 0
+  # The card's §8 requires this id in the `text` suite, and 06 §4 forbids `skip_gnu` there,
+  # so it is recorded from the reference like every other case here: this is the answer step 2
+  # has to give. Step 1 refuses `-r` (see `tests/golden/errors.yaml`'s `tac-unsupported-*`
+  # cases), so this one case — and its `[rows path]` twin — is red until step 2 lands.
+  # NOTES.md, "Open questions for review".
+  - id: tac-multi-file  # two files, each reversed on its own
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "1\n2\n", b.txt: "x\ny" }
+    stdin: null
+    expect:
+      stdout: |
+        2
+        1
+        yx
+      stderr: ''
+      code: 0
+  - id: tac-empty  # empty input
+    args: []
+    files: {}
+    stdin: ''
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+
+  # --- the record walk's other shapes -------------------------------------------
+  - id: tac-blank-lines  # a blank line is a record of its own (pitfall 4)
+    args: []
+    files: {}
+    stdin: "a\n\n\nb\n"
+    expect:
+      stdout: |
+        b
+      
+      
+        a
+      stderr: ''
+      code: 0
+  - id: tac-only-newline  # one separator, nothing in front of it
+    args: []
+    files: {}
+    stdin: { hex: "0a" }
+    expect:
+      stdout: |2+
+      
+      stderr: ''
+      code: 0
+  - id: tac-two-newlines  # two separators, one empty record between them
+    args: []
+    files: {}
+    stdin: { hex: "0a0a" }
+    expect:
+      stdout: |2+
+      
+      
+      stderr: ''
+      code: 0
+  - id: tac-before-no-trailing-nl  # `-b` where the last line has no separator
+    args: ["-b"]
+    files: {}
+    stdin: "a\nb"
+    expect:
+      stdout: |2-
+      
+        ba
+      stderr: ''
+      code: 0
+  - id: tac-before-blank-lines  # `-b` with the empty records of a blank line
+    args: ["-b"]
+    files: {}
+    stdin: "a\n\nb\n"
+    expect:
+      stdout: |2-
+      
+      
+        b
+        a
+      stderr: ''
+      code: 0
+
+  # --- operands ------------------------------------------------------------------
+  - id: tac-repeated-before  # glibc's optstring is `b+s:`: `-b` may be given again, and
+    args: ["-b", "-b"]          # twice is still `-b`
+    files: {}
+    stdin: "a\nb\n"
+    expect:
+      stdout: |2-
+      
+      
+        ba
+      stderr: ''
+      code: 0
+  - id: tac-dash-operand  # `-` is standard input
+    args: ["-"]
+    files: {}
+    stdin: "x\ny\n"
+    expect:
+      stdout: |
+        y
+        x
+      stderr: ''
+      code: 0
+  - id: tac-two-dash-operands  # twice the same standard input, reversed twice
+    args: ["-", "-"]
+    files: {}
+    stdin: "x\ny\n"
+    expect:
+      stdout: |
+        y
+        x
+        y
+        x
+      stderr: ''
+      code: 0
+
+  # --- `-s`, literal -------------------------------------------------------------
+  - id: tac-separator-dot  # a separator that is not a newline keeps its own byte
+    args: ["-s", "."]
+    files: {}
+    stdin: "a.b.c."
+    expect:
+      stdout: c.b.a.
+      stderr: ''
+      code: 0
+  - id: tac-separator-before  # `-b -s ,`
+    args: ["-b", "-s", ","]
+    files: {}
+    stdin: "a,b,c"
+    expect:
+      stdout: ',c,ba'
+      stderr: ''
+      code: 0
+  - id: tac-separator-attached  # the value attached to the flag
+    args: ["-s,"]
+    files: {}
+    stdin: "a,b,c"
+    expect:
+      stdout: cb,a,
+      stderr: ''
+      code: 0
+  - id: tac-separator-long  # a multi-byte separator
+    args: ["-s", "ab"]
+    files: {}
+    stdin: "abXabYab"
+    expect:
+      stdout: YabXabab
+      stderr: ''
+      code: 0
+  - id: tac-separator-overlap  # candidates that overlap: only one may match (§7.5)
+    args: ["-s", "aa"]
+    files: {}
+    stdin: "aaaa"
+    expect:
+      stdout: aaaa
+      stderr: ''
+      code: 0
+  - id: tac-separator-absent  # the separator is nowhere in the input
+    args: ["-s", ","]
+    files: {}
+    stdin: "abc"
+    expect:
+      stdout: abc
+      stderr: ''
+      code: 0
+  - id: tac-separator-empty  # `-s ''`: the empty string means the NUL byte (§7.3)
+    args: ["-s", ""]
+    files: {}
+    stdin: { hex: "61006200" }
+    expect:
+      stdout: "b\0a\0"
+      stderr: ''
+      code: 0
+  - id: tac-separator-empty-before  # `-b -s ''`
+    args: ["-b", "-s", ""]
+    files: {}
+    stdin: { hex: "61006200" }
+    expect:
+      stdout: "\0\0ba"
+      stderr: ''
+      code: 0
+  - id: tac-abbreviated-options  # glibc resolves an unambiguous abbreviation
+    args: ["--separator=;", "--bef"]
+    files: {}
+    stdin: "a;b"
+    expect:
+      stdout: ;ba
+      stderr: ''
+      code: 0
+
+  # --- bytes that are not text ---------------------------------------------------
+  - id: tac-crlf  # the CR is part of the record, not of the separator
+    args: []
+    files: {}
+    stdin: { hex: "610d0a620d0a" }
+    expect:
+      stdout: "b\r\na\r\n"
+      stderr: ''
+      code: 0
+  - id: tac-high-bytes  # bytes no locale decodes move as themselves
+    args: []
+    files: {}
+    stdin: { hex: "fffe0a800a" }
+    expect:
+      stdout:
+        hex: 800afffe0a
+      stderr: ''
+      code: 0
+  - id: tac-nul-in-record  # a NUL is an ordinary byte without `-s ''`
+    args: []
+    files: {}
+    stdin: { hex: "6100620063" }
+    expect:
+      stdout: "a\0b\0c"
+      stderr: ''
+      code: 0

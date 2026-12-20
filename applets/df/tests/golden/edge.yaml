@@ -1,0 +1,245 @@
+# Golden cases, suite `edge` (06 §4). `xtask` generates the standard edge cases (hostile
+# operands, names with spaces and newlines, /dev/null, a FIFO, and a huge value for every
+# valued long option in the spec card's §3 table) and G9 runs them; add fuzz regressions
+# here.
+#
+# Two kinds of case live here, both because `skip_gnu` is not allowed in the other suites:
+# the options this applet refuses (card §3: GNU's `--sync` calls `sync(2)` (df.c:1817)
+# and the contract has no call for a system-wide sync — GNU syncs and prints
+# its table, so the refusal cannot be recorded from it), and the rows the mount-table fixture makes possible,
+# which GNU cannot read either. Expectations are written by hand and reviewed by Claude;
+# the same behaviour with operands GNU can see is recorded in errors.yaml.
+applet: df
+suite: edge
+cases:
+  - id: df-edge-sync  # `--sync` is on the card as out of scope: refuse it, do not ignore
+    args: ["--sync"]  # it and print a table as if nothing had been asked
+    skip_gnu: true
+    expect:
+      stderr: |
+        <prog>: option '--sync' is not supported by gvnix yet
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-edge-no-sync  # the same for the negation
+    args: ["--no-sync"]
+    skip_gnu: true
+    expect:
+      stderr: |
+        <prog>: option '--no-sync' is not supported by gvnix yet
+        Try 'df --help' for more information.
+      code: 1
+  - id: df-edge-operand-then-table  # a failed operand is reported on stderr first, and the
+    args: ["--output=source,target", "nope", "/dev"]  # run goes on: the table of the one
+    files:  # that worked is printed after it, once (GNU prints the whole table at the end)
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     Mounted on
+        tmpfs          /dev
+      stderr: |
+        <prog>: nope: No such file or directory
+      code: 1
+  - id: df-edge-table-paths  # the paths a mount table is allowed to hold: the octal escapes
+    args: ["-a", "--output=source,target"]  # proc(5) documents are decoded and printed raw
+    files:  # except for the control characters `replace_problematic_chars` turns into `?`
+      mountinfo-weird: { content: { file: "../fixtures/df/mountinfo-weird" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }  # and a *relative* mount point
+    env:  # names no place to measure, so its entry is skipped (df.c:1028-1031) — which is
+      GVNIX_TEST_MOUNTINFO: mountinfo-weird  # also why the `swap` row is absent: its mount
+      GVNIX_TEST_STATFS: statfs  # point is the word `none`, a relative path
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     Mounted on
+        /dev/sdf1      /mnt/a b
+        /dev/sdg1      /mnt/c?d
+        /dev/sdj1      /mnt/next
+      code: 0
+  - id: df-edge-gone-mount  # spec card §7 pitfall 1: a table entry whose file system
+    args: ["-a", "-t", "ext4", "--output=source,target,size,pcent"]  # cannot be measured
+    files:  # (`statfs-partial` has no `/` line, so `/` and `/home` answer ENOENT) is a
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }  # row of `-`s with
+      statfs-partial: { content: { file: "../fixtures/df/statfs-partial" } }  # `-a`, and
+    env:  # gone without it. The `0 -` row of `/mnt/empty` is a different case: a real
+      GVNIX_TEST_MOUNTINFO: mountinfo  # file system that reports nothing, printed as zero
+      GVNIX_TEST_STATFS: statfs-partial
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     Mounted on     1K-blocks Use%
+        /dev/sda1      /                      -    -
+        /dev/sda1      /home                  -    -
+        /dev/sdb1      /mnt/empty             0    -
+        /dev/sdc1      /opt                8000  53%
+        /dev/sdc9      /opt                8000  53%
+        /dev/sde1      /media/My Disk      4000  50%
+        /dev/sdd1      /mnt/data          16000  98%
+        /dev/sdd1      /mnt/srv           16000  98%
+      code: 0
+  # ---- review round 1, item 2: `devtmpfs` and `squashfs` are dummy in the reference build ----
+  #
+  # The `gnu_ref` image is Ubuntu's `coreutils 9.4-3ubuntu6.3` (`tests/gnu-ref/Dockerfile:10`),
+  # which carries `treat-devtmpfs-and-squashfs-as-dummy-filesystems.patch`: in the image,
+  # `zcat /usr/share/doc/coreutils/changelog.Debian.gz | grep -A6 devtmpfs` reads
+  # “Avoid displaying snaps in output from df and other tools, by excluding display of
+  # squashfs filesystems. (LP #1219529, #1756595)” and “Exclude devtmpfs filesystems in
+  # output from df and other tools since it is a dummy filesystem. (LP #1219529)”. So those
+  # two types join `ME_DUMMY_0` (`lib/mountlist.c:171-188` in pristine 9.4), which the
+  # filters read at `df.c:1022` and `df.c:743` (`me_dummy && !show_all_fs && !show_listed_fs`),
+  # and `src/run.rs::is_dummy` now carries them for that reason (UPSTREAM.md, “Upstream
+  # differences found", item 3). The fixture's last two rows are one of each; GNU cannot be
+  # shown a fixture table, so these expectations are written by hand from `statfs` and
+  # reviewed by Claude — the same rule `df-edge-table-paths` follows. What GNU *does* answer
+  # for the same arguments on a table with these types is on the dev host: `df -t devtmpfs` there
+  # says `no file systems processed` (`df.c:1849`, `error (EXIT_FAILURE, 0, …)`: no Try line),
+  # and `df -a` lists `udev /dev` — which is what REVIEW.md item 2 measured.
+  - id: df-edge-dummy-hidden  # plain `df`: neither dummy row is in the table (`df.c:743`)
+    args: ["--output=source,fstype,target"]  # the type column is what shows the two are absent
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     Type  Mounted on
+        /dev/sda1      ext4  /
+        tmpfs          tmpfs /dev
+        server:/export nfs4  /mnt/nfs
+        /dev/sdc9      ext4  /opt
+        /dev/sde1      ext4  /media/My Disk
+        /dev/sdd1      ext4  /mnt/srv
+        server:/one    nfs   /mnt/a
+        server:/two    nfs   /mnt/b
+      stderr: ''
+      code: 0
+  - id: df-edge-dummy-shown  # `-a` is `show_all_fs` (`df.c:1623-1625`): both rows, in table order
+    args: ["-a", "--output=source,fstype,target"]  # the last two rows of the fixture, last two here
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     Type     Mounted on
+        /dev/sda1      ext4     /
+        /dev/sda1      ext4     /home
+        tmpfs          tmpfs    /dev
+        devpts         devpts   /dev/pts
+        proc           proc     /proc
+        sysfs          sysfs    /sys
+        server:/export nfs4     /mnt/nfs
+        /dev/sdb1      ext4     /mnt/empty
+        /dev/sdc1      ext4     /opt
+        /dev/sdc9      ext4     /opt
+        none           none     /mnt/bind
+        /dev/sde1      ext4     /media/My Disk
+        /dev/sdd1      ext4     /mnt/data
+        /dev/sdd1      ext4     /mnt/srv
+        sysfs          sysfs    /sys/masked
+        server:/one    nfs      /mnt/a
+        server:/two    nfs      /mnt/b
+        udev           devtmpfs /run/udev
+        /dev/loop77    squashfs /dev/shm
+      stderr: ''
+      code: 0
+  - id: df-edge-dummy-type  # a type asked for by name is still filtered as dummy: nothing
+    args: ["-t", "devtmpfs"]  # processed (`df.c:1849`), exit 1, and no table
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no file systems processed
+      code: 1
+  - id: df-edge-dummy-type-squashfs  # the same for the snap type
+    args: ["-t", "squashfs"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: no file systems processed
+      code: 1
+  - id: df-edge-dummy-file  # a listed file's file system counts even if dummy: `df.c:70`
+    args: ["/run/udev"]  # (“even if it's a dummy (automounter) entry”) sets `show_listed_fs`,
+    files:  # which `df.c:1022` lets the row through; the numbers are the fixture's `statfs`
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }  # not the `/` row
+    skip_gnu: true  # and no other row is printed
+    expect:
+      stdout: |
+        Filesystem     1K-blocks  Used Available Use% Mounted on
+        udev               65536     0     65536   0% /run/udev
+      stderr: ''
+      code: 0
+  - id: df-edge-dummy-file-squashfs  # the same for the read-only squashfs image: used == total
+    args: ["/dev/shm"]
+    files:
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     1K-blocks  Used Available Use% Mounted on
+        /dev/loop77         8000  8000         0 100% /dev/shm
+      stderr: ''
+      code: 0
+  # ---- review round 1, item 1: the same for the two valued options whose run is a table ----
+  #
+  # `df -x -t` and `df --output -h` reach the mount table, so they are not the error-only
+  # cases in errors.yaml; here the table is the fixture's, so no counter moves and the
+  # expectation is written by hand (`df-edge-…`, as GNU cannot read a fixture). In the
+  # reference container the same arguments are `gnu-diff` rows (both sides, one table).
+  - id: df-edge-value-x-hyphen  # `-x` takes `-t` as its value (`df.c:1693-1695` →
+    args: ["-x", "-t"]  # `add_excluded_fs_type`, `df.c:1512-1520`): no type of this table is
+    files:  # named `-t`, so the run is the plain table — what a parser that read `-t` as
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }  # an option (or demanded a value for it) gets wrong
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     1K-blocks    Used Available Use% Mounted on
+        /dev/sda1        4000000 2800000    800000  78% /
+        tmpfs              65536       0     65536   0% /dev
+        server:/export   1024000  768000    128000  86% /mnt/nfs
+        /dev/sdc9           8000    4000      3600  53% /opt
+        /dev/sde1           4000    1952      1952  50% /media/My Disk
+        /dev/sdd1          16000   15600       400  98% /mnt/srv
+        server:/one         4000    2400      1200  67% /mnt/a
+        server:/two         4000    2400      1200  67% /mnt/b
+      stderr: ''
+      code: 0
+  - id: df-edge-value-output-hyphen  # `--output` takes no separate value: glibc's optional_argument
+    args: ["--output", "-h"]  # attaches only through `=` (`df.c:1713-1715`), so this is the bare
+    files:  # option — all fields, `get_field_list` — plus `-h` (`df.c:1642-1645`): human units
+      mountinfo: { content: { file: "../fixtures/df/mountinfo" } }
+      statfs: { content: { file: "../fixtures/df/statfs" } }
+    env: { GVNIX_TEST_MOUNTINFO: mountinfo, GVNIX_TEST_STATFS: statfs }
+    skip_gnu: true
+    expect:
+      stdout: |
+        Filesystem     Type  Inodes IUsed IFree IUse%  Size  Used Avail Use% File Mounted on
+        /dev/sda1      ext4     64K  5.5K   59K    9%  3.9G  2.7G  782M  78% -    /
+        tmpfs          tmpfs    98K     1   98K    1%   64M     0   64M   0% -    /dev
+        server:/export nfs4     500   100   400   20% 1000M  750M  125M  86% -    /mnt/nfs
+        /dev/sdc9      ext4     100    50    50   50%  7.9M  4.0M  3.6M  53% -    /opt
+        /dev/sde1      ext4      64    32    32   50%  4.0M  2.0M  2.0M  50% -    /media/My Disk
+        /dev/sdd1      ext4      80    72     8   90%   16M   16M  400K  98% -    /mnt/srv
+        server:/one    nfs       20    10    10   50%  4.0M  2.4M  1.2M  67% -    /mnt/a
+        server:/two    nfs       20    10    10   50%  4.0M  2.4M  1.2M  67% -    /mnt/b
+      stderr: ''
+      code: 0

@@ -1,0 +1,487 @@
+# Golden cases, suite `text` (06 §4). Expectations are recorded from GNU:
+# `cargo xtask golden head --record-from-gnu <id>`. Never write them by hand.
+applet: head
+suite: text
+cases:
+  - id: head-basic-stdin  # reads stdin
+    args: []
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+      l6
+      l7
+      l8
+      l9
+      l10
+      l11
+      l12
+    expect:
+      stdout: |
+        l1
+        l2
+        l3
+        l4
+        l5
+        l6
+        l7
+        l8
+        l9
+        l10
+      stderr: ''
+      code: 0
+  - id: head-multi-operand  # more than one operand
+    args: ["a.txt", "b.txt"]
+    files: { a.txt: "A1\nA2\nA3\nA4\n", b.txt: "B1\nB2\n" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A1
+        A2
+        A3
+        A4
+      
+        ==> b.txt <==
+        B1
+        B2
+      stderr: ''
+      code: 0
+  - id: head-n3  # `-n 3`
+    args: ["-n", "3"]
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+      l6
+    expect:
+      stdout: |
+        l1
+        l2
+        l3
+      stderr: ''
+      code: 0
+  - id: head-n-neg  # `-n -2`
+    args: ["-n", "-2"]
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+      l6
+    expect:
+      stdout: |
+        l1
+        l2
+        l3
+        l4
+      stderr: ''
+      code: 0
+  - id: head-c5  # `-c 5`
+    args: ["-c", "5"]
+    stdin: "abcdefghij\nklmnopqr\n"
+    expect:
+      stdout: abcde
+      stderr: ''
+      code: 0
+  - id: head-c-neg  # `-c -3`
+    args: ["-c", "-3"]
+    stdin: "abcdefghij\nklmnopqr\n"
+    expect:
+      stdout: |-
+        abcdefghij
+        klmnop
+      stderr: ''
+      code: 0
+  - id: head-obsolete-5  # `-5`
+    args: ["-5"]
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+      l6
+      l7
+    expect:
+      stdout: |
+        l1
+        l2
+        l3
+        l4
+        l5
+      stderr: ''
+      code: 0
+  - id: head-multi-headers  # a file and `-`: the standard-input header
+    args: ["a.txt", "-"]
+    files: { a.txt: "A1\nA2\n" }
+    stdin: "S1\nS2\n"
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A1
+        A2
+      
+        ==> standard input <==
+        S1
+        S2
+      stderr: ''
+      code: 0
+  - id: head-q-multi  # `-q` with two files
+    args: ["-q", "a.txt", "b.txt"]
+    files: { a.txt: "A1\nA2\n", b.txt: "B1\n" }
+    expect:
+      stdout: |
+        A1
+        A2
+        B1
+      stderr: ''
+      code: 0
+  - id: head-v-single  # `-v` with one file
+    args: ["-v", "a.txt"]
+    files: { a.txt: "A1\nA2\n" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A1
+        A2
+      stderr: ''
+      code: 0
+  - id: head-z  # `-z` on NUL-separated input
+    args: ["-z", "-n", "2"]
+    stdin: { hex: "6100 6200 6300 6400" }
+    expect:
+      stdout: "a\0b\0"
+      stderr: ''
+      code: 0
+  - id: head-suffix-K  # `-c 1K`
+    args: ["-c", "1K", "big.bin"]
+    files: { big.bin: { corpus: random-1mib } }
+    expect:
+      stdout: "WARN 3.14 debug café ERROR delta the\ncafé 3.14 \t /var/log/x café\nbeta gamma\n42  info info 42 alpha café ERROR\ninfo the café fox the café info 42 42 fox\n\t beta 3.14 /var/log/x  alpha WARN /var/log/x beta 3.14 gamma\nbeta WARN debug /var/log/x gamma brown 42\nthe fox ERROR brown the WARN debug quick  info\nERROR brown fox /var/log/x gamma café info ERROR info\ncafé delta 3.14\nthe\n3.14 info debug 3.14 beta alpha fox café 3.14 WARN\n42 brown debug 3.14 gamma quick delta beta 3.14 /var/log/x\nthe delta debug\n/var/log/x alpha delta delta /var/log/x beta beta \t the  \ncafé WARN /var/log/x WARN\n\t the gamma delta brown the alpha  3.14\nfox /var/log/x /var/log/x debug\n3.14 info WARN info 42 delta debug /var/log/x\ngamma alpha café fox\nbrown\nbrown WARN gamma delta 42\nbeta debug brown fox debug 3.14 quick café quick\nquick delta info beta ERROR WARN alpha 3.14 alpha\nquick ERROR\nquick alpha beta 3.14 WARN fox the /var/log/x delta /var/log/x café\ndelta debug debug \t\nfox quick debug debug info café the\n café 42 beta de"
+      stderr: ''
+      code: 0
+  - id: head-more-than-file  # `-n 100` on a 3-line file
+    args: ["-n", "100", "three.txt"]
+    files: { three.txt: "1\n2\n3\n" }
+    expect:
+      stdout: |
+        1
+        2
+        3
+      stderr: ''
+      code: 0
+
+  # --- what the pitfalls in spec card §7 and the upstream tests measure -------------
+  - id: head-no-trailing-nl  # a last line without a newline is printed as it is
+    args: ["-n", "2", "nl.txt"]
+    files: { nl.txt: "a\nb\nc" }
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: head-n-neg-no-nl  # `-n -1` counts the unterminated last line
+    args: ["-n", "-1"]
+    stdin: "x\ny"
+    expect:
+      stdout: |
+        x
+      stderr: ''
+      code: 0
+  - id: head-n0  # `-n 0` reads nothing
+    args: ["-n", "0"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: head-c0  # `-c 0` reads nothing
+    args: ["-c", "0"]
+    stdin: "a\nb\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: head-c0-dir  # … and so it does not fail on a directory either
+    args: ["-c", "0", "d"]
+    files: { d: { dir: true } }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: head-n-neg-0  # `--lines=-0` prints everything
+    args: ["--lines=-0"]
+    stdin: "a\nb"
+    expect:
+      stdout: |-
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: head-c-neg-0  # `--bytes=-0` prints everything
+    args: ["--bytes=-0"]
+    stdin: "qwerty"
+    expect:
+      stdout: qwerty
+      stderr: ''
+      code: 0
+  - id: head-c-neg-big  # hold back more bytes than there are
+    args: ["-c", "-100"]
+    stdin: "abcdefghij"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: head-n-neg-big  # hold back more lines than there are
+    args: ["-n", "-100"]
+    stdin: "a\nb\nc\n"
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: head-lines-leading-zeros  # `010` is ten lines, not eight
+    args: ["--lines=010"]
+    stdin: "\n\n\n\n\n\n\n\n\n\n\n\n"
+    expect:
+      stdout: |2+
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      stderr: ''
+      code: 0
+  - id: head-obsolete-1c  # `-1c` is one byte
+    args: ["-1c"]
+    stdin: "abc"
+    expect:
+      stdout: a
+      stderr: ''
+      code: 0
+  - id: head-obsolete-2b  # `-2b` is 1024 bytes
+    args: ["-2b"]
+    stdin: "abcdefghijklmnopqrstuvwxyz"
+    expect:
+      stdout: abcdefghijklmnopqrstuvwxyz
+      stderr: ''
+      code: 0
+  - id: head-obsolete-5zv  # obsolete letters with the count
+    args: ["-5zv"]
+    stdin: { hex: "3100 3200 3300 3400 3500 3600" }
+    expect:
+      stdout: "==> standard input <==\n1\02\03\04\05\0"
+      stderr: ''
+      code: 0
+  - id: head-obsolete-l  # `l` means lines, and a multiplier before it still applies
+    args: ["-5l"]
+    stdin: |
+      l1
+      l2
+      l3
+      l4
+      l5
+      l6
+    expect:
+      stdout: |
+        l1
+        l2
+        l3
+        l4
+        l5
+      stderr: ''
+      code: 0
+  - id: head-obsolete-kl  # `-5kl` is 5120 lines
+    args: ["-5kl"]
+    stdin: |
+      l1
+      l2
+      l3
+    expect:
+      stdout: |
+        l1
+        l2
+        l3
+      stderr: ''
+      code: 0
+  - id: head-dash-twice  # the second `-` continues where the first stopped
+    args: ["-n", "1", "-", "-"]
+    stdin: "a\nb\nc\n"
+    expect:
+      stdout: |
+        ==> standard input <==
+        a
+      
+        ==> standard input <==
+        b
+      stderr: ''
+      code: 0
+  - id: head-c-dash-twice  # `-c` also leaves the rest of the standard input
+    args: ["-c", "2", "-", "-"]
+    stdin: "abcd\n"
+    expect:
+      stdout: |-
+        ==> standard input <==
+        ab
+        ==> standard input <==
+        cd
+      stderr: ''
+      code: 0
+  - id: head-neg-lines-file  # many lines, held back from a file
+    args: ["-n", "-4", "seq.txt"]
+    files:
+      seq.txt: |
+        1
+        2
+        3
+        4
+        5
+        6
+        7
+        8
+        9
+    expect:
+      stdout: |
+        1
+        2
+        3
+        4
+        5
+      stderr: ''
+      code: 0
+  - id: head-file-backwards  # `-c -10` on a file
+    args: ["-c", "-10", "a.txt"]
+    files: { a.txt: "The quick brown fox jumps over the lazy dog\n" }
+    expect:
+      stdout: The quick brown fox jumps over the
+      stderr: ''
+      code: 0
+  - id: head-crlf  # CRLF is data: `\r` stays
+    args: ["-n", "2"]
+    stdin: "a\r\nb\r\nc\r\n"
+    expect:
+      stdout: "a\r\nb\r\n"
+      stderr: ''
+      code: 0
+  - id: head-invalid-utf8  # bytes, not characters
+    args: ["-c", "6"]
+    stdin: { hex: "fc80808080af" }
+    expect:
+      stdout:
+        hex: fc80808080af
+      stderr: ''
+      code: 0
+  - id: head-nul-bytes  # NUL is data without `-z`
+    args: ["-n", "1"]
+    stdin: { hex: "61006200 63000a 6400" }
+    expect:
+      stdout: "a\0b\0c\0\n"
+      stderr: ''
+      code: 0
+  - id: head-z-neg  # `-z` with a negative count
+    args: ["-z", "-n", "-1"]
+    stdin: { hex: "7800 7900 7a00" }
+    expect:
+      stdout: "x\0y\0"
+      stderr: ''
+      code: 0
+  - id: head-z-file  # `-z` with the default count over a file
+    args: ["-z", "nul.txt"]
+    files:
+      nul.txt: { hex: "0a 3100 3200 3300 3400 3500 3600 3700 3800 3900 313000 313100 313200" }
+    expect:
+      stdout: "\n1\02\03\04\05\06\07\08\09\010\0"
+      stderr: ''
+      code: 0
+  - id: head-long-abbrev  # long options by an unambiguous prefix, `=` and separate
+    args: ["--li", "2", "--zero"]
+    stdin: { hex: "6100 6200 6300" }
+    expect:
+      stdout: "a\0b\0"
+      stderr: ''
+      code: 0
+  - id: head-qv-combos  # `-qv` and `-vq`: the last header option wins
+    args: ["-qv", "a.txt"]
+    files: { a.txt: "A1\n" }
+    expect:
+      stdout: |
+        ==> a.txt <==
+        A1
+      stderr: ''
+      code: 0
+  - id: head-vq-combos
+    args: ["-vq", "a.txt"]
+    files: { a.txt: "A1\n" }
+    expect:
+      stdout: |
+        A1
+      stderr: ''
+      code: 0
+  - id: head-quiet-long  # `--silent` with two files
+    args: ["--silent", "a.txt", "b.txt"]
+    files: { a.txt: "A1\n", b.txt: "B1\n" }
+    expect:
+      stdout: |
+        A1
+        B1
+      stderr: ''
+      code: 0
+  - id: head-huge-lines  # the largest count that parses
+    args: ["-n", "18446744073709551615", "a.txt"]
+    files: { a.txt: "a\nb\n" }
+    expect:
+      stdout: |
+        a
+        b
+      stderr: ''
+      code: 0
+  - id: head-huge-lines-neg  # and its negation: nothing is printed
+    args: ["-n", "-18446744073709551615", "a.txt"]
+    files: { a.txt: "a\nb\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: head-suffix-b  # `-c 1b` is 512 bytes
+    args: ["-c", "1b"]
+    stdin: "0123456789abcdef0123456789abcdef"
+    expect:
+      stdout: 0123456789abcdef0123456789abcdef
+      stderr: ''
+      code: 0
+  - id: head-suffix-mixed  # `-c 1kB` is 1000 bytes, `-c 1KiB` is 1024
+    args: ["-c", "1kB"]
+    stdin: { corpus: random-1mib }
+    expect:
+      stdout: "WARN 3.14 debug café ERROR delta the\ncafé 3.14 \t /var/log/x café\nbeta gamma\n42  info info 42 alpha café ERROR\ninfo the café fox the café info 42 42 fox\n\t beta 3.14 /var/log/x  alpha WARN /var/log/x beta 3.14 gamma\nbeta WARN debug /var/log/x gamma brown 42\nthe fox ERROR brown the WARN debug quick  info\nERROR brown fox /var/log/x gamma café info ERROR info\ncafé delta 3.14\nthe\n3.14 info debug 3.14 beta alpha fox café 3.14 WARN\n42 brown debug 3.14 gamma quick delta beta 3.14 /var/log/x\nthe delta debug\n/var/log/x alpha delta delta /var/log/x beta beta \t the  \ncafé WARN /var/log/x WARN\n\t the gamma delta brown the alpha  3.14\nfox /var/log/x /var/log/x debug\n3.14 info WARN info 42 delta debug /var/log/x\ngamma alpha café fox\nbrown\nbrown WARN gamma delta 42\nbeta debug brown fox debug 3.14 quick café quick\nquick delta info beta ERROR WARN alpha 3.14 alpha\nquick ERROR\nquick alpha beta 3.14 WARN fox the /var/log/x delta /var/log/x café\ndelta debug debug \t\nfox quick debug debug info caf"
+      stderr: ''
+      code: 0
+  - id: head-operand-then-option  # GNU's getopt permutes: an option after an operand
+    args: ["a.txt", "-n", "1"]
+    files: { a.txt: "A1\nA2\n" }
+    expect:
+      stdout: |
+        A1
+      stderr: ''
+      code: 0
+  - id: head-dash-after-dd  # after `--`, `-` is still standard input for GNU
+    args: ["--", "-c", "3", "-"]
+    stdin: "abc\n"
+    expect:
+      stdout: |
+        ==> standard input <==
+        abc
+      stderr: |
+        <prog>: cannot open '-c' for reading: No such file or directory
+        <prog>: cannot open '3' for reading: No such file or directory
+      code: 1

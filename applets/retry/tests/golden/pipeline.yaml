@@ -1,0 +1,43 @@
+# Golden cases, suite `pipeline` (06 §4.2). `retry` is gvnix-native: every case skip_gnu,
+# written from the card and checked by running it. retry reads no input, so the six shapes
+# put it first or in the middle with an input it ignores.
+applet: retry
+suite: pipeline
+cases:
+  - id: retry-middle-stage  # its rows go on down the pipeline
+    pipeline: "cat a.txt | retry --emit jsonl --select attempt,state true | cat"
+    files: { a.txt: "x\n" }
+    skip_gnu: true
+    expect: { stdout: "{\"attempt\":1,\"state\":\"healthy\"}\n", code: 0 }
+  - id: retry-early-close  # the consumer takes one row and closes: a watcher stops, no error
+    pipeline: "retry --every 10ms --attempt-timeout 10s --fail-after 1 --every-attempt false | head -n 1"
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect: { stdout: "2026-12-08T10:00:05Z attempt 1: unhealthy (exit 1)\n", code: 0, max_ms: 5000 }
+  - id: retry-bounded-mem  # 200 attempts hold nothing
+    pipeline: "retry --every 1ms --attempt-timeout 10s --tries 200 --every-attempt false | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 60000
+    expect: { code: 0, max_rss_growth_mib: 16 }
+  - id: retry-pipefail  # retry's status 1 kept by pipefail
+    pipeline: "retry --tries 1 false | cat"
+    env: { GVNIX_PIPEFAIL: "1" }
+    skip_gnu: true
+    expect: { stdout: "", code: 1 }
+  - id: retry-cancel  # cancelled during a sleep: 130, promptly
+    pipeline: "retry --min-sleep 30s false | cat"
+    skip_gnu: true
+    signal: { after_ms: 500 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 3000 }
+  - id: retry-cancel-attempt  # cancelled during an attempt: the attempt is stopped too
+    pipeline: "retry '/bin/sh -c \"exec sleep 30\"' | cat"
+    skip_gnu: true
+    signal: { after_ms: 500 }
+    timeout_ms: 10000
+    expect: { code: 130, max_ms: 4000 }
+  - id: retry-panic-isolation  # a panic in the native stage
+    pipeline: "retry true | cat"
+    env: { GVNIX_TEST_PANIC: retry }
+    skip_gnu: true
+    expect: { stdout: "", code: 70, max_ms: 5000 }

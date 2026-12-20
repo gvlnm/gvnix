@@ -1,0 +1,38 @@
+# GNU differential matrix (G5, spec card §9). Each `matrix` entry is one argument vector, run
+# against every `inputs` corpus item on stdin in the GNU reference container; stdout,
+# normalized stderr, and the exit code must be identical. pwdx reads no stdin and takes no
+# file operands, so `operand` is off and the corpus never reaches it — every entry answers the
+# same for every corpus item, which is itself part of what the matrix pins.
+#
+# The missing-pid operand stays far above anything the container spawns: the two sides run in
+# separate containers, so a small numeric pid can be a live process on one side and a missing
+# one on the other. The non-canonical spellings (`01`, `+1`, `/proc/01`) pin pid 1, which
+# exists everywhere, and answer `No such process` on both sides whatever the container holds.
+applet: pwdx
+operand: false
+inputs: [empty]
+matrix:
+  - [] # the usage on stderr and status 1
+  - ["-h"]
+  # -V/--version (and -Vh below): the text is the core's (08 §2, api-0.137), so they are
+  # procdiff `version: true` cases (status and stderr compare), and G11 checks the text
+  - ["1"] # init: `<pid>: <cwd>`, and the cwd is the container's working directory on both
+  - ["/proc/1"]
+  - ["999999"]
+  - ["0"]
+  - ["self"]
+  - ["/proc/self"]
+  - ["/proc/"]
+  - ["1x"]
+  - ["1", "999999"] # the streams apart: the order the operands came in
+  - ["--definitely-invalid"]
+  - ["-1"]
+  # the spellings `strtol` takes that procfs does not: pid 1 is there on both sides, and
+  # the link under these names is not, so both answer `<operand>: No such process` (G12
+  # round 1, measured on the host with a live pid)
+  - ["01"]
+  - ["+1"]
+  - ["/proc/01"]
+  # a cluster that sets both options: getopt reads it left to right and exits at the
+  # first letter, so `-hV` prints the usage (G12 round 1); `-Vh`, the version, is procdiff's
+  - ["-hV"]

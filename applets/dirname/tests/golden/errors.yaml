@@ -1,0 +1,151 @@
+# Golden cases, suite `errors` (06 §4). The usage cases are recorded from GNU
+# (`cargo xtask golden dirname --record-from-gnu <id>`); the auth and actions cases are
+# gvnix-only (`skip_gnu: true`) and their expectations are hand-written for Claude to review.
+# One usage case (`dirname-err-help-ends-options`) keeps only the parts of what GNU printed
+# that are not the help text, whose wording is gvnix's (see the comment on that case).
+#
+# GNU's `dirname` reports every usage error with exit code **1** (its `usage()` calls
+# `error (EXIT_FAILURE, …)`), not 2 — so `AppletImpl::USAGE_EXIT` keeps its default of 1 and
+# each case below pins that code. There are no file errors to test: `dirname` never opens an
+# operand (spec card §7.3), so missing-file and permission-denied cases do not exist here.
+applet: dirname
+suite: errors
+cases:
+  - id: dirname-err-usage  # spec card §8: no operand at all
+    args: []
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-flag-only  # `-z` is not an operand
+    args: ["-z"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-long-flag-only
+    args: ["--zero"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-only-marker  # `--` leaves no operand
+    args: ["--"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: missing operand
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-bad-option  # `-x`
+    args: ["-x", "/x/y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-bad-option-after-operand  # GNU's optstring has no `+`, so an
+    args: ["x", "-q"]  # option-looking token after an operand is still an option
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'q'
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-unknown-long
+    args: ["--definitely-invalid"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--definitely-invalid'
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-no-short-help  # GNU dirname has no `-h`/`-V`
+    args: ["-h", "/x/y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'h'
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-no-short-version
+    args: ["-V"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'V'
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-flag-with-argument  # glibc: a boolean flag never takes a value
+    args: ["--zero=", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--zero' doesn't allow an argument
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-flag-with-argument-abbrev  # glibc names the full option
+    args: ["--zer=x", "y"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: option '--zero' doesn't allow an argument
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-usage-cluster-junk  # `-z=1`: the rest of the cluster is options
+    args: ["-z=1", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- '='
+        Try 'dirname --help' for more information.
+      code: 1
+  - id: dirname-err-help-ends-options  # `--help` ends option processing (glibc order,
+    args: ["--help", "--definitely-invalid"]  # api-0.4): what follows is never looked at
+    # Recorded from GNU, then the `stdout:` key dropped on purpose: the help *text* is
+    # gvnix's, not GNU's bytes (see NOTES.md; G11 asks for the option list, not GNU's
+    # wording). What is GNU-recordable here, and what this case pins, is the rest: exit 0
+    # and nothing at all on stderr, where a parser that ignored glibc's order would report
+    # `unrecognized option '--definitely-invalid'` and exit 1.
+    expect:
+      stderr: ''
+      code: 0
+  - id: dirname-err-version-ends-options
+    args: ["--version", "-x"]
+    # same: the version text is gvnix's, so only its absence of error is pinned here
+    expect:
+      stderr: ''
+      code: 0
+  - id: dirname-err-name-looking-like-help  # after `--` it is a name, and `.`, so no error
+    args: ["--", "--help"]
+    expect:
+      stdout: |
+        .
+      stderr: ''
+      code: 0
+
+  - id: dirname-auth-denied  # the test policy denies the single Read action
+    args: ["/usr/bin/sed"]
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+
+  - id: dirname-actions-1  # actions table row 1 (spec card §5): always dirname.compute,
+    actions: ["-z", "/usr/bin/", "stdio.h"]  # class Read, no resources: it opens nothing
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "dirname.compute", class: "Read", resources: [] }
+  - id: dirname-actions-no-flags  # the same action with no flags at all
+    actions: ["/a/b"]
+    skip_gnu: true
+    expect:
+      actions:
+        - { name: "dirname.compute", class: "Read", resources: [] }

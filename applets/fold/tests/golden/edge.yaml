@@ -1,0 +1,183 @@
+# Golden cases, suite `edge` (06 §4), on top of the cases `xtask` generates itself
+# (empty input, no trailing newline, a 64 MiB line, invalid UTF-8, NUL bytes, odd file
+# names, a FIFO, a read-only target). Every case here is recorded from GNU — there is no
+# `skip_gnu` case in this suite: `fold` is byte-oriented, so an input that is not valid
+# UTF-8 needs no special treatment from us (unlike util-linux `rev`, which hangs on one),
+# and a directory operand produces the same message in both.
+applet: fold
+suite: edge
+cases:
+  # `fopen` succeeds on a directory and the first read fails with EISDIR; the reference
+  # reports it as `fold: <name>: Is a directory` (fold.c: `error (0, saved_errno, "%s",
+  # quotef (filename))`), which is what we print — recorded, and the quoting of a name that
+  # needs it is recorded too.
+  - id: fold-operand-is-a-directory
+    args: ["d", "a.txt"]
+    files: { d: { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: d: Is a directory
+      code: 1
+  - id: fold-operand-is-a-directory-needs-quoting
+    args: ["d d", "a.txt"]
+    files: { "d d": { dir: true }, a.txt: "A\n" }
+    expect:
+      stdout: |
+        A
+      stderr: |
+        <prog>: 'd d': Is a directory
+      code: 1
+  - id: fold-obsoleted-flag-and-width-in-one-token  # `-s2`: -s, then the obsolete width 2
+    args: ["-s2"]
+    stdin: "ab cd\n"
+    expect:
+      stdout: "ab\n \ncd\n"
+      stderr: ''
+      code: 0
+  - id: fold-obsoleted-width-and-flags-clustered  # `-b3`: -b, then the obsolete width 3
+    args: ["-b3"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abc
+        def
+        gh
+      stderr: ''
+      code: 0
+  - id: fold-huge-width-with-a-long-line  # a width of a billion: nothing wraps
+    args: ["-w", "999999999"]
+    stdin: "x"
+    expect:
+      stdout: x
+      stderr: ''
+      code: 0
+  - id: fold-max-width-plus-one  # SIZE_MAX - TAB_WIDTH - 1 + 1 is refused
+    args: ["-w", "18446744073709551607", "a.txt"]
+    files: { a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid number of columns: ‘18446744073709551607’: Value too large for defined data type
+      code: 1
+  - id: fold-control-bytes-mixed  # \b \r \t \v \f NUL at width 7
+    args: ["-w", "7"]
+    stdin: { bytes_hex: "6162 0808 090b 0c00 0d65 6667 6869 0a" }
+    expect:
+      stdout: "ab\b\b\n\t\n\v\f\0\refghi\n"
+      stderr: ''
+      code: 0
+  - id: fold-nul-and-spaces-with-spaces-flag  # NUL is not a blank, a space is
+    args: ["-s", "-w", "4"]
+    stdin: { bytes_hex: "6100 2062 2020 630a" }
+    expect:
+      stdout: "a\0 \nb  c\n"
+      stderr: ''
+      code: 0
+  - id: fold-tab-then-backspace-to-zero  # the column never goes below zero
+    args: ["-w", "9"]
+    stdin: { bytes_hex: "09 0808 0808 0808 0808 0808 0808 6162 630a" }
+    expect:
+      stdout: "\t\b\b\b\b\b\b\b\b\b\b\b\babc\n"
+      stderr: ''
+      code: 0
+  - id: fold-cr-lands-exactly-on-the-width  # after CR the count restarts at 0
+    args: ["-w", "5"]
+    stdin: { bytes_hex: "6162 6364 0d05 0a" }
+    expect:
+      stdout: "abcd\r\x05\n"
+      stderr: ''
+      code: 0
+  - id: fold-multibyte-split-at-one-byte  # width 1 puts every byte on its own line
+    args: ["-w", "1"]
+    stdin: { bytes_hex: "c3a9 f09f 92a9" }
+    expect:
+      stdout:
+        hex: c30aa90af00a9f0a920aa9
+      stderr: ''
+      code: 0
+  - id: fold-multibyte-split-mid-sequence  # width 3 splits a 4-byte character
+    args: ["-w", "3"]
+    stdin: { bytes_hex: "c3a9 f09f 92a9 0a" }
+    expect:
+      stdout:
+        hex: c3a9f00a9f92a90a
+      stderr: ''
+      code: 0
+  - id: fold-four-operands-two-missing  # every operand is attempted
+    args: ["-w", "3", "a.txt", "nope1", "b.txt", "nope2"]
+    files: { a.txt: "abcdef\n", b.txt: "ghij\n" }
+    expect:
+      stdout: |
+        abc
+        def
+        ghi
+        j
+      stderr: |
+        <prog>: nope1: No such file or directory
+        <prog>: nope2: No such file or directory
+      code: 1
+  - id: fold-operand-named-like-an-option  # "--" makes the rest a file name
+    args: ["-w", "3", "--", "-x"]
+    files: { "-x": "abcdef\n" }
+    expect:
+      stdout: |
+        abc
+        def
+      stderr: ''
+      code: 0
+  - id: fold-operand-named-dash-is-stdin  # GNU's fold_file("-") reads standard input
+    args: ["-w", "3", "-"]
+    files: { "-": "from the file named dash\n" }
+    stdin: "from stdin\n"
+    expect:
+      stdout: |
+        fro
+        m s
+        tdi
+        n
+      stderr: ''
+      code: 0
+  - id: fold-dash-twice  # `- -` reads the stage input twice; the second time it is at EOF
+    args: ["-w", "3", "-", "-"]
+    stdin: "abcdefgh\n"
+    expect:
+      stdout: |
+        abc
+        def
+        gh
+      stderr: ''
+      code: 0
+  - id: fold-empty-operand-file  # an empty file: no output, no error
+    args: ["e.txt"]
+    files: { e.txt: "" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+  - id: fold-operand-is-a-symlink  # through a link
+    args: ["-w", "3", "link"]
+    files: { link: { symlink: "target.txt" }, target.txt: "abcdef\n" }
+    expect:
+      stdout: |
+        abc
+        def
+      stderr: ''
+      code: 0
+  - id: fold-line-exactly-width-then-newline  # no extra break at the boundary
+    args: ["-w", "4"]
+    stdin: "abcd\nefgh\n"
+    expect:
+      stdout: |
+        abcd
+        efgh
+      stderr: ''
+      code: 0
+  - id: fold-width-one-with-blank-lines  # every byte its own line, blanks kept
+    args: ["-w", "1"]
+    stdin: "a b\n\nc\n"
+    expect:
+      stdout: "a\n \nb\n\nc\n"
+      stderr: ''
+      code: 0

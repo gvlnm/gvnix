@@ -1,0 +1,104 @@
+# Golden cases, suite `structured` (06 §4.1). gvnix-only: the expectations are hand-written
+# and reviewed by Claude. Every case was run against `gvnix-dev` before being written down.
+#
+# What is specific to `whoami` is the mask of spec card §4.1: one field, `line`, always
+# present and never anything else (`lineno` stays absent — one line, not the line of any
+# input), and nothing is pushed down (§4.3), so a query names fields but cannot widen it.
+# `GVNIX_TEST_IDS`/`GVNIX_TEST_PASSWD` (the reference container's own values, as in the text
+# suite) pin the name so the rows are exact; `describe` cases read no values, so they do
+# not set it.
+applet: whoami
+suite: structured
+cases:
+  - id: whoami-jsonl  # the default call: one row, only `line` present (§4.1)
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "ubuntu" }]
+      absent: [lineno]
+      code: 0
+
+  - id: whoami-jsonl-effective  # the pin of spec card §7 pitfall 3, in rows
+    args: ["--emit", "jsonl"]
+    env: { GVNIX_TEST_IDS: "1000 0 100 5", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "root" }]
+      absent: [lineno]
+      code: 0
+
+  # G6.2: the mask `describe` announces, for the one row of spec card §4.1
+  - id: whoami-describe  # the command has no flags that choose fields: `line`, and only
+    describe: []  # `line`, whichever way it is invoked
+    skip_gnu: true
+    expect:
+      present: [line]
+
+  # G6.3: `--sql WHERE` over the field of the schema (spec card §4), and `--select`
+  - id: whoami-sql-1  # an equality on `line`: the row comes through
+    args: ["--emit", "jsonl", "--sql", "WHERE line = 'ubuntu'"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "ubuntu" }]
+      code: 0
+
+  - id: whoami-sql-none  # the same predicate the other way: no row, no error, status 0
+    args: ["--emit", "jsonl", "--sql", "WHERE line = 'nobody-at-all'"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      rows: []
+      code: 0
+
+  - id: whoami-sql-text  # a WHERE that matches prints the text of the row, as always
+    args: ["--sql", "WHERE line LIKE 'ubu%'"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"
+      code: 0
+
+  - id: whoami-sql-unknown-field  # `nope` is no field of gvnix.text@1 (the schema names
+    args: ["--sql", "WHERE nope = 1"]  # both fields even when the mask is one wide, 04 §3)
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: line, lineno)
+      code: 1
+
+  - id: whoami-select-line  # `--select line`: the field asked for, in the order asked
+    args: ["--select", "line"]
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      stdout: "ubuntu\n"
+      code: 0
+
+  - id: whoami-select-noop  # `lineno` stays absent (§4.1): asking for the row's number is
+    args: ["--emit", "jsonl", "--select", "line"]  # asking for nothing new
+    env: { GVNIX_TEST_IDS: "1000 1000 1000 1000", GVNIX_TEST_PASSWD: passwd }
+    files:
+      passwd: { content: { file: "../fixtures/whoami/passwd" } }
+    skip_gnu: true
+    expect:
+      rows: [{ line: "ubuntu" }]
+      absent: [lineno]
+      code: 0
