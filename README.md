@@ -5,6 +5,10 @@ GNU-compatible command-line tools in one static binary, where every command also
 write JSON lines or CSV (`--emit`), and send them to files, S3, MQTT or NATS (`--port`),
 under one policy and audit log.
 
+**Rather click than type?** `gvnix serve --open` opens [the playground page](docs/PLAYGROUND.md) in your
+browser: ready-made tasks (biggest files, full disks, memory per program), results as tables,
+nothing changed on your computer.
+
 ```sh
 gvnix ls -l                                   # GNU ls -l, byte for byte
 gvnix ls -l --sql "WHERE size > 1M ORDER BY size DESC LIMIT 5"
@@ -45,6 +49,7 @@ cargo build --release -p gvnix-cli    # target/release/gvnix
 
 ## Read more
 
+- [The playground page](docs/PLAYGROUND.md): gvnix in your browser, no commands to learn
 - [What every command can do](applets/USAGE.md): rows, `--sql`, `--select`, `--emit`, ports, snapshots and diffs, `explain`
 - [Try gvnix on your own files](docs/TRY.md): read-only mounts on Linux, WSL, Windows and macOS
 - [Known differences from the tools gvnix replaces](docs/LIMITATIONS.md)

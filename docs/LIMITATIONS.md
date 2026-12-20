@@ -42,7 +42,7 @@ card is the authority if the two disagree.
 
 | Applet | Not yet supported |
 |---|---|
-| cp | `-i/--interactive`, `-b/--backup`, `--sparse`, `--reflink`, `--attributes-only`, `-x`, `-Z/--context`, `--copy-contents`, `--strip-trailing-slashes` |
+| cp | `-i/--interactive`, `-b/--backup`, `-S/--suffix`, `--sparse`, `--reflink`, `--attributes-only`, `-x`, `-Z/--context`, `--copy-contents`, `--strip-trailing-slashes` |
 | date | `--debug`; `-d` strings beyond the supported subset (month and weekday names, `next monday`, `1/2/2026`, comments) |
 | env | `--block-signal`, `--default-signal`, `--ignore-signal`, `--list-signal-handling`, `-v/--debug` |
 | find | `-fstype`, `-context`, `-ok`/`-okdir`, `-printf %Z` |
@@ -53,7 +53,7 @@ card is the authority if the two disagree.
 | ln | `-i`, `-b/--backup`, `-S`, `-d`/`-F` |
 | ls | colour, `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`, `-D/--dired`, `--indicator-style`, `--hide`, `-I/--ignore`, `-B`, `--zero`, `--author`, `--sort=width`; no ACL/context marker after the mode |
 | mkdir | `-Z/--context` |
-| mv | `-i`, `-b/--backup`, `-Z`, `--exchange` |
+| mv | `-i`, `-b/--backup`, `-S/--suffix`, `-Z`, `--exchange` |
 | sed | `e` and `s///e`, `--follow-symlinks`, `--debug`, back-references inside a regex |
 | sort | `--compress-program` |
 | split | `--filter=COMMAND` |
@@ -357,3 +357,33 @@ each release by hand.
 - **`gvnix serve` in WSL 2:** Windows' browser reaches `http://127.0.0.1:PORT` through WSL's
   localhost forwarding, which is on by default. If it is turned off, use the address that
   `hostname -I` prints, with a password and a certificate.
+
+## 15. Not yet tested against the uutils coreutils security findings (owner, 2026-12-20)
+
+In 2026 an outside audit of uutils (the Rust coreutils that Ubuntu ships since 25.10) led to
+45 CVEs (oss-security 2026-05-01, Ubuntu USN-9041-1), 23 more security advisories and about
+150 further reported bugs. 41 of the CVEs are in commands gvnix also has. gvnix is a separate
+implementation, but the same mistakes are easy to make, so we treat every one of them as a test
+gvnix must pass. In 0.1.0 these tests are not written yet:
+
+- **Checked by hand on 0.1.0, same as GNU 9.4:** the plain input/output cases (about 40):
+  `cut -s`/`-z`/`-d ''`, `comm` and `sort --files0-from` with non-UTF-8 bytes, `mktemp` with
+  an empty `TMPDIR`, `tr` classes, `expr` short-circuits, `printenv`, `env -S`, `ln -n`,
+  `split` with non-UTF-8 names, `mkfifo` on an existing file, `rm -rf ./` and `.///` (refused),
+  `rm --no` (not taken as `--no-preserve-root`), `install -b` onto its own backup (refused),
+  `touch` (no truncation), files created with their final mode (`mkdir -m`, `mkfifo -m`, `cp`,
+  `install`), `cp -R` of a device, `wc`, `uniq -w`, `tail -c`/`-0`, and `rm -r`/`du` on a tree
+  2000 directories deep.
+- **Not tested yet:** races (a file or directory swapped for a symlink between two system
+  calls, in `cp`, `mv`, `rm -r`, `install -D`, `split`, `tail --follow=name`, `chmod`/`chown`/
+  `chgrp -R`), `--preserve-root` reached through a symlink or a bind mount of `/`, setuid and
+  setgid bits when ownership cannot be kept (`cp -p`, `mv` across filesystems, `install`),
+  ownership and extended attributes on cross-filesystem `mv`, `id` under setuid/setgid, and
+  the race protection on macOS. gvnix's recursive commands walk by directory descriptor and do
+  not follow symlinks unless asked, which is the defence these bugs lacked; when a very deep or
+  wide walk has to reopen a directory by name, it first checks it is still the same directory
+  and stops there if not (so `rm -rf` can leave a swapped part in place rather than follow it).
+  Until the tests exist this is a design statement, not a checked one. Run recursive commands as root on
+  trees other users can write to with the same care as any other tool.
+- **Known difference:** `printf` with an absurd width (`%999999999999999999999999d`) fails with
+  "write error" and exit 1; GNU 9.4 says "xvsnprintf failed" and exits 2. Neither crashes.

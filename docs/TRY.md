@@ -114,57 +114,9 @@ docker run --rm -v "$HOME:/home/me:ro" docker.io/gssmahadevan/gvnix \
 
 ## The playground page (`gvnix serve`)
 
-For people who would rather click than type: a page in your browser with ready-made commands
-("Biggest files", "Programs using the most memory", "Free space on each disk", …), a form for
-their few settings, and the result as a table you can sort, filter and download.
-
-```sh
-gvnix serve                       # prints: open http://127.0.0.1:8090/#token=…
-```
-
-Open the printed address on the same computer, or start with `gvnix serve --open` and gvnix
-opens it for you (`xdg-open`, `wslview` in WSL, `open` on a Mac). The token in it is new each start; without it
-the page shows nothing. Everything the page runs **only reads**: a command that would write,
-delete, run another program or send a signal is refused (`gvnix serve` runs each command with
-a read-only policy), and `gvnix serve` refuses to run as root unless you give `--allow-root`.
-
-- **What the server does:** `gvnix serve --logs info` prints each command's start and end
-  (and how it ended: done, cancelled, page hung up, a limit) and every Cancel on the terminal;
-  `--logs debug` adds every request. The default, `warn`, shows only wrong passwords and
-  refusals.
-- **Your own snippets:** "Save as my snippet" keeps a copy you can change in
-  `~/.gvnix/snippets/`. `gvnix serve --check --run` tells you what is wrong with one.
-- **Public snippets** are signed by the gvnix project; the page shows only bundles whose
-  signature checks.
-- **Another computer, the safe way: an SSH tunnel** (owner 2026-12-13). The server keeps
-  listening on its own loopback; your SSH login carries the page, so nothing new is open on
-  the network and nobody can try passwords against it:
-
-  ```sh
-  ssh -t -L 8090:127.0.0.1:8090 you@server gvnix serve   # prints open http://127.0.0.1:8090/#token=…
-  ```
-
-  Open the printed address in your own computer's browser: the tunnel brings it to the server.
-  Keep the same port on both sides (`8090:…:8090`): the server answers only the address it
-  printed. `-t` makes the server stop when you close the SSH session (or press Ctrl-C).
-- **Another computer on a closed network** (a home or a lab you trust): give it a password,
-  then listen on its address. The page is HTTPS: gvnix makes a self-signed certificate the first time (in
-  `~/.gvnix/serve/tls/`, good for a year) and prints its fingerprint.
-
-  ```sh
-  gvnix serve --set-password                    # writes serve.password_hash to ~/.gvnix/config.yml
-  gvnix serve --address 0.0.0.0:8090            # then https://that-computer:8090/ and sign in
-  ```
-
-  Your browser warns once that it does not know the certificate. Open the certificate from
-  the warning, check its SHA-256 fingerprint is the one gvnix printed, then accept. A
-  certificate of your own goes in `~/.gvnix/config.yml` under `serve:` as
-  `tls: {cert: serve/cert.pem, key: serve/key.pem}`. `--insecure-http` serves plain HTTP
-  (the password then crosses the network in clear; it warns at every start).
-- **In the container (Linux):** the server must listen on your computer's own loopback, so use
-  the host's network:
-  `docker run --rm --user "$(id -u):$(id -g)" --network host -e HOME=/host$HOME -v /:/host:ro docker.io/gssmahadevan/gvnix serve`.
-  Paths in the page are then under `/host`.
+For people who would rather click than type: ready-made tasks in your browser, results as
+tables, read-only. How to start it on Linux, WSL, macOS or in the container, and how to reach
+it from another computer: [PLAYGROUND.md](PLAYGROUND.md).
 
 ## Without a container
 
