@@ -245,6 +245,13 @@ Each command lives in `applets/NAME/` and must pass its gates before it merges:
 ported upstream tests, fuzzing, benchmarks, docs). The reference tools run in a container
 (`localhost/gvnix-gnu-ref`); see [the gates](docs/05-gates.md) and [testing](docs/06-testing.md).
 
+## Credits
+
+Built by AI agents under the direction of GSS Mahadevan: **Claude** (Anthropic, Claude Code) as
+the master agent (architecture, core, review and merge of every command, release), and
+**Qwen3.8** and **Qwen4-35B** as worker agents (most of the commands, each under Claude's review
+and the same gates). See [CREDITS](CREDITS.md).
+
 ## Licence
 
 GPL-3.0-or-later ([COPYING](COPYING)). Code derived from GNU coreutils and other
