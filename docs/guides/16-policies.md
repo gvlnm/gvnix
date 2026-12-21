@@ -201,8 +201,8 @@ to act:
 - **Use `class` for path rules on walks.** In 0.1.0, a rule written with `actions` or `applets`
   together with `paths` is checked on the paths you name (`rm /srv/backups/x` is refused), but not
   on paths found while walking a tree (`rm -r /srv` or `find /srv -delete` would still delete
-  under `/srv/backups`). The `class` form shown above is checked on both. Write path rules with
-  `class`; this will be fixed in 0.1.1.
+  under `/srv/backups`). The `class` form shown above is checked on both. With 0.1.0, write path
+  rules with `class`; 0.1.1 fixes this, and then both forms are checked everywhere.
 - `net` rules use address classes only; ranges (`10.1.0.0/16`) and host names come later.
 - No `allow` lists: rules deny, everything else is allowed.
 - A `/proc` read rule also stops `free`, `uptime` and the like, with their own messages
