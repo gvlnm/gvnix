@@ -11,7 +11,7 @@ nothing changed on your computer.
 
 ![gvnix find --sql: space per file type, in MB](docs/demo/03-space-by-type.gif)
 
-More short recordings: [gvnix in action](docs/DEMO.md).
+More short recordings: [gvnix in action](docs/DEMO.md). Step by step, with real outputs: [the guides](docs/guides/README.md).
 
 ```sh
 gvnix ls -l                                   # GNU ls -l, byte for byte
@@ -53,6 +53,7 @@ cargo build --release -p gvnix-cli    # target/release/gvnix
 
 ## Read more
 
+- [Guides](docs/guides/README.md): ls, find, du, ps, snapshots, ports, policies, images, one topic each, with real outputs
 - [gvnix in action](docs/DEMO.md): short recordings of real runs
 - [The playground page](docs/PLAYGROUND.md): gvnix in your browser, no commands to learn
 - [What every command can do](applets/USAGE.md): rows, `--sql`, `--select`, `--emit`, ports, snapshots and diffs, `explain`

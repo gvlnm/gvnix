@@ -1,0 +1,58 @@
+# docker compose up --build      (values from .env: copy .env.example first)
+# Services: nats (the broker), nats-setup (creates the stream and the bucket, then exits),
+# web-1 (the Alpine image with gvnix), ops (reads alarms and sorts them into files).
+services:
+  nats:
+    image: docker.io/library/nats:2.11-alpine
+    command: ["-js", "--user", "${NATS_USER}", "--pass", "${NATS_PASS}"]
+
+  nats-setup:
+    image: docker.io/natsio/nats-box:latest
+    depends_on: [nats]
+    environment:
+      NATS_URL: nats://nats:4222
+      NATS_USER: ${NATS_USER}
+      NATS_PASSWORD: ${NATS_PASS}
+    # ALARMS keeps every alarm; health keeps one value per key and drops it after 90 s of silence
+    command: >
+      sh -c 'until nats server check connection >/dev/null 2>&1; do sleep 1; done;
+             nats stream add ALARMS --subjects "alarms.>" --defaults;
+             nats kv add health --ttl 90s'
+
+  web-1:
+    build: .
+    hostname: web-1
+    depends_on:
+      nats-setup: { condition: service_completed_successfully }
+    environment:
+      NATS_URL: nats://nats:4222
+      # the credential "nats" (fields username and password), read by gvnix as @cred:nats / cred=nats
+      GVNIX_CRED_NATS__USERNAME: ${NATS_USER}
+      GVNIX_CRED_NATS__PASSWORD: ${NATS_PASS}
+
+  ops:
+    image: docker.io/gssmahadevan/gvnix:0.1.0
+    depends_on:
+      nats-setup: { condition: service_completed_successfully }
+    environment:
+      GVNIX_CRED_NATS__USERNAME: ${NATS_USER}
+      GVNIX_CRED_NATS__PASSWORD: ${NATS_PASS}
+    volumes: ["./alarms:/alarms"]
+    # every alarm from every host: connection failures (curl exit 7) and HTTP errors (exit 22)
+    # into their own files, anything else to the log
+    command:
+      - gvnix
+      - from
+      - jsonl
+      - --port
+      - in=nats://nats:4222/alarms.>?cred=nats&tls=false
+      - --sql
+      - SELECT host, state, status, attempt
+      - --out_Refused=status = 7
+      - --port
+      - Refused=/alarms/refused.jsonl
+      - --out_Http=status = 22
+      - --port
+      - Http=/alarms/http-errors.jsonl
+      - --emit
+      - jsonl

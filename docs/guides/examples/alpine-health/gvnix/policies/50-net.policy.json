@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "audit": { "file": "/var/log/gvnix/audit-{uid}.jsonl" },
+  "deny": [
+    { "net": ["link-local", "cgnat", "public"] }
+  ]
+}

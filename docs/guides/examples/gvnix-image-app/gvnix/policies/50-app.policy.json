@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "audit": { "file": "/var/log/gvnix/audit-{uid}.jsonl" },
+  "deny": [
+    { "class": "exec", "paths": ["/**"] },
+    { "net": ["public", "link-local", "cgnat"] },
+    { "class": "delete", "paths": ["/data/backups/**"] },
+    { "class": "write", "paths": ["/etc/**", "/app/**"] }
+  ]
+}

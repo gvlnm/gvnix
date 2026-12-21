@@ -1,0 +1,94 @@
+# docker compose up --build      (values from .env: copy .env.example first)
+# Services:
+#   nats        the broker (password from .env)
+#   nats-setup  creates the ALARMS stream and the "health" key-value bucket, then exits
+#   web         your application on the gvnix image: read-only, no shell, a policy file
+#   watch       the same image, running gvnix retry as a health watcher that publishes to NATS
+#   ops         reads every alarm from NATS and sorts it into files
+services:
+  nats:
+    image: docker.io/library/nats:2.11-alpine
+    command: ["-js", "--user", "${NATS_USER}", "--pass", "${NATS_PASS}"]
+
+  nats-setup:
+    image: docker.io/natsio/nats-box:latest
+    depends_on: [nats]
+    environment:
+      NATS_URL: nats://nats:4222
+      NATS_USER: ${NATS_USER}
+      NATS_PASSWORD: ${NATS_PASS}
+    command: >
+      sh -c 'until nats server check connection >/dev/null 2>&1; do sleep 1; done;
+             nats stream add ALARMS --subjects "alarms.>" --defaults;
+             nats kv add health --ttl 90s'
+
+  web:
+    build: .
+    image: demo-web
+    hostname: web
+    init: true                  # a small init as PID 1 passes SIGTERM on to the app
+    read_only: true             # the image cannot be changed at run time
+    cap_drop: [ALL]
+    tmpfs: ["/tmp:rw,noexec,nosuid,mode=1777"]
+    volumes:
+      - data:/data              # the app's data; mounted noexec where the runtime allows (see run-podman.sh)
+      - audit:/var/log/gvnix    # gvnix's audit log, one file per user
+    ports: ["8080:8080"]
+
+  watch:
+    image: demo-web             # the same image: gvnix, the policy, nothing else
+    depends_on:
+      web: { condition: service_started }
+      nats-setup: { condition: service_completed_successfully }
+    healthcheck: { disable: true }   # the image's check is for the app, not the watcher
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - audit:/var/log/gvnix    # the policy asks for an audit log; gvnix runs nothing it cannot audit
+    environment:
+      # the credential "nats" (fields username, password), used as cred=nats
+      GVNIX_CRED_NATS__USERNAME: ${NATS_USER}
+      GVNIX_CRED_NATS__PASSWORD: ${NATS_PASS}
+    # Every 10 s: GET /health. One row per state change, not per check. Rules in order:
+    #   1. a copy of every row becomes the latest value of key web.http in the bucket "health"
+    #      (heartbeat: rewritten every 30 s, so the key expires if this watcher dies);
+    #   2. unhealthy rows go to the ALARMS stream (subject alarms.web.http, acknowledged);
+    #   3. the rest (healthy, stopped) are printed: the container's log.
+    # tls=false: the demo's NATS has no TLS; in production give NATS a certificate and use
+    # ca=/path/ca.pem instead.
+    entrypoint:
+      - gvnix
+      - retry
+      - --every=10s
+      - --fail-after=2
+      - --sql=SELECT 'web' AS host, *
+      - --out_Latest+=TRUE
+      - --port=Latest=nats://nats:4222/web.http?kv=health&heartbeat=30&format=jsonl&cred=nats&tls=false
+      - --out_Down=state = 'unhealthy'
+      - --port=Down=nats://nats:4222/alarms.web.http?js=true&format=jsonl&cred=nats&tls=false
+      - curl -fsS -o /dev/null -m 3 http://web:8080/health
+
+  ops:
+    image: docker.io/gssmahadevan/gvnix:0.1.0
+    depends_on:
+      nats-setup: { condition: service_completed_successfully }
+    environment:
+      GVNIX_CRED_NATS__USERNAME: ${NATS_USER}
+      GVNIX_CRED_NATS__PASSWORD: ${NATS_PASS}
+    volumes: ["./alarms:/alarms"]
+    # HTTP errors (curl exit 22: the app answered 4xx/5xx) into one file; everything else
+    # (6: name not found, 7: connection refused, 28: timeout) means unreachable, into another
+    command:
+      - gvnix
+      - from
+      - jsonl
+      - --port=in=nats://nats:4222/alarms.>?cred=nats&tls=false
+      - --sql=SELECT host, state, status, attempt
+      - --out_Http=status = 22
+      - --port=Http=/alarms/http-errors.jsonl
+      - --port=out=/alarms/unreachable.jsonl
+      - --emit=jsonl
+
+volumes:
+  data:
+  audit:
