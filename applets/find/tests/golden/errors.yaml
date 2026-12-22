@@ -191,6 +191,14 @@ cases:
       stdout: ''
       stderr: ''
       code: 1
+  - id: find-exec-plus-missing  # a batch command that cannot start: GNU's child exits 127, so find's status is 1 (0.2.5)
+    args: ["d", "-type", "f", "-exec", "no-such-command-gvnix", "{}", "+"]
+    files: { d/a: "" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ‘no-such-command-gvnix’: No such file or directory
+      code: 1
   - id: find-printf-warning
     args: ["d", "-printf", "%q%p\\n"]
     files: { d/a: "" }

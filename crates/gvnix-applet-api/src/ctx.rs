@@ -580,6 +580,11 @@ impl RunCtx {
 
     #[doc(hidden)]
     pub fn with_authz(mut self, authz: Arc<Authz>) -> RunCtx {
+        let authz = if self.applet.is_empty() || authz.applet() == self.applet {
+            authz
+        } else {
+            Arc::new(authz.for_applet(self.applet))
+        };
         self.fs = AuthFs::new(self.cwd.clone(), authz.clone());
         self.authz = authz;
         self
@@ -625,14 +630,16 @@ impl RunCtx {
     /// A copy for another stage of the same pipeline (shared cancellation and grant).
     #[doc(hidden)]
     pub fn fork(&self, applet: &'static str) -> RunCtx {
+        // the applet's own view: paths it finds are checked as its actions (api-0.148)
+        let authz = Arc::new(self.authz.for_applet(applet));
         RunCtx {
             applet,
             cwd: self.cwd.clone(),
             env: self.env.clone(),
             now_ns: self.now_ns,
             cancelled: self.cancelled.clone(),
-            authz: self.authz.clone(),
-            fs: self.fs.clone(),
+            fs: self.fs.with_authz(authz.clone()),
+            authz,
             tmp: self.tmp.clone(),
             seed: self.seed,
             secrets: self.secrets.clone(),
@@ -1807,6 +1814,7 @@ impl RunCtx {
             .hooks()
             .authorize(&Default::default(), prog, &actions)
             .map_err(RunError::Denied)?;
+        child.authz.note_planned(&actions);
         let described = match applet.describe(&parsed, &[], &crate::Requirements::default(), &plan)
         {
             Ok(d) => d,

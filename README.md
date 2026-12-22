@@ -166,7 +166,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`find`](applets/find/USAGE.md) | Searches a directory tree | 0.2.4 |
+| [`find`](applets/find/USAGE.md) | Searches a directory tree | 0.2.5 |
 
 ### GNU grep
 

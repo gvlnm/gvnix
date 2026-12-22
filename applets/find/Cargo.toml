@@ -1,6 +1,6 @@
 [package]
 name = "applet-find"
-version = "0.2.4"
+version = "0.2.5"
 description = "gvnix applet `find` (spec card: docs/applets/find.md)"
 edition.workspace = true
 rust-version.workspace = true

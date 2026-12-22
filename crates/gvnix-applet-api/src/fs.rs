@@ -476,6 +476,14 @@ impl AuthFs {
         AuthFs { cwd, authz }
     }
 
+    /// The same directory under another authorization view (`RunCtx::fork`, api-0.148).
+    pub(crate) fn with_authz(&self, authz: Arc<Authz>) -> AuthFs {
+        AuthFs {
+            cwd: self.cwd.clone(),
+            authz,
+        }
+    }
+
     /// `p` resolved against the stage's working directory.
     pub fn resolve(&self, p: &Path) -> PathBuf {
         gvnix_sys::absolutize(&self.cwd, p)

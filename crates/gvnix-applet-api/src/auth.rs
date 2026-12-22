@@ -3,13 +3,20 @@
 
 pub use gvnix_auth::{Constraints, Principal};
 use gvnix_auth::{Grant, Hooks, Mode};
-use gvnix_core::ActionClass;
+use gvnix_core::{Action, ActionClass};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Hooks + grant, shared by every stage of a pipeline.
 pub struct Authz {
-    hooks: Hooks,
+    hooks: Arc<Hooks>,
     grant: Grant,
+    /// The applet this view checks paths for ([`Authz::for_applet`], api-0.148): a path found
+    /// at run time is checked as this applet's planned action of its class.
+    applet: &'static str,
+    /// Every action the run authorized ([`Authz::note_planned`]): name and class, shared by
+    /// all views of one run.
+    planned: Arc<Mutex<Vec<(&'static str, ActionClass)>>>,
     /// The in-process test sandbox ([`Authz::confined_to`]): Write, Delete and Admin are
     /// refused outside this directory, and Exec/Net are refused everywhere.
     confine: Option<PathBuf>,
@@ -29,8 +36,10 @@ impl Authz {
     #[doc(hidden)]
     pub fn new(hooks: Hooks, grant: Grant) -> Authz {
         Authz {
-            hooks,
+            hooks: Arc::new(hooks),
             grant,
+            applet: "gvnix",
+            planned: Arc::default(),
             confine: None,
         }
     }
@@ -38,7 +47,9 @@ impl Authz {
     /// The pilot hooks, anonymous principal, no constraints (tests, the in-process harness).
     pub fn allow_all() -> Authz {
         Authz {
-            hooks: Hooks::pilot(Mode::Off),
+            hooks: Arc::new(Hooks::pilot(Mode::Off)),
+            applet: "gvnix",
+            planned: Arc::default(),
             grant: Grant {
                 principal: Principal::anonymous(),
                 constraints: Constraints::default(),
@@ -68,7 +79,9 @@ impl Authz {
     /// Denies `net.connect` to one address class, allows the rest (tests, api-0.118).
     pub fn deny_net_class_for_test(c: gvnix_core::AddrClass) -> Authz {
         Authz {
-            hooks: Hooks::deny_net(c.name()).unwrap_or_else(Hooks::deny_all),
+            hooks: Arc::new(Hooks::deny_net(c.name()).unwrap_or_else(Hooks::deny_all)),
+            applet: "gvnix",
+            planned: Arc::default(),
             grant: Grant {
                 principal: Principal::anonymous(),
                 constraints: Constraints::default(),
@@ -80,13 +93,64 @@ impl Authz {
     /// Denies every runtime check (tests).
     pub fn deny_all() -> Authz {
         Authz {
-            hooks: Hooks::deny_all(),
+            hooks: Arc::new(Hooks::deny_all()),
+            applet: "gvnix",
+            planned: Arc::default(),
             grant: Grant {
                 principal: Principal::anonymous(),
                 constraints: Constraints::default(),
             },
             confine: None,
         }
+    }
+
+    /// This authorization as seen by `applet` (api-0.148; `RunCtx::fork` makes one per
+    /// applet): the same hooks, grant and planned actions, and paths found at run time are
+    /// checked as `applet`'s actions.
+    pub fn for_applet(&self, applet: &'static str) -> Authz {
+        Authz {
+            hooks: self.hooks.clone(),
+            grant: self.grant.clone(),
+            applet,
+            planned: self.planned.clone(),
+            confine: self.confine.clone(),
+        }
+    }
+
+    /// The applet whose actions paths are checked as (`gvnix` when none was given).
+    pub fn applet(&self) -> &'static str {
+        self.applet
+    }
+
+    /// Records actions the run authorized (api-0.148; the dispatcher, and a nested applet
+    /// run): a path found at run time is checked as the planned action of its applet and
+    /// class, so `{"actions": ["rm.delete"], "paths": [...]}` applies below `rm -r`'s
+    /// operand as on it.
+    pub fn note_planned(&self, actions: &[Action]) {
+        let mut v = self.planned.lock().unwrap_or_else(|e| e.into_inner());
+        for a in actions {
+            if let Some(c) = a.class
+                && !v.contains(&(a.name, c))
+            {
+                v.push((a.name, c));
+            }
+        }
+    }
+
+    /// The names a path of `class` is checked as: this applet's planned actions of that
+    /// class, or `APPLET.CLASS` when it planned none.
+    fn path_actions(&self, class: ActionClass) -> Vec<String> {
+        let prefix = format!("{}.", self.applet);
+        let v = self.planned.lock().unwrap_or_else(|e| e.into_inner());
+        let mut names: Vec<String> = v
+            .iter()
+            .filter(|(n, c)| *c == class && n.starts_with(&prefix))
+            .map(|(n, _)| (*n).to_string())
+            .collect();
+        if names.is_empty() {
+            names.push(gvnix_auth::class_action(self.applet, class));
+        }
+        names
     }
 
     pub fn hooks(&self) -> &Hooks {
@@ -186,7 +250,12 @@ impl Authz {
         class: ActionClass,
         resolve: impl FnOnce() -> Option<PathBuf>,
     ) -> Result<(), String> {
-        self.hooks.check_path(&self.grant.principal, p, class)?;
+        if self.hooks.mode == Mode::Enforce && self.hooks.policy.checks_paths() {
+            let names = self.path_actions(class);
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            self.hooks
+                .check_path(&self.grant.principal, p, class, &names)?;
+        }
         let confine = self.confine.as_ref().filter(|_| class != ActionClass::Read);
         let scope = self.grant.constraints.path_scope.as_ref();
         if confine.is_none() && scope.is_none() {

@@ -106,8 +106,11 @@ pub trait Authenticator: Send + Sync {
 
 pub trait PolicyStore: Send + Sync {
     fn check(&self, who: &Principal, actions: &[Action]) -> Decision;
-    /// A runtime-discovered path (`find`, `ls -R`, `cp -r`).
-    fn check_path(&self, who: &Principal, p: &Path, class: ActionClass) -> Decision;
+    /// A runtime-discovered path (`find`, `ls -R`, `cp -r`), as the action `action` (api-0.148:
+    /// the stage's planned action of that class, e.g. `rm.delete` for a file `rm -r` found
+    /// below its operand; else `APPLET.CLASS`), so rules naming `applets` or `actions`
+    /// apply below the operands as on them.
+    fn check_path(&self, who: &Principal, p: &Path, class: ActionClass, action: &str) -> Decision;
     /// Whether [`PolicyStore::check_path`] can refuse anything: when not, a walk need not
     /// build a path per entry (a deep tree's paths are O(depth²) memory).
     fn checks_paths(&self) -> bool {
@@ -149,7 +152,7 @@ impl PolicyStore for AllowAll {
     fn check(&self, _w: &Principal, _a: &[Action]) -> Decision {
         Decision::Allow
     }
-    fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass) -> Decision {
+    fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass, _a: &str) -> Decision {
         Decision::Allow
     }
     fn checks_paths(&self) -> bool {
@@ -178,7 +181,7 @@ impl PolicyStore for DenyNet {
         }
         Decision::Allow
     }
-    fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass) -> Decision {
+    fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass, _a: &str) -> Decision {
         Decision::Allow
     }
     fn checks_paths(&self) -> bool {
@@ -222,7 +225,7 @@ impl PolicyStore for DenyAll {
             reason: format!("permission denied by policy: {what}"),
         }
     }
-    fn check_path(&self, _w: &Principal, p: &Path, c: ActionClass) -> Decision {
+    fn check_path(&self, _w: &Principal, p: &Path, c: ActionClass, _a: &str) -> Decision {
         Decision::Deny {
             reason: format!("permission denied by policy: {c:?} {}", p.display()),
         }
@@ -254,6 +257,12 @@ impl Confinement for NoopConfinement {
     fn apply(&self, _a: &[Action]) -> Result<(), AuthError> {
         Ok(())
     }
+}
+
+/// `APPLET.CLASS` (`rm.delete`, `ls.read`): the name a path found at run time is checked as
+/// when the stage planned no action of that class (api-0.148).
+pub fn class_action(applet: &str, class: ActionClass) -> String {
+    format!("{applet}.{}", format!("{class:?}").to_lowercase())
 }
 
 /// The configured hooks.
@@ -433,11 +442,30 @@ impl Hooks {
     }
 
     /// A runtime path check (`ctx.authorize_path`): honours `mode` like [`Hooks::authorize`].
-    pub fn check_path(&self, who: &Principal, p: &Path, class: ActionClass) -> Result<(), String> {
-        match self.policy.check_path(who, p, class) {
-            Decision::Deny { reason } if self.mode == Mode::Enforce => Err(reason),
-            _ => Ok(()),
+    /// `actions`: the names the path is checked as (api-0.148), the first refusal wins;
+    /// none: `gvnix.CLASS`.
+    pub fn check_path(
+        &self,
+        who: &Principal,
+        p: &Path,
+        class: ActionClass,
+        actions: &[&str],
+    ) -> Result<(), String> {
+        if self.mode != Mode::Enforce {
+            return Ok(());
         }
+        let fallback = [class_action("gvnix", class)];
+        let names: Vec<&str> = if actions.is_empty() {
+            fallback.iter().map(String::as_str).collect()
+        } else {
+            actions.to_vec()
+        };
+        for a in names {
+            if let Decision::Deny { reason } = self.policy.check_path(who, p, class, a) {
+                return Err(reason);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -474,7 +502,7 @@ mod tests {
                 }
             }
         }
-        fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass) -> Decision {
+        fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass, _a: &str) -> Decision {
             Decision::Allow
         }
     }
@@ -584,7 +612,12 @@ mod tests {
         assert_eq!(e, "permission denied by policy: cat.read on a.txt");
         assert!(
             Hooks::deny_all()
-                .check_path(&Principal::anonymous(), Path::new("x"), ActionClass::Read)
+                .check_path(
+                    &Principal::anonymous(),
+                    Path::new("x"),
+                    ActionClass::Read,
+                    &[]
+                )
                 .is_err()
         );
     }

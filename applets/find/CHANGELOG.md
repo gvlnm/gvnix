@@ -1,5 +1,13 @@
 # `find` changelog
 
+## 0.2.5 — a batch command that cannot start fails `find`
+
+- **`-exec … +` / `-execdir … +` whose command cannot start (not found, not executable)
+  makes `find` exit 1**, as GNU does: findutils' child reports the failed `execvp` and exits
+  127, and a batch that exits non-zero is find's status (`find/exec.c`, `launch`). 0.2.4
+  printed the same message but exited 0. `-exec … ;` is unchanged: only false, status 0, as in
+  GNU. Found 2026-12-21 writing docs/guides/16; golden `find-exec-plus-missing`.
+
 ## 0.2.4 — nanoseconds in `%TX`, and `-ls`'s own cutoff
 
 The 0.2.3 review's differential (nine zones, 3.2 M time values) found two differences older

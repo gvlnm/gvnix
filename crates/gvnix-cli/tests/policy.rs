@@ -376,3 +376,65 @@ fn a_policy_in_the_environment_only_restricts() {
     assert_eq!(code, 126, "{err}");
     assert!(err.contains("may not name an audit file"), "{err}");
 }
+
+/// api-0.148 (found 2026-12-21, docs/guides/07): a rule with `actions` or `applets` and
+/// `paths` applies to the paths a command finds below its operands, not only to the
+/// operands. In 0.1.0 `{"actions": ["*.delete"], "paths": [".../backups/**"]}` let
+/// `rm -r project` and `find -delete` remove the backups (the shipped restricted sample
+/// uses that form for /etc and /usr).
+#[test]
+fn action_and_applet_rules_apply_below_the_operands() {
+    let d = setup("{\"version\":1}");
+    let w = d.path().join("w");
+    let make = || {
+        let _ = std::fs::remove_dir_all(w.join("project"));
+        for p in ["project/backups", "project/src"] {
+            std::fs::create_dir_all(w.join(p)).unwrap();
+        }
+        for f in [
+            "project/backups/db.dump",
+            "project/backups/x.gz",
+            "project/src/m.rs",
+        ] {
+            std::fs::write(w.join(f), "x").unwrap();
+        }
+    };
+    let backups = w.join("project/backups").display().to_string();
+    let actions =
+        format!(r#"{{"version":1,"deny":[{{"actions":["*.delete"],"paths":["{backups}/**"]}}]}}"#);
+    let env = [("GVNIX_RESTRICT_POLICY", actions.as_str())];
+
+    make();
+    let (_, err, code) = gvnix(d.path(), &["rm", "-r", "project"], &env);
+    assert_eq!(code, 126, "{err}");
+    assert!(err.contains("rm.delete on "), "{err}");
+    assert!(w.join("project/backups/db.dump").exists() && w.join("project/backups/x.gz").exists());
+
+    make();
+    let (_, err, code) = gvnix(
+        d.path(),
+        &["find", "project", "-name", "*.gz", "-delete"],
+        &env,
+    );
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("find.delete on "), "{err}");
+    assert!(w.join("project/backups/x.gz").exists());
+
+    // an applet run by another (retry) is checked as itself
+    make();
+    let (_, err, code) = gvnix(d.path(), &["retry", "--tries", "1", "rm -r project"], &env);
+    assert_ne!(code, 0, "{err}");
+    assert!(w.join("project/backups/db.dump").exists());
+
+    // `applets`: that applet only
+    let applet =
+        format!(r#"{{"version":1,"deny":[{{"applets":["find"],"paths":["{backups}/**"]}}]}}"#);
+    let env = [("GVNIX_RESTRICT_POLICY", applet.as_str())];
+    make();
+    let (out, _, code) = gvnix(d.path(), &["find", "project", "-type", "f"], &env);
+    assert_eq!(code, 1);
+    assert!(out.contains("m.rs") && !out.contains("db.dump"), "{out}");
+    let (out, err, code) = gvnix(d.path(), &["ls", "-R", "project"], &env);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("db.dump"), "{out}");
+}

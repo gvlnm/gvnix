@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "applet-find"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",

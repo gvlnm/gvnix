@@ -251,23 +251,35 @@ impl FilePolicy {
     }
 
     fn matches(&self, r: &Rule, a: &Action) -> bool {
+        self.matches_parts(r, a.name, a.class, &a.resources)
+    }
+
+    /// [`FilePolicy::matches`] on an action's parts: a planned action, or a path found at
+    /// run time checked under an action name (api-0.148).
+    fn matches_parts(
+        &self,
+        r: &Rule,
+        name: &str,
+        class: Option<ActionClass>,
+        resources: &[Resource],
+    ) -> bool {
         if self.exempt(r) {
             return false;
         }
-        let app = a.name.split('.').next().unwrap_or(a.name);
+        let app = name.split('.').next().unwrap_or(name);
         if !r.applets.is_empty() && !r.applets.iter().any(|x| x == app) {
             return false;
         }
-        if !r.actions.is_empty() && !r.actions.iter().any(|g| glob(g, a.name)) {
+        if !r.actions.is_empty() && !r.actions.iter().any(|g| glob(g, name)) {
             return false;
         }
         if let Some(c) = r.class
-            && a.class != Some(c)
+            && class != Some(c)
         {
             return false;
         }
         if !r.paths.is_empty()
-            && !a.resources.iter().any(|res| match res {
+            && !resources.iter().any(|res| match res {
                 Resource::Path(p) => self.path_matches(r, p),
                 _ => false,
             })
@@ -275,7 +287,7 @@ impl FilePolicy {
             return false;
         }
         if !r.net.is_empty()
-            && !a.resources.iter().any(|res| match res {
+            && !resources.iter().any(|res| match res {
                 Resource::Net(t) => r.net.contains(&t.class),
                 _ => false,
             })
@@ -314,9 +326,11 @@ fn describe(a: &Action) -> String {
 }
 
 impl FilePolicy {
-    /// A rule [`PolicyStore::check_path`] applies: paths, and nothing that names an action.
+    /// A rule [`PolicyStore::check_path`] applies: one with `paths` and no `net` (api-0.148:
+    /// also with `applets` or `actions`, matched against the action name the path is
+    /// checked as; before, such rules were skipped below the operands).
     fn path_rule(r: &Rule) -> bool {
-        r.applets.is_empty() && r.actions.is_empty() && r.net.is_empty() && !r.paths.is_empty()
+        r.net.is_empty() && !r.paths.is_empty()
     }
 }
 
@@ -334,18 +348,13 @@ impl PolicyStore for FilePolicy {
         Decision::Allow
     }
 
-    /// A path found while running: rules without `applets`/`actions` (which name actions
-    /// this check does not have), whose `class` and `paths` match.
-    fn check_path(&self, _w: &Principal, p: &Path, class: ActionClass) -> Decision {
+    /// A path found while running, as the action `action` (api-0.148): every path rule
+    /// (`paths`, no `net`) whose `applets`, `actions`, `class` and `paths` all match.
+    fn check_path(&self, _w: &Principal, p: &Path, class: ActionClass, action: &str) -> Decision {
+        let res = [Resource::Path(p.to_path_buf())];
         for r in &self.rules {
-            if self.exempt(r) || !FilePolicy::path_rule(r) || r.class.is_some_and(|c| c != class) {
-                continue;
-            }
-            if self.path_matches(r, p) {
-                return refusal(
-                    r,
-                    format!("{} on {}", format!("{class:?}").to_lowercase(), p.display()),
-                );
+            if FilePolicy::path_rule(r) && self.matches_parts(r, action, Some(class), &res) {
+                return refusal(r, format!("{action} on {}", p.display()));
             }
         }
         Decision::Allow
@@ -368,9 +377,9 @@ impl PolicyStore for AllOf {
         }
         Decision::Allow
     }
-    fn check_path(&self, w: &Principal, path: &Path, c: ActionClass) -> Decision {
+    fn check_path(&self, w: &Principal, path: &Path, c: ActionClass, a: &str) -> Decision {
         for p in &self.0 {
-            let d = p.check_path(w, path, c);
+            let d = p.check_path(w, path, c, a);
             if matches!(d, Decision::Deny { .. }) {
                 return d;
             }
@@ -504,21 +513,56 @@ mod tests {
             msg,
             "permission denied by policy /etc/gvnix/policies/t.policy.json: ps.read"
         );
-        // runtime paths: only the path rules
+        // runtime paths: the path rules, under the action name they are checked as
+        let at = |path: &str, class, action| {
+            p.check_path(&Principal::anonymous(), Path::new(path), class, action)
+        };
         assert!(matches!(
-            p.check_path(
-                &Principal::anonymous(),
-                Path::new("/proc/self/status"),
-                ActionClass::Read
-            ),
+            at("/proc/self/status", ActionClass::Read, "cat.read"),
             Decision::Deny { .. }
         ));
         assert!(matches!(
-            p.check_path(
-                &Principal::anonymous(),
-                Path::new("/proc/self/status"),
-                ActionClass::Write
+            at("/proc/self/status", ActionClass::Write, "cat.write"),
+            Decision::Allow
+        ));
+        // api-0.148: an `actions` + `paths` rule applies below the operands too (0.1.0
+        // skipped it, so `rm -r /` deleted under /etc despite `*.delete` on /etc/**)
+        match at("/etc/ssl/x", ActionClass::Delete, "rm.delete") {
+            Decision::Deny { reason } => assert_eq!(
+                reason,
+                "permission denied by policy /etc/gvnix/policies/t.policy.json: rm.delete on /etc/ssl/x"
             ),
+            d => panic!("{d:?}"),
+        }
+        assert!(matches!(
+            at("/tmp/x", ActionClass::Delete, "rm.delete"),
+            Decision::Allow
+        ));
+        assert!(matches!(
+            at("/etc/ssl/x", ActionClass::Read, "ls.read"),
+            Decision::Allow
+        ));
+        // an `applets` + `paths` rule likewise, for that applet only
+        let ap = policy(
+            r#"{"version":1,"deny":[{"applets":["find"],"paths":["/srv/**"]}]}"#,
+            1000,
+        );
+        let chk = |path: &str, action| {
+            ap.check_path(
+                &Principal::anonymous(),
+                Path::new(path),
+                ActionClass::Read,
+                action,
+            )
+        };
+        assert!(matches!(
+            chk("/srv/a/b", "find.read"),
+            Decision::Deny { .. }
+        ));
+        assert!(matches!(chk("/srv/a/b", "ls.read"), Decision::Allow));
+        // a `net` rule never matches a path
+        assert!(matches!(
+            at("/etc/x", ActionClass::Read, "net.connect"),
             Decision::Allow
         ));
         // root is exempt from the applet rule only

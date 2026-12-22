@@ -2015,7 +2015,8 @@ pub fn shell_path_check(
     let hooks = sess.hooks();
     move |p, class, list| {
         if list {
-            return hooks.check_path(&gvnix_auth::Principal::anonymous(), p, class);
+            let name = gvnix_auth::class_action("sh", class);
+            return hooks.check_path(&gvnix_auth::Principal::anonymous(), p, class, &[&name]);
         }
         let (name, op) = if class == ActionClass::Read {
             ("sh.read", "<")
@@ -2391,6 +2392,8 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
         return Ok(code.unwrap_or(Status::OK));
     }
     let authz = Arc::new(Authz::new(hooks, grant));
+    // paths a stage finds while running are checked as its planned actions (api-0.148)
+    authz.note_planned(&actions);
     let cancel = Arc::new(AtomicBool::new(false));
     let base = RunCtx::new(
         sess.cwd.clone(),

@@ -741,12 +741,16 @@ impl<'a> Walker<'a> {
         let child = match spawned {
             Ok(c) => c,
             Err(RunError::Io(err)) => {
-                // GNU's child reports the failed exec and exits 127: find's own status
-                // does not change
+                // GNU's child reports the failed exec and exits 127: as any other failing
+                // command, that is find's status for `-exec … +` (0.2.5; it stayed 0) and
+                // only false for `-exec … ;`
                 let a0 = argv[0].clone();
                 let line = format!("find: {}: {}", qpath(&a0), error_text(&err));
                 let _ = io.out().flush();
                 let _ = io.err().line(line.as_bytes());
+                if batch {
+                    io.set_failed(1);
+                }
                 return false;
             }
             Err(other) => {

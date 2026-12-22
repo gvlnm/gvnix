@@ -113,7 +113,7 @@ impl PolicyStore for RefuseAll {
             reason: self.0.clone(),
         }
     }
-    fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass) -> Decision {
+    fn check_path(&self, _w: &Principal, _p: &Path, _c: ActionClass, _a: &str) -> Decision {
         Decision::Deny {
             reason: self.0.clone(),
         }

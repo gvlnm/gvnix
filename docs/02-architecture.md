@@ -986,7 +986,10 @@ command of its page with a read-only one (deny classes `write`, `delete`, `exec`
   `exec`, `net`, `admin`), `paths` (globs, `**` crosses `/`, on the absolute path with `.`
   and `..` resolved and symbolic links followed when the path exists), `net` (address
   classes of `net.connect`); `except_uid` exempts users (the effective uid). Paths found
-  while running (`find`, `ls -R`, `cp -r`) are checked with `class` and `paths` too.
+  while running (`find`, `ls -R`, `cp -r`) are checked by every rule with `paths` too, as the
+  applet's planned action of that class (`rm.delete` for a file `rm -r` finds; else
+  `APPLET.CLASS`), so `applets` and `actions` apply below the operands (api-0.148; 0.1.0 used
+  only `class` and `paths` there).
 - One place decides every path: applets reach files only through `ctx.fs()` (the lint
   forbids `std::fs`), and the two other readers ask the same policy. `gvnix sh` (brush
   patch 5) authorizes each file it opens itself as its own action, `sh.read` or `sh.write`
