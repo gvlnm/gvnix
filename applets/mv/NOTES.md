@@ -552,11 +552,8 @@ and documents. Nothing here changed a version: the branch stays at 0.1.0.
    quoted where the reference quotes, the raw name where it prints one. The round-1
    review accepted the unquoted form for every case and cited copy.c:3185 — that was the
    reviewer's mistake, and the applet now matches all three call sites.
-   The same measurement shows one difference this applet does *not* fix and cannot:
-   a refused chown makes GNU print the line and still exit **0** (copy.c:965 returns
-   `0`, not `-1`, because `require_preserve` is false — `mv.c:143`), while an `ErrRecord`
-   sets the stage status to 1 by contract (`crates/gvnix-applet-api/src/stage.rs:395-413`).
-   Asked in `CONTRACT_REQUEST.md` §3; recorded here so the difference is not read as new.
+   The same measurement showed that a refused chown makes GNU print the line and still
+   exit 0; 0.1.1 does the same (below).
 
 2. **A test that cannot fail protects nothing** (items 1 and 2 of the review). Round 2's
    source-exchange test was threaded like `srcrace.py`, and a thread cannot pin either half
@@ -584,6 +581,75 @@ and documents. Nothing here changed a version: the branch stays at 0.1.0.
    `cannot open %s for reading`, which is `copy.c:1263`), which is why a whole pass, not
    a spot check, was needed. `mv-review/prompts.py` and `mv-review/multiprompt.py` are
    unchanged and still pass; nothing about the prompt behaviour moved in this round.
+
+## 0.1.1 — attributes the destination cannot keep
+
+Measured across `/tmp` and `/dev/shm` with a file, a directory and a link, and system calls
+made to fail with strace (no privilege needed): 8 of 12 probes differed from GNU in 0.1.0,
+none does now.
+
+1. **None of the three attribute lines fails the move.** A copy asks three things of
+   the destination, and the reference reports a refusal of any of them and goes on:
+   `preserving times for %s` at `src/copy.c:1632-1640` (a file, on the open
+   destination) and `src/copy.c:3256-3261` (a directory, by path); `failed to
+   preserve ownership for %s` at `src/copy.c:957-963`, which is what a file's chown
+   (`copy.c:1645-1658`) and a directory's (`copy.c:3264-3277`) reach, and at the
+   symbolic link's own inline `lchownat` (`copy.c:3179-3189`); and — the line this
+   applet never printed — `preserving permissions for %s`, which is not in `copy.c`
+   at all but in gnulib: `lib/copy-acl.c:42-61` turns `qcopy_acl`'s `-1` into the
+   line at `:54`, `qcopy_acl` (`lib/qcopy-acl.c:52-85`) gets it from `chmod_or_fchmod`
+   (`lib/set-permissions.c:760-766`, called at `:806` and `:837`) or from the ACL
+   setters, and `lib/acl-errno-valid.c:29-51` decides which errno is *not* a report
+   (`EBUSY`, `EINVAL`, `ENOSYS`, `ENOTSUP`, `EOPNOTSUPP`, and `ENOENT` on Apple
+   only — `EPERM` is reported). The sites a move reaches are `copy.c:1672-1677`
+   (`x->move_mode` takes the `copy_acl` branch for a file) and `copy.c:3290-3295`
+   (a directory); both read `if (copy_acl (…) != 0 && x->require_preserve)`, and
+   `mv.c:143` sets `require_preserve` false, so the line is printed, the entry
+   succeeds, and `mv.c:555` exits 0. The comment in `copy_reg` and the one in
+   `restore_dir_attrs` that called the mode failure "silent" were wrong, and are
+   corrected in the code.
+
+   The applet's half is one helper, `Mover::warn`: such a line goes to the error
+   port *directly*, not through `StageIo::err_record`, which sets the stage status
+   to 1 by contract (`crates/gvnix-applet-api/src/stage.rs:393-413`) — that alone was
+   8 of the 12 differing probes. The output port is flushed first, as glibc's
+   `error()` does (the same reason `err_record` flushes it), so the line follows the
+   `-v` output it belongs after. Every other `err_record` stays: each belongs to an
+   entry that does fail, and `ok` still decides the status of those (`src/run.rs`,
+   `Mover::run`).
+
+2. **The mode's name is quoted by `quote()`, not `quoteaf()`.** `lib/copy-acl.c:54`
+   passes `quote (dst_name)`, which is `QuoteStyle::Locale` in the core
+   (`crates/gvnix-applet-api/src/quote.rs:19-21`, `:39`): `‘x’` in a UTF-8 locale,
+   `'x'` in the C locale, and unquoted where the shell needs nothing. Measured on
+   this host (`LANG=en_US.UTF-8`) and with `LC_ALL=C`, the two binaries side by
+   side on the same fixture:
+
+   ```console
+   $ strace -e inject=fchmod,fchmodat,chmod,fchmodat2:error=EPERM /usr/bin/mv s/o "$S/o"
+   /usr/bin/mv: preserving permissions for ‘$S/o’: Operation not permitted   rc=0
+   $ … gvnix mv s/o "$S/o"
+   mv: preserving permissions for ‘$S/o’: Operation not permitted            rc=0
+   $ LC_ALL=C … same probe
+   /usr/bin/mv: preserving permissions for '$S/o': Operation not permitted   rc=0
+   ```
+
+   The other two lines keep `quoteaf` (`copy.c:1634`, `copy.c:3257`, `copy.c:960`)
+   and, for the symbolic link, the raw name (`copy.c:3186`) — what round 3 settled.
+
+3. **What the tests reach.** `restore_dir_attrs` asks by path (`crates/gvnix-applet-api/src/fs.rs:580-588`,
+   `:590-592`, `:594-602`), so a name that is not there when the attributes are put
+   on answers `ENOENT`, which `acl_errno_valid` does not excuse on Linux: that needs
+   no root, no other user and no capability, and `src/run.rs`'s
+   `a_destination_that_is_not_there_answers_the_three_attribute_lines` pins the three
+   lines in both codesets and the status that stays 0 (`io.status()` is what
+   `Mover::run` returns). The handle form inside `copy_reg` (`fs.rs:304-320`,
+   `crates/gvnix-sys/src/unix.rs:818-831`) has no such trigger for an ordinary
+   process — measured: `chmod`/`utime` on a file of one's own in `/tmp` and in
+   `/dev/shm` succeed, `chattr +i` is `Operation not permitted` here, and a `chown`
+   this process may not perform answers `EPERM`, which `chown_failure_ok`
+   (`copy.c:3456-3464`) excuses *without* a line — so that half is covered
+   by the strace probes only.
 
 ## Open questions for review
 

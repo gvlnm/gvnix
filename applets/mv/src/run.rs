@@ -267,7 +267,10 @@ impl<'a> Mover<'a> {
         }
         // GNU: `main_exit (ok ? EXIT_SUCCESS : EXIT_FAILURE)` (mv.c:555). Every failure
         // also wrote an error record, which sets the status (04 §4); `set_failed` covers
-        // the paths that decided without a message (a cancelled copy).
+        // the paths that decided without a message (a cancelled copy). What is not a
+        // failure writes none: an attribute the copy could not put on the destination
+        // is a line on the error port ([`Mover::warn`]) and the move keeps exit 0, as
+        // `require_preserve = false` (`mv.c:143`) makes the reference do.
         if !ok && !self.stopped {
             self.io.set_failed(1);
         }
@@ -830,9 +833,9 @@ impl<'a> Mover<'a> {
         // of FINDING 3 are decided.
         if let Err(e) = w.set_times(sm.atime, sm.mtime) {
             // copy.c:1632-1640: reported, and the entry still succeeds
-            // (`require_preserve` is false for mv, `mv.c:143`).
-            self.err(
-                dst_name,
+            // (`require_preserve` is false for mv, `mv.c:143`), so the line goes to
+            // the error port as itself and not as a record — see [`Mover::warn`].
+            self.warn(
                 &format!("preserving times for {}", q(dst_name.as_os_str())),
                 &e,
             );
@@ -866,10 +869,25 @@ impl<'a> Mover<'a> {
             );
         }
         if let Some(m) = sm.mode {
-            // `copy_acl`'s failure is silent unless the tool requires preservation
-            // (`require_preserve` is false for mv, `mv.c:143`); the mode is
-            // `src_mode` as `set_owner` left it (copy.c:1672-1677).
-            let _ = w.set_mode(mode_after_owner(m & CHMOD_MODE_BITS, owner_set));
+            // The mode is `src_mode` as `set_owner` left it (copy.c:1672-1677), put on
+            // by `copy_acl`. A mode the destination cannot take is **reported**: `copy_acl`
+            // writes `preserving permissions for %s` itself, with `quote (dst_name)`
+            // (`lib/copy-acl.c:42-61`, the line at `:54`), because `qcopy_acl` answers
+            // `-1` for a failure at the destination (`lib/qcopy-acl.c:52-85`, whose
+            // `chmod_or_fchmod` is `lib/set-permissions.c:760-766`, reached from
+            // `set_permissions` at `:806` and `:837`) unless the errno is one `acl_errno_valid`
+            // excuses as "this file system has no ACLs" (`lib/acl-errno-valid.c:29-51`:
+            // `EBUSY`, `EINVAL`, `ENOSYS`, `ENOTSUP`, `EOPNOTSUPP`, and `ENOENT` on
+            // Apple only — `EPERM` is reported). Only
+            // `require_preserve` would fail the entry (`copy.c:1674-1676`), and `mv.c:143`
+            // sets it false, so the line is printed and the copy goes on — as [`Mover::warn`]
+            // says.
+            if let Err(e) = w.set_mode(mode_after_owner(m & CHMOD_MODE_BITS, owner_set)) {
+                self.warn(
+                    &format!("preserving permissions for {}", ql(dst_name.as_os_str())),
+                    &e,
+                );
+            }
         }
         Ok(true)
     }
@@ -1036,6 +1054,9 @@ impl<'a> Mover<'a> {
     /// `lchmodat` themselves failed, 2938-2974: nothing was widened, so there is nothing
     /// to put back).
     fn restore_dir_attrs(&mut self, dst: &Path, sm: &FileMeta) {
+        // The times, the ownership and the mode are each asked of the path, so a name
+        // that is not there any more answers `ENOENT` — reported, and not a failure of
+        // the move (copy.c:3256-3261, 3267-3277, 3292-3294).
         self.preserve_times(dst, dst, sm, false);
         // copy.c:3264-3277: a directory whose owner could not be set has the
         // setuid/setgid/sticky bits taken off the mode that follows (FINDING 3: the
@@ -1045,14 +1066,20 @@ impl<'a> Mover<'a> {
         // where a directory asked for its own group keeps 1777.
         let owner_set = self.preserve_owner(dst, dst, sm, false, ChownSite::SetOwner);
         if let Some(m) = sm.mode {
-            // `copy_acl`'s failure is silent unless the tool requires preservation
-            // (`require_preserve` is false for mv, `mv.c:143`), with `src_mode` as
-            // `set_owner` left it (copy.c:3290-3295).
-            let _ = self.ctx.fs().set_mode(
-                dst,
-                mode_after_owner(m & CHMOD_MODE_BITS, owner_set),
-                false,
-            );
+            // `copy_acl` again, this time the directory's call (copy.c:3290-3295): the
+            // mode is `src_mode` as `set_owner` left it, and a mode the destination
+            // cannot take prints `preserving permissions for %s` with `quote
+            // (dst_name)` (`lib/copy-acl.c:54`) without failing the entry.
+            if let Err(e) =
+                self.ctx
+                    .fs()
+                    .set_mode(dst, mode_after_owner(m & CHMOD_MODE_BITS, owner_set), false)
+            {
+                self.warn(
+                    &format!("preserving permissions for {}", ql(dst.as_os_str())),
+                    &e,
+                );
+            }
         }
     }
 
@@ -1601,10 +1628,11 @@ impl<'a> Mover<'a> {
     // ---- attributes ---------------------------------------------------------------
 
     fn preserve_times(&mut self, dst_name: &Path, dst: &Path, sm: &FileMeta, follow: bool) {
-        // copy.c:3248-3261: the source's atime and mtime, without following a symlink.
+        // copy.c:3248-3261: the source's atime and mtime, without following a symlink
+        // (`utimensat_flags = dest_is_symlink ? AT_SYMLINK_NOFOLLOW : 0`, copy.c:3254).
+        // A refusal is reported as a line and does not fail the entry.
         if let Err(e) = self.ctx.fs().set_times(dst, sm.atime, sm.mtime, follow) {
-            self.err(
-                dst_name,
+            self.warn(
                 &format!("preserving times for {}", q(dst_name.as_os_str())),
                 &e,
             );
@@ -1688,16 +1716,9 @@ impl<'a> Mover<'a> {
                 ChownSite::SetOwner => q(dst_name.as_os_str()),
                 ChownSite::SymbolicLink => String::from_utf8_lossy(&bytes(dst_name)).into_owned(), // lint: allow(lossy) copy.c:3186 prints the raw name
             };
-            self.io.err_record(
-                ErrRecord::new(
-                    "mv",
-                    format!(
-                        "failed to preserve ownership for {name}: {}",
-                        error_text(&e)
-                    ),
-                )
-                .path(dst_name)
-                .io(&e),
+            self.warn(
+                &format!("failed to preserve ownership for {name}", name = name),
+                &e,
             );
         }
         false
@@ -1753,6 +1774,38 @@ impl<'a> Mover<'a> {
         let m = format!("{message}: {}", error_text(e));
         self.io
             .err_record(ErrRecord::new(crate::Mv::META.name, &m).path(p).io(e));
+    }
+
+    /// One of the three attributes the copy could not put on the destination: GNU's
+    /// `error (0, errno, …)` for `preserving times for` (copy.c:1632-1640 and
+    /// copy.c:3256-3261), `failed to preserve ownership for` (copy.c:957-963, and
+    /// the symbolic link's own at copy.c:3185-3186) and `preserving permissions for`
+    /// (`lib/copy-acl.c:52-54`, reached from copy.c:1672-1677 and copy.c:3290-3295).
+    /// None of the three fails the entry —
+    /// `require_preserve` is false for mv (`mv.c:143`) — so the reference prints the
+    /// line, moves the file, and `mv.c:555` exits 0.
+    ///
+    /// The line therefore goes to the error port directly, and **not** as an
+    /// `ErrRecord`: a record sets the stage status to 1 by contract
+    /// (`crates/gvnix-applet-api/src/stage.rs:393-413`), and before 0.1.1 the move exited 1
+    /// where the reference exits 0. `applets/ls/src/run.rs:784`, `applets/du/src/run.rs:1059-1063`
+    /// and `applets/sha256sum/src/run.rs:494-500` (`warning`) write such lines the same
+    /// way. The output port is flushed first because glibc's `error()` does — the reason
+    /// [`StageIo::err_record`] flushes it too — so the line follows the `-v` output that
+    /// came before it. Every other diagnostic of a move stays a record: those all belong
+    /// to an entry that does fail.
+    fn warn(&mut self, message: &str, e: &io::Error) {
+        let _ = self.io.out().flush();
+        let _ = self.io.err().line(
+            format!(
+                "{prog}: {message}: {why}",
+                prog = crate::Mv::META.name,
+                message = message,
+                why = error_text(e),
+            )
+            .as_bytes(),
+        );
+        let _ = self.io.err().flush();
     }
 
     /// A diagnostic with no I/O error behind it — GNU's `error (0, 0, …)`.
@@ -1858,6 +1911,17 @@ fn no() -> Done {
 /// GNU's `quoteaf`: every file name in a diagnostic and in the `-v` output.
 fn q(p: &OsStr) -> String {
     quote_name(p, QuoteStyle::ShellEscapeAlways)
+}
+
+/// GNU's `quote()`, which is **not** `quoteaf()`: one diagnostic of the copy spells a
+/// name that way, the mode the destination could not take — `copy_acl` writes it with
+/// `quote (dst_name)` (`lib/copy-acl.c:54`). `QuoteStyle::Locale` is the core's port
+/// of that style (`crates/gvnix-applet-api/src/quote.rs:19-21` and `:39`; `quote_arg`
+/// at `:52-56` uses it for arguments): `‘x’` in a UTF-8 locale, `'x'` in the C one,
+/// and unquoted where the shell needs nothing — where `q` always quotes and answers
+/// `$'…'` for a control byte.
+fn ql(p: &OsStr) -> String {
+    quote_name(p, QuoteStyle::Locale)
 }
 
 /// An `OsString` from raw path bytes (the encoding question lives in `platform/`, 04 §6).
@@ -3085,6 +3149,71 @@ mod tests {
             0o1777,
             "the sticky bit is the directory's own, kept",
         );
+    }
+
+    /// 0.1.1. An attribute the copy cannot put on the destination is a **line
+    /// on the error port**, not a failure of the move: the reference answers `preserving
+    /// times for %s` (copy.c:1632-1640, 3256-3261), `failed to preserve ownership for %s`
+    /// (copy.c:957-963) and — for a mode, which this applet never printed — `preserving
+    /// permissions for %s` (`lib/copy-acl.c:52-54`), and exits 0 because `require_preserve`
+    /// is false (`mv.c:143`) so none of the three reaches `return false`.
+    ///
+    /// That is testable without another user's file only where the attributes are asked
+    /// **by path** — `restore_dir_attrs` (`crates/gvnix-applet-api/src/fs.rs:587` for the
+    /// times, `:591` for the mode, `:601` for the ownership): an ordinary process is never
+    /// refused the times, the mode or the ownership of a file it owns, so the name the
+    /// attributes are asked of is simply not there, which is what happens when another
+    /// stage removes a directory the copy is walking. `ENOENT` is one of the answers the
+    /// reference *reports* (`lib/acl-errno-valid.c:29-51` excuses only `EBUSY`, `EINVAL`,
+    /// `ENOSYS`, `ENOTSUP`, `EOPNOTSUPP`, and `ENOENT` on Apple). The handle form inside
+    /// `copy_reg` has no such trigger here; fault injection with strace covers it.
+    #[test]
+    fn a_destination_that_is_not_there_answers_the_three_attribute_lines() {
+        use gvnix_applet_api::locale::{Codeset, CodesetScope};
+        let d = dir("attr-lines");
+        let src = mkdir(&d, "src");
+        touch(&src, "in", "x");
+        let gone = d.join("X/sub");
+        let name = s(&gone);
+        // (the codeset of the run, the name as `quoteaf` writes it, as `quote` does)
+        for (cs, af, lo) in [
+            (Codeset::Utf8, format!("'{name}'"), format!("‘{name}’")),
+            (
+                Codeset::SingleByte,
+                format!("'{name}'"),
+                format!("'{name}'"),
+            ),
+        ] {
+            let _scope = CodesetScope::set(cs);
+            let mut st = stage(&d, &src, &src);
+            let mut m = mover(&mut st);
+            // The metadata of the source as `copy_entry` hands it over: real ids,
+            // real times, so all three calls are asked for something.
+            let sm = m.lstat(&src).expect("a real directory's metadata");
+            m.restore_dir_attrs(&gone, &sm);
+            drop(m);
+            assert_eq!(
+                port(&st.errbuf),
+                format!(
+                    concat!(
+                        "mv: preserving times for {af}: No such file or directory\n",
+                        "mv: failed to preserve ownership for {af}: No such file or directory\n",
+                        "mv: preserving permissions for {lo}: No such file or directory\n",
+                    ),
+                    af = af,
+                    lo = lo,
+                ),
+                "{cs:?}: a line is missing, or the mode's name is not quote()-quoted",
+            );
+            assert_eq!(port(&st.outbuf), "", "nothing on the output port");
+            // And the stage is **not** failed: `io.status()` is what `run` returns
+            // (src/run.rs:274-276), so this is the exit status.
+            assert_eq!(
+                st.io.status().as_u8(),
+                0,
+                "{cs:?}: the reference's exit status is 0 for all three (mv.c:555)",
+            );
+        }
     }
 
     /// Review round 2, FINDING 3 (blocking, security): `set_owner` answering 0 — the

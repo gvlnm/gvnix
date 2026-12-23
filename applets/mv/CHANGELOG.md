@@ -1,5 +1,13 @@
 # `mv` changelog
 
+## 0.1.1 — unreleased
+
+- Moving to another file system: when the destination cannot keep the times, the owner or the
+  mode, `mv` prints GNU's message and exits 0, as GNU does. It exited 1, although the move had
+  succeeded.
+- When the mode cannot be set, `mv` now says so: `preserving permissions for ‘NAME’: …`. It said
+  nothing before.
+
 ## 0.1.0 — unreleased
 
 First implementation. Spec card: `docs/applets/mv.md`; GNU 9.4 is the behaviour,
@@ -125,8 +133,8 @@ the card (§2's last row and §7 item 4, `Input ports: in`).
 
 Review round 3 (of `0.1.0` at `92a5961`, `mv-review` round 3; the branch stays at
 0.1.0, not merged yet). Merged first: `origin/main` (`applet/id` 0.1.0, api-0.79
-under it). Nothing here needs a core change; the one gap it found is asked in
-`CONTRACT_REQUEST.md` §3.
+under it). Nothing here needs a core change. The difference in exit status that the same
+measurement showed is corrected in 0.1.1.
 
 - `run.rs`: `failed to preserve ownership for` quotes the name where the reference
   quotes it (item 4, blocking, wording). The `chown_failure_ok` block is written
