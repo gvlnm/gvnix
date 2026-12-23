@@ -35,7 +35,7 @@ net-tools 2.10 prints them:
 | `-Z`, `--context` | accepted; no SELinux context is kept, so `-` |
 | `-c`, `-F`, `-N`, `-C`, `-d`, `-h`, `-2`, `-f <proto>` | accepted and ignored, as net-tools does for the tables it does not read here |
 | `-h`, `--help` | the usage text on stdout and the address-family list on stderr |
-| `-V`, `--version` | net-tools' version text, then `(gvnix netstat 0.1.0, api-0.119)` |
+| `-V`, `--version` | net-tools' version text, then `(gvnix netstat 0.1.1, api-0.119)` |
 
 A `<Socket>` operand (`-i`'s address filters, netstat's `<Af>` selectors) is parsed and
 accepted; net-tools 2.10 uses them for the tables this build does not print yet.

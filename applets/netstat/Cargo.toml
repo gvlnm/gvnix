@@ -1,6 +1,6 @@
 [package]
 name = "applet-netstat"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `netstat` (spec card: docs/applets/netstat.md)"
 edition.workspace = true
 rust-version.workspace = true

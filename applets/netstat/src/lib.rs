@@ -36,7 +36,7 @@ impl AppletImpl for Netstat {
 
     const META: AppletMeta = AppletMeta {
         name: "netstat",
-        version: "0.1.0",
+        version: "0.1.1",
         gnu_ref: "net-tools 2.10",
         upstream: "fresh",
         kind: AppletKind::Source,

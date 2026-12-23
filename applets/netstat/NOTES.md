@@ -14,22 +14,30 @@
    netdiff case is out until the contract carries `/proc/net/ipv6_route`'s `Ref`/`Use` and
    the expired flag (CONTRACT_REQUEST.md §4). `-s`, `-M` and `-g` read `/proc/net/snmp`, the
    multicast store and the ip_vs store, which no ctx call exposes: they exit 0 with no output.
-3. **`--version` says two things.** net-tools 2.10's five lines, then `(gvnix netstat 0.1.0,
+3. **`--version` says two things.** net-tools 2.10's five lines, then `(gvnix netstat 0.1.1,
    api-0.111)` (the `ss` applet's line, so the two front ends tell the same story). The
    golden expects both.
 4. **A listener's `Send-Q` is 0, not its backlog.** `tcp_do_one` reads `/proc/net/tcp`, whose
    `tx_queue` of a listening socket is 0; `sock_diag` reports the accept backlog in
    `idiag_wqueue`. Printing the backlog would make `netstat -t -l` differ from the reference on
    every listener, so the row prints 0 (`CONTRACT_REQUEST.md` §2).
+5. **`--u` lists one fewer possibility than GNU's does.** GNU's `longopts` carries `unix`
+   twice (the `AFTRANS_OPTS` entry and the `<Socket>` word's own), so `--u` is
+   `'--unix' '--udp' '--udplite' '--unix'`; clap forbids one long name on two arguments,
+   so gvnix lists `'--udp' '--udplite' '--unix'`. Both are ambiguous, exit 3, with the same
+   usage text; every other abbreviation GNU's table produces matches (`--a --i --l --r --t
+   --v`, measured).
 
 ## Deliberate deviations (approved by Claude)
 
-1. **`--help` names the long family options.** The spec card (docs/applets/netstat.md §2)
-   lists `--inet`, `--inet6` and `--unix` as in-scope spellings, and G11 requires `--help` to
-   list every in-scope option, which net-tools' own text does not. One extra line therefore
-   follows net-tools' last option line: `  <AF>=long names, as this build accepts them:
-   --inet, --inet6, --unix`. It reaches every path that prints the usage text (the option-error
-   tail included), and the text goldens carry it.
+1. **`--help` once named the long family options; 0.1.1 retracted it.** The spec card
+   (docs/applets/netstat.md §2) lists `--inet`, `--inet6` and `--unix` as in-scope
+   spellings, and G11 requires `--help` to list every in-scope option, which net-tools'
+   own text does not. One extra line followed net-tools' last option line: `  <AF>=long
+   names, as this build accepts them: --inet, --inet6, --unix`. 0.1.1
+   measured that line against the reference build and made the
+   usage text GNU's byte for byte: the line is gone from every path that prints the usage,
+   and G11's help-listing check is waived for `netstat` on the card instead.
 
 ## Benchmarks (G10)
 

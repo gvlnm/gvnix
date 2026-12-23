@@ -204,7 +204,9 @@ impl NetstatArgs {
 
 /// `aftrans[]` (lib/af.c:44): the aliases `aftrans_opt` knows, the family name each one
 /// appends to `afname`, and the flag it raises. `unix`, `inet`, `inet6`, `ax25`, `ipx`,
-/// `netrom`, `rose`, `ddp`, `x25` and `econet`.
+/// `netrom`, `rose`, `ddp`, `x25` and `econet`. The reference build's `aftrans[]` has no
+/// `local` (measured: `-A local` is `Unknown address family \`local'.`, exit 1), so it is
+/// not one of ours either.
 fn af_alias(name: &str) -> Option<(&'static str, AfFlag)> {
     Some(match name {
         "ax25" => ("ax25", AfFlag::Proto(ProtoSel::Ax25)),
@@ -214,7 +216,7 @@ fn af_alias(name: &str) -> Option<(&'static str, AfFlag)> {
         "rose" => ("rose", AfFlag::Proto(ProtoSel::Rose)),
         "appletalk" | "ddp" => ("ddp", AfFlag::Proto(ProtoSel::Ddp)),
         "netrom" => ("netrom", AfFlag::Proto(ProtoSel::Netrom)),
-        "unix" | "local" => ("unix", AfFlag::Proto(ProtoSel::Unix)),
+        "unix" => ("unix", AfFlag::Proto(ProtoSel::Unix)),
         "x25" => ("x25", AfFlag::Proto(ProtoSel::X25)),
         "econet" => ("econet", AfFlag::Proto(ProtoSel::Econet)),
         _ => return None,
@@ -238,6 +240,92 @@ enum ProtoSel {
     Unix,
     X25,
     Econet,
+}
+
+/// The `AFTRANS_OPTS` words (net-support.h:143) in GNU's `longopts` order, minus `unix`
+/// (GNU's table has that word twice, in `AFTRANS_OPTS` and as the `--unix` of its
+/// `<Socket>` word; clap forbids one long name on two arguments, so gvnix keeps only the
+/// second -- measured consequence: `--u` still lists `'--udp' '--udplite' '--unix'`,
+/// where GNU lists `'--unix' '--udp' '--udplite' '--unix'`; both are ambiguous, exit 3,
+/// the same usage). clap declares the words as aliases of one argument (see [`command`]);
+/// this reads the words back the way netstat.c's `case 1:` reads `longopts[lop].name`:
+/// the word typed, exactly or abbreviated, resolves to the first table name it names.
+const AFTRANS_WORDS: [&str; 12] = [
+    "ax25",
+    "x25",
+    "ip",
+    "ipx",
+    "appletalk",
+    "netrom",
+    "inet",
+    "inet6",
+    "ddp",
+    "rose",
+    "bluetooth",
+    "tcpip",
+];
+
+/// The table's other long names, which an exactly-spelled token belongs to even when a
+/// family word abbreviates over it (`--tcp` is `--tcp`, never `--tcpip`: glibc's exact
+/// pass runs before its abbreviation pass).
+const OTHER_LONGS: [&str; 32] = [
+    "version",
+    "interfaces",
+    "help",
+    "route",
+    "masquerade",
+    "protocol",
+    "tcp",
+    "sctp",
+    "udp",
+    "udplite",
+    "raw",
+    "unix",
+    "l2cap",
+    "rfcomm",
+    "listening",
+    "all",
+    "timers",
+    "continuous",
+    "extend",
+    "programs",
+    "verbose",
+    "statistics",
+    "wide",
+    "numeric",
+    "numeric-hosts",
+    "numeric-ports",
+    "numeric-users",
+    "symbolic",
+    "cache",
+    "fib",
+    "groups",
+    "context",
+];
+
+/// The `AFTRANS_OPTS` words among the arguments, in the order typed, each resolved to
+/// its canonical table name. Only option tokens reach here as `--word`; what follows a
+/// bare `--` is an operand getopt_long left for netstat to ignore.
+fn aftrans_words(args: &[OsString]) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    for a in args {
+        let Some(s) = a.to_str() else { continue };
+        if s == "--" {
+            break;
+        }
+        let Some(w) = s.strip_prefix("--") else {
+            continue;
+        };
+        if OTHER_LONGS.contains(&w) {
+            continue;
+        }
+        if let Some(n) = AFTRANS_WORDS.iter().find(|n| **n == w) {
+            out.push(*n);
+        } else if let Some(n) = AFTRANS_WORDS.iter().find(|n| n.starts_with(w)) {
+            out.push(*n);
+        }
+    }
+    out
 }
 
 /// `aftrans_opt`: walk the comma-separated list, raise each family's flag, and remember the
@@ -293,14 +381,39 @@ pub fn command() -> clap::Command {
         .disable_help_flag(true)
         .disable_version_flag(true)
         .args_override_self(true)
-        .arg(f("all", 'a', "display all sockets (default: connected)"))
-        .arg(f("listening", 'l', "display listening server sockets"))
-        .arg(f("tcp", 't', "display only TCP sockets"))
-        .arg(f("udp", 'u', "display only UDP sockets"))
-        .arg(f("udplite", 'U', "display only UDPLite sockets"))
-        .arg(f("sctp", 'S', "display only SCTP sockets"))
-        .arg(f("raw", 'w', "display only RAW sockets"))
-        .arg(f("unix", 'x', "display only Unix domain sockets"))
+        // GNU's `longopts` (netstat.c:2026) start with `AFTRANS_OPTS`
+        // (net-support.h:143), and every family word is one option value to getopt_long
+        // (`val 1`, no argument): glibc's abbreviation and ambiguity rules collapse them
+        // into the first of them (`--i` is `'--ip' '--interfaces'`, `--a` is
+        // `'--ax25' '--all'`, measured). clap declares them as aliases of one argument so
+        // the core's table collapses them the same way; [`aftrans_words`] reads the words
+        // back, the way netstat.c's `case 1:` reads `longopts[lop].name`. The reference
+        // build (Ubuntu's net-tools 2.10) has no `--econet` in its table and no `--ip6`;
+        // both are gone. `--tcpip` and `--bluetooth` are in it (measured: `--t` lists
+        // `'--tcpip' '--tcp' '--timers'`). The declaration order below is GNU's table
+        // order, so an ambiguous abbreviation lists its possibilities in GNU's order.
+        .arg(
+            Arg::new("aftrans")
+                .long("ax25")
+                .alias("x25")
+                .alias("ip")
+                .alias("ipx")
+                .alias("appletalk")
+                .alias("netrom")
+                .alias("inet")
+                .alias("inet6")
+                .alias("ddp")
+                .alias("rose")
+                .alias("bluetooth")
+                .alias("tcpip")
+                .action(ArgAction::SetTrue)
+                .help("display sockets of the named address family"),
+        )
+        .arg(f("version", 'V', "output version information"))
+        .arg(f("interfaces", 'i', "display interface table"))
+        .arg(f("help", 'h', "this message"))
+        .arg(f("route", 'r', "display routing table"))
+        .arg(f("masquerade", 'M', "display masqueraded connections"))
         .arg(
             Arg::new("protocol")
                 .short('A')
@@ -309,37 +422,18 @@ pub fn command() -> clap::Command {
                 .value_name("AF")
                 .help("display only connections of address family <AF>"),
         )
-        // `AFTRANS_OPTS`: every family alias is a long option of its own.
-        .arg(lo("inet", "short for -A inet"))
-        .arg(lo("inet6", "short for -A inet6"))
-        .arg(lo("ax25", "display only AX.25 sockets"))
-        .arg(lo("ip", "short for -A ip"))
-        .arg(lo("ip6", "short for -A ip6"))
-        .arg(lo("ipx", "display only IPX sockets"))
-        .arg(lo("netrom", "display only NET/ROM sockets"))
-        .arg(lo("rose", "display only X.25 PLP (Rose) sockets"))
-        .arg(lo("x25", "display only X.25 sockets"))
-        .arg(lo("ddp", "display only Appletalk DDP sockets"))
-        .arg(lo("appletalk", "short for -A appletalk"))
-        .arg(lo("econet", "display only Econet sockets"))
+        .arg(f("tcp", 't', "display only TCP sockets"))
+        .arg(f("sctp", 'S', "display only SCTP sockets"))
+        .arg(f("udp", 'u', "display only UDP sockets"))
+        .arg(f("udplite", 'U', "display only UDPLite sockets"))
+        .arg(f("raw", 'w', "display only RAW sockets"))
+        .arg(f("unix", 'x', "display only Unix domain sockets"))
         .arg(lo("l2cap", "display only Bluetooth L2CAP sockets"))
         .arg(lo("rfcomm", "display only Bluetooth RFCOMM sockets"))
-        .arg(f("route", 'r', "display routing table"))
-        .arg(f("interfaces", 'i', "display interface table"))
-        .arg(f("groups", 'g', "display multicast group memberships"))
-        .arg(f(
-            "statistics",
-            's',
-            "display networking statistics (like SNMP)",
-        ))
-        .arg(f("masquerade", 'M', "display masqueraded connections"))
-        .arg(f("verbose", 'v', "be verbose"))
-        .arg(f("wide", 'W', "don't truncate IP addresses"))
-        .arg(f("numeric", 'n', "don't resolve names"))
-        .arg(lo("numeric-hosts", "don't resolve host names"))
-        .arg(lo("numeric-ports", "don't resolve port names"))
-        .arg(lo("numeric-users", "don't resolve user names"))
-        .arg(f("symbolic", 'N', "resolve hardware names"))
+        .arg(f("listening", 'l', "display listening server sockets"))
+        .arg(f("all", 'a', "display all sockets (default: connected)"))
+        .arg(f("timers", 'o', "display timers"))
+        .arg(f("continuous", 'c', "continuous listing"))
         // `-e` is netstat's one counted flag (`case 'e': ++flag_exp;`), so it cannot use
         // the `SetTrue` helper.
         .arg(
@@ -350,22 +444,38 @@ pub fn command() -> clap::Command {
                 .help("display other/more information"),
         )
         .arg(f("programs", 'p', "display PID/Program name for sockets"))
-        .arg(f("timers", 'o', "display timers"))
-        .arg(f("continuous", 'c', "continuous listing"))
+        .arg(f("verbose", 'v', "be verbose"))
+        .arg(f(
+            "statistics",
+            's',
+            "display networking statistics (like SNMP)",
+        ))
+        .arg(f("wide", 'W', "don't truncate IP addresses"))
+        .arg(f("numeric", 'n', "don't resolve names"))
+        .arg(lo("numeric-hosts", "don't resolve host names"))
+        .arg(lo("numeric-ports", "don't resolve port names"))
+        .arg(lo("numeric-users", "don't resolve user names"))
+        .arg(f("symbolic", 'N', "resolve hardware names"))
+        .arg(f("cache", 'C', "display routing cache instead of FIB"))
         .arg(f(
             "fib",
             'F',
             "display Forwarding Information Base (default)",
         ))
-        .arg(f("cache", 'C', "display routing cache instead of FIB"))
+        .arg(f("groups", 'g', "display multicast group memberships"))
         .arg(f(
             "context",
             'Z',
             "display SELinux security context for sockets",
         ))
-        .arg(f("debug", 'd', "no-op; kept for compatibility"))
-        .arg(f("help", 'h', "this message"))
-        .arg(f("version", 'V', "output version information"))
+        // `-d`: GNU's optstring has it and its longopts has no `--debug` (measured:
+        // `--debug` is unrecognized, exit 3).
+        .arg(
+            Arg::new("debug")
+                .short('d')
+                .action(ArgAction::SetTrue)
+                .help("no-op; kept for compatibility"),
+        )
         // `-4` and `-6` are switches with no long name of their own.
         .arg(
             Arg::new("ipv4")
@@ -390,7 +500,7 @@ pub fn command() -> clap::Command {
         )
 }
 
-pub fn parse(m: &clap::ArgMatches, _c: &ParseCtx) -> Result<NetstatArgs, UsageError> {
+pub fn parse(m: &clap::ArgMatches, c: &ParseCtx) -> Result<NetstatArgs, UsageError> {
     let on = |n: &str| m.get_flag(n);
     // Card §3: the flags this pilot does not print. Declared above so the core's getopt
     // checks them the way GNU's does, and refused here by the name they were given, as
@@ -410,19 +520,19 @@ pub fn parse(m: &clap::ArgMatches, _c: &ParseCtx) -> Result<NetstatArgs, UsageEr
             ("udplite", "-U"),
             ("symbolic", "-N"),
             ("sctp", "-S"),
-            ("ax25", "--ax25"),
-            ("ipx", "--ipx"),
-            ("netrom", "--netrom"),
-            ("rose", "--rose"),
-            ("x25", "--x25"),
-            ("ddp", "--ddp"),
-            ("appletalk", "--appletalk"),
-            ("econet", "--econet"),
             ("l2cap", "--l2cap"),
             ("rfcomm", "--rfcomm"),
         ] {
             if on(id) {
                 return Err(UsageError::unsupported(flag));
+            }
+        }
+        // The `AFTRANS_OPTS` words, refused by their canonical name in the order typed
+        // (GNU's `case 1:` walks them the same way): everything but the three the
+        // socket table prints is card §3's out-of-scope set.
+        for w in aftrans_words(&c.args) {
+            if !matches!(w, "ip" | "inet" | "inet6") {
+                return Err(UsageError::unsupported(&format!("--{w}")));
             }
         }
         // `-ie`/`-i -e`: ifconfig's long form (`-ie` prints a short table netstat of
@@ -498,24 +608,16 @@ pub fn parse(m: &clap::ArgMatches, _c: &ParseCtx) -> Result<NetstatArgs, UsageEr
     a.protos.unx = on("unix");
     a.protos.l2cap = on("l2cap");
     a.protos.rfcomm = on("rfcomm");
-    for (is_set, name) in [
-        (on("ipv4"), "inet"),
-        (on("ipv6"), "inet6"),
-        (on("inet"), "inet"),
-        (on("ip"), "ip"),
-        (on("inet6"), "inet6"),
-        (on("ip6"), "ip6"),
-        (on("ax25"), "ax25"),
-        (on("ipx"), "ipx"),
-        (on("netrom"), "netrom"),
-        (on("rose"), "rose"),
-        (on("x25"), "x25"),
-        (on("ddp"), "ddp"),
-        (on("appletalk"), "appletalk"),
-        (on("econet"), "econet"),
-    ] {
-        if is_set && !name.is_empty() {
+    for (is_set, name) in [(on("ipv4"), "inet"), (on("ipv6"), "inet6")] {
+        if is_set {
             aftrans(&mut a, name);
+        }
+    }
+    // The `AFTRANS_OPTS` words the socket table prints; the rest were refused above,
+    // as GNU refuses them (`no support for \`AF X'`, or `case 1:`'s own words).
+    for w in aftrans_words(&c.args) {
+        if matches!(w, "ip" | "inet" | "inet6") {
+            aftrans(&mut a, w);
         }
     }
     if let Some(v) = m.get_one::<String>("protocol") {

@@ -38,6 +38,9 @@ cases:
   - {"id": "ns-A-inet-t", "args": ["-A", "inet", "-t", "-a", "-n"]}
   - {"id": "ns-inet-long", "args": ["--inet", "-a", "-n"]}
   - {"id": "ns-inet6-long", "args": ["--inet6", "-a", "-n"]}
+  # `--e` is `--extend` in the reference build's longopts (no `--econet` there),
+  # so `--e -t` prints the table and exits 0.
+  - {"id": "ns-e-t-long", "args": ["--e", "-t"]}
   - {"id": "ns-tcp-long", "args": ["--tcp", "-a", "-n"]}
   - {"id": "ns-udp-long", "args": ["--udp", "-a", "-n"]}
   - {"id": "ns-r", "args": ["-r"]}

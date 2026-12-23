@@ -206,7 +206,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.0 |
+| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.1 |
 
 ### util-linux
 

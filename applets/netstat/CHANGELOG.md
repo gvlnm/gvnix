@@ -1,5 +1,18 @@
 # `netstat` changelog
 
+## 0.1.1 — unreleased
+
+- The long-option table and usage text are the reference build's (net-tools 2.10 of Ubuntu
+  22.04, measured with `cargo xtask gnu-run`): the usage loses gvnix's extra
+  `<AF>=long names` line and is now GNU's byte for byte; `--econet` and `--ip6` are gone
+  (`--debug` stays short-only, as GNU's longopts has no such name); the `AFTRANS_OPTS`
+  words are one option value each, as in GNU's `longopts`, so the abbreviations `--a --i
+  --l --r --t --v` list GNU's own possibilities and `--e` is `--extend` (`--e -t` prints
+  the table, exit 0); `--tcpip` and `--bluetooth` are in the table; `-A local` is
+  `Unknown address family \`local'.` with exit 1, as GNU's is. The known remainder: `--u`
+  lists `'--udp' '--udplite' '--unix'` where GNU's table has a second `unix` entry and
+  lists it twice (clap forbids one long name on two arguments; NOTES.md §5).
+
 ## 0.1.0 — unreleased
 
 - Socket tables of net-tools 2.10's `netstat`: the `Active Internet connections` table with

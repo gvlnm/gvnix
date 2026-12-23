@@ -7,3 +7,7 @@ operand: true
 inputs: [empty, one-line, no-trailing-nl, crlf, utf8-multibyte, invalid-utf8, nul-bytes, random-1mib]
 matrix:
   - []
+  # The abbreviation GNU resolves differently once the table is the reference
+  # build's: `--e` is `--extend`, so this prints the table, exit 0.
+  - ["--e", "-t"]
+  - ["--econet"]
