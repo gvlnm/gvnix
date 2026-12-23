@@ -1,6 +1,11 @@
 [alias]
 xtask = "run --quiet --package xtask --"
 
+# The tests expect GNU's messages in a UTF-8 locale (‘x’, not 'x'). A system with no language set,
+# a bare container for example, gets one; a LANG that is set stays.
+[env]
+LANG = "C.UTF-8"
+
 # Every test, `cargo run` and `cargo bench` binary on Linux runs through test-runner: one
 # process gets at most 2 GB of data (UBOX_TEST_MAX_DATA_MB; owner 2026-11-29). xtask is
 # exempt (it starts cargo and rustc). The path is relative to this file's parent directory.

@@ -29,6 +29,10 @@ make test           # every test that needs no container
 make lint           # format, clippy, generated tables
 ```
 
+Run the tests on an ordinary Linux system, as an ordinary user. In a bare container about a dozen
+of them fail, because they look at the machine itself: kernel processes, `/run/udev`, devices,
+an init process, `$USER`.
+
 `cargo xtask help` lists the developer commands.
 
 Many tests compare gvnix with the real GNU tools, which run in a container built from
@@ -56,8 +60,8 @@ cargo xtask gate NAME --quick     # build, lint, unit tests, comparison with GNU
 cargo xtask gate NAME             # everything; stops at the first failure
 ```
 
-The full run also needs a nightly Rust with `cargo-fuzz`, `cargo-llvm-cov` and `hyperfine`. If you
-don't have them, send the change anyway: we run every gate before merging.
+Both need `cargo-llvm-cov` (`cargo install cargo-llvm-cov`). The full run also needs a nightly Rust
+with `cargo-fuzz`, and `hyperfine`. If you don't have them, send the change anyway: we run every gate before merging.
 [The gates](docs/05-gates.md) says what each one checks. The review, G12, shows as pending on
 your machine.
 
