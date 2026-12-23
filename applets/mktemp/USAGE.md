@@ -344,4 +344,4 @@ $ echo $?
   GNU uses.
 - `close(fd)` after creating the file: the reference reports a failing `close` as a create
   failure (`src/mktemp.c:317`); `AuthFs::open_write`'s handle is closed on drop with no
-  way to see the error. See [CONTRACT_REQUEST.md](CONTRACT_REQUEST.md).
+  way to see the error.

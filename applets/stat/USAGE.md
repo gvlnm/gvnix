@@ -308,7 +308,7 @@ gvnix stat /etc/shadow /etc/sudoers --sql "SELECT path, octal(mode) AS mode, own
 
 ## 9. Planned
 
-Asked in [CONTRACT_REQUEST.md](CONTRACT_REQUEST.md); each row says what is missing today and
+Asked of the core; each row says what is missing today and
 what the applet does meanwhile.
 
 | What | Today | Blocked on |

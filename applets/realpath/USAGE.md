@@ -271,6 +271,6 @@ so no argument maps to a plan operation.
   scope.
 - Windows `\\?\` prefixes are deferred (spec card §6); on Windows the applet compiles and
   runs, but the reference behaviour there is not pinned.
-- An `errno`-carrying symlink-cycle error in the core's own `AuthFs::canonicalize`
-  (see [CONTRACT_REQUEST.md](CONTRACT_REQUEST.md)); until then the applet carries its own
+- An `errno`-carrying symlink-cycle error in the core's own `AuthFs::canonicalize`;
+  until then the applet carries its own
   resolver and `realpath`'s records are complete either way.

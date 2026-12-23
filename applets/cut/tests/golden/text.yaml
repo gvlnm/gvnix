@@ -651,3 +651,35 @@ cases:
       stdout: ''
       stderr: ''
       code: 0
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 384, for 0.1.1) -----------
+  # docs/etc/cve1.md: CVE-2026-35343 — uutils cut mishandled `-s` with a newline
+  # delimiter `-d $'\n'`. GNU takes the newline as the field separator of the whole
+  # input: `-f1` is the first line. The expectation is GNU's, recorded.
+  - id: cve-2026-35343-s-with-newline-delimiter
+    args: ["-s", "-d", "\n", "-f", "1"]
+    stdin: "a\tb\nc\td\n"
+    expect:
+      stdout: "a\tb\n"
+      stderr: ''
+      code: 0
+  # docs/etc/cve1.md: CVE-2026-35380 — uutils cut took `-d ''` as an empty delimiter
+  # instead of GNU's `'\0'`: with NUL fields the split did not happen.
+  - id: cve-2026-35380-empty-delimiter-is-nul
+    args: ["-d", "", "-f", "2"]
+    stdin: { hex: "6100 620a" }  # a NUL b NL
+    expect:
+      stdout: |
+        b
+      stderr: ''
+      code: 0
+  # docs/etc/cve1.md: CVE-2026-35381 — uutils cut with `-z -d '' -s`: the delimiter is the
+  # line separator itself, so (as in the newline case above) GNU splits the whole input on
+  # it: `-f 1` is the first record, and `-s` does not suppress it. Recorded from GNU.
+  - id: cve-2026-35381-z-empty-delimiter-s
+    args: ["-z", "-d", "", "-s", "-f", "1"]
+    stdin: { hex: "6100 6200 6300" }  # a NUL b NUL c NUL
+    expect:
+      stdout: "a\0"
+      stderr: ''
+      code: 0

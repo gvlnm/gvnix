@@ -40,7 +40,7 @@ Applets:
   new-applet <name> [--force]        scaffold applets/<name>/ from docs/applets/<name>.md
   lint-applet <name>|--all           forbidden APIs, cfg placement, platform layout, reserved options, manifest
   gate <name> [--only G<n>] [--quick] [--stage fast|deep] [--fuzz-secs N] [--sanitizer none|address]
-                                     run G0-G12 in order; writes applets/<name>/GATES.md
+                                     run G0-G12 in order; writes target/gates/<name>.md
   golden <name> [--suite text|structured|pipeline|errors|edge|all] [--case <id>]... [--force-rows] [--store memory|spill|sqlite|auto]
          [--record-from-gnu <id>|all]... [--update]
                                      run golden cases; record from GNU; --update re-baselines (Claude only)

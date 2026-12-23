@@ -447,3 +447,38 @@ cases:
         184882984 1073741835
       stderr: ''
       code: 0
+  # docs/etc/cve1.md: Zellic: sort -g must order signed exponents (1e+3, 1e-3) numerically
+  - id: zellic-g-signed-exponents
+    args: ["-g", "g.txt"]
+    files: { g.txt: "1e+3\n1e-3\n1e3\n0.001\n1000\n-1e+3\n-1e-3\n-0.001\n0\n" }
+    expect:
+      stdout: |
+        -1e+3
+        -0.001
+        -1e-3
+        0
+        0.001
+        1e-3
+        1000
+        1e+3
+        1e3
+      stderr: ''
+      code: 0
+  # docs/etc/cve1.md: Zellic: sort -n does NOT read a leading '+' as a sign (only -g does):
+  # every `+N` compares as 0, so those lines tie with `0` and fall to the last-resort byte
+  # comparison, `+` before `0`. Recorded from GNU.
+  - id: zellic-n-leading-plus
+    args: ["-n", "n.txt"]
+    files: { n.txt: "+10\n+9\n+1.5\n+0\n+003\n+1e3\n-1\n0\n" }
+    expect:
+      stdout: |
+        -1
+        +0
+        +003
+        +1.5
+        +10
+        +1e3
+        +9
+        0
+      stderr: ''
+      code: 0

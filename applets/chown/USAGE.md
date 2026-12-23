@@ -340,7 +340,7 @@ still in the audit trail as the operand list, and the ids actually used are the
 - Nothing for the GNU options: all of spec card §2 is supported and §3 lists nothing out of
   scope — including `--dereference`, which the card's `-h, --no-dereference` row implies
   and GNU's `long_options` table has.
-- [CONTRACT_REQUEST.md](CONTRACT_REQUEST.md) asked for one thing the core did not have:
+- The first version needed one thing the core did not have:
   `DirHandle::set_owner_at` (and `open_dir_at_following` for a `-L`/`-H` descent). **api-0.56
   answered both**, and the `-R` walk uses them: every entry it found is reached through the
   descriptor of its directory, and only an operand is reached by path (NOTES.md, "How the

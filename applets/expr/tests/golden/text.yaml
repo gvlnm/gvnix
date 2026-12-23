@@ -214,6 +214,26 @@ cases:
       stderr: ''
       code: 1
       literal: true
+  # docs/etc/cve1.md: CVE-2026-35378 — uutils `expr` evaluated the right side inside
+  # parentheses too (no short-circuit there); GNU does not evaluate it, so `1 / 0`
+  # never runs. Written as the CVE's shell form `expr \( 0 \& 1 / 0 \)`; the shell
+  # strips the backslashes, so the operands are the bare ones below.
+  - id: cve-2026-35378-and-in-parens  # `\( 0 \& 1 / 0 \)` → 0, exit 1
+    args: ['(', '0', '&', '1', '/', '0', ')']
+    expect:
+      stdout: |
+        0
+      stderr: ''
+      code: 1
+      literal: true
+  - id: cve-2026-35378-or-in-parens  # `\( 1 \| 1 / 0 \)` → 1, exit 0
+    args: ['(', '1', '|', '1', '/', '0', ')']
+    expect:
+      stdout: |
+        1
+      stderr: ''
+      code: 0
+      literal: true
   # ---- match and : (pitfall 7) ----
   - id: expr-match-len  # `abc : ab` → 2: characters matched
     args: ['abc', ':', 'ab']

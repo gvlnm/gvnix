@@ -1,5 +1,16 @@
 # `retry` changelog
 
+## 0.3.0 — unreleased
+
+- `--retry-on LIST` and `--stop-on LIST` (owner 2026-12-23): tell "not yet" from "failed for
+  good". A final failure ends the wait at once with the command's own status (state
+  `failed`); running out of tries or time is then 124. Found by using `retry` for our own CI:
+  a wait for a build must stop when the build is red. Without them nothing changes.
+- `--capture` (owner 2026-12-23): each attempt's `stdout` and `stderr` in its row, the last
+  64 KiB of each (`--capture-max SIZE`, at most 16M), `truncated` when earlier output was
+  dropped. Off by default: output may hold secrets, and rows may go to a network port.
+- Every row has `ended`, the attempt's wall-clock end, next to `started`. Needs api-0.149.
+
 ## 0.2.0 — unreleased
 
 F34 step 1 (docs/ideas/health-events.md, owner 2026-12-08: "MQTT first is fine, go ahead"):

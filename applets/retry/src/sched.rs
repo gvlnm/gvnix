@@ -11,6 +11,8 @@ pub enum State {
     Healthy,
     Unhealthy,
     GaveUp,
+    /// The command answered "no" for good (`--retry-on`/`--stop-on`): not tried again.
+    Failed,
     /// `retry` ended without giving up: a caught SIGINT/SIGTERM, or a watch that reached
     /// `--tries`/`--max-time`. Its row replaces a retained "healthy" (F34).
     Stopped,
@@ -23,6 +25,7 @@ impl State {
             State::Healthy => "healthy",
             State::Unhealthy => "unhealthy",
             State::GaveUp => "gave_up",
+            State::Failed => "failed",
             State::Stopped => "stopped",
         }
     }
@@ -89,6 +92,13 @@ impl Tracker {
     pub fn give_up(&mut self) -> (State, bool) {
         let before = self.state;
         self.state = State::GaveUp;
+        (self.state, self.state != before)
+    }
+
+    /// A final failure (`--retry-on`/`--stop-on`).
+    pub fn fail(&mut self) -> (State, bool) {
+        let before = self.state;
+        self.state = State::Failed;
         (self.state, self.state != before)
     }
 

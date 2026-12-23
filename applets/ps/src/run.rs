@@ -111,6 +111,7 @@ pub fn run(a: &PsArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, Run
         page_size: snap.page_size,
         failed: false,
         tgid: 0,
+        elapsed: 0,
     };
     // before any row, so the header — printed even when nothing is selected — reads it
     a.state.set(st.clone());
@@ -125,6 +126,7 @@ pub fn run(a: &PsArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, Run
             row = row.set(*id, values[*k].clone());
         }
         st.tgid = *tgid;
+        st.elapsed = elapsed_secs(&snap, p);
         a.state.set(st.clone());
         if row.emit() == Flow::Stop {
             return Ok(Status::OK);
@@ -302,6 +304,19 @@ impl NameCache {
     }
 }
 
+/// procps's `TIME_ELAPSED` (`library/pids.c`): `boot_tics = uptime × hertz` (an unsigned
+/// integer), then `(boot_tics - start_time) / hertz` as a double, which `pr_etime` and
+/// `pr_etimes` truncate. A process that started after the uptime was read is 0 here (procps's
+/// unsigned subtraction wraps there).
+pub(crate) fn elapsed_secs(snap: &Snapshot, p: &ProcInfo) -> u64 {
+    let hz = snap.ticks.max(1);
+    let boot_tics = (snap.uptime * hz as f64) as u64;
+    if boot_tics <= p.start_ticks {
+        return 0;
+    }
+    ((boot_tics - p.start_ticks) as f64 / hz as f64) as u64
+}
+
 #[cfg(test)]
 mod tests {
     use gvnix_applet_api::testing::run_env;
@@ -381,6 +396,39 @@ mod tests {
         assert_eq!(pids(&["-e"]).len(), 8);
         // BSD without a or x: ours with a terminal
         assert_eq!(pids(&["u"]).len(), 4);
+    }
+
+    /// 0.1.6: the fixture's uptime is 86500.00 s at 100 Hz (boot_tics 8650000); pid 1
+    /// started at tick 100, pid 95 at 8645000: 86499 s and 50 s, procps's two etime forms.
+    #[test]
+    fn etime_and_etimes_count_from_the_uptime() {
+        let l = lines(&["-p", "1,95", "-o", "pid,etime,etimes"]);
+        assert_eq!(l[0], "    PID     ELAPSED ELAPSED");
+        assert_eq!(l[1], "      1  1-00:01:39   86499");
+        assert_eq!(l[2], "     95       00:50      50");
+    }
+
+    /// procps truncates twice: the uptime to ticks, then the elapsed seconds; a process that
+    /// started after the uptime was read is 0 (procps's unsigned subtraction wraps).
+    #[test]
+    fn elapsed_truncates_the_ticks_and_the_seconds() {
+        let snap = super::Snapshot {
+            ticks: 100,
+            uptime: 100.009,
+            ..Default::default()
+        };
+        let at = |start_ticks| {
+            let p = super::ProcInfo {
+                start_ticks,
+                ..Default::default()
+            };
+            super::elapsed_secs(&snap, &p)
+        };
+        // boot_tics 10000 (not 10001): 9999 ticks = 99.99 s → 99
+        assert_eq!(at(1), 99);
+        assert_eq!(at(0), 100);
+        assert_eq!(at(10_000), 0);
+        assert_eq!(at(20_000), 0);
     }
 
     #[test]

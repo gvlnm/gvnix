@@ -196,3 +196,25 @@ cases:
           A
         b~: |
           B
+
+  # docs/etc/cve1.md: CVE-2026-35355 — uutils install unlinked the destination and
+  # created it without O_EXCL, so a new file could land at the wrong mode (or be
+  # swapped under). The outcome a user sees is pinned here: the copy happens and the
+  # exit status is GNU's. The mode `-m 600` asks for is pinned by the unit test
+  # src/run.rs::cve_2026_35355_a_new_file_lands_at_the_requested_600, which the
+  # harness cannot see from text; the O_EXCL ordering is a race and needs the
+  # syscall harness (docs/etc/cve1.md step 2).
+  - id: cve-2026-35355-new-file-mode-600
+    args: ["-v", "-m", "600", "a", "b"]
+    files:
+      a: { content: "A\n" }
+    stdin: null
+    record_files: [b]
+    expect:
+      stdout: |
+        'a' -> 'b'
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          A

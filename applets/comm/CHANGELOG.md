@@ -1,5 +1,18 @@
 # `comm` changelog
 
+## 0.1.2 — regression tests for the uutils CVEs
+
+- **CVE-2026-35346** (non-UTF-8 bytes out): golden `cve-2026-35346-non-utf8-bytes-unchanged`
+  (text): lines with a `\377` byte in FILE1, FILE2 and in both come out byte for byte.
+- **CVE-2026-35347** (pre-reads inputs; hangs on endless input): golden
+  `cve-2026-35347-devzero-head-c-bounded` (pipeline, live against bash+GNU): a 1024-byte
+  line of NULs from `head -c 1024 /dev/zero` on a pipe merges and prints (GNU itself hangs
+  on the unbounded `comm f /dev/zero`, so per docs/etc/cve1.md the case is bounded);
+  Rust test `cve_2026_35347_fifo_read_line_by_line` (tests/cve.rs): comm opens a FIFO,
+  reads it while a writer feeds it and prints as it merges — no pre-read, no seek. A FIFO
+  cannot be a golden case's `files:` on either side, hence the Rust test. No code change:
+  gvnix 0.1.1 already behaved like GNU on all of these (docs/etc/cve1.md probes).
+
 ## 0.1.1 — unreleased
 
 - **A terminal shows each line as `comm` makes it.** The §9.1 text batch (64 KiB) is handed

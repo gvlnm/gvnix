@@ -1,5 +1,26 @@
 # `cp` changelog
 
+## 0.1.4 — regression tests for the uutils CVEs
+
+Rows of `docs/etc/cve1.md` planted as permanent tests (job 381, for 0.1.1); no behaviour
+changed — gvnix 0.1.3 already answered every row like GNU 9.4 (probed against the reference
+container before the tests were written).
+
+* CVE-2026-35357 (destination created wide, tightened later): golden
+  `cve-2026-35357-new-dest-mode` (the file lands with its bytes, recorded from GNU) and
+  unit test `cve_2026_35357_a_new_destination_of_a_0600_source_is_never_wider` (the mode:
+  a new destination of a `0600` source carries no bit outside `0600`). The create-then-
+  chmod window itself is a race: listed for the syscall harness (docs/etc/cve1.md step 2).
+* CVE-2026-35358 (`cp -R` read the FIFOs it met and could block forever): unit test
+  `cve_2026_35358_a_fifo_in_a_copied_tree_is_recreated_and_not_read` (the copy is under a
+  5 s stopwatch, the destination holds a FIFO, the plain file beside it is copied). No
+  golden case: the golden fixtures cannot make a FIFO (`materialize` writes regular files,
+  dirs, links), and a pipeline that makes one races the copy.
+* Zellic, `cp -rL` over a symlink loop: golden `zellic-cp-rL-symlink-loop` (GNU's message
+  `cannot stat 's/loop': Too many levels of symbolic links`, exit 1, the rest of the tree
+  copied; `timeout_ms: 5000` bounds it). The `..`-cycle shape stays with the existing
+  `following_a_cyclic_link_terminates_with_a_name_too_long`.
+
 ## 0.1.3 — a later `--update=WHEN` cancels `-n` (review round 3)
 
 ### Fixed (review round 3, `applets/cp/REVIEW.md`, finding 1, measured against the

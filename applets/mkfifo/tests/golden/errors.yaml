@@ -15,6 +15,23 @@ cases:
       stderr: |
         <prog>: cannot create fifo 'f': File exists
       code: 1
+  - id: cve-2026-35341-existing-file-refused  # docs/etc/cve1.md: uutils mkfifo went on to
+    # chmod the existing path after refusing to create (create-then-chmod by path); GNU
+    # refuses it (EEXIST) and leaves the file exactly as it was. The mode being untouched
+    # is pinned in src/run.rs::an_existing_file_is_refused_and_left_alone (a golden cannot
+    # stat a file it did not create); here the content and the refusal are.
+    args: ["f"]
+    files:
+      f: { content: "keep me\n", mode: "0644" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create fifo 'f': File exists
+      code: 1
+      files:
+        f: |
+          keep me
   - id: mkfifo-exists-dir  # an existing directory
     args: ["ex"]
     files:
@@ -128,6 +145,18 @@ cases:
       code: 1
   - id: mkfifo-special-bits  # the special bits are refused (measured: GNU 9.4)
     args: ["-m", "1777", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: mode must specify only file permission bits
+      code: 1
+  - id: zellic-mkfifo-special-bits  # docs/etc/cve1.md (Zellic): `-m` with the setuid bit is
+    # refused with the same words as the 5-digit `1777` above (measured against GNU 9.4:
+    # `-m 4755`, `-m 2755`, `-m u+s` and `-m a=rwx,+t` all answer this, and gvnix matches
+    # on `4755` and `u+s`)
+    args: ["-m", "4755", "d"]
     files: {}
     stdin: null
     expect:

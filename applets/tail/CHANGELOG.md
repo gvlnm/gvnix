@@ -1,5 +1,18 @@
 # `tail` changelog
 
+## 0.2.3 — regression tests for the Zellic tail findings (job 386)
+
+- `docs/etc/cve1.md`'s Zellic paragraph names two tail behaviours that upstream
+  coreutils gets right; both are now pinned by a golden case in `tests/golden/text.yaml`,
+  each recorded from GNU tail 9.4 with `--record-from-gnu`:
+  - `zellic-c-beyond-file-size` — `-c 100` on a 16-byte file prints the WHOLE file: `-c N`
+    counts back from the end and simply runs past the start. Only `-c +N` starts at N, so the
+    pair `tail-c-past-end` / `zellic-c-beyond-file-size` is what keeps the two apart. This is
+    a file operand, so it exercises the seek path, not the `-c` overflow of `tail-c-huge-count`.
+  - `zellic-obsolete-zero` — the obsolete `-0` reads as `-n 0`: the file is opened, nothing is
+    printed, exit 0. It is not the old "the whole file" meaning and not an error.
+- No behaviour changed: gvnix already answered like GNU on both. Only the tests are new.
+
 ## 0.2.2 — `--p` abbreviates `--pid` (job 333)
 
 - GNU tail's hidden hook is spelled `-presume-input-pipe` in `tail.c`'s

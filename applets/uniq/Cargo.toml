@@ -1,6 +1,6 @@
 [package]
 name = "applet-uniq"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `uniq` (spec card: docs/applets/uniq.md)"
 edition.workspace = true
 rust-version.workspace = true

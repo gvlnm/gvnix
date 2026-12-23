@@ -206,7 +206,7 @@ before the `openat` of the create. Re-running the gate at load 13.9, at load 6.2
 the final tree (load 11.0, read again 5.2) gives the same failure, so it is not the machine.
 With `crates/gvnix-sys/src/unix.rs:808`
 changed locally to `libc::syscall(libc::SYS_getrandom, …)` (not committed — it is the core's
-to make, see [CONTRACT_REQUEST.md](CONTRACT_REQUEST.md) §2) the same three rows pass at
+to make, see CONTRACT_REQUEST.md §2) the same three rows pass at
 ×1.22 / ×1.31 / ×1.24, which is what this applet measures on any other branch: the applet is
 not slow, the shipped binary just cannot draw a name. Until the core fixes it, every gate
 except G10 is green and G11 shows as NOT RUN in `GATES.md` only because G10 failed; run on
@@ -275,7 +275,7 @@ until the window is quiet, or treat the card's "G10 waived" (§10) as covering t
 5. **A failing `close()` after creating the file** is a create error for GNU
    (`mktemp.c:317`); `AuthFs::open_write` returns a `WriteHandle` whose close happens
    on drop with no error reported (`crates/gvnix-applet-api/src/fs.rs:70-92`). Filed as a
-   small [CONTRACT_REQUEST.md](CONTRACT_REQUEST.md); not needed for any gate.
+   small CONTRACT_REQUEST.md; not needed for any gate.
    *Answer: deferred; the core follow-up is `WriteHandle::close() -> io::Result<()>`
    (Claude), and the request stays open.* The applet keeps relying on the handle being closed
    on drop, which is the point GNU's `close (fd)` occupies.

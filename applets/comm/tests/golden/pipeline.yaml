@@ -112,3 +112,19 @@ cases:
     files: { x.txt: "a\nb\nd\n", y.txt: "b\nc\nd\n" }
     skip_gnu: true
     expect: { stdout: "a", code: 0 }
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 384, for 0.1.1) -----------
+  # docs/etc/cve1.md: CVE-2026-35347 — uutils comm pre-read its inputs, so an endless
+  # input hung it. GNU opens, reads line by line and prints as it merges. The FIFO half
+  # of this row is a Rust test (`tests/cve.rs`: a FIFO cannot be materialized by a golden
+  # case, on either side); this golden case is the endless half, bounded as docs/etc/cve1.md
+  # says: /dev/zero never ends with a newline, so the single line runs past any read chunk.
+  # GNU itself hangs on the unbounded `comm f /dev/zero` (it accumulates the unterminated
+  # line without bound — the very behaviour the CVE is about), so per the card this case
+  # feeds it `head -c 1024` instead: a 1024-byte line of NULs from a pipe must merge and
+  # print.
+  - id: cve-2026-35347-devzero-head-c-bounded
+    pipeline: "head -c 1024 /dev/zero | comm f.txt -"
+    files:
+      f.txt: "a\n"
+    timeout_ms: 30000

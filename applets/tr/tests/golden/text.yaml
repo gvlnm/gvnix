@@ -504,3 +504,22 @@ cases:
         xyz
       stderr: ''
       code: 0
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 384, for 0.1.1) -----------
+  # docs/etc/cve1.md: CVE-2026-35379 — uutils tr expanded `[:graph:]`/`[:print:]` with the
+  # space in the wrong class. POSIX: `[:graph:]` excludes the space, `[:print:]` includes
+  # it; a tab and a newline are in neither. The expectations are GNU's, recorded.
+  - id: cve-2026-35379-graph-deletes-not-space
+    args: ["-d", "[:graph:]"]
+    stdin: "a b\tc!\n"
+    expect:
+      stdout: " \t\n"
+      stderr: ''
+      code: 0
+  - id: cve-2026-35379-print-complement-keeps-space
+    args: ["-d", "-c", "[:print:]"]
+    stdin: "a b\tc!\n"
+    expect:
+      stdout: a bc!
+      stderr: ''
+      code: 0

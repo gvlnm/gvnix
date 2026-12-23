@@ -36,7 +36,7 @@ are checked, and the glibc wording of every usage error.
 ## Open questions for review — both closed by `api-0.4`
 
 Both questions in this section were real gaps in the core; Claude's review of this branch
-asked for them, and `api-0.4` (04 §2, [CHANGELOG](../../docs/CHANGELOG.md)) implements both.
+asked for them, and `api-0.4` (04 §2) implements both.
 This applet merged the tag and deleted the workaround code; nothing is open now.
 
 - **A `+`-aware option table in the core?** GNU's optstring for `basename` is `+a s: z`:

@@ -609,3 +609,23 @@ cases:
         "we'ird" -> 'out/nl'$'\n''name'
       stderr: ''
       code: 0
+
+  # docs/etc/cve1.md: CVE-2026-35357 — uutils cp created the destination wide and
+  # tightened it afterwards, so a copy of a 0600 source was readable (and writable) in
+  # between. The outcome a user sees is pinned here (the file lands, with its bytes);
+  # the mode itself is pinned by src/run.rs::cve_2026_35357_a_new_destination_of_a_0600_
+  # source_is_never_wider, which the harness cannot see from text. The create-then-chmod
+  # window is a race: it needs the syscall harness (docs/etc/cve1.md step 2).
+  - id: cve-2026-35357-new-dest-mode
+    args: ["src.txt", "dst.txt"]
+    files:
+      src.txt: { content: "secret\n", mode: "0600" }
+    stdin: null
+    record_files: [dst.txt]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        dst.txt: |
+          secret

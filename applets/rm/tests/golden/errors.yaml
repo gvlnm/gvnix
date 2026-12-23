@@ -429,3 +429,74 @@ cases:
           resources:
             - { path: "/" }
           attrs: { recursive: true, force: false }
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 382, for 0.1.1) ----------
+  # docs/etc/cve1.md: CVE-2026-35363 — uutils rm did not refuse `./` or `.///` operands,
+  # so `rm -r ./` walked the current directory. GNU refuses them like `.` and `..`
+  # (`src/rm.c`: the same "refusing to remove '.' or '..' directory" diagnosis, quoting
+  # the operand as given), and leaves the directory untouched: `keep/f` is recorded from
+  # GNU and must still hold its bytes after the run. Each case runs in its own scratch
+  # directory, so a refusal that regresses to a walk empties that case's own directory
+  # and the `keep/f` check fails — nothing outside a case directory is ever named.
+  - id: cve-2026-35363-dot-slash
+    args: ["-r", "./"]
+    files:
+      keep/f: "x\n"
+    record_files: ["keep/f"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: refusing to remove '.' or '..' directory: skipping './'
+      code: 1
+      files:
+        keep/f: |
+          x
+  - id: cve-2026-35363-dot-slashes
+    args: ["-r", ".///"]
+    files:
+      keep/f: "x\n"
+    record_files: ["keep/f"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: refusing to remove '.' or '..' directory: skipping './'
+      code: 1
+      files:
+        keep/f: |
+          x
+  # docs/etc/cve1.md: GHSA (uutils rm) — the `--no` / `--no-p…` abbreviations were taken
+  # as `--no-preserve-root`. GNU refuses every abbreviation of that option
+  # ("you may not abbreviate …", the same wording as `rm-err-no-preserve-root-abbrev`
+  # above, which passes `/`); these cases name a file inside the case directory instead,
+  # so even a regression that accepted the option deletes only the case's own `f`, which
+  # the recorded `f` then catches. Never `/`.
+  - id: ghsa-rm-no-not-preserve-root
+    args: ["--no", "f"]
+    files:
+      f: "x\n"
+    record_files: ["f"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you may not abbreviate the --no-preserve-root option
+      code: 1
+      files:
+        f: |
+          x
+  - id: ghsa-rm-no-p-not-preserve-root
+    args: ["--no-p", "f"]
+    files:
+      f: "x\n"
+    record_files: ["f"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: you may not abbreviate the --no-preserve-root option
+      code: 1
+      files:
+        f: |
+          x

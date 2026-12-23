@@ -82,19 +82,19 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`chmod`](applets/chmod/USAGE.md) | Changes file modes | 0.1.0 |
 | [`chown`](applets/chown/USAGE.md) | Changes file owner and group | 0.1.0 |
 | [`cksum`](applets/cksum/USAGE.md) | Prints and checks checksums | 0.1.0 |
-| [`comm`](applets/comm/USAGE.md) | Compares two sorted inputs line by line | 0.1.1 |
-| [`cp`](applets/cp/USAGE.md) | Copies files and trees | 0.1.3 |
+| [`comm`](applets/comm/USAGE.md) | Compares two sorted inputs line by line | 0.1.2 |
+| [`cp`](applets/cp/USAGE.md) | Copies files and trees | 0.1.4 |
 | [`csplit`](applets/csplit/USAGE.md) | Cuts a file into pieces at line numbers and regular-expression matches | 0.1.2 |
-| [`cut`](applets/cut/USAGE.md) | Removes sections from each line | 0.1.1 |
+| [`cut`](applets/cut/USAGE.md) | Removes sections from each line | 0.1.2 |
 | [`date`](applets/date/USAGE.md) | Prints (and can describe) an instant | 0.1.1 |
 | [`df`](applets/df/USAGE.md) | Reports the space and inode usage of file systems | 0.1.1 |
 | [`dircolors`](applets/dircolors/USAGE.md) | Prints the shell commands that set `LS_COLORS` | 0.1.0 |
 | [`dirname`](applets/dirname/USAGE.md) | Strips the last component from file names | 0.1.1 |
 | [`du`](applets/du/USAGE.md) | Estimates file space usage | 0.1.3 |
 | [`echo`](applets/echo/USAGE.md) | Prints its arguments | 0.1.0 |
-| [`env`](applets/env/USAGE.md) | Prints the environment, or runs a command in a modified one | 0.1.0 |
+| [`env`](applets/env/USAGE.md) | Prints the environment, or runs a command in a modified one | 0.1.1 |
 | [`expand`](applets/expand/USAGE.md) | Turns tabs into spaces | 0.1.0 |
-| [`expr`](applets/expr/USAGE.md) | Evaluates its expression | 0.1.0 |
+| [`expr`](applets/expr/USAGE.md) | Evaluates its expression | 0.1.1 |
 | [`factor`](applets/factor/USAGE.md) | Prints the prime factors of its numbers | 0.1.0 |
 | [`false`](applets/false/USAGE.md) | Does nothing and exits 1 | 0.1.0 |
 | [`fmt`](applets/fmt/USAGE.md) | Reflows each paragraph to a width | 0.1.0 |
@@ -103,17 +103,17 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`head`](applets/head/USAGE.md) | Prints the first part of files | 0.1.2 |
 | [`hostid`](applets/hostid/USAGE.md) | Prints the host's numeric identifier as eight lower-case hexadecimal digits | 0.1.0 |
 | [`id`](applets/id/USAGE.md) | Prints user and group identity | 0.1.0 |
-| [`install`](applets/install/USAGE.md) | Copies files and makes directories | 0.1.0 |
+| [`install`](applets/install/USAGE.md) | Copies files and makes directories | 0.1.1 |
 | [`join`](applets/join/USAGE.md) | Joins two sorted files on a common field | 0.1.1 |
 | [`link`](applets/link/USAGE.md) | Makes a hard link | 0.1.0 |
-| [`ln`](applets/ln/USAGE.md) | Makes links between files | 0.1.0 |
+| [`ln`](applets/ln/USAGE.md) | Makes links between files | 0.1.1 |
 | [`logname`](applets/logname/USAGE.md) | Prints the user's *login* name | 0.1.0 |
 | [`ls`](applets/ls/USAGE.md) | Lists directory contents | 0.1.12 |
 | [`md5sum`](applets/md5sum/USAGE.md) | Computes and checks MD5 digests | 0.1.0 |
-| [`mkdir`](applets/mkdir/USAGE.md) | Makes directories | 0.1.0 |
-| [`mkfifo`](applets/mkfifo/USAGE.md) | Creates named pipes | 0.1.0 |
+| [`mkdir`](applets/mkdir/USAGE.md) | Makes directories | 0.1.1 |
+| [`mkfifo`](applets/mkfifo/USAGE.md) | Creates named pipes | 0.1.1 |
 | [`mknod`](applets/mknod/USAGE.md) | Creates special files | 0.1.0 |
-| [`mktemp`](applets/mktemp/USAGE.md) | Makes one temporary file or directory from a TEMPLATE and prints its name | 0.1.0 |
+| [`mktemp`](applets/mktemp/USAGE.md) | Makes one temporary file or directory from a TEMPLATE and prints its name | 0.1.1 |
 | [`mv`](applets/mv/USAGE.md) | Moves and renames files | 0.1.0 |
 | [`nl`](applets/nl/USAGE.md) | Numbers lines exactly | 0.1.3 |
 | [`nproc`](applets/nproc/USAGE.md) | Prints the number of processing units available to the current process | 0.1.0 |
@@ -127,8 +127,8 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`pwd`](applets/pwd/USAGE.md) | Prints the name of the current working directory | 0.1.0 |
 | [`readlink`](applets/readlink/USAGE.md) | Prints the value stored in a symbolic link — or | 0.1.0 |
 | [`realpath`](applets/realpath/USAGE.md) | Prints the resolved absolute file name of each operand | 0.1.1 |
-| [`rm`](applets/rm/USAGE.md) | Removes files and directories | 0.1.2 |
-| [`rmdir`](applets/rmdir/USAGE.md) | Removes empty directories | 0.1.0 |
+| [`rm`](applets/rm/USAGE.md) | Removes files and directories | 0.1.3 |
+| [`rmdir`](applets/rmdir/USAGE.md) | Removes empty directories | 0.1.1 |
 | [`seq`](applets/seq/USAGE.md) | Prints a sequence of numbers | 0.1.4 |
 | [`sha1sum`](applets/sha1sum/USAGE.md) | Computes and checks SHA-1 digests | 0.1.0 |
 | [`sha224sum`](applets/sha224sum/USAGE.md) | Computes and checks SHA-224 digests | 0.1.0 |
@@ -138,27 +138,27 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`shred`](applets/shred/USAGE.md) | Overwrites each FILE in place with random data | 0.1.0 |
 | [`shuf`](applets/shuf/USAGE.md) | Writes a random permutation of its input lines | 0.1.1 |
 | [`sleep`](applets/sleep/USAGE.md) | Waits for a given time | 0.1.0 |
-| [`sort`](applets/sort/USAGE.md) | Sorts lines exactly | 0.1.10 |
-| [`split`](applets/split/USAGE.md) | Cuts a file into pieces | 0.1.1 |
+| [`sort`](applets/sort/USAGE.md) | Sorts lines exactly | 0.1.11 |
+| [`split`](applets/split/USAGE.md) | Cuts a file into pieces | 0.1.2 |
 | [`stat`](applets/stat/USAGE.md) | Reports a file — or the file system a file lives on — | 0.1.1 |
 | [`stty`](applets/stty/USAGE.md) | Prints and changes terminal line characteristics | 0.1.0 |
 | [`sum`](applets/sum/USAGE.md) | Prints the BSD (16-bit, 1 KiB blocks) or System V | 0.1.0 |
 | [`sync`](applets/sync/USAGE.md) | Flushes cached writes to storage | 0.1.0 |
 | [`tac`](applets/tac/USAGE.md) | Writes each FILE to standard output, last record first | 0.1.1 |
-| [`tail`](applets/tail/USAGE.md) | Prints the last part of files | 0.2.2 |
+| [`tail`](applets/tail/USAGE.md) | Prints the last part of files | 0.2.3 |
 | [`tee`](applets/tee/USAGE.md) | Copies standard input to standard output and to files | 0.1.0 |
 | [`test`](applets/test/USAGE.md) | Evaluates a POSIX `test` expression | 0.1.0 |
-| [`touch`](applets/touch/USAGE.md) | Changes file timestamps | 0.1.2 |
-| [`tr`](applets/tr/USAGE.md) | Translates, squeezes and deletes bytes of its standard input | 0.1.0 |
+| [`touch`](applets/touch/USAGE.md) | Changes file timestamps | 0.1.3 |
+| [`tr`](applets/tr/USAGE.md) | Translates, squeezes and deletes bytes of its standard input | 0.1.1 |
 | [`true`](applets/true/USAGE.md) | Does nothing and exits 0 | 0.1.0 |
 | [`truncate`](applets/truncate/USAGE.md) | Shrinks or extends each FILE to a size | 0.1.0 |
 | [`tsort`](applets/tsort/USAGE.md) | Sorts names topologically from pairs, or reports a loop | 0.1.0 |
 | [`tty`](applets/tty/USAGE.md) | Prints the name of the terminal its standard input is connected to | 0.1.1 |
 | [`uname`](applets/uname/USAGE.md) | Prints system information | 0.1.1 |
 | [`unexpand`](applets/unexpand/USAGE.md) | Turns blanks into tabs | 0.1.0 |
-| [`uniq`](applets/uniq/USAGE.md) | Reports or omits **adjacent** repeated lines | 0.1.0 |
+| [`uniq`](applets/uniq/USAGE.md) | Reports or omits **adjacent** repeated lines | 0.1.1 |
 | [`unlink`](applets/unlink/USAGE.md) | Removes one file | 0.1.1 |
-| [`wc`](applets/wc/USAGE.md) | Counts newlines, words, characters and bytes | 0.1.3 |
+| [`wc`](applets/wc/USAGE.md) | Counts newlines, words, characters and bytes | 0.1.4 |
 | [`whoami`](applets/whoami/USAGE.md) | Prints the name of the effective user | 0.1.0 |
 | [`yes`](applets/yes/USAGE.md) | Prints one line over and over | 0.1.0 |
 
@@ -189,7 +189,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`pgrep`](applets/pgrep/USAGE.md) | Lists processes by name and other attributes | 0.1.1 |
 | [`pkill`](applets/pkill/USAGE.md) | Signals processes by name and other attributes | 0.1.0 |
 | [`pmap`](applets/pmap/USAGE.md) | Reports a process's memory map | 0.1.0 |
-| [`ps`](applets/ps/USAGE.md) | Reports a snapshot of the current processes | 0.1.5 |
+| [`ps`](applets/ps/USAGE.md) | Reports a snapshot of the current processes | 0.1.6 |
 | [`pwdx`](applets/pwdx/USAGE.md) | Prints the current working directory of each named process | 0.1.0 |
 | [`sysctl`](applets/sysctl/USAGE.md) | Reads kernel parameters from `/proc/sys` | 0.1.1 |
 | [`uptime`](applets/uptime/USAGE.md) | Tells how long the system has run, how many users, the load | 0.1.1 |
@@ -240,7 +240,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`from`](applets/from/USAGE.md) | Reads records in a structured format | 0.1.1 |
 | [`hostname`](applets/hostname/USAGE.md) | Prints the host name and its parts | 0.1.0 |
 | [`pidof`](applets/pidof/USAGE.md) | Finds the process IDs of running programs | 0.1.0 |
-| [`retry`](applets/retry/USAGE.md) | Runs a command again and again | 0.2.0 |
+| [`retry`](applets/retry/USAGE.md) | Runs a command again and again | 0.3.0 |
 | [`to`](applets/to/USAGE.md) | Writes rows as a file or byte stream: JSON lines, CSV, msgpack, … | 0.1.0 |
 | [`triage`](applets/triage/USAGE.md) | Passes rows through and routes them to ports by condition | 0.1.0 |
 
@@ -249,7 +249,8 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 Each command lives in `applets/NAME/` and must pass its gates before it merges:
 `cargo xtask gate NAME` runs them (build, lint, goldens recorded from the reference tool,
 ported upstream tests, fuzzing, benchmarks, docs). The reference tools run in a container
-(`localhost/gvnix-gnu-ref`); see [the gates](docs/05-gates.md) and [testing](docs/06-testing.md).
+(`localhost/gvnix-gnu-ref`). [CONTRIBUTING](CONTRIBUTING.md) has the steps, for a bug
+report too; [ROADMAP](ROADMAP.md) what comes next; [CHANGELOG](CHANGELOG.md) what changed.
 
 ## Credits
 

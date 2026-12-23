@@ -1,5 +1,20 @@
 # `touch` changelog
 
+## 0.1.3 — regression tests for the uutils CVEs (job 382, for 0.1.1)
+
+- Golden cases for the docs/etc/cve1.md rows; no code change: gvnix 0.1.2 already
+  behaved like GNU on every row.
+  - CVE-2026-35360 (`File::create` with O_TRUNC after the missing check): the text case
+    `cve-2026-35360-touch-existing-kept` — touching an existing non-empty file keeps its
+    content (recorded from GNU). The golden can only check the outcome; the absence of
+    the O_TRUNC open itself is listed for the syscall harness (cve1.md plan step 2).
+  - Zellic round-1 findings (no CVE): `zellic-touch-two-months-ago` (text), with the
+    clock pinned by `GVNIX_TEST_NOW` as the existing date cases do; `zellic-touch-r-dangling-link` (errors) — `-r` on a dangling link is
+    GNU's "failed to get attributes of" with exit 1; `zellic-touch-dev-null` (edge,
+    `skip_gnu` with the reason: the harness's libfaketime preload turns touch's
+    "set to now" into an explicit instant, which a non-owner cannot set on root-owned
+    /dev/null — real GNU and gvnix both exit 0).
+
 ## 0.1.2 — review round 3: a run reads its clock once
 
 Review round 3 (job 94, tip `98ccc14`) asked for the three clock-shaped items left in

@@ -777,3 +777,26 @@ cases:
       files:
         t/t/x: |
           X
+
+  # docs/etc/cve1.md: Zellic — uutils cp -rL followed a symlink loop without bound; GNU
+  # stops at the loop with `cannot stat … Too many levels of symbolic links` and exit 1,
+  # having copied the rest of the tree. `timeout_ms` bounds the run: a walk that does not
+  # stop here fails the case instead of the job. (The `..`-cycle shape, which ends with
+  # the destination name growing past PATH_MAX, is pinned by the unit test
+  # src/run.rs::following_a_cyclic_link_terminates_with_a_name_too_long.)
+  - id: zellic-cp-rL-symlink-loop
+    args: ["-rL", "s", "dst"]
+    files:
+      s/q.txt: "Q\n"
+      s/loop: { symlink: "loop" }
+    timeout_ms: 5000
+    stdin: null
+    record_files: [dst/q.txt]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot stat 's/loop': Too many levels of symbolic links
+      code: 1
+      files:
+        dst/q.txt: |
+          Q

@@ -735,7 +735,24 @@ options: { format: jsonl }
   `GROUP BY` and aggregates are refused before anything runs; `WHERE`, `SELECT`, `DISTINCT`
   and `LIMIT` stream). A dropped connection is opened again (1 s, doubling, up to 30 s) and
   the subscription made again; core NATS keeps nothing for a client that is away, so what was
-  published meanwhile is lost. Durable JetStream consumers and KV watches: after 0.1.
+  published meanwhile is lost. Durable JetStream consumers and KV watches: 0.1.1, below.
+- **Planned for 0.1.1** (owner 2026-12-23: "can't we have last retrieved event, just like
+  last-known-offset in kafka"). Names may still change until built.
+  - `in=nats://HOST/SUBJECT?durable=NAME`: a durable pull consumer. The **server** keeps the
+    last confirmed event under NAME, so a reader that comes back, on this host or another,
+    continues after it. `from=new` (default) or `from=all` says where a NAME starts the first
+    time. The subject needs a stream; none is an error, not a silent core subscription.
+  - An event is confirmed only after the stages after it have taken it, so a reader that is
+    killed sees it again: at least once, never lost. Rows therefore carry the stream sequence.
+  - A stream deletes old events (age, size). When the next event is not the one after the last
+    confirmed, the reader says how many are gone, on stderr, and goes on.
+  - `in=nats://HOST/KEY?kv=BUCKET`: the key's latest value, then the end; `watch=true`: the
+    latest value, then each change. `KEY` may have wildcards. A deleted or expired key is a
+    row that says so: this is how a missing heartbeat is noticed.
+  - A reader sends its own PING after 30 s of silence and reconnects when no PONG comes: 0.1.0
+    waits for ever on a connection that died while the machine slept (found 2026-12-23).
+  - `subject=true`: each jsonl message gains the field `_subject`.
+  - Policy: the same `nats.subscribe` action; the consumer's name is part of what is audited.
 - **Client:** own, synchronous (`gvnix-nats`): INFO, CONNECT (`verbose` off, `headers` and
   `no_responders` on), PUB, HPUB, SUB, UNSUB, PING/PONG both ways (the server's pings are
   answered while the stage is idle, so a quiet `tail -F` keeps its connection), MSG, HMSG,
@@ -1098,7 +1115,7 @@ the inline-URI refusal with the password redacted from every message, and `gvnix
 names may hold single ones; names compare case-insensitively), taken out of the environment
 first thing in `main` (`gvnix_sys::take_env_prefix`). Files: `$GVNIX_HOME/creds/` must be 0700,
 each `<name>.yml` and `<name>.<profile>.yml` 0600, both yours and regular (a link is refused);
-fields are a flat YAML map. Values may also be TPM-encrypted (`enc:v1:…`, a per-user master key sealed by the TPM; owner 2026-12-03, design: [ideas/tpm-secrets.md](ideas/tpm-secrets.md); in a container without a TPM: draft [ideas/container-master-key.md](ideas/container-master-key.md), F31). Later (with F4, the first user): `config.yml`'s provider list,
+fields are a flat YAML map. Values may also be TPM-encrypted (`enc:v1:…`, a per-user master key sealed by the TPM; owner 2026-12-03, designed; in a container without a TPM: a draft, F31). Later (with F4, the first user): `config.yml`'s provider list,
 `password_file`, `password_ref` in port profiles, then stronger stores (F2) as more providers.
 
 - Providers are a chain, configured in `config.yml` (`secrets: { providers: [env, file] }`). The first hit wins.
@@ -1268,7 +1285,7 @@ worker thread or another node rebuilds the same order from the same arguments.
 - **Text:** in watch mode one line per state change on stdout
   (`2026-12-08T03:41:55Z attempt 2: unhealthy (exit 7)`).
 
-**0.2.0, F34 step 1 ([ideas/health-events.md](ideas/health-events.md)):**
+**0.2.0, F34 step 1:**
 - watch defaults as Kubernetes probes and Docker: `--fail-after 3`, and an attempt may take
   at most the `--every` period;
 - `--start-period D` (Docker's rule) and `--jitter D` (seeded by the core's `--seed`);

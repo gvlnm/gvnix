@@ -305,6 +305,16 @@ pub fn test_workspace(env: &[(&str, &std::ffi::OsStr)]) -> Result<bool> {
     Ok(!failed.load(std::sync::atomic::Ordering::SeqCst) && doc_ok)
 }
 
+/// `README.md` is what `tools/release/readme.py` writes from the tree.
+fn readme_current() -> Result<bool> {
+    let st = std::process::Command::new("python3")
+        .current_dir(ws::root())
+        .args(["tools/release/readme.py", "--check", "."])
+        .status()
+        .context("python3 tools/release/readme.py")?;
+    Ok(st.success())
+}
+
 /// Everything `main` must pass (06 §10 "full"). Runs every step, then fails if any failed.
 pub fn ci_full() -> Result<()> {
     let mut failed: Vec<String> = Vec::new();
@@ -351,6 +361,11 @@ pub fn ci_full() -> Result<()> {
         crate::scaffold::sync_applets(true).map(|_| true),
     );
     step("selftest (demo scaffold)", selftest());
+    // README.md's command table is generated (versions, summaries); a tree without a README
+    // (the maintainers' own) has nothing to check
+    if ws::root().join("README.md").exists() {
+        step("README.md current", readme_current());
+    }
     let applets = ws::applet_names()?;
     for a in &applets {
         let f = crate::lint::lint_applet(a);

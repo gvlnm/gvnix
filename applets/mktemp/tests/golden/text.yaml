@@ -24,6 +24,19 @@ cases:
       code: 0
       stdout_regex: t/tmp\.[A-Za-z0-9]{10}\n
 
+  - id: cve-2026-35342-empty-tmpdir  # docs/etc/cve1.md: uutils mktemp took an empty
+    # TMPDIR as `.`, so the file landed in the current directory; GNU falls back to
+    # /tmp. TMPDIR is empty here, so there is no case directory to fall into and the
+    # printed path is the proof (the file is created in /tmp on both sides).
+    args: []
+    env: { TMPDIR: "" }
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: /tmp/tmp\.[A-Za-z0-9]{10}\n
+
   - id: mktemp-d  # -d: a directory
     args: ["-d"]
     env: { TMPDIR: "t" }
@@ -51,6 +64,30 @@ cases:
       stderr: ''
       code: 0
       stdout_regex: foo[A-Za-z0-9]{3}\.txt\n
+
+  # ---- docs/etc/cve1.md (Zellic): the X count ---------------------------------------
+  # GNU counts the run of X's immediately before the suffix, and the suffix is whatever
+  # follows the *last* X (mktemp.c): fewer than 3 is `too few X's` (pinned above and in
+  # src/args.rs), but X's that end before the very last character are fine. These two
+  # shapes are the ones a "trailing X's only" reading would wrongly refuse (both
+  # accepted by GNU 9.4, measured with `cargo xtask gnu-run mktemp`).
+  - id: zellic-mktemp-x-run-before-suffix  # the suffix after the last X: fooXXXX.txt
+    args: ["fooXXXX.txt"]
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: foo[A-Za-z0-9]{4}\.txt\n
+
+  - id: zellic-mktemp-x-run-first  # the X's lead, the suffix follows: XXXfoo
+    args: ["XXXfoo"]
+    files: {}
+    stdin: null
+    expect:
+      stderr: ''
+      code: 0
+      stdout_regex: '[A-Za-z0-9]{3}foo\n'
 
   - id: mktemp-p  # -p DIR
     args: ["-p", "sub", "fXXX"]

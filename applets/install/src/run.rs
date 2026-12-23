@@ -1386,6 +1386,23 @@ mod tests {
         assert_eq!(mode(&d, "e"), 0o644);
     }
 
+    /// docs/etc/cve1.md CVE-2026-35355: uutils install unlinked the destination and
+    /// created it without O_EXCL, so a new file could land at the wrong mode — or be
+    /// swapped under between the unlink and the create. The outcome: a new file lands
+    /// at exactly the mode `-m` asked for, `0600` here (the mode a secret is installed
+    /// with; `m_mode_is_applied_numeric_and_symbolic` covers the other spellings). The
+    /// O_EXCL ordering itself is a race and needs the syscall harness
+    /// (docs/etc/cve1.md step 2).
+    #[test]
+    fn cve_2026_35355_a_new_file_lands_at_the_requested_600() {
+        let d = dir("cve-35355");
+        write(&d, "a", b"A\n");
+        let o = r(&d, &["-m", "600", "@a", "@b"]);
+        assert_eq!(o.code, 0, "{}", err(&o));
+        assert_eq!(mode(&d, "b"), 0o600);
+        assert_eq!(got(&d, "b"), b"A\n");
+    }
+
     #[test]
     fn verbose_prints_the_copy_pair() {
         let d = dir("verbose");

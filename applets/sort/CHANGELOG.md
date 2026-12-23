@@ -1,5 +1,17 @@
 # `sort` changelog
 
+## 0.1.11 — regression tests for the uutils CVEs (jobs 385-386)
+
+- Golden cases planted from docs/etc/cve1.md (uutils coreutils CVEs and Zellic audit
+  findings), each expected output recorded from GNU sort 9.4. gvnix already behaved like
+  GNU on every row: no fix needed.
+- `cve-2026-35348-nonutf8-files0-name` (errors): `--files0-from` with a non-UTF-8 file
+  name in the list — uutils panicked; gvnix gives GNU's message (`cannot read:
+  ''$'\377''.txt'`, shell-escaped, status 2).
+- `zellic-g-signed-exponents` (text): `-g` orders `1e+3`/`1e-3` (and their negatives)
+  numerically, ties broken by the line.
+- `zellic-n-leading-plus` (text): `-n` takes a leading `+` as a sign.
+
 ## 0.1.10 — the negative `-n` prefix inverted 40 bits, not 56 (review round 1, job 358)
 
 - 0.1.9's `num_prefix` packs a `-n` key's magnitude in 56 bits (a 24-bit digit count

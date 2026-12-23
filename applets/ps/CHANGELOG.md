@@ -1,5 +1,19 @@
 # `ps` changelog
 
+## 0.1.6 — `etime` and `etimes`
+
+- **`-o etime` and `-o etimes`** (owner 2026-12-21; they were refused as unknown columns):
+  the time since the process started, `[[DD-]HH:]MM:SS` (`ELAPSED`, 11 wide) and whole
+  seconds (`ELAPSED`, 7 wide), procps's `pr_etime`/`pr_etimes` (`src/ps/output.c:496-522`).
+  The value is procps's `TIME_ELAPSED` (`library/pids.c:287`): the uptime in clock ticks,
+  truncated, less the process's start tick, over the tick rate, truncated; a process that
+  started after the uptime was read shows 0. Ubuntu's 4.0.4-4ubuntu3.3 takes the uptime from
+  `clock_gettime` instead of `/proc/uptime` (LP 2159938): the same boot clock, the same ticks.
+- Tests: unit `etime_and_etimes_count_from_the_uptime` (the fixture: 86499 s and 50 s);
+  procdiff case `o-elapsed` (digits masked: `ELAPSED` is volatile there). Measured against
+  procps 4.0.4 on ~590 live processes: 50 runs of procps, gvnix, procps, and gvnix's value
+  was between the two procps values for every process, with identical text when equal.
+
 ## 0.1.5 — the terminal's width, and a narrow terminal let `-f`/`-l`/`u` lines run on
 
 - the width of a terminal is its size, as procps (`ParseCtx::term_size`, api-0.129): `COLUMNS`, else the terminal when both columns and rows are set, else 80. Before, every terminal without `COLUMNS` was 80 wide (owner report: `ps -efl` cut at 80 in a wide terminal; bash and `gvnix sh` do not export `COLUMNS`). Tests: unit `the_width_is_columns_then_the_terminal_then_80`, measured on ptys against procps 4.0.4.

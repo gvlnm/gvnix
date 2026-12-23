@@ -562,9 +562,19 @@ fn a_silent_command_stops_when_the_page_goes_and_four_run_at_most() {
     assert!(out.contains("running already"), "{out}");
     drop(four);
     assert!(wait_children(0), "{:?}", children(server));
-    let again = open();
-    drop(again);
+    // the server counts a command out just after it is gone from /proc (CI 848d720d: a 429)
+    let mut code = 0;
+    for _ in 0..50 {
+        code = s.req("POST", "/api/run", ECHO, true, "").0;
+        if code != 429 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(code, 200, "no place 5 s after all four ended");
 }
+
+const ECHO: &str = r#"{"argv":["echo","hi"],"output":"text"}"#;
 
 /// Cancel stops a run through `POST /api/cancel`, even while its connection stays open (a
 /// tunnel or a proxy that keeps it): SIGKILL at once, and the end says `cancelled`.

@@ -25,6 +25,7 @@ gvnix ps -u root                  # by effective user (--user)
 gvnix ps -U 0                     # by real user (--User)
 gvnix ps -C sleep,bash            # by command name
 gvnix ps -eo pid,user=OWNER,rss,comm    # your columns, renamed headers (--format, BSD o)
+gvnix ps -eo pid,etime,etimes,comm      # how long each has run: [[DD-]HH:]MM:SS and seconds
 gvnix ps -eo pid,stime,lstart,start     # when each started, in this run's zone (TZ)
 gvnix ps -e --sort -rss,pid       # sort keys, - for descending
 gvnix ps -e --no-headers          # no header line

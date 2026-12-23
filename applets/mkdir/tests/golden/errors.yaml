@@ -25,6 +25,23 @@ cases:
       stderr: |
         <prog>: cannot create directory ‘ex’: File exists
       code: 1
+  - id: lp-2171333-existing-dir-eexist  # docs/etc/cve1.md (Ubuntu/Launchpad 2171333,
+    # the lock idiom): a plain `mkdir DIR` on an existing DIR fails with EEXIST and exit
+    # 1 — never "succeeds" after finding it there. The directory and its content are
+    # left as they were (expect.files). The race half of the idiom (losing a concurrent
+    # create and still reporting EEXIST) needs the syscall harness (docs/etc/cve1.md §Plan).
+    args: ["ex"]
+    files:
+      ex: { dir: true }
+      ex/inner: "x"
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot create directory ‘ex’: File exists
+      code: 1
+      files:
+        ex/inner: x
   - id: mkdir-exists-several  # every operand is tried; the status is 1 (measured)
     args: ["-v", "ok1", "f", "ok2"]
     files:

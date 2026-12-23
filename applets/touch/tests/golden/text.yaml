@@ -327,3 +327,40 @@ cases:
         <prog>: cannot touch 's1/nope1': No such file or directory
         <prog>: cannot touch 's2/nope2': No such file or directory
       code: 1
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 382, for 0.1.1) ----------
+  # docs/etc/cve1.md: CVE-2026-35360 — uutils touch checked for the file's existence and
+  # then opened it with `File::create` (O_TRUNC), so touching an existing non-empty file
+  # emptied it. GNU opens it too, but without O_TRUNC (touch.c:129-136). The golden can
+  # check the outcome only (the bytes left behind, recorded from GNU below); the absence
+  # of the O_TRUNC open itself is listed for the syscall harness (docs/etc/cve1.md plan
+  # step 2).
+  - id: cve-2026-35360-touch-existing-kept
+    args: ["f"]
+    files:
+      f: "keep me\n"
+    record_files: ["f"]
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        f: |
+          keep me
+  # docs/etc/cve1.md: Zellic round-1 finding (no CVE) — `touch -d '2 months ago'` is a
+  # relative item read against the run's clock (`date_relative`, touch.c:366-368), so the
+  # clock is pinned as every date case here pins it (`GVNIX_TEST_NOW` for gvnix, the
+  # container's `FAKETIME` from the same value), and the touch of a new file succeeds
+  # silently. The stamped epoch itself is asserted by run.rs's
+  # `a_date_sets_the_times_or_refuses` against its own pinned clock (a pipeline case cannot read it back: touch has no stage that both
+  # stamps and prints).
+  - id: zellic-touch-two-months-ago
+    args: ["-d", "2 months ago", "f"]
+    files: {}
+    stdin: null
+    env: { GVNIX_TEST_NOW: "2026-01-01T00:00:00Z" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

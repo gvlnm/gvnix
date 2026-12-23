@@ -364,3 +364,21 @@ cases:
           class: Read
           resources:
             - { path: "ref" }
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 382, for 0.1.1) ----------
+  # docs/etc/cve1.md: Zellic round-1 finding (no CVE) — `touch -r` with a dangling
+  # symbolic link as the reference: without -h the reference is stat'ed (it follows the
+  # link), the stat fails with ENOENT, and the run stops with the "failed to get
+  # attributes of" diagnosis (touch.c:350) exactly as for a missing name — GNU's
+  # wording, recorded below. (`-h -r` on a dangling link is the ported upstream test
+  # `test_touch_no_dereference_ref_dangling` in run.rs; this is the default -P side.)
+  - id: zellic-touch-r-dangling-link
+    args: ["-r", "dangling", "f"]
+    files:
+      dangling: { symlink: "nosuch-target" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to get attributes of 'dangling': No such file or directory
+      code: 1

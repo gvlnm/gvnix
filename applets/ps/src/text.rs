@@ -30,6 +30,11 @@ pub struct RunState {
     /// row's own pid. The formatter runs inside `emit` (04 §9), so the cell is always
     /// the row being formatted.
     pub tgid: u32,
+    /// Seconds since the row's process started, as procps's `TIME_ELAPSED` reads it (0.1.6):
+    /// `boot_tics` = `/proc/uptime` × hertz, truncated, then `(boot_tics - start_time) /
+    /// hertz` truncated, and 0 when the process is not older than that. Set by `run()`
+    /// beside every row, as `tgid` is (the row carries the start as an instant, not ticks).
+    pub elapsed: u64,
 }
 
 #[derive(Clone, Debug, Default)]

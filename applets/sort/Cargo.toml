@@ -1,6 +1,6 @@
 [package]
 name = "applet-sort"
-version = "0.1.10"
+version = "0.1.11"
 description = "gvnix applet `sort` (spec card: docs/applets/sort.md)"
 edition.workspace = true
 rust-version.workspace = true

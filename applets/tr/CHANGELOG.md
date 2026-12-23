@@ -1,5 +1,14 @@
 # `tr` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs
+
+- **CVE-2026-35379** (`[:graph:]`/`[:print:]` and the space): goldens
+  `cve-2026-35379-graph-deletes-not-space` and `cve-2026-35379-print-complement-keeps-space`
+  (text): on a line with a space and a tab, `tr -d [:graph:]` keeps the space and tab and
+  deletes the graphic characters, and `tr -dc [:print:]` keeps the printable characters
+  including the space. Expectations recorded from GNU; no code change: gvnix 0.1.0 already
+  behaved like GNU (docs/etc/cve1.md probe).
+
 ## 0.1.0 — unreleased
 
 - First implementation (M2). A byte transducer over the stage input: translate SET1→SET2,

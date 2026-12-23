@@ -71,6 +71,10 @@ through `PATH` and checked against the policy as `gvnix.exec` on the file that r
 | `--every-attempt` | watch: a row for every attempt, not only for changes |
 | `--start-period D` | watch: failures in the first D do not count; the first success ends the period |
 | `--jitter D` | a random delay up to D before the first attempt; in wait mode, also added to each sleep |
+| `--retry-on LIST` | wait: only these exit statuses mean "not yet"; any other failure ends the wait. `7`, `7,28`, `64-78` |
+| `--stop-on LIST` | wait: these exit statuses end the wait; any other failure is tried again |
+| `--capture` | put each attempt's stdout and stderr in its row |
+| `--capture-max SIZE` | with `--capture`: keep the last SIZE bytes of each (default `64K`, at most `16M`) |
 | `-v`, `--verbose` | a line per attempt on stderr, and the command's own stderr |
 | `--plan` | print when each attempt would start; run nothing |
 
@@ -86,6 +90,29 @@ attempt 4: after 4s
 attempt 5: after 8s
 attempt 6: after 8s
 ```
+
+## "Not yet" or "failed for good"
+
+Waiting for a build, a deployment or a migration has three outcomes: it worked, it failed, or
+it is still running. Only the last one is worth another try. `--retry-on` names the exit
+statuses that mean "not yet"; `--stop-on` names those that are final. Use the one that is
+shorter to write.
+
+```sh
+gvnix retry --retry-on 3 --min-sleep 10s --max-time 1h -- ./check-build   # 3 = still running: ask again; any other failure ends the wait
+gvnix retry --stop-on 2 --max-time 10m -- ./deploy-status web   # 2 = rolled back: stop; anything else: ask again
+gvnix retry --retry-on 3 --capture --emit jsonl -- ./check-build   # a JSON row per attempt: number, start, end, exit status, stdout, stderr
+```
+
+The exit status tells the outcomes apart: 0 it worked; the command's own status when it failed
+for good; 124 when it was still "not yet" as the tries or the time ran out. An attempt stopped
+by a time limit gave no answer, so it is tried again.
+
+`--capture` keeps the end of each stream, where the reason for a failure usually is;
+`truncated` says that earlier output was dropped. Output may hold passwords or tokens: think
+before sending these rows to a file or a network port. With `-v` the command's stderr is shown
+after the attempt, not while it runs. A process the command leaves running in the background
+is not waited for: what it writes later is not captured.
 
 ## As a health monitor
 
@@ -131,7 +158,9 @@ will, and the retained state says `stopped`.
 | Status | When |
 |---|---|
 | 0 | wait: an attempt succeeded. Watch stopped by `--tries`/`--max-time`: the state is `healthy` |
-| 1 | wait: out of tries or time. Watch: the state is not `healthy` |
+| 124 | wait with `--retry-on` or `--stop-on`: out of tries or time |
+| the command's | wait with `--retry-on` or `--stop-on`: a final failure |
+| 1 | wait without them: out of tries or time. Watch: the state is not `healthy` |
 | 125 | retry's own error (a usage error) |
 | 126, 127 | the command cannot run (refused, not runnable, not found): retry stops at once |
 | 130, 143 | Ctrl-C, SIGTERM: the running attempt is stopped too, and a last row says `stopped` |
@@ -159,9 +188,12 @@ tries or time, or a signal) and a wait stopped by a signal end with one more row
 | `slept_ms` | the wait before it |
 | `status` | its exit status (`128 + signal`); null when it was stopped |
 | `ok` | status 0 |
-| `state` | `starting`, `healthy`, `unhealthy`, `gave_up`, `stopped` |
+| `state` | `starting`, `healthy`, `unhealthy`, `gave_up`, `failed`, `stopped` |
 | `changed` | the state changed with this attempt |
 | `error` | `timed out after 5s`, `out of time`; on the `stopped` row `out of tries`, `out of time`, `SIGTERM`, `SIGINT` or `cancelled`; null otherwise |
+| `ended` | wall-clock end (time) |
+| `stdout`, `stderr` | `--capture` only: the end of what it wrote; bytes that are not UTF-8 as `{"$bytes": "<base64>"}` |
+| `truncated` | `--capture` only: earlier output was dropped |
 
 Rows are written as they happen (a watcher's line or alarm is not held in a buffer).
 
@@ -169,4 +201,5 @@ Rows are written as they happen (a watcher's line or alarm is not held in a buff
 
 `--until SQL` (success as a condition on the command's decoded output, with its fields as
 `out.*`), `--until-all`, `--policy decorrelated` (refused as not supported), and running a
-gvnix pipeline's attempts inside the `retry` process. The command's stdin and stdout are the null device in 0.1.
+gvnix pipeline's attempts inside the `retry` process. The command's stdin is the null device; so are its stdout, and its stderr
+without `-v`, unless `--capture`.

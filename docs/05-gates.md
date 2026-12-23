@@ -7,7 +7,7 @@ cargo xtask gate <name>            # all gates, in order; stops at the first fai
 cargo xtask gate <name> --only G4  # one gate
 ```
 
-The command writes `applets/<name>/GATES.md`. Commit it with your work. **Never edit `GATES.md` by hand.** The hub's local CI ([10 §6](10-git-workflow.md#6-local-ci)) re-runs the gates on every push of `applet/<name>`, in two stages (below: fast on each push, deep once per job); only a **green** CI result of both stages for the branch's current tip counts.
+The command writes its report to `target/gates/<name>.md`: build output, never committed. The maintainers' CI re-runs the gates on every push of `applet/<name>`, in two stages (below: fast on each push, deep once per job); only a **green** CI result of both stages for the branch's current tip counts.
 
 Rules:
 - Run the gates **in order**. Do not work on G6 while G4 fails.
@@ -79,7 +79,7 @@ waiting for CI, GPU 0 %). Run once per job, by one runner, they cost 4 cores at 
 ## G0 — Spec ready
 
 - `docs/applets/<name>.md` exists and has every section filled.
-- `cargo xtask new-applet <name>` has been run, and `applets/<name>/` has the full layout ([08 §3](08-qwen-applet-playbook.md#3-file-layout)).
+- `cargo xtask new-applet <name>` has been run, and `applets/<name>/` has the full layout ([CONTRIBUTING](../CONTRIBUTING.md#a-new-command)).
 - `AppletMeta` matches the spec card (name, `gnu_ref`, `upstream`, kind, input, platforms, `bounded_memory`).
 
 ## G1 — Build
@@ -219,7 +219,7 @@ cargo xtask bench <name>
 
 - hyperfine runs against GNU on the spec card's benchmark commands (text mode, standalone, not in a pipeline).
 - The gvnix side is the release binary as it ships (docs/02: one static binary). On Linux x86_64 xtask builds it statically linked and not position-independent (`--target x86_64-unknown-linux-gnu`, `-C relocation-model=static -C target-feature=+crt-static`, api-0.20), so a sub-millisecond benchmark measures the applet and not the dynamic loader.
-- Default thresholds, unless the spec card overrides them: **wall time ≤ 1.5× GNU**, **peak RSS ≤ 2× GNU + 8 MiB**.
+- Default thresholds, unless the spec card overrides them: **wall time ≤ 1.5× GNU**, **peak RSS ≤ 2× GNU + 8 MiB**. A row whose stages are separate processes (`gvnix_stages`) adds them up and gets 8 MiB per gvnix process (owner, 2026-12-23): each reports the same shared pages of the program file.
 - **Start-up** (owner, 2026-12-01): G10 compares the work, as a JVM benchmark is read after warm-up. The same hyperfine run times `gvnix --gvnix-startup-only <the benchmark's command line>` (planned, clap-parsed, authorized and wired, then stopped before the applet's `run`) and `true`; their difference, when positive, comes off gvnix's mean before the ratio. GNU's time is taken whole. The gate line shows the ratio it gated and the raw one. hyperfine runs each command at least 10 times and for at least 3 s (`--min-runs 10`). gvnix's start-up itself (clap's first parse, cold page faults; about 0.25 ms in the reference container) is an open issue, docs/LIMITATIONS.md.
 - **`wall_recorded_only: true`** (owner, 2026-12-01) in a `benches/bench.yaml` row: the wall ratio is measured and written in the gate line but does not gate; RSS still does. Only where the spec card says the reference does less work and the owner agreed: `updatedb` (plocate stores names; gvnix stats every path for its snapshot fields and diffs). Its numbers are the baseline of 01 §5 F20.
 - **`max_wall_ms: <ms>`** (owner, 2026-12-03) in a `benches/bench.yaml` row: an absolute wall budget, for a card that sets a fixed time rather than a ratio to a reference that can run the same input (`locate` card §10: `locate PATTERN` over a 200k-path database in ≤ 1 s; plocate cannot read gvnix's snapshot database, and the owner waived the relative check for 0.1.0). No GNU baseline runs: the row gates on gvnix's wall alone, and RSS is recorded, not gated. The input is a corpus item like any other — `locate-200k` is the release `gvnix updatedb` over `tree-200k`, built once per corpus build.
@@ -235,7 +235,7 @@ cargo xtask bench <name>
 
 ## G12 — Review (Claude)
 
-Claude checks every item in [03 §12](03-core-services-claude.md#12-review-duties-g12--what-claude-checks-in-every-qwen-pr) and either approves or lists required changes. After any change, re-run **all** gates.
+Claude checks the code, the tests and the page against the spec card and either approves or lists required changes. After any change, re-run **all** gates.
 
 **G12 approves the current round** (owner, 2026-11-23). The gate passes only when the last
 `Status:` line of `REVIEW.md` starts with `approved` **and** the reviewed agent (the author in
@@ -244,3 +244,9 @@ touched `REVIEW.md`. When the agent runs the gate, its uncommitted changes count
 an approval of round N does not carry over to round N+1: each round gets its own `REVIEW.md`
 section with its own `Status: approved`. Claude's and the owner's commits after a review
 (core sweeps, merges, `GATES.md` at merge) do not reopen it.
+
+With two repositories (docs/14; `GVNIX_DEV_DIR` set) the review is
+`records/<name>/REVIEW.md` in the private one, and its last round must also hold
+`Reviewed-tree: <id>`, the output of `git rev-parse HEAD:applets/<name>`. Any change to the
+applet after that needs a new round, whoever made it. Without that directory and without a
+`REVIEW.md` the gate is PENDING ("not run here"), which does not fail the run.

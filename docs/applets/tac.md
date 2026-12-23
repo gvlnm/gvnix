@@ -1,6 +1,6 @@
 # `tac` — Applet Spec Card
 
-> Source of truth for scope. Read together with [08-qwen-applet-playbook.md](../08-qwen-applet-playbook.md), [04-linkage-contract.md](../04-linkage-contract.md) and [05-gates.md](../05-gates.md).
+> Source of truth for scope. Read together with [CONTRIBUTING.md](../../CONTRIBUTING.md), [04-linkage-contract.md](../04-linkage-contract.md) and [05-gates.md](../05-gates.md).
 
 | Key | Value |
 |---|---|
@@ -34,7 +34,7 @@ Implement **all** of these exactly as GNU does, unless the row says otherwise.
 |---|---|
 | `FILE…` | operands; none or `-`: standard input |
 | `-b, --before` | the separator is attached before its record instead of after |
-| `-r, --regex` | **step 2 (tac 0.1.1); 0.1.0 refuses it.** The separator is a regular expression: GNU's `re_compile_pattern` syntax (measure which: `tac -r -s '[0-9]+'` treats `+` as an operator). Use the core's `gvnix_applet_api::gnu::PosixRegex` with the dialect that matches; say which in NOTES.md |
+| `-r, --regex` | **step 2 (a later tac, not in gvnix 0.1.1: owner 2026-12-23); refused until then.** The separator is a regular expression: GNU's `re_compile_pattern` syntax (measure which: `tac -r -s '[0-9]+'` treats `+` as an operator). Use the core's `gvnix_applet_api::gnu::PosixRegex` with the dialect that matches; say which in NOTES.md |
 | `-s, --separator=STRING` | the separator; `-s ''` (empty) is accepted: measure and match |
 | `--help`, `--version` | `--help`: GNU's text; `--version`: gvnix's (`NAME (gvnix VERSION)`, the GPL licence line; never GNU's copyright or authors, 08 §2) |
 
@@ -102,7 +102,7 @@ These case ids must exist (G4/G6/G8 check them by id). Record the expected outpu
 | `tac-empty` | empty input | text |
 | `tac-missing-file` | pitfall 5, with a good file after it | errors |
 
-Required with step 2 (`-r`, tac 0.1.1; owner 2026-12-03 option A: 0.1.0 is plain tac and refuses `-r`): `tac-regex` (`-r -s '[0-9]+'`, text), its GNU answer already recorded in the applet's NOTES.md.
+Required with step 2 (`-r`, not scheduled; owner 2026-12-03 option A: 0.1.0 is plain tac and refuses `-r`): `tac-regex` (`-r -s '[0-9]+'`, text), its GNU answer already recorded in the applet's NOTES.md.
 
 The scaffold also generates the standard cases (errors, structured, pipeline, edge); fill them in, don't delete them.
 

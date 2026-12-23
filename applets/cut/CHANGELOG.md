@@ -1,5 +1,18 @@
 # `cut` changelog
 
+## 0.1.2 — regression tests for the uutils CVEs
+
+- **CVE-2026-35343** (`-s` with a newline delimiter): golden
+  `cve-2026-35343-s-with-newline-delimiter` (text): with `-s -d $'\n'` GNU splits the whole
+  input on the newline and `-f1` is the first line; the expectation is GNU's, recorded.
+- **CVE-2026-35380** (`-d ''` taken as an empty delimiter): golden
+  `cve-2026-35380-empty-delimiter-is-nul` (text): `-d ''` means the NUL delimiter, so
+  `cut -d '' -f2` over `a\0b` prints `b`.
+- **CVE-2026-35381** (`-z -d '' -s`): golden `cve-2026-35381-z-empty-delimiter-s` (text):
+  the delimiter is the record separator itself, so `-s` suppresses every record.
+  Expectations recorded from GNU; no code change: gvnix 0.1.1 already behaved like GNU
+  (docs/etc/cve1.md probes).
+
 ## 0.1.1 — the projection on a row edge (M3, api-0.27)
 
 - **`-f names` is now the projection it always described.** The core gives an `Either`

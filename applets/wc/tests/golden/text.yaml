@@ -496,3 +496,45 @@ cases:
          3  1 17 17  2
       stderr: ''
       code: 0
+
+  # docs/etc/cve1.md (Zellic round 1): `wc -m` under a C/POSIX locale must count bytes,
+  # because in that locale a byte is a character. Recorded from GNU wc 9.4.
+  - id: zellic-m-c-locale-counts-bytes
+    args: ["-m", "-c", "m.txt"]
+    files: { m.txt: { hex: "c3a9 20 e6bca2e5ad97 0a" } }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |
+        10 10 m.txt
+      stderr: ''
+      code: 0
+  # docs/etc/cve1.md (Zellic round 1): `-m` on bytes that are not valid UTF-8 in a UTF-8
+  # locale: a bad byte (FF, and C3 before `(`) is not a character, so 7 bytes are 5
+  # characters. Recorded from GNU wc 9.4.
+  - id: zellic-m-invalid-utf8-in-utf8-locale
+    args: ["-l", "-m", "-c", "i.bin"]
+    files: { i.bin: { hex: "61 ff 620a c3 280a" } }
+    env: { LC_ALL: C.UTF-8 }
+    expect:
+      stdout: |
+        2 5 7 i.bin
+      stderr: ''
+      code: 0
+  # docs/etc/cve1.md (Zellic round 1): `POSIXLY_CORRECT=1` and the output. Two operands, so
+  # the columns are padded to the widest count and a `total` line appears: recorded from GNU
+  # wc 9.4 with the variable set, and it is that spacing (not a narrower one) gvnix owes.
+  # GNU 9.4's layout does not change with the variable — this case pins that, and the rule
+  # the variable does change (U+00A0 and friends as word characters) is `wc-posixly-nbsp`.
+  - id: zellic-posixly-correct-spacing
+    args: ["-mwc", "a.txt", "b.txt"]
+    files:
+      a.txt: "abc\n"
+      b.txt: { hex: "63616620 c3a9 0a e6bca2e5ad97 0a 78 0a" }
+    env: { POSIXLY_CORRECT: "1" }
+    expect:
+      stdout: |2
+         1  4  4 a.txt
+         4 11 16 b.txt
+         5 15 20 total
+      stderr: ''
+      code: 0

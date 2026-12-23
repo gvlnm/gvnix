@@ -1,6 +1,6 @@
 [package]
 name = "applet-mktemp"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `mktemp` (spec card: docs/applets/mktemp.md)"
 edition.workspace = true
 rust-version.workspace = true

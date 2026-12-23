@@ -146,6 +146,41 @@ cases:
         <prog>: failed to remove 'lnk/': Symbolic link not followed
       code: 1
 
+  # ---- docs/etc/cve1.md (Zellic): a symlink to a directory with trailing slashes ----
+  # GNU's message and status for a run of slashes, and the target left as it was (its
+  # content pinned by `expect.files`; the link and the empty target of `rmdir-symlink`
+  # above are covered there and in src/run.rs::a_symlink_to_a_directory).
+  - id: zellic-rmdir-symlink-target-kept  # `lnk/` on a non-empty target: nothing goes
+    args: ["lnk/"]
+    files:
+      target: { dir: true }
+      target/inner: "x"
+      lnk: { symlink: "target" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'lnk/': Symbolic link not followed
+      code: 1
+      files:
+        target/inner: x
+
+  - id: zellic-rmdir-symlink-double-slash  # `lnk//`: the same words and status, the
+    # operand echoed as typed (measured against GNU 9.4: `lnk//`, `lnk///`)
+    args: ["lnk//"]
+    files:
+      target: { dir: true }
+      target/inner: "x"
+      lnk: { symlink: "target" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to remove 'lnk//': Symbolic link not followed
+      code: 1
+      files:
+        target/inner: x
+
   - id: rmdir-missing-operand  # §7.6: no operand is `missing operand`
     args: []
     files: {}

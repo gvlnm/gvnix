@@ -1102,3 +1102,27 @@ cases:
         p2
       stderr: ''
       code: 0
+
+  # docs/etc/cve1.md, Zellic findings without a CVE, tail's two rows.
+  # `tail -c N` with N beyond the end of the file is NOT an error and not empty: GNU prints
+  # the whole file (`-c N` counts back from the end, and there is nothing before the start).
+  # Only `-c +N` starts at N. Recorded from GNU tail 9.4.
+  - id: zellic-c-beyond-file-size
+    args: ["-c", "100", "input"]
+    files: { input: "line one\nline two\n" }
+    expect:
+      stdout: |
+        line one
+        line two
+      stderr: ''
+      code: 0
+  # The obsolete `-0`: GNU reads the `0` as `-n 0`, so the file is opened and nothing is
+  # printed -- it is NOT the old "the whole file" meaning, and it is not an error either.
+  # Recorded from GNU tail 9.4.
+  - id: zellic-obsolete-zero
+    args: ["-0", "input"]
+    files: { input: "line one\nline two\n" }
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

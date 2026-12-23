@@ -2,7 +2,8 @@
 //! slot of their host's pool, pinned to its CPUs, with build jobs to match — so two gates
 //! and a merge check share one host with other heavy work without skewing each other's G10 numbers.
 //!
-//! The command re-runs itself under `tools/agents/ubox-q slot run <pool> -- …`, which waits
+//! The command re-runs itself under `ubox-q slot run <pool> -- …` (from `GVNIX_DEV_DIR`,
+//! else this tree), which waits
 //! for a free slot, pins the process tree (`taskset`), sets `UBOX_SLOT_HELD`,
 //! `UBOX_SLOT_CPUS` and `CARGO_BUILD_JOBS`, renews the slot and frees it at the end. Nested
 //! xtask runs see `UBOX_SLOT_HELD` and stay in their parent's slot. Pool: `UBOX_SLOT_POOL`,
@@ -36,13 +37,16 @@ pub fn run_in_slot(cmd: &str, args: &[String]) -> Result<Option<i32>> {
     {
         return Ok(None);
     }
-    let gvnix_q = ws::root().join("tools/agents/ubox-q");
+    let gvnix_q = ws::dev_dir()
+        .unwrap_or_else(|| ws::root().to_path_buf())
+        .join("tools/agents/ubox-q");
     if !gvnix_q.exists() || !token_file().exists() {
         // CI as its own user (docs/11-hosts.md) must not run unpinned: G10 would drift.
         if std::env::var("UBOX_SLOT_REQUIRED").is_ok_and(|v| v == "1") {
             anyhow::bail!(
-                "UBOX_SLOT_REQUIRED=1 but no agentq token at {} (or no tools/agents/ubox-q)",
-                token_file().display()
+                "UBOX_SLOT_REQUIRED=1 but no agentq token at {} (or no {})",
+                token_file().display(),
+                gvnix_q.display()
             );
         }
         return Ok(None);

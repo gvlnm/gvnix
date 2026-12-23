@@ -50,8 +50,8 @@ pub use applet::{AppletImpl, AppletKind, AppletMeta, InputKind, PortDef};
 pub use auth::{Authz, Constraints, Principal};
 pub use collate::{Collation, Prepared};
 pub use ctx::{
-    ChildExit, ClockScope, EnvDelta, ExternalChild, FileWatcher, ParseCtx, PlanCtx, RunCtx,
-    SecretOpts, Timestamp, Waited,
+    Captured, ChildExit, ClockScope, EnvDelta, ExternalChild, FileWatcher, ParseCtx, PlanCtx,
+    RunCtx, SecretOpts, Tail, Timestamp, Waited,
 };
 pub use errors::{PlanError, RunError, UsageError};
 pub use fs::{
@@ -84,7 +84,7 @@ pub use text::{RowRef, TextFormatter, TextWriter, render_value};
 pub use version::{gvnix_version_line, version_text, version_text_with};
 
 /// Version of the contract. Bumped on every change; tagged `api-X.Y` in git.
-pub const API_VERSION: &str = "0.148";
+pub const API_VERSION: &str = "0.149";
 
 /// Flow control after an emit (04 §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

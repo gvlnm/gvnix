@@ -1,5 +1,19 @@
 # `mktemp` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs
+
+- docs/etc/cve1.md CVE-2026-35342 (an empty `TMPDIR` was used as `.`): the golden
+  `cve-2026-35342-empty-tmpdir` (text) — with `TMPDIR` empty the name is created in
+  `/tmp`, as GNU's, proved by the printed path.
+- Zellic (cve1.md), the template X counts: `zellic-mktemp-x-run-before-suffix`
+  (`fooXXXX.txt`) and `zellic-mktemp-x-run-first` (`XXXfoo`) — GNU counts the run of
+  X's before the suffix and accepts X's that are not at the very end; the refusals
+  (fewer than 3 X's, scattered X's) were already pinned by the `mktemp-err-x-*`
+  cases and `src/args.rs`.
+
+No behaviour change: both rows were probed GNU-identical on 0.1.0 (docs/etc/cve1.md);
+these tests make it permanent.
+
 ## 0.1.0 — unreleased
 
 - First implementation (M5). Creates one temporary file or directory from a TEMPLATE and

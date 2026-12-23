@@ -780,7 +780,7 @@ fn bench_pipeline(
     let mean = |i: usize| j["results"][i]["mean"].as_f64().unwrap_or(0.0);
     let (u_mean, g_mean) = (mean(0), mean(1));
     let wall = if g_mean > 0.0 { u_mean / g_mean } else { 0.0 };
-    let rss_limit = b.max_ratio_rss * g_rss + 8.0 * 1024.0;
+    let rss_limit = rss_limit_kib(b.max_ratio_rss, g_rss, us.len());
     let pass = wall <= b.max_ratio_wall && u_rss <= rss_limit && u_rss > 0.0 && g_rss > 0.0;
     let line = format!(
         "{}: wall {:.2} ms vs GNU pipeline {:.2} ms (x{wall:.2}, max x{}); RSS {:.0} KiB vs GNU {:.0} KiB summed over {} stages (limit {:.0} KiB)",
@@ -829,5 +829,24 @@ mod tests {
         assert_eq!(startup_excess(0.30e-3, 0.31e-3), 0.0);
         assert_eq!(startup_excess(0.0, 0.31e-3), 0.0);
         assert_eq!(wall_ratio(1.0, 0.0, 0.0), (0.0, 0.0));
+    }
+}
+
+/// The RSS limit of a row whose stages are separate processes: the ratio to GNU's sum, plus
+/// 8 MiB for **each** gvnix process (owner, 2026-12-23). Most of a gvnix process's RSS is
+/// the program file's pages, which the kernel shares between the processes but every one of
+/// them reports; one allowance for the whole row counted them against the applet.
+fn rss_limit_kib(ratio: f64, gnu_kib: f64, gvnix_processes: usize) -> f64 {
+    ratio * gnu_kib + 8.0 * 1024.0 * gvnix_processes as f64
+}
+
+#[cfg(test)]
+mod rss_limit_tests {
+    use super::rss_limit_kib;
+
+    #[test]
+    fn each_gvnix_process_has_its_allowance() {
+        assert_eq!(rss_limit_kib(2.0, 1792.0, 1), 11776.0); // one process: as it always was
+        assert_eq!(rss_limit_kib(2.0, 3584.0, 2), 23552.0); // uniq-3
     }
 }

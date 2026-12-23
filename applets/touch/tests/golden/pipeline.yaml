@@ -86,3 +86,12 @@ cases:
     env: { GVNIX_TEST_PANIC: touch }
     skip_gnu: true
     expect: { code: 70 }
+
+  # docs/etc/cve1.md: the Zellic round-1 finding "touch -d '2 months ago'" (job 382) has
+  # no pipeline case here: a pipeline case is a pipeline of applet stages run by
+  # `gvnix run`, and touch has no stage that both stamps a file and prints the stamped
+  # time, so the stamp itself cannot be read back in one (`touch f; stat -c %Y f` is not
+  # a pipeline). The finding is pinned by `text.yaml:zellic-touch-two-months-ago` — the
+  # relative item read against the run's pinned clock (`GVNIX_TEST_NOW`, the container's
+  # `FAKETIME` from the same value), exit 0 — exactly like the existing date cases; the
+  # stamped epoch is what run.rs's `a_date_sets_the_times_or_refuses` asserts.

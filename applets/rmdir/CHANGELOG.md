@@ -1,5 +1,17 @@
 # `rmdir` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs
+
+- docs/etc/cve1.md (Zellic): a symlink to a directory with a run of trailing slashes —
+  the goldens `zellic-rmdir-symlink-target-kept` (`lnk/` on a non-empty target) and
+  `zellic-rmdir-symlink-double-slash` (`lnk//`), GNU's message and status with the
+  target's content pinned by `expect.files`, and
+  `src/run.rs::a_symlink_to_a_directory_with_many_slashes` (`//`, `///`, `////`: the
+  operand echoed as typed, link and target untouched).
+
+No behaviour change: the row was probed GNU-identical on 0.1.0 (docs/etc/cve1.md);
+this test makes it permanent.
+
 ## 0.1.0 — unreleased
 
 - Initial implementation: `-p/--parents`, `-v/--verbose`,

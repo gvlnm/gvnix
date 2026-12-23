@@ -35,7 +35,7 @@ sleep 0.3
 
 /// Columns whose values change from one moment to the next.
 const VOLATILE: &[&str] = &[
-    "%CPU", "%MEM", "C", "TIME", "STIME", "START", "VSZ", "RSS", "SZ", "PSR", "WCHAN",
+    "%CPU", "%MEM", "C", "TIME", "STIME", "START", "VSZ", "RSS", "SZ", "PSR", "WCHAN", "ELAPSED",
 ];
 
 #[derive(serde::Deserialize)]

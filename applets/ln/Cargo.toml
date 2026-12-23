@@ -1,6 +1,6 @@
 [package]
 name = "applet-ln"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `ln` (spec card: docs/applets/ln.md)"
 edition.workspace = true
 rust-version.workspace = true

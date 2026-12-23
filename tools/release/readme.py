@@ -6,6 +6,7 @@ Publishing"), generated from what the tree already says, so it cannot drift:
 - what each does: the first sentence of applets/NAME/USAGE.md ("`gvnix ls` lists …");
 - what it is compatible with: docs/applets/CATALOG.md's "Compatible with" column.
 
+    readme.py --check [ROOT]      # is ROOT/README.md what this would write? exit 1 when not
     readme.py [--absolute] [--repo URL] [--ref TAG] [--image NAME] [--max-chars N] [ROOT]
 
 Relative links (GitHub's README.md) by default; --absolute links every page to
@@ -20,6 +21,7 @@ import sys
 ap = argparse.ArgumentParser()
 ap.add_argument("root", nargs="?", default=".")
 ap.add_argument("--absolute", action="store_true")
+ap.add_argument("--check", action="store_true")
 # owner 2026-12-09: owner 2026-12-20: 0.1 on gvlnm/gvnix
 ap.add_argument("--repo", default="https://github.com/gvlnm/gvnix")
 ap.add_argument("--ref", default="main")
@@ -230,7 +232,8 @@ w("")
 w("Each command lives in `applets/NAME/` and must pass its gates before it merges:")
 w("`cargo xtask gate NAME` runs them (build, lint, goldens recorded from the reference tool,")
 w("ported upstream tests, fuzzing, benchmarks, docs). The reference tools run in a container")
-w(f"(`localhost/gvnix-gnu-ref`); see [the gates]({link('docs/05-gates.md')}) and [testing]({link('docs/06-testing.md')}).")
+w(f"(`localhost/gvnix-gnu-ref`). [CONTRIBUTING]({link('CONTRIBUTING.md')}) has the steps, for a bug")
+w(f"report too; [ROADMAP]({link('ROADMAP.md')}) what comes next; [CHANGELOG]({link('CHANGELOG.md')}) what changed.")
 w("")
 w("## Credits")
 w("")
@@ -248,4 +251,10 @@ text = "\n".join(out)
 if a.max_chars and len(text) > a.max_chars:
     print(f"readme.py: {len(text)} characters, more than --max-chars {a.max_chars}", file=sys.stderr)
     sys.exit(1)
+if a.check:
+    f = root / "README.md"
+    if not f.exists() or f.read_text() != text:
+        print("readme.py: README.md is out of date: make readme", file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
 sys.stdout.write(text)

@@ -176,6 +176,64 @@ mod tests {
         }
     }
 
+    /// docs/etc/cve1.md CVE-2026-35341: an existing file is refused with EEXIST and left
+    /// entirely alone — uutils mkfifo went on to `chmod` the path it had found
+    /// (create-then-chmod). The golden `cve-2026-35341-existing-file-refused` pins the
+    /// refusal and the content; the mode surviving untouched needs a `stat`, which a
+    /// golden cannot do, so it is pinned here.
+    #[test]
+    fn an_existing_file_is_refused_and_left_alone() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let d = dir("eexist");
+            let p = d.join("f");
+            std::fs::write(&p, b"keep me\n").expect("write");
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).expect("chmod");
+            let path = p.to_str().expect("utf-8 path").to_owned();
+            let o = r(&[path.as_str()]);
+            assert_eq!(o.code, 1);
+            assert!(err(&o).contains("File exists"), "{}", err(&o));
+            assert_eq!(std::fs::read(&p).expect("read"), b"keep me\n");
+            assert_eq!(
+                std::fs::symlink_metadata(&p)
+                    .expect("stat")
+                    .permissions()
+                    .mode()
+                    & 0o7777,
+                0o640,
+                "the mode of the existing file must survive untouched"
+            );
+        }
+    }
+
+    /// docs/etc/cve1.md (Zellic, under CVE-2026-35352): `-m` with the special bits. GNU
+    /// 9.4 refuses them (`mode must specify only file permission bits`, golden
+    /// `mkfifo-special-bits` and `zellic-mkfifo-special-bits`), so a FIFO never ends up
+    /// with a special bit; here every refused shape is asserted in-process as well.
+    #[test]
+    fn special_bit_modes_are_refused() {
+        #[cfg(unix)]
+        {
+            let d = dir("special");
+            for spec in ["4755", "2755", "1755", "u+s", "g+s", "a=rwx,+t"] {
+                let path = d.join(format!("r-{}", spec.replace(['+', '='], "_")));
+                let arg = path.to_str().expect("utf-8 path").to_owned();
+                let o = r(&["-m", spec, arg.as_str()]);
+                assert_eq!(o.code, 1, "-m {spec} must be refused: {}", err(&o));
+                assert!(
+                    err(&o).contains("mode must specify only file permission bits"),
+                    "-m {spec}: {}",
+                    err(&o)
+                );
+                assert!(
+                    !path.exists(),
+                    "-m {spec}: nothing may be left behind the refusal"
+                );
+            }
+        }
+    }
+
     /// Every I/O error carries its errno and code (04 §8), so `--err_E="errno = …"` can
     /// route it; the text is GNU's.
     #[test]

@@ -445,6 +445,39 @@ mod tests {
         assert!(target.is_dir(), "the target is untouched");
     }
 
+    /// docs/etc/cve1.md (Zellic): a symlink to a directory with a *run* of trailing
+    /// slashes is the same case — the operand is echoed as typed, GNU's message and
+    /// status, and the target survives with its content (measured against GNU 9.4:
+    /// `lnk//` and `lnk///`, both `failed to remove 'lnk//': Symbolic link not followed`,
+    /// exit 1, target untouched). The golden `zellic-rmdir-symlink-*` cases pin the
+    /// message and the kept content on both sides.
+    #[test]
+    fn a_symlink_to_a_directory_with_many_slashes() {
+        let d = dir("symlink-slashes");
+        let target = d.join("target");
+        std::fs::create_dir(&target).expect("mkdir");
+        std::fs::write(target.join("inner"), b"x").expect("write");
+        let lnk = d.join("lnk");
+        symlink(&target, &lnk).expect("symlink");
+        for extra in ["//", "///", "////"] {
+            let arg = format!("{}/{}", s(&lnk), extra);
+            let o = r(&[arg.as_str()]);
+            assert_eq!(o.code, 1, "{extra}");
+            assert_eq!(
+                err(&o),
+                format!("rmdir: failed to remove '{arg}': Symbolic link not followed\n"),
+                "{extra}"
+            );
+        }
+        assert!(target.is_dir(), "the target is untouched");
+        assert_eq!(
+            std::fs::read(target.join("inner")).expect("read"),
+            b"x",
+            "the target's content is untouched"
+        );
+        assert!(lnk.symlink_metadata().is_ok(), "the link is untouched");
+    }
+
     /// A dangling symlink with a trailing slash is also `Symbolic link not followed`
     /// (upstream's `test_rmdir_remove_symlink_dangling`).
     #[test]

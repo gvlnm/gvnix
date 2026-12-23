@@ -36,7 +36,7 @@ attempt the command runs as its child (`gvnix run 'curl …'`). In the audit log
 attempt's line carries the `retry` process as its `ppid` (api-0.134).
 
 0.1 is the minimal subset of 02 §14.1 (owner 2026-12-08). Success is the command's exit
-status 0. 0.2.0 (F34 step 1, [ideas/health-events.md](../ideas/health-events.md)) makes watch
+status 0. 0.2.0 (F34 step 1) makes watch
 mode a health monitor as Kubernetes probes and Docker's `HEALTHCHECK` are: their default
 thresholds and a time limit per check, `--start-period`, `--jitter`, and a last row `stopped`
 when a signal or the end of `--tries`/`--max-time` stops it. Later: `--until`/`--until-all`
@@ -68,6 +68,10 @@ and running an attempt's gvnix pipeline in-process.
 | `--every-attempt` | watch: a row for every attempt, not only for state changes |
 | `--start-period D` | watch (0.2.0): failures of attempts that start in the first D do not count towards `--fail-after`; the first success ends the period (Docker's rule). Default 0 |
 | `--jitter D` | (0.2.0) a random delay in [0, D] before the first attempt; in wait mode also added to each sleep. Watch mode keeps its period exact: the random start keeps watchers apart. From `ctx.rng()`, so the core's `--seed` repeats it. Default none |
+| `--retry-on LIST` | wait (0.3.0): only these exit statuses mean "not yet"; any other failure is final. `LIST`: statuses 1-255 and ranges, `7,28` or `64-78`. Not with `--stop-on` or `--every` |
+| `--stop-on LIST` | wait (0.3.0): these exit statuses are final; any other failure is tried again. The same `LIST` and exclusions |
+| `--capture` | (0.3.0) each attempt's stdout and stderr in its row (§4). Off by default: output may hold secrets. `-v` then shows the stderr after the attempt |
+| `--capture-max SIZE` | with `--capture`: the last SIZE bytes of each stream, 1 to `16M` (GNU size suffixes), default `64K` |
 | `-v, --verbose` | one line per attempt on stderr (`retry: attempt 3/8 failed (exit 7), next in 4s`), and the command's own stderr is shown (otherwise it goes to the null device) |
 | `--plan` | print when each attempt would start and run nothing: wait mode `attempt 2: after 1s` …, for `--tries` attempts (10 when there is no `--tries`; at most 100, then `and so on, to attempt N`), stopping where `--max-time` would; watch mode `attempt 2: at 5s`. With `--jitter 2s`: `attempt 1: after up to 2s (--jitter)`, and ` + up to 2s` after the others |
 | `--help`, `--version` | gvnix's text |
@@ -76,8 +80,7 @@ A duration `D` is a decimal number with an optional unit: `ms`, `s` (the default
 `d` (`500ms`, `1.5s`, `2m`). Zero is allowed for the sleeps; `--every` and
 `--attempt-timeout` must be more than zero. No negative, `inf` or `nan`.
 
-The command's stdin and stdout are the null device in 0.1 (its output is not read: that
-comes with `--until`).
+The command's stdin is the null device, and so is its stdout without `--capture`.
 
 ## 3. Flags — out of scope (0.1)
 
@@ -99,9 +102,12 @@ attempts with `--every-attempt`):
 | `slept_ms` | I64 | how long `retry` waited before it (0 for the first) |
 | `status` | I64 | the command's exit status as a shell reports it (`128 + signal`); null when it timed out, and on the `stopped` row |
 | `ok` | Bool | the attempt succeeded (status 0) |
-| `state` | Str | after this attempt: `starting`, `healthy`, `unhealthy`, `gave_up`, `stopped` |
+| `state` | Str | after this attempt: `starting`, `healthy`, `unhealthy`, `gave_up`, `failed` (0.3.0), `stopped` |
 | `changed` | Bool | `state` differs from the state before this attempt |
 | `error` | Str | why the attempt failed when it was not its status (`timed out after 5s`, `out of time`); on the `stopped` row why `retry` stopped (`out of tries`, `out of time`, `SIGTERM`, `SIGINT`, `cancelled`); null otherwise |
+| `ended` | Time | (0.3.0) wall-clock end of the attempt |
+| `stdout`, `stderr` | StrOrBytes | (0.3.0) present only with `--capture`: the end of each stream, at most `--capture-max` bytes; null on the `stopped` row |
+| `truncated` | Bool | (0.3.0) present only with `--capture`: earlier output of either stream was dropped |
 
 States. *Wait*: `starting` until an attempt succeeds (`healthy`, the end); the last failed
 attempt when tries or time run out is `gave_up`. *Watch* (as Docker's health states): from
@@ -112,7 +118,7 @@ attempt when tries or time run out is `gave_up`. *Watch* (as Docker's health sta
 `stopped` (0.2.0): one more row when a watch ends without giving up (`--tries`, `--max-time`)
 and when a caught SIGTERM or SIGINT ends either mode. Its `attempt` is the last attempt's
 number, `status` null, `ok` false, the reason in `error`. Retained on an MQTT port, it replaces
-the last "healthy" for new readers ([ideas/health-events.md](../ideas/health-events.md)).
+the last "healthy" for new readers.
 
 Text (04 §9): wait mode prints nothing (a start-up wait is silent; `-v` for progress).
 Watch mode prints each row it emits as one line:
@@ -168,6 +174,11 @@ The five `src/platform/` files are mandatory even if empty (04 §6).
 6. `GVNIX_TEST_MAX_SLEEP` caps every sleep in tests (core), so goldens do not wait.
 7. No GNU reference: expected outputs are written by hand from this card and checked by
    running them (skip_gnu).
+8. **"Not yet" and "failed for good"** (0.3.0, `--retry-on`/`--stop-on`). A final failure
+   ends the wait at once: `retry` exits with the command's status, state `failed`. Out of
+   tries or time is then 124 (as `timeout`), not 1, so a script tells the three outcomes
+   apart. An attempt stopped by a time limit has no status and is never final. 126 and 127
+   stop at once whatever the lists say (pitfall 1).
 
 ## 8. Required golden cases
 
@@ -179,6 +190,18 @@ The five `src/platform/` files are mandatory even if empty (04 §6).
 | `retry-plan-exponential` | `--plan --policy exponential --tries 6 --max-sleep 8s` | text (skip_gnu) |
 | `retry-plan-max-time` | `--plan --min-sleep 10s --max-time 25s` | text (skip_gnu) |
 | `retry-argv-applet` | `retry --tries 2 -- test -e /` | text (skip_gnu) |
+| `retry-on-not-yet-then-success` | pitfall 8 | text (skip_gnu) |
+| `retry-on-stops-at-a-final-failure` | pitfall 8 | text (skip_gnu) |
+| `retry-on-gives-up-with-124` | pitfall 8 | text (skip_gnu) |
+| `retry-stop-on` | pitfall 8 | text (skip_gnu) |
+| `retry-on-attempt-timeout-is-not-final` | pitfall 8 | text (skip_gnu) |
+| `retry-final-failure-row` | state `failed` | structured (skip_gnu) |
+| `retry-capture` | `--capture`: both streams, number, start and end of each attempt | structured (skip_gnu) |
+| `retry-capture-pipeline` | a gvnix pipeline | structured (skip_gnu) |
+| `retry-capture-max` | the end is kept, `truncated` | structured (skip_gnu) |
+| `retry-capture-not-utf8` | `$bytes` | structured (skip_gnu) |
+| `retry-capture-timeout` | output before the time ran out | structured (skip_gnu) |
+| `retry-capture-off` | no such fields without `--capture` | structured (skip_gnu) |
 | `retry-not-found` | `retry -- no-such-program-xyz a`: 127 at once | errors (skip_gnu) |
 | `retry-bad-duration` | `--every 0`, `--min-sleep -1`, `--max-sleep 1s --min-sleep 2s`: 125 | errors (skip_gnu) |
 | `retry-unsupported` | `--until "x = 1"`: unsupported | errors (skip_gnu) |

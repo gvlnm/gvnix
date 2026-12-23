@@ -66,3 +66,14 @@ cases:
     env: { GVNIX_TEST_PANIC: ln }
     skip_gnu: true
     expect: { stdout: "", code: 70, max_ms: 5000 }
+
+  # docs/etc/cve1.md: CVE-2026-35373 (a non-UTF-8 source name linked into a directory
+  # keeps its bytes) has no golden case here, and the reason is not the applet: `ln`
+  # itself keeps the bytes (measured: `gvnix ln -sv` given the raw bytes `61 ff 62` in
+  # argv creates the link `61 ff 62`), and the ported upstream test
+  # `test_symlink_target_dir_non_utf8_source_name` (tests/uutils.rs) asserts it. A golden
+  # case cannot carry the byte — `args:` and `files:` are YAML strings — and building the
+  # name inside `gvnix sh` is not possible yet either: command substitution rejects a
+  # non-UTF-8 stdout ("invalid utf-8 sequence of 1 bytes"), and `$'a\377b'` decodes to
+  # U+FFFD, so the shell layer itself loses the bytes (brush, third_party/brush — not
+  # applets/ln, reported with job 382 instead of fixed here).

@@ -232,6 +232,6 @@ here adds no special bit to any file.
   form, `chmod -Rv 000 d` (a directory the run blinds), and a way to fix a test run's umask —
   were the core's and xtask's to give, and all three are given (api-0.55; the reference's
   umask `022` for both sides of a golden or gnu-diff case, `xtask/src/exec.rs:119`; a
-  `writable: true` corpus, docs/06-testing.md §9). [CONTRACT_REQUEST.md](CONTRACT_REQUEST.md)
-  records which release answered what, and `NOTES.md` ("Known differences from GNU") what is
+  `writable: true` corpus, docs/06-testing.md §9).
+  `NOTES.md` ("Known differences from GNU") says what is
   left: `--help`/`--version` text, as in every applet.

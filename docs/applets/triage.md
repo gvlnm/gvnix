@@ -2,7 +2,7 @@
 
 > Renamed from `route` on 2026-12-08 (owner): `route` is the routing-table command of net-tools, the BSDs, macOS and Windows, and gvnix may want a compatible one later. `triage` names what the stage does: it sorts each row into the first port whose condition holds.
 
-> Source of truth for scope. Read together with [08-qwen-applet-playbook.md](../08-qwen-applet-playbook.md), [04-linkage-contract.md](../04-linkage-contract.md) and [05-gates.md](../05-gates.md).
+> Source of truth for scope. Read together with [CONTRIBUTING.md](../../CONTRIBUTING.md), [04-linkage-contract.md](../04-linkage-contract.md) and [05-gates.md](../05-gates.md).
 
 | Key | Value |
 |---|---|

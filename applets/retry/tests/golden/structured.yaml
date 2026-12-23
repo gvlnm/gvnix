@@ -24,7 +24,7 @@ cases:
   - id: retry-describe
     describe: ["true"]
     expect:
-      present: [attempt, started, elapsed_ms, slept_ms, status, ok, state, changed, error]
+      present: [attempt, started, elapsed_ms, slept_ms, status, ok, state, changed, error, ended]
   - id: retry-sql-1  # WHERE on the attempts: the failed ones
     args: ["--tries", "2", "--min-sleep", "0", "--sql", "SELECT attempt, state WHERE NOT ok", "--emit", "jsonl", "false"]
     skip_gnu: true
@@ -71,11 +71,66 @@ cases:
     skip_gnu: true
     expect:
       stdout: ""
-      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: attempt, started, elapsed_ms, slept_ms, status, ok, state, changed, error)\n"
+      stderr: "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: attempt, started, elapsed_ms, slept_ms, status, ok, state, changed, error, ended, stdout, stderr, truncated)\n"
       code: 1
   - id: retry-structured-input  # retry reads no input: rows piped in are not its business
     pipeline: "seq 3 --emit jsonl | retry --emit jsonl --select attempt,state true"
     skip_gnu: true
     expect:
       rows: [ { attempt: 1, state: healthy } ]
+      code: 0
+  - id: retry-final-failure-row  # the last row says failed, not gave_up
+    args: ["--stop-on", "5", "--min-sleep", "0", "--emit", "jsonl", "--select", "attempt,status,ok,state,changed,error", "/bin/sh", "-c", "exit 5"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { attempt: 1, status: 5, ok: false, state: failed, changed: true, error: null }
+      code: 5
+  # --- --capture (0.3.0, card §4.1) ---
+  - id: retry-capture  # both streams of every attempt, its number, its start and end
+    args: ["--capture", "--retry-on", "3", "--min-sleep", "0", "--emit", "jsonl", "--select", "attempt,started,ended,status,state,stdout,stderr,truncated", "/bin/sh", "-c", "n=$(cat c 2>/dev/null || echo 0); echo $((n+1)) > c; [ $n -ge 1 ] || { echo still running; exit 3; }; echo test_login failed >&2; exit 1"]
+    env: { GVNIX_TEST_NOW: "2026-12-08T10:00:05Z" }
+    skip_gnu: true
+    expect:
+      rows:
+        - { attempt: 1, started: 1796724005000000000, ended: 1796724005000000000, status: 3, state: starting, stdout: "still running\n", stderr: "", truncated: false }
+        - { attempt: 2, started: 1796724005000000000, ended: 1796724005000000000, status: 1, state: failed, stdout: "", stderr: "test_login failed\n", truncated: false }
+      code: 1
+  - id: retry-capture-pipeline  # a gvnix pipeline's output
+    args: ["--capture", "--emit", "jsonl", "--select", "stdout,stderr,truncated", "seq 3 | tail -n 2"]
+    skip_gnu: true
+    expect:
+      rows: [ { stdout: "2\n3\n", stderr: "", truncated: false } ]
+      code: 0
+  - id: retry-capture-max  # the end is kept, and the row says that something was dropped
+    args: ["--capture", "--capture-max", "4", "--emit", "jsonl", "--select", "stdout,truncated", "printf 0123456789"]
+    skip_gnu: true
+    expect:
+      rows: [ { stdout: "6789", truncated: true } ]
+      code: 0
+  - id: retry-capture-not-utf8  # bytes stay bytes (applets/USAGE.md)
+    args: ["--capture", "--emit", "jsonl", "--select", "stdout", "printf '\\377A'"]
+    skip_gnu: true
+    expect: { stdout: "{\"stdout\":{\"$bytes\":\"/0E=\"}}\n", code: 0 }
+  - id: retry-capture-timeout  # what it had written before the time ran out
+    args: ["--capture", "--tries", "1", "--attempt-timeout", "500ms", "--emit", "jsonl", "--select", "status,error,stdout", "/bin/sh", "-c", "echo connecting; exec sleep 30"]
+    skip_gnu: true
+    timeout_ms: 20000
+    expect:
+      rows: [ { status: null, error: "timed out after 500ms", stdout: "connecting\n" } ]
+      code: 1
+  - id: retry-capture-off  # without --capture the fields do not exist
+    args: ["--select", "stdout", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: "<prog>: --select 'stdout': column 8: field 'stdout' is not computed by retry with these arguments\n"
+      code: 1
+  - id: retry-capture-stopped-row  # the row that ends a watch ran nothing: null, not ""
+    args: ["--capture", "--every", "10ms", "--attempt-timeout", "10s", "--tries", "1", "--emit", "jsonl", "--select", "state,stdout,truncated", "echo hi"]
+    skip_gnu: true
+    expect:
+      rows:
+        - { state: healthy, stdout: "hi\n", truncated: false }
+        - { state: stopped, stdout: null, truncated: null }
       code: 0

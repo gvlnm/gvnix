@@ -1,3 +1,4 @@
+use gvnix_applet_api::gnu::parse_gnu_size;
 use gvnix_applet_api::prelude::*;
 use std::time::Duration;
 
@@ -14,6 +15,10 @@ const UNSUPPORTED: [&str; 2] = ["until", "until-all"];
 /// three failures in a row make it unhealthy, one success makes it healthy again.
 pub const DEFAULT_FAIL_AFTER: u64 = 3;
 pub const DEFAULT_RECOVER_AFTER: u64 = 1;
+
+/// `--capture-max`'s default and its limit (both streams are held in memory).
+pub const DEFAULT_CAPTURE: usize = 64 * 1024;
+pub const MAX_CAPTURE: usize = 16 * 1024 * 1024;
 
 /// How long to sleep after a failed attempt (wait mode, card §2).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +58,62 @@ pub enum Command {
     External(Vec<OsString>),
 }
 
+/// A set of exit statuses (1-255), from `--retry-on`/`--stop-on`: `7`, `7,28`, `64-78`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Statuses(Vec<(u8, u8)>);
+
+impl Statuses {
+    fn parse(s: &str) -> Option<Statuses> {
+        // digits only: `u8::from_str` would also take a sign
+        let n = |v: &str| -> Option<u8> {
+            (v.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| v.parse::<u8>().ok())
+                .flatten()
+                .filter(|&n| n > 0)
+        };
+        s.split(',')
+            .map(|p| {
+                let (a, b) = p.split_once('-').unwrap_or((p, p));
+                let (a, b) = (n(a)?, n(b)?);
+                (a <= b).then_some((a, b))
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(Statuses)
+    }
+
+    pub fn has(&self, s: u8) -> bool {
+        self.0.iter().any(|&(a, b)| (a..=b).contains(&s))
+    }
+}
+
+/// Wait mode: which failures are "not yet" and which are the answer (card §7 pitfall 8).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Final {
+    /// Neither option: every failure is tried again.
+    Never,
+    /// `--retry-on`: a status outside the set is final.
+    Except(Statuses),
+    /// `--stop-on`: a status in the set is final.
+    On(Statuses),
+}
+
+impl Final {
+    /// Whether a failure with this status ends the wait.
+    pub fn ends(&self, status: u8) -> bool {
+        match self {
+            Final::Never => false,
+            Final::Except(s) => !s.has(status),
+            Final::On(s) => s.has(status),
+        }
+    }
+
+    /// `retry`'s own status when the tries or the time run out: told apart from a final
+    /// failure's when there can be one (124, as `timeout`'s), else 1.
+    pub fn gave_up_status(&self) -> u8 {
+        if *self == Final::Never { 1 } else { 124 }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RetryArgs {
     pub command: Command,
@@ -60,9 +121,12 @@ pub struct RetryArgs {
     pub max_time: Option<Duration>,
     pub attempt_timeout: Option<Duration>,
     pub mode: Mode,
+    pub final_failure: Final,
     /// A random delay in [0, jitter] before the first attempt, and added to each sleep of the
     /// wait mode (seeded by the core's `--seed`).
     pub jitter: Option<Duration>,
+    /// `--capture`: keep this many bytes of each attempt's stdout and stderr for its row.
+    pub capture: Option<usize>,
     pub verbose: bool,
     pub plan: bool,
 }
@@ -81,6 +145,10 @@ mod o {
     pub const EVERY_ATTEMPT: &str = "every-attempt";
     pub const START_PERIOD: &str = "start-period";
     pub const JITTER: &str = "jitter";
+    pub const RETRY_ON: &str = "retry-on";
+    pub const STOP_ON: &str = "stop-on";
+    pub const CAPTURE: &str = "capture";
+    pub const CAPTURE_MAX: &str = "capture-max";
     pub const VERBOSE: &str = "verbose";
     pub const PLAN: &str = "plan";
     pub const OPERANDS: &str = "operands";
@@ -109,8 +177,9 @@ pub fn command() -> clap::Command {
             "One operand is a gvnix pipeline, run as `gvnix run PIPELINE` (no shell); two or\n\
              more are a program and its arguments: a gvnix applet when PROGRAM names one,\n\
              otherwise an external program found through PATH. Durations: 500ms, 1.5s, 2m,\n\
-             1h, 1d (a bare number is seconds). Exit: 0 at the first success; 1 when the\n\
-             tries or the time run out; 125 for retry's own errors; 126/127 when the command\n\
+             1h, 1d (a bare number is seconds). LIST: exit statuses, 7,28 or 64-78. Exit: 0\n\
+             at the first success; 1 when the tries or the time run out (124 with --retry-on\n\
+             or --stop-on, which end a final failure with its own status); 125 for retry's own errors; 126/127 when the command\n\
              cannot run. Rows (--emit jsonl, --sql): one per attempt, gvnix.retry@1.",
         )
         .infer_long_args(true)
@@ -161,6 +230,25 @@ pub fn command() -> clap::Command {
             o::JITTER,
             "D",
             "a random delay up to D before the first attempt (and each wait-mode sleep)",
+        ))
+        .arg(valued(
+            o::RETRY_ON,
+            "LIST",
+            "only these exit statuses mean \"not yet\"; any other failure is final",
+        ))
+        .arg(valued(
+            o::STOP_ON,
+            "LIST",
+            "these exit statuses are final; any other failure is tried again",
+        ))
+        .arg(flag(
+            o::CAPTURE,
+            "put each attempt's stdout and stderr in its row (they may hold secrets)",
+        ))
+        .arg(valued(
+            o::CAPTURE_MAX,
+            "SIZE",
+            "--capture: the last SIZE bytes of each, 1 to 16M (default 64K)",
         ))
         .arg(
             Arg::new(o::VERBOSE)
@@ -238,6 +326,21 @@ fn count_opt(m: &clap::ArgMatches, id: &str) -> Result<Option<u64>, UsageError> 
     }
 }
 
+fn capture(m: &clap::ArgMatches) -> Result<Option<usize>, UsageError> {
+    let max = match m.get_one::<String>(o::CAPTURE_MAX) {
+        None => DEFAULT_CAPTURE,
+        Some(_) if !m.get_flag(o::CAPTURE) => {
+            return Err(UsageError::new("--capture-max needs --capture"));
+        }
+        Some(v) => parse_gnu_size(v)
+            .ok()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| (1..=MAX_CAPTURE).contains(n))
+            .ok_or_else(|| bad("size for --capture-max", v))?,
+    };
+    Ok(m.get_flag(o::CAPTURE).then_some(max))
+}
+
 pub fn parse(m: &clap::ArgMatches, _: &ParseCtx) -> Result<RetryArgs, UsageError> {
     let given = |id: &str| m.value_source(id) == Some(clap::parser::ValueSource::CommandLine);
     for u in UNSUPPORTED {
@@ -249,10 +352,35 @@ pub fn parse(m: &clap::ArgMatches, _: &ParseCtx) -> Result<RetryArgs, UsageError
         return Err(UsageError::unsupported("--policy=decorrelated"));
     }
     let every = dur_opt(m, o::EVERY, true)?;
+    let statuses = |id: &str| -> Result<Option<Statuses>, UsageError> {
+        let Some(v) = m.get_one::<String>(id) else {
+            return Ok(None);
+        };
+        Statuses::parse(v)
+            .map(Some)
+            .ok_or_else(|| bad(&format!("exit status list for --{id}"), v))
+    };
+    let final_failure = match (statuses(o::RETRY_ON)?, statuses(o::STOP_ON)?) {
+        (Some(_), Some(_)) => {
+            return Err(UsageError::new(
+                "--retry-on and --stop-on cannot be used together",
+            ));
+        }
+        (Some(s), None) => Final::Except(s),
+        (None, Some(s)) => Final::On(s),
+        (None, None) => Final::Never,
+    };
     let mode = if let Some(every) = every {
-        if let Some(x) = [o::POLICY, o::MIN_SLEEP, o::MAX_SLEEP, o::FACTOR]
-            .into_iter()
-            .find(|id| given(id))
+        if let Some(x) = [
+            o::POLICY,
+            o::MIN_SLEEP,
+            o::MAX_SLEEP,
+            o::FACTOR,
+            o::RETRY_ON,
+            o::STOP_ON,
+        ]
+        .into_iter()
+        .find(|id| given(id))
         {
             return Err(UsageError::new(format!(
                 "--{x} is for the wait mode; --every sets the schedule"
@@ -337,6 +465,8 @@ pub fn parse(m: &clap::ArgMatches, _: &ParseCtx) -> Result<RetryArgs, UsageError
         max_time: dur_opt(m, o::MAX_TIME, true)?,
         attempt_timeout,
         mode,
+        final_failure,
+        capture: capture(m)?,
         jitter: dur_opt(m, o::JITTER, false)?.filter(|d| !d.is_zero()),
         verbose: m.get_flag(o::VERBOSE),
         plan: m.get_flag(o::PLAN),
@@ -528,9 +658,50 @@ mod tests {
             &["--start-period", "1s", "true"],
             &["--every", "1s", "--start-period", "-1", "true"],
             &["--jitter", "x", "true"],
+            &["--retry-on", "", "true"],
+            &["--retry-on", "0", "true"],
+            &["--retry-on", "256", "true"],
+            &["--retry-on", "7,", "true"],
+            &["--retry-on", "+7", "true"],
+            &["--retry-on", "9-7", "true"],
+            &["--stop-on", "a", "true"],
+            &["--capture-max", "1K", "true"],
+            &["--capture", "--capture-max", "0", "true"],
+            &["--capture", "--capture-max", "17M", "true"],
+            &["--capture", "--capture-max", "x", "true"],
+            &["--retry-on", "3", "--stop-on", "1", "true"],
+            &["--every", "1s", "--retry-on", "3", "true"],
+            &["--every", "1s", "--stop-on", "1", "true"],
         ] {
             assert!(parse_args(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn status_lists_say_which_failures_are_final() {
+        let f = |a: &[&str]| parse_args(a).unwrap().final_failure;
+        let never = f(&["true"]);
+        assert!(!never.ends(1) && !never.ends(255));
+        assert_eq!(never.gave_up_status(), 1);
+        let on = f(&["--retry-on", "3,64-78", "true"]);
+        assert!(!on.ends(3) && !on.ends(64) && !on.ends(78));
+        assert!(on.ends(1) && on.ends(63) && on.ends(79));
+        assert_eq!(on.gave_up_status(), 124);
+        let stop = f(&["--stop-on", "22", "true"]);
+        assert!(stop.ends(22) && !stop.ends(7));
+        assert_eq!(stop.gave_up_status(), 124);
+    }
+
+    #[test]
+    fn capture_keeps_64k_unless_told() {
+        let c = |a: &[&str]| parse_args(a).unwrap().capture;
+        assert_eq!(c(&["true"]), None);
+        assert_eq!(c(&["--capture", "true"]), Some(65536));
+        assert_eq!(c(&["--capture", "--capture-max", "1K", "true"]), Some(1024));
+        assert_eq!(
+            c(&["--capture", "--capture-max", "16M", "true"]),
+            Some(MAX_CAPTURE)
+        );
     }
 
     #[test]

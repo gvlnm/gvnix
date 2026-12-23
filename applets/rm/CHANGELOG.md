@@ -1,5 +1,20 @@
 # `rm` changelog
 
+## 0.1.3 — regression tests for the uutils CVEs (job 382, for 0.1.1)
+
+- Golden cases for the docs/etc/cve1.md rows, recorded from the pinned GNU reference;
+  no code change: gvnix 0.1.2 already behaved like GNU.
+  - CVE-2026-35363 (`./` and `.///` not refused): `cve-2026-35363-dot-slash`,
+    `cve-2026-35363-dot-slashes` — both operands refused with GNU's
+    "refusing to remove '.' or '..' directory" line (GNU collapses `.///` to `'./'`
+    in the message), and the case directory's `keep/f` is recorded so a regression
+    to a walk fails on the bytes left behind.
+  - GHSA (advisory without a CVE; `--no`/`--no-p…` taken as `--no-preserve-root`):
+    `ghsa-rm-no-not-preserve-root`, `ghsa-rm-no-p-not-preserve-root` — refused with
+    GNU's "you may not abbreviate the --no-preserve-root option", and the case's `f`
+    is recorded as still there. The operands are files inside the case directory,
+    never `/`.
+
 ## 0.1.2 — the swap-race test's verdict is observed, not inferred (job 340; cause traced in job 341)
 
 - The unit test

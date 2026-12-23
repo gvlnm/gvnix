@@ -630,3 +630,23 @@ cases:
           line19
         xt: |
           line20
+
+  # docs/etc/cve1.md: CVE-2026-35375 — split built the output names from a lossy String of
+  # the prefix, so a prefix it could not round-trip came out with U+FFFD instead of its own
+  # bytes. The name is bytes end to end (spec card §6): a multi-byte prefix keeps every
+  # byte. The same row with a byte outside UTF-8 cannot be written here (a YAML case holds
+  # text; 06 §6 and `cargo xtask` itself take byte operands in a Rust test), so it is pinned
+  # in tests/cve.rs.
+  - id: cve-2026-35375-multibyte-prefix-names
+    args: ["-b", "3", "in.txt", "prÿ"]
+    files: { in.txt: "abcdefgh\n" }
+    record_files: ["prÿaa", "prÿab", "prÿac"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        prÿaa: abc
+        prÿab: def
+        prÿac: |
+          gh

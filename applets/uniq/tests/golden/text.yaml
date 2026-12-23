@@ -451,3 +451,17 @@ cases:
       stderr: ''
       code: 0
     tags: [flag:-D, flag:-f]
+
+  # docs/etc/cve1.md (Zellic round 1): `uniq -w N` counts BYTES in a C/POSIX locale,
+  # because there a byte is a character. The two lines below share their first three bytes
+  # (C3 A9 C3) but not their first three characters (é é x / é é y): under LC_ALL=C they
+  # are one group, where a character count would keep them apart. Recorded from GNU uniq.
+  - id: zellic-w-c-locale-counts-bytes
+    args: ["-w", "3", "-c"]
+    stdin: { hex: "c3a9 c3a9 780a c3a9 c3a9 790a" }
+    env: { LC_ALL: C }
+    expect:
+      stdout: |2
+              2 ééx
+      stderr: ''
+      code: 0

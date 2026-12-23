@@ -1,8 +1,8 @@
 use crate::args::{Command, Mode, RetryArgs};
 use crate::sched::{State, Tracker, fmt_dur, plan_lines, wait_sleep};
 use crate::schema::RETRY;
-use gvnix_applet_api::Waited;
 use gvnix_applet_api::prelude::*;
+use gvnix_applet_api::{Captured, Waited};
 use std::time::{Duration, Instant};
 
 /// Statuses of a command that cannot run (card §7 pitfall 1): `retry` stops at once.
@@ -18,6 +18,9 @@ struct Attempt {
     slept: Duration,
     status: Option<u8>,
     error: Option<String>,
+    ended: Timestamp,
+    /// `None` without `--capture`; `Some(None)` with it, for a row that ran nothing
+    output: Option<Option<Captured>>,
 }
 
 impl Attempt {
@@ -66,21 +69,21 @@ pub fn run(a: &RetryArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, 
     // a random start: 10k pods started together then check at different moments
     let mut slept = jitter();
     if !slept.is_zero() && ctx.sleep(slept) == Flow::Stop {
-        return Ok(stopped(ctx, io, &mut tracker, 0));
+        return Ok(stopped(a, ctx, io, &mut tracker, 0));
     }
     let mut n = 0u64;
     loop {
         n = n.saturating_add(1);
         if ctx.cancelled() {
-            return Ok(stopped(ctx, io, &mut tracker, n - 1));
+            return Ok(stopped(a, ctx, io, &mut tracker, n - 1));
         }
         let t0 = ctx.monotonic();
         let Some(at) = attempt(a, ctx, io, n, t0, deadline, slept)? else {
-            return Ok(stopped(ctx, io, &mut tracker, n));
+            return Ok(stopped(a, ctx, io, &mut tracker, n));
         };
         if ctx.cancelled() {
             // a Ctrl-C reaches the child too; its status is not a result
-            return Ok(stopped(ctx, io, &mut tracker, n));
+            return Ok(stopped(a, ctx, io, &mut tracker, n));
         }
         let grace = match &a.mode {
             Mode::Watch { start_period, .. } => t0.duration_since(start) < *start_period,
@@ -100,7 +103,7 @@ pub fn run(a: &RetryArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, 
                     Mode::Watch { .. } => d,
                 };
                 if ctx.sleep(d) == Flow::Stop {
-                    return Ok(stopped(ctx, io, &mut tracker, n));
+                    return Ok(stopped(a, ctx, io, &mut tracker, n));
                 }
                 slept = d;
             }
@@ -111,7 +114,7 @@ pub fn run(a: &RetryArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, 
 /// The stage was cancelled (a caught SIGINT or SIGTERM, or the pipeline's Ctrl-C): a last
 /// row, state `stopped`, then 128 + the signal, the status a shell shows for a process the
 /// signal ended.
-fn stopped(ctx: &RunCtx, io: &mut StageIo, tracker: &mut Tracker, n: u64) -> Status {
+fn stopped(a: &RetryArgs, ctx: &RunCtx, io: &mut StageIo, tracker: &mut Tracker, n: u64) -> Status {
     // signal numbers as POSIX fixes them; elsewhere nothing is caught
     let sig = ctx.stop_signal();
     let why = match sig {
@@ -127,6 +130,8 @@ fn stopped(ctx: &RunCtx, io: &mut StageIo, tracker: &mut Tracker, n: u64) -> Sta
         slept: Duration::ZERO,
         status: None,
         error: Some(why.into()),
+        ended: ctx.wall_clock(),
+        output: a.capture.map(|_| None),
     };
     let _ = emit(io, &row, state, changed);
     match sig.and_then(|s| u8::try_from(s).ok()) {
@@ -174,6 +179,14 @@ fn after(
                 emit(io, &at, state, changed);
                 return Next::End(Status::OK);
             }
+            // an attempt stopped by a time limit has no status: it gave no answer, so it is
+            // never a final one
+            if let Some(s) = at.status.filter(|&s| a.final_failure.ends(s)) {
+                let (state, changed) = tracker.fail();
+                verbose(a, io, &at, None);
+                emit(io, &at, state, changed);
+                return Next::End(Status::code(s));
+            }
             tracker.record(false, false);
             let next = wait_sleep(&a.mode, at.n);
             let out_of_time = deadline.is_some_and(|dl| now + next >= dl);
@@ -184,7 +197,7 @@ fn after(
                 let (state, changed) = tracker.give_up();
                 verbose(a, io, &at, None);
                 emit(io, &at, state, changed);
-                return Next::End(Status::code(1));
+                return Next::End(Status::code(a.final_failure.gave_up_status()));
             }
             verbose(a, io, &at, Some(next));
             if emit(io, &at, State::Starting, false) == Flow::Stop {
@@ -228,6 +241,8 @@ fn after(
                         }
                         .into(),
                     ),
+                    ended: ctx.wall_clock(),
+                    output: a.capture.map(|_| None),
                 };
                 emit(io, &row, state, changed);
                 return Next::End(end);
@@ -254,10 +269,17 @@ fn attempt(
         (t, l) => t.or(l),
     };
     let quiet = !a.verbose;
+    let gvnix = |args: &[OsString]| match a.capture {
+        Some(_) => ctx.spawn_gvnix_captured(args),
+        None => ctx.spawn_gvnix(args, quiet),
+    };
     let child = match &a.command {
-        Command::Pipeline(p) => ctx.spawn_gvnix(&["run".into(), p.clone()], quiet),
-        Command::Applet(argv) => ctx.spawn_gvnix(argv, quiet),
-        Command::External(argv) => ctx.spawn_external_quiet(&argv[0], &argv[1..], quiet),
+        Command::Pipeline(p) => gvnix(&["run".into(), p.clone()]),
+        Command::Applet(argv) => gvnix(argv),
+        Command::External(argv) => match a.capture {
+            Some(_) => ctx.spawn_external_captured(&argv[0], &argv[1..]),
+            None => ctx.spawn_external_quiet(&argv[0], &argv[1..], quiet),
+        },
     };
     let done = |status, error| Attempt {
         n,
@@ -266,6 +288,8 @@ fn attempt(
         slept,
         status: Some(status),
         error,
+        ended: ctx.wall_clock(),
+        output: a.capture.map(|_| None),
     };
     let child = match child {
         Ok(c) => c,
@@ -285,7 +309,18 @@ fn attempt(
         }
         Err(e) => return Err(e),
     };
-    let (status, error) = match child.wait_for(ctx, limit)? {
+    let (waited, output) = match a.capture {
+        None => (child.wait_for(ctx, limit)?, None),
+        Some(max) => {
+            let (w, o) = child.wait_captured(ctx, limit, max)?;
+            (w, Some(Some(o)))
+        }
+    };
+    if let (true, Some(Some(o))) = (a.verbose, &output) {
+        // -v shows the command's stderr, captured or not
+        let _ = io.err().bytes(&o.stderr.bytes);
+    }
+    let (status, error) = match waited {
         Waited::Exited(s) => (Some(s.as_u8()), None),
         Waited::Cancelled => return Ok(None),
         Waited::TimedOut => {
@@ -308,6 +343,7 @@ fn attempt(
     Ok(Some(Attempt {
         status,
         error,
+        output,
         ..done(0, None)
     }))
 }
@@ -343,7 +379,8 @@ fn emit(io: &mut StageIo, at: &Attempt, state: State, changed: bool) -> Flow {
 
 fn row(io: &mut StageIo, at: &Attempt, state: State, changed: bool) -> Flow {
     let ms = |d: Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
-    io.out()
+    let row = io
+        .out()
         .row()
         .set(
             RETRY::ATTEMPT,
@@ -362,6 +399,19 @@ fn row(io: &mut StageIo, at: &Attempt, state: State, changed: bool) -> Flow {
         .set(
             RETRY::ERROR,
             at.error.as_deref().map_or(Value::Null, Value::from),
+        )
+        .set(RETRY::ENDED, Value::Time(at.ended));
+    // the captured fields exist only with --capture (`schema::schema`)
+    let Some(output) = &at.output else {
+        return row.emit();
+    };
+    let output = output.as_ref();
+    let text = |t: fn(&Captured) -> &[u8]| output.map_or(Value::Null, |o| Value::from_bytes(t(o)));
+    row.set(RETRY::STDOUT, text(|o| &o.stdout.bytes))
+        .set(RETRY::STDERR, text(|o| &o.stderr.bytes))
+        .set(
+            RETRY::TRUNCATED,
+            output.map_or(Value::Null, |o| Value::Bool(o.stdout.cut || o.stderr.cut)),
         )
         .emit()
 }

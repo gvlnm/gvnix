@@ -1,5 +1,22 @@
 # `install` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs
+
+Rows of `docs/etc/cve1.md` planted as permanent tests (job 381, for 0.1.1); no behaviour
+changed — gvnix 0.1.0 already answered both rows like GNU 9.4 (probed against the reference
+container before the tests were written).
+
+* CVE-2026-35355 (unlink, then create without O_EXCL): golden
+  `cve-2026-35355-new-file-mode-600` (the copy and its exit status, recorded from GNU)
+  and unit test `cve_2026_35355_a_new_file_lands_at_the_requested_600` (a new file lands
+  at exactly the `-m 600` mode). The O_EXCL ordering itself is a race: listed for the
+  syscall harness (docs/etc/cve1.md step 2).
+* GHSA (advisory without a CVE), `--backup` must not destroy the source: golden
+  `ghsa-install-backup-must-not-destroy-source` (`install -b f~ f` refused with GNU's
+  `backing up 'f' might destroy source;  'f~' not copied`, exit 1, both files left with
+  their content). The unit test `backup_would_destroy_source_is_refused` already pinned
+  the refusal; the golden adds GNU's exact words and the untouched source.
+
 ## 0.1.0 — unreleased
 
 - Initial implementation.

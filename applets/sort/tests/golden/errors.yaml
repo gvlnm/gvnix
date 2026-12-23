@@ -730,3 +730,12 @@ cases:
         <prog>: option requires an argument -- 't'
         Try 'sort --help' for more information.
       code: 2
+  # docs/etc/cve1.md: sort --files0-from panics on a non-UTF-8 file name in the list
+  - id: cve-2026-35348-nonutf8-files0-name
+    args: ["--files0-from=list"]
+    files: { list: { hex: "612e74787400ff2e74787400" }, a.txt: "A\n" }
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: cannot read: ''$'\377''.txt': No such file or directory
+      code: 2

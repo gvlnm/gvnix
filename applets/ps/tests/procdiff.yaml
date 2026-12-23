@@ -22,6 +22,7 @@ cases:
   - { id: o-mem, args: ["-eo", "pid,vsz,vsize,rss,rssize,rsz,sz,%mem,pmem"] }
   - { id: o-cpu, args: ["-eo", "pid,c,%cpu,pcpu,time,cputime,bsdtime"] }
   - { id: o-start, args: ["-eo", "pid,stime,start_time,bsdstart"] }
+  - { id: o-elapsed, args: ["-eo", "pid,etime,etimes"] }  # 0.1.6; digits masked (ELAPSED moves)
   # The three columns whose text is the start instant in the run's zone. `lstart` and
   # `start` print full date-times, which `normalize` does not mask (its VOLATILE list
   # matches the headers `STIME`/`START`, not `STARTED`), so the zone has to agree on both

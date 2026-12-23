@@ -1,5 +1,12 @@
 # `env` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs
+
+- Golden case `cve-2026-35377-S-single-quote-backslash-literal` (docs/etc/cve1.md):
+  `env -S "V='a\bc'" printenv V` prints `a\bc` — a backslash inside single quotes is text,
+  as in GNU 9.4 (uutils processed escapes there too). Expectation is GNU's; no code change
+  was needed (the row passed on 0.1.0).
+
 ## 0.1.0 — unreleased
 
 - Initial implementation: `-i`, `-0`, `-u NAME`, `-C DIR`, `-S S`, `NAME=VALUE`,

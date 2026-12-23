@@ -292,7 +292,7 @@ benches:
 
 ---
 
-## 10. CI matrix (all local; see [10-git-workflow.md](10-git-workflow.md))
+## 10. CI matrix (all local)
 
 | Job | Where | Trigger | What runs |
 |---|---|---|---|

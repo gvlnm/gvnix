@@ -1,6 +1,6 @@
 [package]
 name = "applet-mkfifo"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `mkfifo` (spec card: docs/applets/mkfifo.md)"
 edition.workspace = true
 rust-version.workspace = true

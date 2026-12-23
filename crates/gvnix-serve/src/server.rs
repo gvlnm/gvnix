@@ -58,7 +58,7 @@ struct State<'a> {
     history: Option<PathBuf>,
     history_lock: Mutex<()>,
     /// Commands running now ([`MAX_RUNS`]).
-    running: AtomicUsize,
+    running: Arc<AtomicUsize>,
     /// Their cancel flags by run id (`POST /api/cancel`).
     runs: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
 }
@@ -150,7 +150,7 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
             .as_ref()
             .map(|h| h.join("serve").join("history.jsonl")),
         history_lock: Mutex::new(()),
-        running: AtomicUsize::new(0),
+        running: Arc::new(AtomicUsize::new(0)),
         runs: Mutex::new(HashMap::new()),
     };
     let scheme = if tls.is_some() { "https" } else { "http" };
@@ -798,8 +798,7 @@ fn run_route(
         .as_deref()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
-    if state.running.fetch_add(1, Ordering::SeqCst) >= MAX_RUNS {
-        state.running.fetch_sub(1, Ordering::SeqCst);
+    let Some(slot) = run::Slot::take(&state.running, MAX_RUNS) else {
         crate::log!(
             Warn,
             "run refused from {who}: {MAX_RUNS} commands running already"
@@ -811,16 +810,11 @@ fn run_route(
                 "{MAX_RUNS} commands are running already: wait for one to finish, or cancel one"
             ),
         );
-    }
-    struct Slot<'a>(&'a AtomicUsize);
-    impl Drop for Slot<'_> {
-        fn drop(&mut self) {
-            self.0.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-    let _slot = Slot(&state.running);
+    };
+    let id = crate::crypto::token()[..16].to_string();
     let ctl = run::RunCtl {
-        id: crate::crypto::token()[..16].to_string(),
+        slot: Some(slot),
+        id: id.clone(),
         peer_fd: Some(fd),
         cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
@@ -857,13 +851,13 @@ fn run_route(
         &state.restrict,
         &state.limits,
         &mut ChunkSink(&mut c),
-        &ctl,
+        ctl,
     );
     let _ = c.finish();
     crate::log!(
         Info,
         "run {} ended: {}, exit {}, {} rows, {} ms",
-        ctl.id,
+        id,
         outcome.how,
         outcome.code.map_or("-".to_string(), |c| c.to_string()),
         outcome.rows,
@@ -1190,7 +1184,8 @@ fn check(env: &Env, run_too: bool) -> u8 {
             &restrict,
             &limits,
             &mut last,
-            &run::RunCtl {
+            run::RunCtl {
+                slot: None,
                 id: key.clone(),
                 peer_fd: None,
                 cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),

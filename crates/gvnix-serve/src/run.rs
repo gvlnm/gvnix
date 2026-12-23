@@ -24,6 +24,9 @@ pub const READ_ONLY_POLICY: &str = r#"{"version":1,"deny":[{"class":"write"},{"c
 /// run) and the flag `POST /api/cancel` sets (owner 2026-12-12: Cancel stops it as ^C does,
 /// even when a tunnel or a proxy keeps the connection open).
 pub struct RunCtl {
+    /// The run's place among those that may run at once; given back when the command has
+    /// ended, before the page hears of the end: it may start the next one at once.
+    pub slot: Option<Slot>,
     pub id: String,
     pub peer_fd: Option<std::os::fd::RawFd>,
     pub cancel: Arc<std::sync::atomic::AtomicBool>,
@@ -139,6 +142,24 @@ fn peer_hung_up(fd: std::os::fd::RawFd) -> bool {
     }
 }
 
+/// One running command, counted while this lives.
+pub struct Slot(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Slot {
+    /// A place among `max`; `None` when all are taken.
+    pub fn take(running: &Arc<std::sync::atomic::AtomicUsize>, max: usize) -> Option<Slot> {
+        let before = running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let slot = Slot(running.clone());
+        (before < max).then_some(slot)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     exe: &Path,
@@ -149,7 +170,7 @@ pub fn run(
     restrict: &str,
     limits: &Limits,
     out: &mut dyn Sink,
-    ctl: &RunCtl,
+    mut ctl: RunCtl,
 ) -> Outcome {
     let t0 = Instant::now();
     let start = serde_json::json!({"type": "start", "id": ctl.id, "argv": argv,
@@ -178,6 +199,7 @@ pub fn run(
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
+            drop(ctl.slot.take());
             let end = serde_json::json!({"type": "end", "code": null, "rows": 0,
                 "truncated": false, "timed_out": false, "stopped": null, "ms": 0,
                 "stderr_truncated": false,
@@ -338,6 +360,7 @@ pub fn run(
         .and_then(|mut c| c.wait().ok())
         .and_then(|s| s.code());
     drop(guard);
+    drop(ctl.slot.take());
     let (err, err_cut) = err_thread.join().unwrap_or_default();
     let timed_out = timed_out.load(std::sync::atomic::Ordering::Relaxed);
     if !gone {
@@ -377,6 +400,54 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page may start its next command as soon as it reads the end of this one: the
+    /// place is free by then (CI 848d720d: "4 commands are running already" after they ended).
+    #[test]
+    fn the_place_is_free_when_the_page_hears_of_the_end() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        struct Seen(Arc<AtomicUsize>, Vec<(bool, usize)>);
+        impl Sink for Seen {
+            fn send(&mut self, line: &str) -> bool {
+                let end = line.contains(r#""type":"end""#);
+                self.1.push((end, self.0.load(Ordering::SeqCst)));
+                true
+            }
+        }
+        let running = Arc::new(AtomicUsize::new(0));
+        for exe in ["/bin/echo", "/no/such/program"] {
+            let mut seen = Seen(running.clone(), Vec::new());
+            run(
+                Path::new(exe),
+                &["hi".to_string()],
+                Output::Text,
+                &serde_json::Value::Null,
+                Path::new("/"),
+                READ_ONLY_POLICY,
+                &Limits::default(),
+                &mut seen,
+                RunCtl {
+                    slot: Slot::take(&running, 1),
+                    id: "x".into(),
+                    peer_fd: None,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                },
+            );
+            assert_eq!(
+                seen.1.first(),
+                Some(&(false, 1)),
+                "{exe}: counted at the start"
+            );
+            assert_eq!(seen.1.last(), Some(&(true, 0)), "{exe}: free at the end");
+        }
+        let one = Slot::take(&running, 1);
+        assert!(one.is_some() && Slot::take(&running, 1).is_none());
+        assert_eq!(
+            running.load(Ordering::SeqCst),
+            1,
+            "a refusal is not counted"
+        );
+    }
 
     #[test]
     fn merges_with_a_policy_already_in_the_environment() {

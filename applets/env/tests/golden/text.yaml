@@ -151,6 +151,17 @@ cases:
         a b
       stderr: ''
       code: 0
+  # docs/etc/cve1.md: CVE-2026-35377 — uutils `env -S` processed backslash escapes inside
+  # single quotes too; GNU keeps them literally there (and still processes them outside,
+  # which `env-err-S-*` in errors.yaml pins)
+  - id: cve-2026-35377-S-single-quote-backslash-literal
+    # `V='a\bc'`: the backslash inside the single quotes is text, so V is `a\bc`
+    args: ["-S", "V='a\\bc'", "printenv", "V"]
+    expect:
+      stdout: |
+        a\bc
+      stderr: ''
+      code: 0
   - id: env-S-escape-underscore  # `\_` is a separator, `\<space>` is an invalid sequence
     args: ["-S", "echo a\\_b"]
     expect:

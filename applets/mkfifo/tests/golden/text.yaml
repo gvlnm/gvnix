@@ -43,6 +43,18 @@ cases:
       stdout: ''
       stderr: ''
       code: 0
+  - id: cve-2026-35352-mode-exact-777  # docs/etc/cve1.md: uutils mkfifo -m created at the
+    # umask's mode and chmoded by path afterwards; GNU gives the FIFO exactly MODE even
+    # where the umask would strip bits (`777` under umask 022 ends 777, measured prwxrwxrwx
+    # in the reference). The exact bits are pinned in src/run.rs::mode_is_exact_with_m;
+    # this case pins that the operand is accepted and silent, as GNU's.
+    args: ["-m", "777", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
   - id: mkfifo-multi  # two names, one existing (pitfall 4): the other is still made
     args: ["p", "q"]
     files:

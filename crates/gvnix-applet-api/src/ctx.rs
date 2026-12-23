@@ -293,6 +293,98 @@ pub enum Waited {
     Cancelled,
 }
 
+/// The end of a child's output stream (api-0.149): at most `max` bytes are kept in memory,
+/// however much the child writes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tail {
+    /// The last bytes written. When some were dropped, it starts at a UTF-8 character, not
+    /// in the middle of one.
+    pub bytes: Vec<u8>,
+    /// Earlier output was dropped.
+    pub cut: bool,
+}
+
+impl Tail {
+    fn push(&mut self, b: &[u8], max: usize) {
+        self.bytes.extend_from_slice(b);
+        // trimmed at twice the limit, so a long stream is not moved at every read
+        if self.bytes.len() > max.saturating_mul(2) {
+            self.trim(max);
+        }
+    }
+
+    fn trim(&mut self, max: usize) {
+        if self.bytes.len() > max {
+            self.bytes.drain(..self.bytes.len() - max);
+            self.cut = true;
+        }
+    }
+
+    fn finish(mut self, max: usize) -> Tail {
+        self.trim(max);
+        if self.cut {
+            let n = self
+                .bytes
+                .iter()
+                .take(3)
+                .take_while(|&&b| b & 0xc0 == 0x80)
+                .count();
+            self.bytes.drain(..n);
+        }
+        self
+    }
+}
+
+/// What a child wrote ([`ExternalChild::wait_captured`], api-0.149).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Captured {
+    pub stdout: Tail,
+    pub stderr: Tail,
+}
+
+/// Reads one stream of a child to its end on a thread, keeping the tail.
+struct TailReader {
+    tail: Arc<std::sync::Mutex<Tail>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl TailReader {
+    fn start(mut from: impl Read + Send + 'static, max: usize) -> TailReader {
+        let tail = Arc::new(std::sync::Mutex::new(Tail::default()));
+        let to = tail.clone();
+        let thread = std::thread::spawn(move || {
+            let mut buf = vec![0u8; 16 * 1024];
+            loop {
+                match from.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if let Ok(mut t) = to.lock() {
+                            t.push(&buf[..n], max);
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+        TailReader { tail, thread }
+    }
+
+    /// The tail once the stream has ended, or at `until` as it is then: a process the child
+    /// left in the background may hold the stream open for ever.
+    fn take(self, until: std::time::Instant, max: usize) -> Tail {
+        while !self.thread.is_finished() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let t = self
+            .tail
+            .lock()
+            .map(|mut t| std::mem::take(&mut *t))
+            .unwrap_or_default();
+        t.finish(max)
+    }
+}
+
 fn stderr_of(quiet: bool) -> ChildIo {
     if quiet {
         ChildIo::Null
@@ -308,6 +400,34 @@ impl ExternalChild {
     /// interrupted (SIGINT: a gvnix child stops its own children first) and killed if it
     /// has not ended a second later.
     pub fn wait_for(mut self, ctx: &RunCtx, limit: Option<Duration>) -> Result<Waited, RunError> {
+        self.wait_limited(ctx, limit)
+    }
+
+    /// [`ExternalChild::wait_for`] for a child started by [`RunCtx::spawn_gvnix_captured`] or
+    /// [`RunCtx::spawn_external_captured`] (api-0.149): also the last `max` bytes of its
+    /// stdout and of its stderr, whichever way it ended. A background process it leaves
+    /// behind holding a stream delays the return by half a second at most.
+    pub fn wait_captured(
+        mut self,
+        ctx: &RunCtx,
+        limit: Option<Duration>,
+        max: usize,
+    ) -> Result<(Waited, Captured), RunError> {
+        let out = self.child.stdout.take().map(|s| TailReader::start(s, max));
+        let err = self.child.stderr.take().map(|s| TailReader::start(s, max));
+        let w = self.wait_limited(ctx, limit)?;
+        let until = std::time::Instant::now() + Duration::from_millis(500);
+        let take = |r: Option<TailReader>| r.map(|r| r.take(until, max)).unwrap_or_default();
+        Ok((
+            w,
+            Captured {
+                stdout: take(out),
+                stderr: take(err),
+            },
+        ))
+    }
+
+    fn wait_limited(&mut self, ctx: &RunCtx, limit: Option<Duration>) -> Result<Waited, RunError> {
         let start = ctx.monotonic();
         let mut nap = Duration::from_millis(1);
         loop {
@@ -1717,6 +1837,16 @@ impl RunCtx {
     /// checks and audits its own actions (`gvnix run 'curl -s URL'`), as `gvnix sh` leaves
     /// an applet's to the applet. The fuzz sandbox starts nothing.
     pub fn spawn_gvnix(&self, args: &[OsString], quiet: bool) -> Result<ExternalChild, RunError> {
+        self.start_gvnix(args, [ChildIo::Null, ChildIo::Null, stderr_of(quiet)])
+    }
+
+    /// [`RunCtx::spawn_gvnix`] with stdout and stderr on pipes (api-0.149), for
+    /// [`ExternalChild::wait_captured`].
+    pub fn spawn_gvnix_captured(&self, args: &[OsString]) -> Result<ExternalChild, RunError> {
+        self.start_gvnix(args, [ChildIo::Null, ChildIo::Pipe, ChildIo::Pipe])
+    }
+
+    fn start_gvnix(&self, args: &[OsString], io: [ChildIo; 3]) -> Result<ExternalChild, RunError> {
         let exe = std::env::current_exe().map_err(RunError::Io)?;
         let child = self.start_in(
             &self.cwd,
@@ -1724,7 +1854,7 @@ impl RunCtx {
             exe.as_os_str(),
             args,
             &EnvDelta::default(),
-            [ChildIo::Null, ChildIo::Null, stderr_of(quiet)],
+            io,
             false,
         )?;
         Ok(ExternalChild::new(child))
@@ -1747,6 +1877,25 @@ impl RunCtx {
             args,
             &EnvDelta::default(),
             [ChildIo::Null, ChildIo::Null, stderr_of(quiet)],
+            true,
+        )?;
+        Ok(ExternalChild::new(child))
+    }
+
+    /// [`RunCtx::spawn_external_quiet`] with stdout and stderr on pipes (api-0.149), for
+    /// [`ExternalChild::wait_captured`].
+    pub fn spawn_external_captured(
+        &self,
+        cmd: &OsStr,
+        args: &[OsString],
+    ) -> Result<ExternalChild, RunError> {
+        let child = self.start_in(
+            &self.cwd,
+            None,
+            cmd,
+            args,
+            &EnvDelta::default(),
+            [ChildIo::Null, ChildIo::Pipe, ChildIo::Pipe],
             true,
         )?;
         Ok(ExternalChild::new(child))
@@ -2074,6 +2223,66 @@ mod tests {
         flag.store(true, Ordering::Relaxed);
         assert_eq!(child.wait_for(&c, None).unwrap(), Waited::Cancelled);
         assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+    }
+
+    /// api-0.149 (`retry --capture`): both streams, only the tail of a long one, what a
+    /// timed-out child had written, and no wait for a process left in the background.
+    #[test]
+    #[cfg_attr(not(unix), ignore)]
+    fn wait_captured_keeps_the_tail_of_both_streams() {
+        let c = RunCtx::new(PathBuf::from("/"), BTreeMap::new(), 0, Arc::default());
+        let run = |script: &str, limit: Option<u64>, max| {
+            c.spawn_external_captured(OsStr::new("/bin/sh"), &["-c".into(), script.into()])
+                .unwrap()
+                .wait_captured(&c, limit.map(Duration::from_millis), max)
+                .unwrap()
+        };
+        let (w, o) = run("echo out; echo err >&2; exit 3", None, 100);
+        assert_eq!(w, Waited::Exited(Status::code(3)));
+        assert_eq!((&o.stdout.bytes[..], o.stdout.cut), (&b"out\n"[..], false));
+        assert_eq!((&o.stderr.bytes[..], o.stderr.cut), (&b"err\n"[..], false));
+        // more than a pipe holds on both streams: neither blocks the other
+        let (w, o) = run(
+            "head -c 3000000 /dev/zero; head -c 3000000 /dev/zero >&2; printf end",
+            Some(20_000),
+            1000,
+        );
+        assert_eq!(w, Waited::Exited(Status::OK));
+        assert_eq!((o.stdout.bytes.len(), o.stdout.cut), (1000, true));
+        assert!(o.stdout.bytes.ends_with(b"\0end"));
+        assert_eq!((o.stderr.bytes.len(), o.stderr.cut), (1000, true));
+        let (w, o) = run("echo before; exec sleep 30", Some(300), 100);
+        assert_eq!(w, Waited::TimedOut);
+        assert_eq!(o.stdout.bytes, b"before\n");
+        let t = std::time::Instant::now();
+        let (w, o) = run("sleep 20 & echo $!", None, 100);
+        assert_eq!(w, Waited::Exited(Status::OK));
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+        let pid = String::from_utf8(o.stdout.bytes).unwrap();
+        let _ = std::process::Command::new("/bin/kill")
+            .arg(pid.trim())
+            .status();
+    }
+
+    #[test]
+    fn a_cut_tail_starts_at_a_character() {
+        let mut t = Tail::default();
+        t.push("aé€".as_bytes(), 4);
+        assert_eq!(
+            (t.clone().finish(4).bytes, true),
+            ("€".as_bytes().to_vec(), true)
+        );
+        assert_eq!(
+            t.clone().finish(6),
+            Tail {
+                bytes: "aé€".as_bytes().to_vec(),
+                cut: false
+            }
+        );
+        // not UTF-8 at all: at most three bytes are given up
+        let mut b = Tail::default();
+        b.push(&[0x80; 10], 8);
+        assert_eq!(b.finish(8).bytes.len(), 5);
     }
 
     #[test]

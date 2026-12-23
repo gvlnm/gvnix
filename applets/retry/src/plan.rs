@@ -18,7 +18,7 @@ pub fn describe(
             output: OutputKind::Bytes,
         });
     }
-    Ok(Described::rows(crate::schema::schema())
+    Ok(Described::rows(crate::schema::schema(a.capture.is_some())?)
         .lowering(PlanFragment::opaque())
         .supports(Supports::default())
         .build())
@@ -43,7 +43,8 @@ mod tests {
     fn rows_of_the_card_or_text_for_the_plan() {
         let r = d(&["true"]);
         assert_eq!(r.schema.id.applet, "gvnix.retry");
-        assert_eq!(r.schema.present_names().len(), 9);
+        assert_eq!(r.schema.present_names().len(), 10);
+        assert_eq!(d(&["--capture", "true"]).schema.present_names().len(), 13);
         let p = d(&["--plan", "true"]);
         assert_eq!(p.schema.id.applet, "gvnix.text");
         assert!(matches!(p.output, OutputKind::Bytes));

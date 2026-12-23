@@ -169,3 +169,20 @@ cases:
       stderr: |
         <prog>: invalid user '-1'
       code: 1
+
+  # docs/etc/cve1.md: GHSA (uutils advisory) — install --backup could destroy the
+  # source: the backup rename of the destination would land on the source file itself.
+  # GNU refuses (its `source_is_dst_backup`), copies nothing, and leaves both files
+  # alone; the source is still there with the same content afterwards. Pinned also by
+  # the unit test src/run.rs::backup_would_destroy_source_is_refused.
+  - id: ghsa-install-backup-must-not-destroy-source
+    args: ["-b", "f~", "f"]
+    files:
+      f: { content: "OLD\n" }
+      "f~": { content: "SRC\n" }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: backing up 'f' might destroy source;  'f~' not copied
+      code: 1

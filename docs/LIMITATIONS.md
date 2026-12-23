@@ -161,7 +161,8 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
   MQTT port.
 - **NATS:** own client: user and password or a token only (no NKEY seeds or JWT `.creds` files),
   no JetStream consumers, KV reads or watches (the in-port is a core subscription: what is
-  published while gvnix is not connected is lost), no request-reply, no WebSocket, no
+  published while gvnix is not connected is lost), a reader does not notice a
+  connection that died silently (the machine slept): bound it with `for=` and start it again, no request-reply, no WebSocket, no
   `handshake_first` TLS; only the server named is used (no cluster failover). Core publishes are
   at most once to the subscribers present; `js=true`/`kv=` are stored once (duplicate window).
   Error records cannot go to a NATS port. The bigger build with the official client is F37
@@ -188,7 +189,7 @@ values and other stores (a keyring, Vault) come after the release.
 
 ## 9. Smaller known differences
 
-- **`tac -r` (regex separators) is refused in tac 0.1.0** with a clear error; it comes in 0.1.1 (step 2). Plain separators (`-s`) and `-b` work as GNU's. (2026-12-03.)
+- **`tac -r` (regex separators) is refused in tac 0.1.0** with a clear error; it is planned for a later release, not 0.1.1 (owner, 2026-12-23). Plain separators (`-s`) and `-b` work as GNU's. (2026-12-03.)
 
 - **`pwd` in a deleted working directory** prints `.`-relative results where GNU reports the error: when `getcwd` fails, the core hands the stage `.`, so the applet cannot tell the two apart (core-side; pwd 0.1.0, 2026-12-03).
 
@@ -320,7 +321,7 @@ The macOS binary (universal: Apple silicon and Intel) runs the portable applets,
 It is tested on one Mac (macOS 27, Apple silicon) for each release, not in CI.
 
 - **Not on macOS yet:** `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ss`, `netstat`, `ip`,
-  `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. After 0.1.
+  `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. Planned for 0.1.1.
 - **Other users' processes** (without `sudo`): macOS gives their ids, state, start time and
   terminal, not their size, CPU time, threads or arguments; `ps` shows their program's path, as
   macOS's own `ps` does. A session id is not given at all (`sid` is 0).
@@ -364,9 +365,10 @@ In 2026 an outside audit of uutils (the Rust coreutils that Ubuntu ships since 2
 45 CVEs (oss-security 2026-05-01, Ubuntu USN-9041-1), 23 more security advisories and about
 150 further reported bugs. 41 of the CVEs are in commands gvnix also has. gvnix is a separate
 implementation, but the same mistakes are easy to make, so we treat every one of them as a test
-gvnix must pass. In 0.1.0 these tests are not written yet:
+gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1:
 
-- **Checked by hand on 0.1.0, same as GNU 9.4:** the plain input/output cases (about 40):
+- **Checked by hand on 0.1.0, same as GNU 9.4, and regression tests since 0.1.1** (all but
+  `printenv` and `du`, still by hand): the plain input/output cases (about 40):
   `cut -s`/`-z`/`-d ''`, `comm` and `sort --files0-from` with non-UTF-8 bytes, `mktemp` with
   an empty `TMPDIR`, `tr` classes, `expr` short-circuits, `printenv`, `env -S`, `ln -n`,
   `split` with non-UTF-8 names, `mkfifo` on an existing file, `rm -rf ./` and `.///` (refused),

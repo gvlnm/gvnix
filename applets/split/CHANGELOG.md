@@ -1,5 +1,22 @@
 # `split` changelog
 
+## 0.1.2 — regression tests for the uutils CVEs (job 386)
+
+- `docs/etc/cve1.md`'s split row becomes a permanent test, so the uutils behaviour cannot
+  come back. CVE-2026-35375 (uutils built the output names from a lossy `String` of the
+  prefix, so a prefix it could not round-trip came out with U+FFFD instead of its bytes):
+  - golden case `cve-2026-35375-multibyte-prefix-names` (text), recorded from GNU split 9.4:
+    a multi-byte prefix keeps every byte in the names it writes;
+  - `tests/cve.rs` (Rust, because a byte operand cannot be written in a YAML case — 06 §6):
+    `cve_2026_35375_non_utf8_prefix_keeps_its_bytes`,
+    `cve_2026_35375_verbose_and_alphabet_keep_bytes` (the `--verbose` line names the piece
+    through `quotef`, `$'\377'`, never U+FFFD) and `cve_2026_35375_prefix_of_only_invalid_bytes`.
+- gvnix already behaved like GNU on this row: no fix, only the tests.
+- Not covered here, and for a reason outside this applet: `gvnix sh` loses the byte before
+  the applet sees it — `split ... "$(printf 'pre\377')"` fails with an i/o error and
+  `$'pre\xff'` reaches the applet as U+FFFD. That is the shell's own conversion (core), not
+  `split`'s: reported to the owner.
+
 ## 0.1.1 — review round 1
 
 The seven findings of the review of 0.1.0 (`REVIEW.md`, round 1). Each was measured against

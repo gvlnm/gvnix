@@ -581,3 +581,18 @@ cases:
   # `comm-dash-dash-total`, `comm-dash-dash-unsorted` — because the reference's second
   # `fclose (stdin)` (EBADF, "comm: -: Bad file descriptor", exit 1, src/comm.c:388-391) is part
   # of what that invocation prints, and we reproduce it. NOTES.md, "Known differences from GNU".
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 384, for 0.1.1) -----------
+  # docs/etc/cve1.md: CVE-2026-35346 — uutils comm decoded lines as UTF-8 and wrote them
+  # back lossy, so non-UTF-8 bytes (printf '\377') came out changed. The bytes must go
+  # through untouched: one line in FILE1, one only in FILE2, one in both.
+  - id: cve-2026-35346-non-utf8-bytes-unchanged
+    args: ["f1.txt", "f2.txt"]
+    files:
+      f1.txt: { hex: "78ff0a 7aff0a" }  # x FF NL, z FF NL
+      f2.txt: { hex: "78ff0a 790a" }    # x FF NL, y NL
+    expect:
+      stdout:
+        hex: 090978ff0a09790a7aff0a
+      stderr: ''
+      code: 0

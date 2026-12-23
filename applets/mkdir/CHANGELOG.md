@@ -1,5 +1,19 @@
 # `mkdir` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs
+
+- docs/etc/cve1.md CVE-2026-35353 (`mkdir -m` created at the umask's mode, then chmoded
+  by path): the golden `cve-2026-35353-mode-700-exact` (text) and
+  `src/run.rs::mode_700_is_exact_under_umask_0_and_077` (exactly 0700 under umask 0
+  and 077, the same `leaf_mode`/`final_mode` decision the run makes).
+- LP 2171333 (the lock idiom): the golden `lp-2171333-existing-dir-eexist` (errors) —
+  a plain `mkdir DIR` on an existing DIR is EEXIST, exit 1, directory and content
+  untouched.
+
+No behaviour change: both rows were probed GNU-identical on 0.1.0 (docs/etc/cve1.md);
+these tests make it permanent. The races (the chmod window of 35353, losing a
+concurrent create) are for the syscall harness planned in cve1.md §Plan.
+
 ## 0.1.0 — unreleased
 
 - Initial implementation: `-p/--parents`, `-m/--mode`, `-v/--verbose`; `-Z` and

@@ -863,3 +863,22 @@ cases:
       files:
         d/ok: |
           x
+
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 382, for 0.1.1) ----------
+  # docs/etc/cve1.md: CVE-2026-35372 — uutils ln honoured `-n` only together with `-f`,
+  # so `ln -sn TARGET LINK` (LINK an existing symbolic link to a directory) dereferenced
+  # the link and created the new link inside the directory it points at. GNU refuses:
+  # with `-n` the link is a plain name, it exists, and the run fails with "File exists"
+  # (the same wording `ln-s-n-dir-symlink` above pins, recorded from the same GNU; the
+  # `-f` idiom that does replace the link is `ln-s-f-n-dir-symlink`). A regression to
+  # the uutils shape exits 0 having written `d/a` instead of this line and status, so
+  # the two together catch it.
+  - id: cve-2026-35372-ln-n-without-f-dir-symlink
+    args: ["-sn", "a", "l"]
+    files: { a: "x\n", d: { dir: true }, l: { symlink: "d" } }
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: failed to create symbolic link 'l': File exists
+      code: 1

@@ -10,15 +10,31 @@ define_schema! {
         slept_ms   : I64  [Free] "how long retry waited before it (0 for the first)",
         status     : I64  [Free] "the command's exit status as a shell reports it (128 + signal); null when it was stopped",
         ok         : Bool [Free] "the attempt succeeded (status 0)",
-        state      : Str  [Free] "after this attempt: starting, healthy, unhealthy or gave_up",
+        state      : Str  [Free] "after this attempt: starting, healthy, unhealthy, gave_up, failed or stopped",
         changed    : Bool [Free] "state differs from the state before this attempt",
         error      : Str  [Free] "why the attempt failed when it was not its status (timed out, out of time); null otherwise",
+        ended      : Time [Free] "wall-clock end of the attempt",
+        stdout     : StrOrBytes [Free] "--capture: the end of what the command wrote on stdout",
+        stderr     : StrOrBytes [Free] "--capture: the end of what the command wrote on stderr",
+        truncated  : Bool [Free] "--capture: earlier output was dropped (--capture-max)",
     }
 }
 
-/// The output schema (spec card §4): every field is always present (§4.1).
-pub fn schema() -> Arc<Schema> {
-    RETRY::schema()
+const CAPTURED: [&str; 3] = ["stdout", "stderr", "truncated"];
+
+/// The output schema (spec card §4.1): the captured fields only with `--capture`, every
+/// other field always.
+pub fn schema(capture: bool) -> Result<Arc<Schema>, PlanError> {
+    let all = RETRY::schema();
+    if capture {
+        return Ok(all);
+    }
+    let names: Vec<&str> = all
+        .present_names()
+        .into_iter()
+        .filter(|n| !CAPTURED.contains(n))
+        .collect();
+    Ok(Arc::new(all.with_present(&names).map_err(PlanError::new)?))
 }
 
 #[cfg(test)]
@@ -27,7 +43,7 @@ mod tests {
 
     #[test]
     fn the_fields_of_the_card_in_order() {
-        let s = schema();
+        let s = schema(false).unwrap();
         assert_eq!(s.id.applet, "gvnix.retry");
         let names = s.present_names();
         assert_eq!(
@@ -41,9 +57,11 @@ mod tests {
                 "ok",
                 "state",
                 "changed",
-                "error"
+                "error",
+                "ended"
             ]
         );
-        assert_eq!(s.present_names().len(), 9);
+        let c = schema(true).unwrap();
+        assert_eq!(c.present_names()[10..], ["stdout", "stderr", "truncated"]);
     }
 }

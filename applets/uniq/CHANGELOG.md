@@ -1,5 +1,15 @@
 # `uniq` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs and audit findings (job 386)
+
+- `docs/etc/cve1.md`'s Zellic row for `uniq` becomes a permanent test:
+  `zellic-w-c-locale-counts-bytes` (text) — `-w 3 -c` under `LC_ALL=C` counts bytes, because
+  in that locale a byte is a character. The two input lines share their first three bytes
+  (`C3 A9 C3`) but not their first three characters (`ééx` / `ééy`), so they are ONE group of
+  two; an implementation that counts characters keeps them apart. The expectation is GNU
+  uniq 9.4's, recorded with `--record-from-gnu`.
+- No behaviour changed: gvnix already answered like GNU. Only the test is new.
+
 ## 0.1.0 — unreleased
 
 - The applet. One schema (`coreutils.uniq@1`: `line`, `count`, both `Free`), two actions

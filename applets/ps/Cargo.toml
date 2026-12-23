@@ -1,6 +1,6 @@
 [package]
 name = "applet-ps"
-version = "0.1.5"
+version = "0.1.6"
 description = "gvnix applet `ps` (spec card: docs/applets/ps.md)"
 edition.workspace = true
 rust-version.workspace = true

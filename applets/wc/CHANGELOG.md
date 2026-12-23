@@ -1,5 +1,21 @@
 # `wc` changelog
 
+## 0.1.4 — regression tests for the uutils CVEs and audit findings (job 386)
+
+- Three golden cases from `docs/etc/cve1.md`'s Zellic row for `wc`, each recorded from GNU
+  wc 9.4 with `--record-from-gnu` (never by hand), in `tests/golden/text.yaml`:
+  - `zellic-m-c-locale-counts-bytes` — `-m` with `LC_ALL=C` counts bytes: the four
+    characters of `é 漢字\n` are ten bytes, and `-m` and `-c` agree;
+  - `zellic-m-invalid-utf8-in-utf8-locale` — `-l -m -c` on a byte that is not valid UTF-8
+    (`ff`, and a truncated `c3`) in `LC_ALL=C.UTF-8`: each bad byte is one character, so
+    `-m` is 5 where `-c` is 7;
+  - `zellic-posixly-correct-spacing` — two operands and a `total` line with
+    `POSIXLY_CORRECT=1`: GNU 9.4's column padding is unchanged by the variable, and that is
+    what the case records. The rule the variable does change (U+00A0 and friends as word
+    characters) stays pinned by `wc-posixly-nbsp`.
+- No behaviour changed: gvnix already answered like GNU on all three (the codeset work of
+  0.1.3 covers the first two). Only the tests are new.
+
 ## 0.1.3 — the core's codeset under `LC_ALL=C` / POSIX (release sweep 325, job 329)
 
 The one difference sweep 325 found for `wc`: under a C/POSIX locale GNU treats every byte

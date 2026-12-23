@@ -1,6 +1,6 @@
 [package]
 name = "applet-expr"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `expr` (spec card: docs/applets/expr.md)"
 edition.workspace = true
 rust-version.workspace = true

@@ -1246,6 +1246,14 @@ pub(crate) mod tests {
             times_of(&d, "g"),
             vec![NOW_NS + 5 * DAY_NS, NOW_NS + 5 * DAY_NS]
         );
+        // docs/etc/cve1.md (Zellic): months are calendar months. Two before the pinned
+        // 2026-01-01 is 2025-11-01, 61 days (golden `zellic-touch-two-months-ago`).
+        let (c, _, e) = in_dir(&d, vec!["-d", "2 months ago", "m"]);
+        assert_eq!(c, 0, "stderr: {e}");
+        assert_eq!(
+            times_of(&d, "m"),
+            vec![NOW_NS - 61 * DAY_NS, NOW_NS - 61 * DAY_NS]
+        );
         // `-d now` asks for the system's now, as if `-d` were absent (`touch.c:369-386`):
         // measured as uid 65534, `touch -d now w` on a root-owned file of mode 666 exits
         // 0 where `touch -d 2000-01-01 w` is `Operation not permitted`.

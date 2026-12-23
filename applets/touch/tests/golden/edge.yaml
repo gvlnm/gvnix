@@ -3,4 +3,27 @@
 # Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
 applet: touch
 suite: edge
-cases: []
+cases:
+  # --- docs/etc/cve1.md: the uutils CVEs planted as tests (job 382, for 0.1.1) ----------
+  # docs/etc/cve1.md: Zellic round-1 finding (no CVE) — `touch /dev/null` must succeed
+  # like anywhere else: /dev/null exists (root-owned, mode 666), so there is nothing to
+  # create and no open to truncate; both times are "now", which touch passes as `NULL` to
+  # `futimens` on the opened descriptor (`touch.c:150-155`) — that needs only write
+  # permission, so a non-owner succeeds (the same measurement run.rs keeps for a root-owned
+  # file of mode 666: as uid 65534 in the reference container, `touch w` succeeds and sets
+  # both times; docs/etc/cve1.md probed this row by hand against GNU 9.4: ok).
+  # `skip_gnu` because the harness cannot show that answer from GNU: every GNU job runs
+  # with libfaketime preloaded (xtask/src/exec.rs), which turns the `NULL` times into an
+  # explicit faked instant, and an explicit instant on a file of another owner is
+  # `Operation not permitted` — recorded from GNU, that artifact came out as
+  # "setting times of '/dev/null': Operation not permitted", exit 1, which is the
+  # harness's clock, not GNU's. Real GNU and gvnix both exit 0 here, silently.
+  - id: zellic-touch-dev-null
+    args: ["/dev/null"]
+    files: {}
+    stdin: null
+    skip_gnu: true
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0

@@ -115,3 +115,39 @@ cases:
       actions:
         - { name: retry.wait, class: Read, resources: [] }
         - { name: retry.exec, class: Exec, resources: [ { path: /usr/bin/nc } ] }
+  - id: retry-bad-status-list
+    args: ["--retry-on", "7,x", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: invalid exit status list for --retry-on: '7,x'
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-on-and-stop-on
+    args: ["--retry-on", "3", "--stop-on", "1", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --retry-on and --stop-on cannot be used together
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-on-in-watch-mode
+    args: ["--every", "1s", "--retry-on", "3", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --retry-on is for the wait mode; --every sets the schedule
+        Try 'retry --help' for more information.
+      code: 125
+  - id: retry-capture-max-alone
+    args: ["--capture-max", "1K", "true"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: --capture-max needs --capture
+        Try 'retry --help' for more information.
+      code: 125

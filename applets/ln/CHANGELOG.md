@@ -1,5 +1,20 @@
 # `ln` changelog
 
+## 0.1.1 — regression tests for the uutils CVEs (job 382, for 0.1.1)
+
+- Golden case for the CVE-2026-35372 row of docs/etc/cve1.md (`ln -n` honoured only
+  with `-f`): `text.yaml:cve-2026-35372-ln-n-without-f-dir-symlink` — `ln -sn a l` with
+  `l` a symbolic link to a directory refuses with GNU's "failed to create symbolic
+  link 'l': File exists" (recorded from the pinned GNU reference); the companions
+  `ln-s-n-dir-symlink` and `ln-s-f-n-dir-symlink` already pinned the message and the
+  `-f` idiom. No code change: gvnix 0.1.0 already behaved like GNU.
+- CVE-2026-35373 (a non-UTF-8 source name keeps its bytes) gets no golden case: `ln`
+  keeps the bytes (verified with raw argv) and
+  `tests/uutils.rs:test_symlink_target_dir_non_utf8_source_name` asserts it; a golden
+  cannot carry the byte, and `gvnix sh` cannot build one yet (command substitution
+  rejects non-UTF-8 stdout; `$'a\377b'` decodes to U+FFFD) — reported with job 382,
+  note kept in `tests/golden/pipeline.yaml`.
+
 ## 0.1.0 — unreleased
 
 - M5 (round 2, api-0.80): option values are checked in GNU's order. `ln.c` inspects

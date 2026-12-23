@@ -32,6 +32,19 @@ pub fn target_dir() -> PathBuf {
         .unwrap_or_else(|| root().join("target"))
 }
 
+/// The maintainers' private checkout beside this one (docs/14): reviews under `records/`, the
+/// CPU slot client under `tools/agents/`. `None` for everyone else: nothing here needs it.
+pub fn dev_dir() -> Option<PathBuf> {
+    std::env::var_os("GVNIX_DEV_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Where `gate` leaves an applet's report: build output, never committed.
+pub fn gate_report(name: &str) -> PathBuf {
+    target_dir().join("gates").join(format!("{name}.md"))
+}
+
 /// Applets that exist only to exercise the tooling; never in CATALOG.md.
 pub const FIXTURE_APPLETS: &[&str] = &["demo"];
 

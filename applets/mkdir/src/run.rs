@@ -539,6 +539,25 @@ mod tests {
         }
     }
 
+    /// docs/etc/cve1.md CVE-2026-35353: `mkdir -m 700 d` ends with exactly 0700 under
+    /// **any** umask — uutils created at the umask's mode and then chmoded by path
+    /// (create-then-chmod). The same decision the run makes (`leaf_mode` + `final_mode`,
+    /// as `applied_mode_is_the_reference` does at umask 022) at the two umasks the row
+    /// names, and at 022 as the control. The race itself needs the syscall harness.
+    #[test]
+    fn mode_700_is_exact_under_umask_0_and_077() {
+        for umask in [0u32, 0o022, 0o077] {
+            let m = leaf_mode("700", umask).expect("mode");
+            let observed = created_under(m.create, umask, 0);
+            assert_eq!(
+                final_mode(&m, observed, umask),
+                0o0700,
+                "umask {umask:o}: mkdir(2) {:o}, stat of the new directory {observed:o}",
+                m.create
+            );
+        }
+    }
+
     /// A parent with setgid passes the bit to the child; a specification that does not
     /// change it keeps it, a 5-digit octal clears it, and one that does change it is
     /// `chmod`ed. Measured under a `2775` parent, umask 022 — the `parent=sgid` column of

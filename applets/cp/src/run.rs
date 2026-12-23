@@ -4517,4 +4517,71 @@ mod tests {
             );
         }
     }
+
+    /// docs/etc/cve1.md CVE-2026-35357: uutils `cp` created the destination wide (the
+    /// default creation mode) and tightened it afterwards, so a copy of a `0600` source
+    /// was readable — and writable — in between. The outcome: the new destination carries
+    /// no bit the `0600` source does not have. The wide-then-tighten *window* is a race
+    /// and needs the syscall harness (docs/etc/cve1.md step 2); what a user can see is
+    /// the mode the file lands with, and that is what this pins. The comparison against
+    /// the same run's wide copy keeps the umask an assumption of
+    /// `a_new_file_gets_the_source_mode_less_the_umask`.
+    #[test]
+    fn cve_2026_35357_a_new_destination_of_a_0600_source_is_never_wider() {
+        let d = dir("cve-35357");
+        write(&d, "wide.txt", b"W\n");
+        write(&d, "narrow.txt", b"N\n");
+        fs::set_permissions(d.join("wide.txt"), fs::Permissions::from_mode(0o0777)).expect("chmod");
+        fs::set_permissions(d.join("narrow.txt"), fs::Permissions::from_mode(0o0600))
+            .expect("chmod");
+        fs::create_dir(d.join("dst")).expect("mkdir");
+        let o = r(&d, &["-t", "@dst", "@wide.txt", "@narrow.txt"]);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        let wide = mode(&d, "dst/wide.txt") & 0o7777;
+        let narrow = mode(&d, "dst/narrow.txt") & 0o7777;
+        assert_eq!(
+            narrow,
+            wide & 0o0600,
+            "not the source's bits less the umask"
+        );
+        assert_eq!(
+            narrow & !0o0600 & 0o7777,
+            0,
+            "wider than the 0600 source: {:04o}",
+            narrow
+        );
+    }
+
+    /// docs/etc/cve1.md CVE-2026-35358: uutils `cp -R` read the FIFOs it met in the tree,
+    /// and a FIFO with no writer blocked the copy forever. The reference recreates the
+    /// FIFO without opening it (the `mknodat` of CONTRACT_REQUEST.md §1); here the copy
+    /// is under a stopwatch — a read would hang the run, which is the bug's shape — and
+    /// the destination holds a FIFO of the same kind beside the tree's plain file.
+    #[test]
+    fn cve_2026_35358_a_fifo_in_a_copied_tree_is_recreated_and_not_read() {
+        use gvnix_test::nix::sys::stat::{Mode, SFlag, mknod};
+        use std::os::unix::fs::FileTypeExt;
+        let d = dir("cve-35358");
+        write(&d, "s/top.txt", b"T\n");
+        fs::create_dir(d.join("s/sub")).expect("mkdir s/sub");
+        mknod(
+            d.join("s/sub/pipe").as_path(),
+            SFlag::S_IFIFO,
+            Mode::S_IRUSR | Mode::S_IWUSR,
+            0,
+        )
+        .unwrap_or_else(|e| panic!("mknod fifo: {e}"));
+        // The stopwatch runs with the run lock held, as the fuzz-bound tests do: the
+        // bound is about this copy, not about waiting behind the other tests' runs.
+        let _one_run_at_a_time = crate::TEST_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+        let t0 = std::time::Instant::now();
+        let o = r_locked(&d, &["-R", "@s", "@dst"]);
+        let ms = t0.elapsed().as_millis();
+        assert!(ms < 5000, "the copy took {ms} ms: it read the FIFO");
+        assert_eq!(o.code, 0, "{}", report(&o));
+        let f = md(&d, "dst/sub/pipe");
+        assert!(f.file_type().is_fifo(), "not a FIFO: {f:?}");
+        assert_eq!(f.len(), 0, "a FIFO is not read or written");
+        assert_eq!(got(&d, "dst/top.txt"), b"T\n", "the plain file beside it");
+    }
 }

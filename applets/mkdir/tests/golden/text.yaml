@@ -128,6 +128,19 @@ cases:
       stdout: ''
       stderr: ''
       code: 0
+  - id: cve-2026-35353-mode-700-exact  # docs/etc/cve1.md: uutils mkdir created the
+    # directory at the umask's mode and chmoded by path afterwards (create-then-chmod);
+    # GNU's `mkdir -m 700 d` ends with exactly 0700 under any umask. The golden harness
+    # runs both sides at umask 022 and a golden cannot stat a directory, so the exact
+    # mode under umask 0 and 077 is pinned in src/run.rs::
+    # mode_700_is_exact_under_umask_0_and_077; this case pins the acceptance, silent.
+    args: ["-m", "700", "d"]
+    files: {}
+    stdin: null
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
   - id: mkdir-m-symbolic  # `-m u=rwx,go=` (card §8)
     args: ["-m", "u=rwx,go=", "y"]
     files: {}

@@ -139,6 +139,21 @@ fn time(v: &View<'_>, _: &RunState) -> String {
     }
 }
 
+/// `pr_etime`: `[[DD-]HH:]MM:SS` of the time since the process started (0.1.6).
+fn etime(_: &View<'_>, st: &RunState) -> String {
+    let t = st.elapsed;
+    let (ss, mm, hh, dd) = (t % 60, (t / 60) % 60, (t / 3600) % 24, t / 86_400);
+    let mut out = String::new();
+    if dd > 0 {
+        out.push_str(&format!("{dd}-"));
+    }
+    if dd > 0 || hh > 0 {
+        out.push_str(&format!("{hh:02}:"));
+    }
+    out.push_str(&format!("{mm:02}:{ss:02}"));
+    out
+}
+
 /// `pr_bsdtime`: `M:SS`, minutes 3 wide.
 fn bsdtime(v: &View<'_>, _: &RunState) -> String {
     let u = (v.i("cputime").max(0) / 1_000_000_000) as u64;
@@ -426,6 +441,10 @@ pub static COLS: &[Col] = &[
     col!("time", "TIME", 8, false, Right, ["cputime"], time),
     col!("cputime", "TIME", 8, false, Right, ["cputime"], time),
     col!("bsdtime", "TIME", 6, false, Right, ["cputime"], bsdtime),
+    col!("etime", "ELAPSED", 11, false, Right, ["start"], etime),
+    col!("etimes", "ELAPSED", 7, false, Right, ["start"], |_, st| st
+        .elapsed
+        .to_string()),
     col!(
         "args",
         "COMMAND",

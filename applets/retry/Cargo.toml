@@ -1,6 +1,6 @@
 [package]
 name = "applet-retry"
-version = "0.2.0"
+version = "0.3.0"
 description = "gvnix applet `retry` (spec card: docs/applets/retry.md)"
 edition.workspace = true
 rust-version.workspace = true

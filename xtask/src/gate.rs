@@ -1,4 +1,4 @@
-//! `gate <name>` (C0.7): runs G0–G12 in order and writes `applets/<name>/GATES.md`.
+//! `gate <name>` (C0.7): runs G0–G12 in order and writes `target/gates/<name>.md`.
 
 use crate::golden::{self, Verdict};
 use crate::spec::Spec;
@@ -652,9 +652,47 @@ fn version_problems(meta: &str, cargo: &str, changelog: &str) -> Vec<String> {
 /// touched REVIEW.md; when the agent runs the gate, its uncommitted changes count too. An
 /// approval of an earlier round followed by the agent's new work is PENDING again. Commits
 /// by Claude or the owner after a review (core sweeps, merges, GATES.md) do not reopen it.
+///
+/// With `GVNIX_DEV_DIR` set (docs/14) the review is `records/<name>/REVIEW.md` there, and
+/// names what it approved by content ([`review_verdict`]).
 fn g12(name: &str) -> Result<Outcome> {
     if ws::FIXTURE_APPLETS.contains(&name) {
         return Ok((Status::Pending, "n/a: tooling fixture".into()));
+    }
+    if let Some(dev) = ws::dev_dir() {
+        let p = dev.join("records").join(name).join("REVIEW.md");
+        let text = match std::fs::read_to_string(&p) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(anyhow::Error::new(e).context(p.display().to_string())),
+        };
+        let (ok, tree) = ws::run_capture(
+            Command::new("git")
+                .current_dir(ws::root())
+                .args(["rev-parse", &format!("HEAD:applets/{name}")]),
+        )?;
+        if !ok {
+            return Ok((Status::Pending, "applet not committed yet".into()));
+        }
+        let (ok, dirty) = ws::run_capture(Command::new("git").current_dir(ws::root()).args([
+            "status",
+            "--porcelain",
+            "--",
+            &format!("applets/{name}"),
+        ]))?;
+        if !ok || !dirty.trim().is_empty() {
+            return Ok((
+                Status::Pending,
+                format!("uncommitted changes in applets/{name}"),
+            ));
+        }
+        return Ok(review_verdict(&text, tree.trim()));
+    }
+    if !ws::applet_dir(name).join("REVIEW.md").exists() {
+        return Ok((
+            Status::Pending,
+            "not run here: the maintainers review every change".into(),
+        ));
     }
     let pending = |d: String| Ok((Status::Pending, d));
     let dir = format!("applets/{name}");
@@ -729,6 +767,33 @@ fn g12(name: &str) -> Result<Outcome> {
         "approved in REVIEW.md at {}",
         &reviewed[..12]
     )))
+}
+
+/// A review from the records: its last `Status:` line must start with `approved`, and its
+/// last `Reviewed-tree:` line must be `tree`, git's id of `applets/<name>` at HEAD. The
+/// content is named, not a commit: a branch lands squashed, as a new commit with the same
+/// tree. Any later change to the applet is a new tree, so it needs a new review entry.
+fn review_verdict(text: &str, tree: &str) -> Outcome {
+    let last = |key: &str| {
+        text.lines()
+            .rev()
+            .find_map(|l| l.trim().strip_prefix(key).map(str::trim))
+    };
+    match last("Status:") {
+        Some(v) if v.to_ascii_lowercase().starts_with("approved") => {}
+        Some(v) => return (Status::Pending, format!("REVIEW.md: last status is `{v}`")),
+        None => return (Status::Pending, "awaiting review (REVIEW.md)".into()),
+    }
+    match last("Reviewed-tree:") {
+        Some(t) if !tree.is_empty() && t == tree => {
+            pass(format!("approved for tree {}", &tree[..tree.len().min(12)]))
+        }
+        Some(_) => (
+            Status::Pending,
+            "REVIEW.md approves an earlier state of the applet".into(),
+        ),
+        None => (Status::Pending, "REVIEW.md names no Reviewed-tree".into()),
+    }
 }
 
 /// The author e-mail of the agent whose work Claude reviews (GIT_AUTHOR_EMAIL in
@@ -832,7 +897,9 @@ pub fn gate(name: &str, only: Option<&str>, quick: bool, stage: Stage, o: &Opts)
     println!("{report}");
     // A stage run writes it too: CI's summary of each stage is taken from it.
     if only.is_none() && !quick {
-        std::fs::write(ws::applet_dir(name).join("GATES.md"), &report)?;
+        let p = ws::gate_report(name);
+        std::fs::create_dir_all(p.parent().unwrap_or(&p))?;
+        std::fs::write(&p, &report)?; // always: CI tells this run's report by its time
     }
     Ok(!results.iter().any(|r| r.status == Status::Fail))
 }
@@ -875,6 +942,26 @@ fn render(name: &str, results: &[GateResult], label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{examples_problem, version_problems, version_text_differs};
+
+    #[test]
+    fn a_review_approves_one_tree_only() {
+        use super::{Status, review_verdict};
+        let v = |t: &str| review_verdict(t, "abc123").0;
+        assert_eq!(v("Reviewed-tree: abc123\nStatus: approved\n"), Status::Pass);
+        assert_eq!(v(""), Status::Pending);
+        assert_eq!(v("Status: approved\n"), Status::Pending); // names no tree
+        assert_eq!(v("Reviewed-tree: abc\nStatus: approved\n"), Status::Pending); // a prefix
+        // the last round counts, not an earlier one
+        let two = "Reviewed-tree: abc123\nStatus: approved\n\nStatus: changes requested\n";
+        assert_eq!(v(two), Status::Pending);
+        let old =
+            "Reviewed-tree: abc123\nStatus: approved\n\nReviewed-tree: def\nStatus: approved\n";
+        assert_eq!(v(old), Status::Pending);
+        assert_eq!(
+            review_verdict("Reviewed-tree:\nStatus: approved\n", "").0,
+            Status::Pending
+        );
+    }
 
     #[test]
     fn a_usage_page_needs_examples() {

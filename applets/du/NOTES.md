@@ -200,3 +200,8 @@ None yet.
 5. **CONTRACT_REQUEST §1, a numeric comparison fragment for `-t`.** *Review round 1:
    accepted as a core request.* The opaque lowering stays, with the test that pins it; the
    core answers it later.
+
+- **Open: `du-cancel` is slow now and then** (CI, `du -a / | cat`, SIGINT after 300 ms, limit
+  1.5 s): 8.1 s on 2026-12-10 and 4.4 s on 2026-12-23. Not reproduced on 2026-12-23: 48 runs from
+  dropped caches stopped within 16 ms, and so did a directory of 100,000 files and runs during a
+  large copy. The limit stays. Next time: what the threads wait on (`/proc/PID/task/*/stack`).

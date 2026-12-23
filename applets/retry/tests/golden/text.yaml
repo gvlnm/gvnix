@@ -166,3 +166,33 @@ cases:
         attempt 2: at 10s + up to 2s
         attempt 3: at 20s + up to 2s
       code: 0
+  # --- --retry-on / --stop-on (0.3.0, card §7 pitfall 8): "not yet" and "failed for good" ---
+  # ./job: exit 3 (still running) twice, then the status in `end`
+  - id: retry-on-not-yet-then-success
+    args: ["--retry-on", "3", "--min-sleep", "0", "/bin/sh", "-c", "n=$(cat c 2>/dev/null || echo 0); echo $((n+1)) > c; [ $n -ge 2 ] || exit 3"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", files: { c: "3\n" }, code: 0 }
+  - id: retry-on-stops-at-a-final-failure  # red after two "still running": its own status, no 4th try
+    args: ["-v", "--retry-on", "3", "--min-sleep", "0", "--tries", "9", "/bin/sh", "-c", "n=$(cat c 2>/dev/null || echo 0); echo $((n+1)) > c; [ $n -ge 2 ] && exit 5; exit 3"]
+    skip_gnu: true
+    expect:
+      stdout: ""
+      stderr: |
+        <prog>: attempt 1/9 failed (exit 3), next in 0ms
+        <prog>: attempt 2/9 failed (exit 3), next in 0ms
+        <prog>: attempt 3/9 failed (exit 5)
+      files: { c: "3\n" }
+      code: 5
+  - id: retry-on-gives-up-with-124  # still "not yet" when the tries run out: told from a failure
+    args: ["--retry-on", "3", "--min-sleep", "0", "--tries", "2", "/bin/sh", "-c", "exit 3"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", code: 124 }
+  - id: retry-stop-on  # the reverse list: 22 is final, others are tried again
+    args: ["--stop-on", "20-29", "--min-sleep", "0", "/bin/sh", "-c", "n=$(cat c 2>/dev/null || echo 0); echo $((n+1)) > c; [ $n -ge 1 ] && exit 22; exit 7"]
+    skip_gnu: true
+    expect: { stdout: "", stderr: "", files: { c: "2\n" }, code: 22 }
+  - id: retry-on-attempt-timeout-is-not-final  # no status, no answer: tried again
+    args: ["--retry-on", "3", "--attempt-timeout", "200ms", "--min-sleep", "0", "--tries", "2", "/bin/sh", "-c", "exec sleep 30"]
+    skip_gnu: true
+    timeout_ms: 20000
+    expect: { stdout: "", stderr: "", code: 124 }
