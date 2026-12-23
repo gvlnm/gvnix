@@ -1,5 +1,12 @@
 # `basename` changelog
 
+## 0.1.1 — unreleased
+
+- A name whose suffix occurs twice loses it only once: `basename a.txt.txt .txt` prints
+  `a.txt`, as GNU does. One golden case covers it, recorded from GNU coreutils 9.4.
+- The version reported for the command now comes from its `Cargo.toml`, so the two can no
+  longer disagree.
+
 ## 0.1.0 — unreleased
 
 - Initial implementation for M2: the single-name form `NAME [SUFFIX]`, `-a/--multiple`,

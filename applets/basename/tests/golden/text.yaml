@@ -21,6 +21,13 @@ cases:
         stdio
       stderr: ''
       code: 0
+  - id: basename-suffix-twice  # `a.txt.txt .txt`: a suffix that occurs twice is removed once
+    args: ["a.txt.txt", ".txt"]
+    expect:
+      stdout: |
+        a.txt
+      stderr: ''
+      code: 0
   - id: basename-a  # `-a a/b c/d`
     args: ["-a", "a/b", "c/d"]
     expect:

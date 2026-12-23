@@ -75,7 +75,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`b2sum`](applets/b2sum/USAGE.md) | Computes and checks BLAKE2b digests | 0.1.0 |
 | [`base32`](applets/base32/USAGE.md) | Encodes and decodes base32 | 0.1.0 |
 | [`base64`](applets/base64/USAGE.md) | Encodes and decodes base64 | 0.1.0 |
-| [`basename`](applets/basename/USAGE.md) | Strips the directory and an optional suffix from file names | 0.1.0 |
+| [`basename`](applets/basename/USAGE.md) | Strips the directory and an optional suffix from file names | 0.1.1 |
 | [`basenc`](applets/basenc/USAGE.md) | Encodes and decodes in thirteen text encodings | 0.1.0 |
 | [`cat`](applets/cat/USAGE.md) | Concatenates files | 0.1.1 |
 | [`chgrp`](applets/chgrp/USAGE.md) | Changes the group of files | 0.1.0 |

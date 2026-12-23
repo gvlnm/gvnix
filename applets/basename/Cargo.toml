@@ -1,6 +1,6 @@
 [package]
 name = "applet-basename"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `basename` (spec card: docs/applets/basename.md)"
 edition.workspace = true
 rust-version.workspace = true
