@@ -114,7 +114,7 @@ working: that is what the differential tests check.
 - **Containers.** The gvnix image is `FROM scratch` plus one 33 MB file: `ls`, `ps`, `ss`, `curl`,
   a shell and the rest, for amd64 and arm64. No libc, no package manager, nothing else to patch
   ([guide 19](19-gvnix-image-for-apps.md)). Or copy the binary into any image:
-  `COPY --from=docker.io/gssmahadevan/gvnix:0.1.0 /usr/bin/gvnix /usr/local/bin/gvnix`.
+  `COPY --from=docker.io/gssmahadevan/gvnix:0.1.1 /usr/bin/gvnix /usr/local/bin/gvnix`.
 - **One policy.** Because every command is gvnix, one policy file and one audit log cover all of
   them. In an image where gvnix is the only program besides your app, that policy is the
   container's whole command-line surface.

@@ -177,6 +177,14 @@ pub fn set_file_mode(_f: &File, _mode: u32) -> io::Result<()> {
     Err(unsupported("chmod"))
 }
 
+pub fn file_xattrs(_f: &File) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    Err(unsupported("extended attributes"))
+}
+
+pub fn set_file_xattr(_f: &File, _name: &[u8], _value: &[u8]) -> io::Result<()> {
+    Err(unsupported("extended attributes"))
+}
+
 pub fn set_file_owner(_f: &File, _u: Option<u32>, _g: Option<u32>) -> io::Result<()> {
     Err(unsupported("chown"))
 }

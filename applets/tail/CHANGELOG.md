@@ -1,5 +1,17 @@
 # `tail` changelog
 
+## 0.2.4 — unreleased
+
+- Security: `tail -F` and `--follow=name` no longer follow a symbolic link that replaces the file
+  (CVE-2026-35345 is uutils' version of this). They say `'NAME' has been replaced with an
+  untailable symbolic link`, as GNU does, and go on when a file is back at the name. A name that is
+  a link from the start is still followed to its new target. On overlayfs and network file systems
+  GNU follows a link put there later; gvnix does not.
+- Security: a FIFO, or a link to one, put in place of a followed file no longer stops `tail -F` and
+  every other file it follows. It is reported and skipped until a file is back; GNU's follows the
+  FIFO.
+- `tests/security.yaml`: that, raced at every look `tail` takes at the name.
+
 ## 0.2.3 — regression tests for the Zellic tail findings (job 386)
 
 - `docs/etc/cve1.md`'s Zellic paragraph names two tail behaviours that upstream

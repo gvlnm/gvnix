@@ -609,6 +609,16 @@ pub fn set_file_mode(f: &File, mode: u32) -> io::Result<()> {
     imp::set_file_mode(f, mode)
 }
 
+/// [`xattrs`] of an open file (api-0.150).
+pub fn file_xattrs(f: &File) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    imp::file_xattrs(f)
+}
+
+/// [`set_xattr`] on an open file (api-0.150).
+pub fn set_file_xattr(f: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
+    imp::set_file_xattr(f, name, value)
+}
+
 /// `fchown`; `None` leaves an id unchanged.
 pub fn set_file_owner(f: &File, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
     imp::set_file_owner(f, uid, gid)

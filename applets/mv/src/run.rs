@@ -23,6 +23,8 @@ const ENOENT: i32 = 2;
 const EINVAL: i32 = 22;
 const EEXIST: i32 = 17;
 const EXDEV: i32 = 18;
+const ENODATA: i32 = 61;
+const ENOTSUP: i32 = 95;
 const ENOTDIR: i32 = 20;
 const EISDIR: i32 = 21;
 const ENOSPC: i32 = 28;
@@ -527,6 +529,23 @@ impl<'a> Mover<'a> {
         }
 
         // copy.c:2755-2893: the move.
+        if rn == Some(EEXIST) && !command_line_arg {
+            // Something stands where this copy is about to put a file, in a directory it has
+            // just made: somebody else is at work there. GNU renames over it, with the names
+            // as they are by now; nothing is replaced or moved here, and no later hard link
+            // of this file is made to the stranger's.
+            self.forget_created(&src_md);
+            self.err(
+                dst,
+                &format!(
+                    "cannot move {} to {}",
+                    q(src.as_os_str()),
+                    q(dst_name.as_os_str())
+                ),
+                &io::Error::from_raw_os_error(EEXIST),
+            );
+            return Ok(no());
+        }
         if rn == Some(EEXIST) {
             // copy.c:2757-2760: now the real rename, this time replacing the destination.
             rn = Some(match self.ctx.fs().rename(src, dst) {
@@ -780,7 +799,9 @@ impl<'a> Mover<'a> {
         // destination first and set `new_dst`, so this is the `*new_dst` branch, and
         // `x->move_mode` skips the dangling-link retry at copy.c:1470 — an
         // `EEXIST` (the name is a link again by now) is reported as it is.
-        let create_mode = sm.mode.unwrap_or(0o600) & S_IRWXUGO & !OMIT_FOR_OWNER;
+        // `u+w` on top: the extended attributes of a read-only source could not be written
+        // otherwise (copy.c:1459-1463). The source's own mode goes on last.
+        let create_mode = (sm.mode.unwrap_or(0o600) & S_IRWXUGO & !OMIT_FOR_OWNER) | 0o200;
         let mut w = match self.ctx.fs().open_write(
             dst,
             WriteOpts {
@@ -868,6 +889,9 @@ impl<'a> Mover<'a> {
                 ChownSite::SetOwner,
             );
         }
+        // through both descriptors, as GNU's `copy_attr` with them (copy.c:1660)
+        let attrs = r.xattrs();
+        self.copy_xattrs(attrs, |name, value| w.set_xattr(name, value));
         if let Some(m) = sm.mode {
             // The mode is `src_mode` as `set_owner` left it (copy.c:1672-1677), put on
             // by `copy_acl`. A mode the destination cannot take is **reported**: `copy_acl`
@@ -984,7 +1008,7 @@ impl<'a> Mover<'a> {
                 // `mv -v u X/` with `u` at mode 000 (review round 1, FINDING 4), where
                 // the reference leaves `X/u` at 000 and we left it at the widened 700.
                 self.err(src, &format!("cannot access {}", q(src.as_os_str())), &e);
-                self.restore_dir_attrs(dst, sm);
+                self.restore_dir_attrs(src, dst, sm);
                 return Ok(false);
             }
         };
@@ -1025,7 +1049,7 @@ impl<'a> Mover<'a> {
             }
             if f.next >= f.entries.len() {
                 let Some(f) = self.dirs.pop() else { break };
-                self.restore_dir_attrs(&f.dst, &f.sm);
+                self.restore_dir_attrs(&f.src, &f.dst, &f.sm);
                 continue;
             }
             let name = f.entries[f.next].clone();
@@ -1035,7 +1059,13 @@ impl<'a> Mover<'a> {
             // passes the same `x` down), while `command_line_arg` is not.
             let csrc = join(&src, &name);
             let cdst = join(&dst, &name);
-            let d = self.copy_entry(&csrc, &cdst, &cdst, None, last_file, false)?;
+            //
+            // No rename is tried for it: the top level's EXDEV is passed on. A rename would
+            // act on whatever these names mean now: with a link swapped in for a directory of
+            // the source, it took files out of the directory the link points to
+            // (tests/security.yaml). GNU does not try one for `mv DIR NEWNAME`; for
+            // `mv DIR INTO/` it does, and loses that race.
+            let d = self.copy_entry(&csrc, &cdst, &cdst, Some(EXDEV), last_file, false)?;
             ok &= d.ok;
             // Nothing is removed here: GNU copies the whole tree and then calls `rm`
             // once over the source (`mv.c:229-241`), so every copy is announced before
@@ -1053,7 +1083,7 @@ impl<'a> Mover<'a> {
     /// `un_backup` (the `mkdirat`, the `fstatat` of the new directory and the widening
     /// `lchmodat` themselves failed, 2938-2974: nothing was widened, so there is nothing
     /// to put back).
-    fn restore_dir_attrs(&mut self, dst: &Path, sm: &FileMeta) {
+    fn restore_dir_attrs(&mut self, src: &Path, dst: &Path, sm: &FileMeta) {
         // The times, the ownership and the mode are each asked of the path, so a name
         // that is not there any more answers `ENOENT` — reported, and not a failure of
         // the move (copy.c:3256-3261, 3267-3277, 3292-3294).
@@ -1065,6 +1095,11 @@ impl<'a> Mover<'a> {
         // call site too: a directory this user owns, asked for group 0, ends at 777
         // where a directory asked for its own group keeps 1777.
         let owner_set = self.preserve_owner(dst, dst, sm, false, ChownSite::SetOwner);
+        // by path, as GNU does for a directory
+        let fs = self.ctx.fs().clone();
+        self.copy_xattrs(fs.xattrs(src, false), |name, value| {
+            fs.set_xattr(dst, name, value, false)
+        });
         if let Some(m) = sm.mode {
             // `copy_acl` again, this time the directory's call (copy.c:3290-3295): the
             // mode is `src_mode` as `set_owner` left it, and a mode the destination
@@ -1626,6 +1661,32 @@ impl<'a> Mover<'a> {
     }
 
     // ---- attributes ---------------------------------------------------------------
+
+    /// The source's `user.*` attributes on the copy, after the owner and before the mode
+    /// (copy.c:3279-3283). `mv` has
+    /// `preserve_xattr` without `require_preserve_xattr` (mv.c:140-143): a file system without
+    /// attributes is silent, any other refusal is said, and the move succeeds either way.
+    fn copy_xattrs(
+        &mut self,
+        attrs: io::Result<Vec<(Vec<u8>, Vec<u8>)>>,
+        set: impl Fn(&[u8], &[u8]) -> io::Result<()>,
+    ) {
+        let Ok(attrs) = attrs else {
+            return;
+        };
+        for (name, value) in attrs {
+            if !name.starts_with(b"user.") {
+                continue;
+            }
+            if let Err(e) = set(&name, &value) {
+                if matches!(e.raw_os_error(), Some(ENOTSUP | ENODATA)) {
+                    return;
+                }
+                let n = q(&os_from_bytes(&name));
+                self.warn(&format!("setting attribute {n} for {n}"), &e);
+            }
+        }
+    }
 
     fn preserve_times(&mut self, dst_name: &Path, dst: &Path, sm: &FileMeta, follow: bool) {
         // copy.c:3248-3261: the source's atime and mtime, without following a symlink
@@ -3111,7 +3172,7 @@ mod tests {
             mode: Some(0o1777),
             ..sm
         };
-        m.restore_dir_attrs(&dd, &asked);
+        m.restore_dir_attrs(&dd, &dd, &asked);
         use std::os::unix::fs::MetadataExt;
         assert_eq!(
             std::fs::metadata(&dd)
@@ -3139,7 +3200,7 @@ mod tests {
             mode: Some(0o1777),
             ..sm
         };
-        m.restore_dir_attrs(&dd, &asked);
+        m.restore_dir_attrs(&dd, &dd, &asked);
         use std::os::unix::fs::MetadataExt;
         assert_eq!(
             std::fs::metadata(&dd)
@@ -3190,7 +3251,7 @@ mod tests {
             // The metadata of the source as `copy_entry` hands it over: real ids,
             // real times, so all three calls are asked for something.
             let sm = m.lstat(&src).expect("a real directory's metadata");
-            m.restore_dir_attrs(&gone, &sm);
+            m.restore_dir_attrs(&gone, &gone, &sm);
             drop(m);
             assert_eq!(
                 port(&st.errbuf),

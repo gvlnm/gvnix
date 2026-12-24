@@ -31,7 +31,7 @@ services:
       GVNIX_CRED_NATS__PASSWORD: ${NATS_PASS}
 
   ops:
-    image: docker.io/gssmahadevan/gvnix:0.1.0
+    image: docker.io/gssmahadevan/gvnix:0.1.1
     depends_on:
       nats-setup: { condition: service_completed_successfully }
     environment:

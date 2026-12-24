@@ -418,6 +418,14 @@ pub fn ci_full() -> Result<()> {
     // M5.5: a freed pid handed to a process that does not match is never signalled
     // (docs/03 C55.6); needs docker, as the GNU runs do.
     step("proc-race (10000 tries)", crate::procrace::run(10_000));
+    // The harness must still catch planted bugs before its word on the applets counts.
+    step("security --self-check", crate::security::self_check(false));
+    for a in applets.iter().filter(|a| crate::security::has_cases(a)) {
+        step(
+            &format!("security {a}"),
+            crate::security::run(a, None, false, false),
+        );
+    }
     if failed.is_empty() {
         println!("ci-full: all steps passed");
         Ok(())

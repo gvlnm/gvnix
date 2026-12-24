@@ -1,6 +1,6 @@
 [package]
 name = "applet-mv"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `mv` (spec card: docs/applets/mv.md)"
 edition.workspace = true
 rust-version.workspace = true

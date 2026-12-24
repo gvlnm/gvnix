@@ -1,0 +1,38 @@
+# `cargo xtask security install` (docs/06-testing.md §4.4).
+applet: install
+cases:
+  - id: cve-2026-35355-link-planted-after-the-unlink
+    about: the old file is removed, and the new one is written through a planted link
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >src; echo old >dst
+    run: [install, -m, '755', src, dst]
+    swap: '[ ! -e dst ] && [ ! -L dst ] && ln -s $O/victim dst'
+    check: grep -qx secret $O/victim && test "$(stat -c %a $O/victim)" = 600
+
+  - id: link-planted-after-the-create
+    about: the mode, the owner and the times are set by path, on the link's target
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >src
+    run: [install, -m, '755', -o, bob, src, dst]
+    swap: '[ -e dst ] && rm dst && ln -s $O/victim dst'
+    check: stat -c '%a %U' $O/victim; test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: cve-2026-35356-parent-swapped-with-d
+    about: install -D makes the parents, then opens the target by path through a planted link
+    setup: mkdir $O/victim; echo new >src
+    run: [install, -D, src, a/b/dst]
+    swap: mv a/b aside && ln -s $O/victim a/b
+    gnu_loses_too: files below a directory are created by path; ours needs create, rename and link calls relative to an open directory in the core API
+    check: ls -A $O/victim; test -z "$(ls -A $O/victim)"
+
+  - id: cve-2026-93658-set-user-id-after-the-owner
+    about: for a moment the file is set-user-ID with the caller's owner
+    setup: cp /usr/bin/true src
+    run: [install, -o, bob, -g, bob, -m, '6755', src, dst]
+    swap: '[ ! -u dst ] || [ "$(stat -c %U dst)" = bob ] || touch early'
+    check: test ! -e early && stat -c '%a %U %G' dst
+
+  - id: no-set-user-id-without-the-owner
+    about: a set-user-ID file is left when the owner could not be set
+    setup: chmod 777 .; cp /usr/bin/true src
+    user: alice
+    run: [install, -o, bob, -m, '4755', src, dst]
+    check: test ! -u dst

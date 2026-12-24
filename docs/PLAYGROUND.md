@@ -9,20 +9,20 @@ and download. **Everything it runs only reads**: nothing on your computer is cha
 
 ## Start it (pick one)
 
-**Linux or WSL** (x86-64; for arm64 use `gvnix-0.1.0-linux-arm64`):
+**Linux or WSL** (x86-64; for arm64 use `gvnix-0.1.1-linux-arm64`):
 
 ```sh
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.0/gvnix-0.1.0-linux-x86_64.tar.gz
-tar xzf gvnix-0.1.0-linux-x86_64.tar.gz
-./gvnix-0.1.0-linux-x86_64/gvnix serve --open
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.1/gvnix-0.1.1-linux-x86_64.tar.gz
+tar xzf gvnix-0.1.1-linux-x86_64.tar.gz
+./gvnix-0.1.1-linux-x86_64/gvnix serve --open
 ```
 
 **macOS** (Apple silicon and Intel; a preview, see [LIMITATIONS §13](LIMITATIONS.md)):
 
 ```sh
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.0/gvnix-0.1.0-macos-universal.tar.gz
-tar xzf gvnix-0.1.0-macos-universal.tar.gz
-./gvnix-0.1.0-macos-universal/gvnix serve --open
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.1/gvnix-0.1.1-macos-universal.tar.gz
+tar xzf gvnix-0.1.1-macos-universal.tar.gz
+./gvnix-0.1.1-macos-universal/gvnix serve --open
 ```
 
 **Docker or Podman on Linux** (your files are mounted read-only under `/host`):

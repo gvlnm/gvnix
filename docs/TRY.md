@@ -51,9 +51,9 @@ Reading Windows drives from WSL is slow: start with one folder, not all of `C:`.
 One static file, no Docker. Download it in WSL's shell, not in Windows:
 
 ```sh
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.0/gvnix-0.1.0-linux-x86_64.tar.gz
-tar xzf gvnix-0.1.0-linux-x86_64.tar.gz      # arm64 Linux: gvnix-0.1.0-linux-arm64.tar.gz
-cd gvnix-0.1.0-linux-x86_64
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.1/gvnix-0.1.1-linux-x86_64.tar.gz
+tar xzf gvnix-0.1.1-linux-x86_64.tar.gz      # arm64 Linux: gvnix-0.1.1-linux-arm64.tar.gz
+cd gvnix-0.1.1-linux-x86_64
 ./gvnix du -d 1 -h ~ --sql "ORDER BY size DESC LIMIT 10"
 ./gvnix serve --open                          # the playground page, in your Windows browser
 ```
@@ -80,9 +80,9 @@ docker run --rm --mount "type=bind,source=$env:USERPROFILE\Downloads,target=/dl,
 One file runs on Apple silicon and Intel Macs (macOS 11 or later), with no Docker:
 
 ```sh
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.0/gvnix-0.1.0-macos-universal.tar.gz
-tar xzf gvnix-0.1.0-macos-universal.tar.gz
-cd gvnix-0.1.0-macos-universal
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.1/gvnix-0.1.1-macos-universal.tar.gz
+tar xzf gvnix-0.1.1-macos-universal.tar.gz
+cd gvnix-0.1.1-macos-universal
 ./gvnix df -h ~
 ./gvnix du -d 1 -h ~/Documents --sql "ORDER BY size DESC LIMIT 10"
 ./gvnix ls -lR ~/Projects --snapshot before       # … work … then:

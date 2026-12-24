@@ -18,6 +18,9 @@ mod procdiff;
 mod procrace;
 mod scaffold;
 mod scratch;
+mod security;
+#[cfg(target_os = "linux")]
+mod security_box;
 mod slots;
 #[cfg(target_os = "linux")]
 mod snippets;
@@ -61,6 +64,8 @@ Workspace:
   gnu-ref                            build and verify the GNU reference image
   procdiff <applet> [--self-check]   procps and gvnix on the same processes (M5.5)
   proc-race [--tries N]              the pkill race test in the container (M5.5, 10000 tries)
+  security <applet> [--case ID] [--show] [--gnu] | --self-check
+                                     races, other users, other file systems (tests/security.yaml), in rootless Podman
   netdiff <applet> [--self-check]    iproute2 and gvnix on the same network (M5.6)
   scratch-check                      gvnix with no distribution: the gvnix-distro image and a bare /gvnix root (podman)
   locatediff <applet> [--self-check] plocate and gvnix on the same files (M5.7)
@@ -457,6 +462,33 @@ fn real_main() -> Result<bool> {
                 .unwrap_or(10_000);
             a.done()?;
             procrace::run(tries)?
+        }
+        "security" => {
+            let show = a.flag("--show");
+            if a.flag("--self-check") {
+                a.done()?;
+                return security::self_check(show);
+            }
+            let gnu = a.flag("--gnu");
+            let case = a.opt("--case")?;
+            let name = a.name()?;
+            a.done()?;
+            security::run(&name, case.as_deref(), show, gnu)?
+        }
+        #[cfg(target_os = "linux")]
+        "__security" => {
+            let (show, gnu) = (a.flag("--show"), a.flag("--gnu"));
+            let case = a.opt("--case")?;
+            let name = a.name()?;
+            a.done()?;
+            security_box::main(&name, case.as_deref(), show, gnu)?
+        }
+        #[cfg(target_os = "linux")]
+        "__xattr" => {
+            // `__xattr FILE NAME [VALUE]`: the reference image has no setfattr
+            let v = std::mem::take(&mut a.v);
+            security_box::xattr(&v)?;
+            true
         }
         "gnu-ref" => {
             a.done()?;

@@ -11,6 +11,7 @@
 | Structured / SQL / routing | `applets/<n>/tests/golden/structured.yaml` | applet author | G6 |
 | Pipeline / threading | `applets/<n>/tests/golden/pipeline.yaml` | applet author (the scaffold generates most of it) | G7 |
 | Errors / actions / auth | `applets/<n>/tests/golden/errors.yaml` | applet author | G8 |
+| Security: races, users, file systems | `applets/<n>/tests/security.yaml` | Claude | G8 |
 | Edge + fuzz | `applets/<n>/fuzz/`, the generated edge suite | scaffold + applet author | G9 |
 | Benchmarks | `applets/<n>/benches/bench.yaml` | applet author | G10 |
 | Core integration | `tests/pipelines/`, `tests/golden/{routing,sql,ports,secrets}` | Claude | the milestone exit gates |
@@ -194,6 +195,42 @@ cases:
     skip_gnu: true
     expect: { stdout: "", code: 126 }
 ```
+
+### 4.4 Security cases (G8)
+
+`applets/<n>/tests/security.yaml`, run by `cargo xtask security <n>`: what the command does when
+another user, another file system or a path swapped under its hands is involved. They run in the
+reference container under rootless Podman, with two temporary file systems (`$W`, the working
+directory, and `$O`) and two more users, `alice` and `bob`. Nothing of the host is writable there.
+
+```yaml
+cases:
+  - id: link-planted-at-the-destination
+    about: a move to another file system writes through a link planted at the destination
+    setup: echo secret >$O/victim; echo new >src      # bash, as root
+    user: root                                        # who runs the command (default root)
+    run: [mv, src, $O/dst]
+    swap: rm -f $O/dst; ln -s $O/victim $O/dst        # what an attacker does
+    check: grep -qx secret $O/victim                  # bash, as root: 0 when all is well
+```
+
+- Every case first runs with nobody interfering, on both sides: `check` must pass, and its output
+  and the command's stdout, stderr and status must be GNU's (or `gnu_differs:` says why not).
+- With `swap:` the command then runs once per system call that looks up a path in the test's
+  directories. It is stopped right before that call, `swap` runs, and it goes on. A swap changes
+  only what a later look-up finds, so this covers every moment at which it can matter, each time
+  and not by luck, and the case names no system call. `$PHASE` is `race` in `check` then, and `$OUT`
+  is the file with the command's stdout.
+- With `restore:` each call is also raced with the swap undone right after it, so that only that
+  look-up sees the planted path.
+- `program: {owner: 'bob:bob', mode: '4755'}` runs a copy of the program with that owner and mode.
+- `gnu_loses_too:` marks a race that GNU loses as well, and says what a fix needs. Both must be
+  seen losing it, so the mark has to go once ours is fixed.
+- A command that hangs after a swap fails the case. One that only its `timeout_ms` ends, like
+  `tail -F`, says with `min_stops:` how many look-ups the race must have reached.
+- `--case ID --show` prints every stop; `--gnu` runs the races on GNU's tool as well.
+- `cargo xtask security --self-check` runs small scripts that have the bugs
+  (`tests/security/self-check.yaml`): each must be caught.
 
 ---
 

@@ -271,6 +271,12 @@ impl ReadHandle {
         gvnix_sys::sys().file_metadata(&self.f)
     }
 
+    /// The open file's extended attributes (api-0.150): as [`AuthFs::xattrs`], of the file
+    /// this handle reads and not of whatever has its name by now.
+    pub fn xattrs(&self) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        gvnix_sys::file_xattrs(&self.f)
+    }
+
     pub(crate) fn into_file(self) -> File {
         self.f
     }
@@ -362,6 +368,12 @@ impl WriteHandle {
     pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
         self.check(ActionClass::Admin)?;
         gvnix_sys::set_file_owner(&self.f, uid, gid)
+    }
+
+    /// `fsetxattr` on the open file (api-0.150; Admin, as [`AuthFs::set_xattr`]).
+    pub fn set_xattr(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
+        self.check(ActionClass::Admin)?;
+        gvnix_sys::set_file_xattr(&self.f, name, value)
     }
 
     /// `futimens` of the open file (api-0.79; Write), ns since the epoch; `None` leaves a

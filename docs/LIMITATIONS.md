@@ -141,7 +141,7 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
 - **No memory limit or watchdog per pipeline worker yet** (docs/07 §6.2): a runaway stage is
   bounded only by the limits the shell itself runs under. A worker that crashes or is killed
   is reported, and every stage gets its status (128 + N); the shell goes on.
-- **Not in 0.1:** completions from schemas (B10; designed in docs/02 §3.5.3 for 0.1.1:
+- **Not in 0.1:** completions from schemas (B10; designed in docs/02 §3.5.3 for 0.1.2:
   built into `gvnix sh`, `gvnix completion bash|zsh|fish` for the others), the pipe handshake between separate
   `gvnix` processes under plain bash, the schema cache; the `GVNIX_THREADS=0` golden run.
 
@@ -308,7 +308,7 @@ or started by the application — runs outside the policy and the log. Not in 0.
   for a closed network you trust (a home, a lab): **one password** for every user of a server,
   no accounts or per-user rights, and a self-signed certificate; sessions last 12 hours and
   end when the server stops. Client certificates per user (the connection is refused without
-  one) with a password on top come in 0.1.1; the multi-host console after that (F41).
+  one) with a password on top come in 0.1.2; the multi-host console after that (F41).
 - **In a container,** the loopback address is the container's: on Linux use `--network host`
   (docs/TRY.md). Docker Desktop (Windows, macOS) cannot share the host's loopback this way;
   there, use the binary, or a password and a certificate.
@@ -321,7 +321,7 @@ The macOS binary (universal: Apple silicon and Intel) runs the portable applets,
 It is tested on one Mac (macOS 27, Apple silicon) for each release, not in CI.
 
 - **Not on macOS yet:** `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ss`, `netstat`, `ip`,
-  `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. Planned for 0.1.1.
+  `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. Planned for 0.1.2.
 - **Other users' processes** (without `sudo`): macOS gives their ids, state, start time and
   terminal, not their size, CPU time, threads or arguments; `ps` shows their program's path, as
   macOS's own `ps` does. A session id is not given at all (`sid` is 0).
@@ -376,16 +376,18 @@ gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1
   `touch` (no truncation), files created with their final mode (`mkdir -m`, `mkfifo -m`, `cp`,
   `install`), `cp -R` of a device, `wc`, `uniq -w`, `tail -c`/`-0`, and `rm -r`/`du` on a tree
   2000 directories deep.
-- **Not tested yet:** races (a file or directory swapped for a symlink between two system
-  calls, in `cp`, `mv`, `rm -r`, `install -D`, `split`, `tail --follow=name`, `chmod`/`chown`/
-  `chgrp -R`), `--preserve-root` reached through a symlink or a bind mount of `/`, setuid and
-  setgid bits when ownership cannot be kept (`cp -p`, `mv` across filesystems, `install`),
-  ownership and extended attributes on cross-filesystem `mv`, `id` under setuid/setgid, and
-  the race protection on macOS. gvnix's recursive commands walk by directory descriptor and do
-  not follow symlinks unless asked, which is the defence these bugs lacked; when a very deep or
-  wide walk has to reopen a directory by name, it first checks it is still the same directory
-  and stops there if not (so `rm -rf` can leave a swapped part in place rather than follow it).
-  Until the tests exist this is a design statement, not a checked one. Run recursive commands as root on
-  trees other users can write to with the same care as any other tool.
+- **Races, tested at every step:** `cargo xtask security NAME` stops a command before each of its
+  path look-ups, swaps a file or directory for a symbolic link there, and checks that nothing
+  outside was touched: `mv`, `cp`, `install`, `rm`, `chmod`, `chown`, `chgrp`, `split`, `tail`,
+  `sort`. It also covers `--preserve-root` through a link, setuid and setgid bits when the owner
+  cannot be kept, owner and extended attributes of a move between file systems, and `id` and
+  `whoami` under setuid and setgid.
+- **Races that remain, in GNU's tools too:** when another user can write to the destination tree
+  while the command runs, a directory swapped for a link there can redirect files that `cp -R`,
+  `install -D` and `mv` to another file system still have to create; a directory swapped in the
+  source of `cp -R`, or of `mv` to another file system, can make it copy what the link points to. Do not run them as root on trees
+  that other users can write to at that moment.
+- **Not tested yet:** a bind mount of `/` for `--preserve-root`, `mknod` with SELinux, and the race
+  protection on macOS.
 - **Known difference:** `printf` with an absurd width (`%999999999999999999999999d`) fails with
   "write error" and exit 1; GNU 9.4 says "xvsnprintf failed" and exits 2. Neither crashes.

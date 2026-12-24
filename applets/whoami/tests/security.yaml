@@ -1,0 +1,10 @@
+# `cargo xtask security whoami` (docs/06-testing.md §4.4).
+applet: whoami
+cases:
+  - id: cve-2026-35371-set-user-id
+    about: the effective user's name is looked up with the wrong id
+    setup: ''
+    user: alice
+    program: {owner: 'bob:bob', mode: '4755'}
+    run: [whoami]
+    check: 'true'

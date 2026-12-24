@@ -1,0 +1,9 @@
+# `cargo xtask security sort` (docs/06-testing.md §4.4).
+applet: sort
+cases:
+  - id: temporary-files-are-private
+    about: another user can read the temporary files
+    setup: mkdir t; seq 60000 -1 1 >f
+    run: [sort, -S, 100K, -T, t, -o, out, f]
+    swap: '[ -z "$(find t -type f -perm /077)" ] || touch wide'
+    check: test ! -e wide && test -z "$(ls -A t)" && head -n 2 out

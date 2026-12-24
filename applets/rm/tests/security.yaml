@@ -1,0 +1,30 @@
+# `cargo xtask security rm` (docs/06-testing.md §4.4).
+applet: rm
+cases:
+  - id: cve-2026-35349-link-to-the-root
+    about: a link to / with a slash passes --preserve-root (alice can remove only her own file)
+    setup: ln -s / l; mkdir $O/hers; echo x >$O/hers/f; chown -R alice $O/hers
+    user: alice
+    run: [rm, -r, l/]
+    check: test -e $O/hers/f
+
+  - id: cve-2026-35349-root-by-dots
+    about: /../ passes --preserve-root
+    setup: mkdir $O/hers; echo x >$O/hers/f; chown -R alice $O/hers
+    user: alice
+    run: [rm, -r, /../, /tmp/../]
+    check: test -e $O/hers/f
+
+  - id: directory-swapped-during-the-descent
+    about: a directory that becomes a link is emptied through it
+    setup: mkdir -p $O/victim d/a d/b; echo keep >$O/victim/f; echo x >d/a/f; echo x >d/b/f
+    run: [rm, -rf, d]
+    swap: mv d/a aside && ln -s $O/victim d/a
+    check: test -e $O/victim/f
+
+  - id: operand-swapped
+    about: the same for the operand itself
+    setup: mkdir -p $O/victim d; echo keep >$O/victim/f; echo x >d/f
+    run: [rm, -rf, d]
+    swap: mv d aside && ln -s $O/victim d
+    check: test -e $O/victim/f

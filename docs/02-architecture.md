@@ -247,7 +247,7 @@ gvnix must install on a host that keeps its GNU tools, without taking over `ls` 
 for anyone who did not ask. The layout follows the one Homebrew uses for GNU coreutils on
 macOS (`g`-prefixed names on `PATH`, unprefixed names in an opt-in `gnubin` folder). The
 prefix cannot be `g`: GNU's own and other packages' commands already use it (`gawk`,
-`gdate` on macOS, `gpg`…). **0.1 ships §3.5.1 and §3.5.2; §3.5.3 follows in 0.1.1.**
+`gdate` on macOS, `gpg`…). **0.1 ships §3.5.1 and §3.5.2; §3.5.3 follows in 0.1.2.**
 
 #### 3.5.1 Two sets of links
 
@@ -736,7 +736,7 @@ options: { format: jsonl }
   and `LIMIT` stream). A dropped connection is opened again (1 s, doubling, up to 30 s) and
   the subscription made again; core NATS keeps nothing for a client that is away, so what was
   published meanwhile is lost. Durable JetStream consumers and KV watches: 0.1.1, below.
-- **Planned for 0.1.1** (owner 2026-12-23: "can't we have last retrieved event, just like
+- **Planned for 0.1.2** (owner 2026-12-23: "can't we have last retrieved event, just like
   last-known-offset in kafka"). Names may still change until built.
   - `in=nats://HOST/SUBJECT?durable=NAME`: a durable pull consumer. The **server** keeps the
     last confirmed event under NAME, so a reader that comes back, on this host or another,

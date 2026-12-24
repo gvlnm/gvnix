@@ -467,7 +467,16 @@ fn g8(name: &str) -> Result<Outcome> {
     let missing_ids = golden::missing_required(name, "errors")?;
     let results = golden::run_suite(name, "errors", &golden::RunOpts::default())?;
     let (st, d) = summarize("errors", &results, &missing_ids)?;
-    Ok((st, format!("manifest ok; {d}")))
+    let mut hostile = "";
+    if crate::security::has_cases(name) {
+        if !crate::security::run(name, None, false, false)? {
+            return Ok(fail(format!(
+                "a race, another user or another file system does harm (`cargo xtask security {name}`)"
+            )));
+        }
+        hostile = "; security cases ok";
+    }
+    Ok((st, format!("manifest ok; {d}{hostile}")))
 }
 
 fn g9(name: &str, o: &Opts) -> Result<Outcome> {

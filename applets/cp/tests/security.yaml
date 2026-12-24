@@ -1,0 +1,56 @@
+# `cargo xtask security cp` (docs/06-testing.md §4.4).
+applet: cp
+cases:
+  - id: cve-2026-35359-source-swapped-for-a-link
+    about: with -P, a file that becomes a link after the check is read through it
+    setup: echo secret >$O/victim; echo mine >src
+    run: [cp, -P, src, dst]
+    swap: rm -f src; ln -s $O/victim src
+    restore: rm -f src; echo mine >src
+    check: '[ -L dst ] || [ ! -e dst ] || ! grep -q secret dst'
+
+  - id: cve-2026-35359-in-a-tree
+    about: the same for a file inside a directory
+    setup: echo secret >$O/victim; mkdir d; echo mine >d/f
+    run: [cp, -R, d, out]
+    swap: rm -f d/f; ln -s $O/victim d/f
+    restore: rm -f d/f; echo mine >d/f
+    check: '[ -L out/f ] || [ ! -e out/f ] || ! grep -q secret out/f'
+
+  - id: directory-of-the-source-swapped
+    about: a directory that becomes a link during the descent is followed
+    setup: mkdir -p $O/victim d/sub; echo secret >$O/victim/f; echo mine >d/sub/f
+    run: [cp, -R, d, out]
+    swap: mv d/sub aside; ln -sn $O/victim d/sub
+    restore: rm d/sub; mv aside d/sub
+    gnu_loses_too: the source directory is opened by path and may be a link by then; ours needs the copy to walk by open directories
+    check: '[ -L out/sub ] || ! grep -qs secret out/sub/f'
+
+  - id: directory-of-the-destination-swapped
+    about: files land in the directory a planted link points to
+    setup: mkdir -p $O/victim d/sub; echo keep >$O/victim/keep; echo mine >d/sub/f
+    run: [cp, -R, d, out]
+    swap: mv out/sub aside && ln -s $O/victim out/sub
+    gnu_loses_too: files below a directory are created by path; ours needs create, rename and link calls relative to an open directory in the core API
+    check: ls -A $O/victim; test "$(ls -A $O/victim)" = keep
+
+  - id: remove-destination-then-a-planted-link
+    about: with --remove-destination, the new file is written through a planted link
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >src; echo old >dst
+    run: [cp, -p, --remove-destination, src, dst]
+    swap: '[ ! -e dst ] && [ ! -L dst ] && ln -s $O/victim dst'
+    check: grep -qx secret $O/victim && test "$(stat -c %a $O/victim)" = 600
+
+  - id: cve-2026-35350-no-set-user-id-without-the-owner
+    about: cp -p keeps the set-user-ID bit though the owner could not be kept
+    setup: chmod 777 .; cp /usr/bin/true f; chown bob:bob f; chmod 6755 f
+    user: alice
+    run: [cp, -p, f, g]
+    check: stat -c '%a %U' g; test ! -u g && test ! -g g
+
+  - id: cve-2026-35357-never-wider-than-the-source
+    about: another user can open the new file before its mode is set
+    setup: echo secret >f; chmod 600 f
+    run: [cp, -p, f, g]
+    swap: '[ ! -e g ] || case $(stat -c %a g) in ?00) ;; *) touch wide ;; esac'
+    check: test ! -e wide

@@ -114,7 +114,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`mkfifo`](applets/mkfifo/USAGE.md) | Creates named pipes | 0.1.1 |
 | [`mknod`](applets/mknod/USAGE.md) | Creates special files | 0.1.0 |
 | [`mktemp`](applets/mktemp/USAGE.md) | Makes one temporary file or directory from a TEMPLATE and prints its name | 0.1.1 |
-| [`mv`](applets/mv/USAGE.md) | Moves and renames files | 0.1.1 |
+| [`mv`](applets/mv/USAGE.md) | Moves and renames files | 0.1.2 |
 | [`nl`](applets/nl/USAGE.md) | Numbers lines exactly | 0.1.3 |
 | [`nproc`](applets/nproc/USAGE.md) | Prints the number of processing units available to the current process | 0.1.0 |
 | [`numfmt`](applets/numfmt/USAGE.md) | Converts numbers to human-readable form | 0.1.0 |
@@ -145,7 +145,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`sum`](applets/sum/USAGE.md) | Prints the BSD (16-bit, 1 KiB blocks) or System V | 0.1.0 |
 | [`sync`](applets/sync/USAGE.md) | Flushes cached writes to storage | 0.1.0 |
 | [`tac`](applets/tac/USAGE.md) | Writes each FILE to standard output, last record first | 0.1.1 |
-| [`tail`](applets/tail/USAGE.md) | Prints the last part of files | 0.2.3 |
+| [`tail`](applets/tail/USAGE.md) | Prints the last part of files | 0.2.4 |
 | [`tee`](applets/tee/USAGE.md) | Copies standard input to standard output and to files | 0.1.0 |
 | [`test`](applets/test/USAGE.md) | Evaluates a POSIX `test` expression | 0.1.0 |
 | [`touch`](applets/touch/USAGE.md) | Changes file timestamps | 0.1.3 |

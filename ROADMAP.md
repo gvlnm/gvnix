@@ -4,14 +4,12 @@ What we plan, in the order we expect to do it. There are no dates: a release com
 items pass their tests. Ideas and priorities are welcome in
 [Discussions](https://github.com/gvlnm/gvnix/discussions).
 
-## 0.1.1: next
+## 0.1.2: next
 
 | | Item | State |
 |---|---|---|
-| Security | Regression tests for the published uutils coreutils security bugs: input and output cases | done |
-| Security | The same for races, a second user, set-user-ID bits and two file systems, `mv` included | next |
+| Security | `mv`, `cp -R` and `install -D` create files relative to an open directory, so that a directory swapped for a link cannot redirect them (GNU's can be redirected) | next |
 | Security | The race tests on macOS | planned |
-| Waiting | `retry` tells "not yet" from "failed for good", and can keep each attempt's output | done |
 | Waiting | A guide: wait for a build, a deployment or a migration | planned |
 | NATS | A reader continues where it stopped, and says so when events were lost meanwhile | designed |
 | NATS | Read and watch keys of the key-value store | designed |

@@ -122,8 +122,8 @@ records.
 
 ```sh
 # a binary: Linux x86-64 (also linux-arm64, macos-universal)
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.0/gvnix-0.1.0-linux-x86_64.tar.gz
-tar xzf gvnix-0.1.0-linux-x86_64.tar.gz && ./gvnix-0.1.0-linux-x86_64/gvnix --list
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.1/gvnix-0.1.1-linux-x86_64.tar.gz
+tar xzf gvnix-0.1.1-linux-x86_64.tar.gz && ./gvnix-0.1.1-linux-x86_64/gvnix --list
 
 # or the image (FROM scratch, amd64 and arm64)
 docker run --rm docker.io/gssmahadevan/gvnix ls -l --sql "WHERE size > 0" /etc

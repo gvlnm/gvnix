@@ -63,7 +63,7 @@ RUN mkdir -p /rootfs/app /rootfs/data/backups /rootfs/var/log/gvnix /rootfs/tmp 
  && chown -R 1000:1000 /rootfs/data
 
 # 3. The image: gvnix (FROM scratch, amd64 or arm64) plus the files above.
-FROM docker.io/gssmahadevan/gvnix:0.1.0
+FROM docker.io/gssmahadevan/gvnix:0.1.1
 COPY --from=build /rootfs/ /
 # The image has a user "app" (uid 1000); nothing runs as root.
 USER app

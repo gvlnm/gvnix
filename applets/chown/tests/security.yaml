@@ -1,0 +1,36 @@
+# `cargo xtask security chown` (docs/06-testing.md §4.4).
+applet: chown
+cases:
+  - id: cve-2026-35340-status-of-every-file
+    about: the exit status is the last file's only
+    setup: mkdir d; touch d/a d/b; chown alice d d/b
+    user: alice
+    run: [chown, -R, alice, d/a, d/b]
+    check: stat -c %U d/a d/b
+
+  - id: link-to-the-root
+    about: a link to / passes --preserve-root (alice can change only her own file)
+    setup: ln -s / l; touch $O/hers; chown alice $O/hers
+    user: alice
+    run: [chown, -R, -H, --preserve-root, alice, l]
+    check: stat -c %U $O/hers; test "$(stat -c %G $O/hers)" = root
+
+  - id: link-on-the-command-line
+    about: with -R alone a link to a directory is not followed
+    setup: mkdir $O/victim; touch $O/victim/f; ln -s $O/victim l
+    run: [chown, -R, alice, l]
+    check: stat -c '%N %U' l | sed "s|$W|W|;s|$O|O|"; test "$(stat -c %U $O/victim/f)" = root
+
+  - id: directory-swapped-during-the-descent
+    about: a directory that becomes a link is changed through it
+    setup: mkdir -p $O/victim d/a d/b; touch $O/victim/f d/a/f d/b/f
+    run: [chown, -R, alice, d]
+    swap: mv d/a aside && ln -s $O/victim d/a
+    check: test "$(stat -c %U $O/victim $O/victim/f | xargs)" = 'root root'
+
+  - id: file-swapped-during-the-descent
+    about: a file that becomes a link is changed through it
+    setup: mkdir d; touch $O/victim d/a d/b
+    run: [chown, -R, alice, d]
+    swap: rm -f d/a; ln -s $O/victim d/a
+    check: test "$(stat -c %U $O/victim)" = root

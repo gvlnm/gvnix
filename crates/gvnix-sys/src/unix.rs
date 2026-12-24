@@ -896,16 +896,95 @@ pub fn set_mode(p: &Path, mode: u32, follow: bool) -> io::Result<()> {
     if follow {
         return std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode));
     }
-    let c = cpath(p)?;
-    // SAFETY: `c` is a valid NUL-terminated path for the duration of the call.
-    check(unsafe {
-        libc::fchmodat(
-            libc::AT_FDCWD,
-            c.as_ptr(),
-            mode as libc::mode_t,
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    })
+    chmod_nofollow(libc::AT_FDCWD, &cpath(p)?, mode)
+}
+
+/// `fchmodat` that never goes through a link at `c`: a link is refused with `EOPNOTSUPP`
+/// (Linux) or `ELOOP`, and nothing is changed.
+///
+/// Linux: `fchmodat2(AT_SYMLINK_NOFOLLOW)`, kernel 6.6+. Older kernels answer `ENOSYS`, and
+/// so do the system-call filters of many container runtimes on a new one. Then the entry is
+/// opened with `O_PATH | O_NOFOLLOW` and changed through `/proc/self/fd`, which is that very
+/// file whatever its name means by now (glibc's own fallback). Only without `/proc` is it
+/// `fstatat` and then `fchmodat`, GNU's `chmodat`, which a link swapped in between the two
+/// can redirect.
+fn chmod_nofollow(dir: libc::c_int, c: &std::ffi::CStr, mode: u32) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        /// `__NR_fchmodat2`: the same number on every architecture (unified table).
+        const SYS_FCHMODAT2: libc::c_long = 452;
+        // SAFETY: `c` is NUL-terminated and `dir` an open descriptor or `AT_FDCWD`; the
+        // syscall takes (dirfd, path, mode, flags).
+        let r = unsafe {
+            libc::syscall(
+                SYS_FCHMODAT2,
+                dir,
+                c.as_ptr(),
+                mode as libc::mode_t,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        if r == 0 {
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        // EPERM is some older filters' answer; a real refusal comes back from the second way
+        if !matches!(e.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
+            return Err(e);
+        }
+        chmod_nofollow_by_fd(dir, c, mode)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        // SAFETY: as above.
+        check(unsafe {
+            libc::fchmodat(
+                dir,
+                c.as_ptr(),
+                mode as libc::mode_t,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        })
+    }
+}
+
+/// [`chmod_nofollow`] where the kernel, or a filter in front of it, has no `fchmodat2`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn chmod_nofollow_by_fd(dir: libc::c_int, c: &std::ffi::CStr, mode: u32) -> io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: `c` is NUL-terminated and `dir` an open descriptor or `AT_FDCWD`.
+    let fd = unsafe { libc::openat(dir, c.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: just opened, and owned by nobody else.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let link = |flags: libc::c_int, at: libc::c_int, name: &std::ffi::CStr| -> io::Result<bool> {
+        // SAFETY: an all-zero `stat` is a valid value of a plain C struct.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: `st` is writable, `name` NUL-terminated, `at` open.
+        check(unsafe { libc::fstatat(at, name.as_ptr(), &mut st, flags) })?;
+        Ok(st.st_mode & libc::S_IFMT == libc::S_IFLNK)
+    };
+    let refused = || io::Error::from_raw_os_error(libc::EOPNOTSUPP);
+    if link(libc::AT_EMPTY_PATH, fd.as_raw_fd(), c"")? {
+        return Err(refused());
+    }
+    let same = std::ffi::CString::new(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
+    // SAFETY: `same` is NUL-terminated.
+    let r = check(unsafe { libc::chmod(same.as_ptr(), mode as libc::mode_t) });
+    match r {
+        // no /proc here
+        Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {
+            if link(libc::AT_SYMLINK_NOFOLLOW, dir, c)? {
+                return Err(refused());
+            }
+            // SAFETY: as for the `openat`.
+            check(unsafe { libc::fchmodat(dir, c.as_ptr(), mode as libc::mode_t, 0) })
+        }
+        r => r,
+    }
 }
 
 pub fn set_owner(p: &Path, uid: Option<u32>, gid: Option<u32>, follow: bool) -> io::Result<()> {
@@ -1075,6 +1154,15 @@ mod xa {
             }
         }
     }
+    pub unsafe fn flist(fd: libc::c_int, buf: *mut libc::c_char, n: usize) -> isize {
+        unsafe { libc::flistxattr(fd, buf, n) }
+    }
+    pub unsafe fn fget(fd: libc::c_int, name: &CStr, buf: *mut libc::c_void, n: usize) -> isize {
+        unsafe { libc::fgetxattr(fd, name.as_ptr(), buf, n) }
+    }
+    pub unsafe fn fset(fd: libc::c_int, name: &CStr, v: &[u8]) -> libc::c_int {
+        unsafe { libc::fsetxattr(fd, name.as_ptr(), v.as_ptr().cast(), v.len(), 0) }
+    }
 }
 #[cfg(target_os = "macos")]
 mod xa {
@@ -1106,6 +1194,15 @@ mod xa {
             )
         }
     }
+    pub unsafe fn flist(fd: libc::c_int, buf: *mut libc::c_char, n: usize) -> isize {
+        unsafe { libc::flistxattr(fd, buf, n, 0) }
+    }
+    pub unsafe fn fget(fd: libc::c_int, name: &CStr, buf: *mut libc::c_void, n: usize) -> isize {
+        unsafe { libc::fgetxattr(fd, name.as_ptr(), buf, n, 0, 0) }
+    }
+    pub unsafe fn fset(fd: libc::c_int, name: &CStr, v: &[u8]) -> libc::c_int {
+        unsafe { libc::fsetxattr(fd, name.as_ptr(), v.as_ptr().cast(), v.len(), 0, 0) }
+    }
 }
 
 /// Reads a size-then-fill syscall into a buffer, again while the value grows in between
@@ -1132,14 +1229,52 @@ fn sized(mut call: impl FnMut(*mut u8, usize) -> isize) -> io::Result<Vec<u8>> {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn xattrs(p: &Path, follow: bool) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
     let c = cpath(p)?;
-    // SAFETY: `c` is NUL-terminated and lives across the calls; `sized` passes a buffer of
-    // exactly the length it names (or null with 0).
-    let names = sized(|b, n| unsafe { xa::list(&c, b as *mut libc::c_char, n, follow) })?;
+    // SAFETY: `c` and the name are NUL-terminated and live across the calls; `all_xattrs`
+    // passes a buffer of exactly the length it names (or null with 0).
+    all_xattrs(
+        |b, n| unsafe { xa::list(&c, b as *mut libc::c_char, n, follow) },
+        |name, b, n| unsafe { xa::get(&c, name, b as *mut libc::c_void, n, follow) },
+    )
+}
+
+/// The same of an open file, whatever its name means by now.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn file_xattrs(f: &File) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    use std::os::fd::AsRawFd;
+    let fd = f.as_raw_fd();
+    // SAFETY: as in `xattrs`, and `fd` is open.
+    all_xattrs(
+        |b, n| unsafe { xa::flist(fd, b as *mut libc::c_char, n) },
+        |name, b, n| unsafe { xa::fget(fd, name, b as *mut libc::c_void, n) },
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn set_file_xattr(f: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let cn = CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    // SAFETY: `cn` is NUL-terminated, `value` a live slice, the descriptor open.
+    check(unsafe { xa::fset(f.as_raw_fd(), &cn, value) })
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn file_xattrs(_f: &File) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    Err(io::Error::from_raw_os_error(libc::ENOTSUP))
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn set_file_xattr(_f: &File, _name: &[u8], _value: &[u8]) -> io::Result<()> {
+    Err(io::Error::from_raw_os_error(libc::ENOTSUP))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn all_xattrs(
+    list: impl Fn(*mut u8, usize) -> isize,
+    get: impl Fn(&std::ffi::CStr, *mut u8, usize) -> isize,
+) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    let names = sized(list)?;
     let mut out = Vec::new();
     for name in names.split(|&b| b == 0).filter(|n| !n.is_empty()) {
         let cn = CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-        // SAFETY: as above, `cn` is NUL-terminated.
-        match sized(|b, n| unsafe { xa::get(&c, &cn, b as *mut libc::c_void, n, follow) }) {
+        match sized(|b, n| get(&cn, b, n)) {
             Ok(v) => out.push((name.to_vec(), v)),
             // removed between the list and the read: it is not there to copy
             Err(e) if e.raw_os_error() == Some(ENOATTR) => {}
@@ -2106,53 +2241,12 @@ impl DirFd {
     }
 
     /// Sets an entry's permission bits (setuid, setgid and sticky included), never through
-    /// a symbolic link. A link is refused with `EOPNOTSUPP` (Linux) or `ELOOP`, and
-    /// nothing is changed. Linux: `fchmodat2(AT_SYMLINK_NOFOLLOW)` (kernel 6.6+). On an
-    /// older kernel it falls back to `fstatat` and then `fchmodat`, which is GNU's
-    /// `chmodat`: it can still follow a link swapped into the name between the two calls,
-    /// but never a swapped parent. Elsewhere: `fchmodat(AT_SYMLINK_NOFOLLOW)`.
+    /// a symbolic link: [`chmod_nofollow`].
     pub fn set_mode_at(&self, name: &std::ffi::OsStr, mode: u32) -> io::Result<()> {
         let c = one_name(name)?;
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        {
-            /// `__NR_fchmodat2`: the same number on every architecture (unified table).
-            const SYS_FCHMODAT2: libc::c_long = 452;
-            // SAFETY: descriptor open, `c` a valid single name; the syscall takes
-            // (dirfd, path, mode, flags).
-            let r = unsafe {
-                libc::syscall(
-                    SYS_FCHMODAT2,
-                    self.raw(),
-                    c.as_ptr(),
-                    mode as libc::mode_t,
-                    libc::AT_SYMLINK_NOFOLLOW,
-                )
-            };
-            if r == 0 {
-                return Ok(());
-            }
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() != Some(libc::ENOSYS) {
-                return Err(e);
-            }
-            if self.stat_at(name, false)?.kind == FileKind::Symlink {
-                return Err(io::Error::from_raw_os_error(libc::EOPNOTSUPP));
-            }
-            // SAFETY: as above.
-            check(unsafe { libc::fchmodat(self.raw(), c.as_ptr(), mode as libc::mode_t, 0) })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
-        {
-            // SAFETY: descriptor open, `c` a valid single name.
-            check(unsafe {
-                libc::fchmodat(
-                    self.raw(),
-                    c.as_ptr(),
-                    mode as libc::mode_t,
-                    libc::AT_SYMLINK_NOFOLLOW,
-                )
-            })
-        }
+        // SAFETY: `one_name` is NUL-terminated, and lives as long as this borrow.
+        let c = unsafe { std::ffi::CStr::from_ptr(c.as_ptr()) };
+        chmod_nofollow(self.raw(), c, mode)
     }
 
     /// The entries, without `.` and `..`, in `readdir` order. They are read through a
@@ -2616,5 +2710,31 @@ mod api_0_123 {
         let e = open_for_sync(&d.path().join("nosuch")).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::NotFound);
         sync_all_filesystems();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod chmod_tests {
+    use super::*;
+
+    /// Both ways, `fchmodat2` and the one for a kernel or a container without it.
+    #[test]
+    fn a_mode_is_never_set_through_a_link() {
+        let d = std::env::temp_dir().join(format!("gvnix-chmod-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (f, l) = (d.join("f"), d.join("l"));
+        std::fs::write(&f, "x").unwrap();
+        std::os::unix::fs::symlink(&f, &l).unwrap();
+        let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o7777;
+        for way in [chmod_nofollow, chmod_nofollow_by_fd] {
+            way(libc::AT_FDCWD, &cpath(&f).unwrap(), 0o4711).unwrap();
+            assert_eq!(mode(), 0o4711);
+            let e = way(libc::AT_FDCWD, &cpath(&l).unwrap(), 0o600).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(libc::EOPNOTSUPP));
+            assert_eq!(mode(), 0o4711);
+            let e = way(libc::AT_FDCWD, &cpath(&d.join("no")).unwrap(), 0o600).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(libc::ENOENT));
+        }
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

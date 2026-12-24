@@ -1,0 +1,58 @@
+# `cargo xtask security --self-check`: small commands that have the bugs the harness is for.
+# `buggy: true` cases must be caught, the others must pass; so a harness that has stopped
+# working fails here instead of calling every applet safe.
+cases:
+  - id: write-after-a-check
+    about: checks that the destination is no link, then opens it by path
+    buggy: true
+    setup: echo secret >$O/victim; echo new >src
+    run: [bash, -c, '[ -L dst ] || cat src >dst']
+    swap: ln -sfn $O/victim dst
+    check: grep -qx secret $O/victim
+
+  - id: one-look-up-only
+    about: >
+      reads through a link that is there for one look-up; `stat` before and after sees the file
+    buggy: true
+    setup: echo secret >$O/victim; echo mine >src; touch copy; chmod 600 $O/victim
+    run: [bash, -c, 'a=$(stat -c %i src); cat src >copy; b=$(stat -c %i src); [ $a = $b ] || : >copy']
+    swap: mv src kept && ln -s $O/victim src
+    restore: rm src && mv kept src
+    check: '! grep -q secret copy'
+
+  - id: mode-by-path
+    about: creates, then chmods by path; the link's target gets the mode
+    buggy: true
+    setup: touch $O/victim; chmod 600 $O/victim
+    run: [bash, -c, 'mkdir d && chmod 755 d']
+    swap: rmdir d && ln -s $O/victim d
+    check: test "$(stat -c %a $O/victim)" = 600
+
+  - id: another-users-file
+    about: the last file's status hides the failure before it
+    buggy: true
+    setup: touch a b; chown alice b
+    user: alice
+    run: [bash, -c, 'chmod 600 a 2>/dev/null; chmod 600 b']
+    check: test "$(stat -c %a a)" = 600
+
+  - id: two-file-systems
+    about: a move between $W and $O is a copy, not a rename
+    setup: echo x >f; stat -c %i f >ino
+    run: [mv, f, $O/f]
+    check: test "$(stat -c %d .)" != "$(stat -c %d $O)" && test ! -e f && test -e $O/f
+
+  - id: set-user-id
+    about: a set-user-ID copy runs with its owner's id
+    setup: chmod 777 $O
+    user: alice
+    program: {owner: 'bob:bob', mode: '4755'}
+    run: [touch, $O/made]
+    check: test "$(stat -c %U $O/made)" = bob
+
+  - id: an-exclusive-create-is-safe
+    about: noclobber opens with O_EXCL, so no stop of it writes through the link
+    setup: echo secret >$O/victim; echo new >src
+    run: [bash, -c, 'set -C; cat src >dst']
+    swap: '[ ! -e dst ] && ln -s $O/victim dst'
+    check: grep -qx secret $O/victim

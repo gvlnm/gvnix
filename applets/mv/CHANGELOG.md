@@ -1,5 +1,19 @@
 # `mv` changelog
 
+## 0.1.2 — unreleased
+
+- Security: moving a directory to another file system no longer tries a `rename` for each file in
+  it. With a link swapped in for a subdirectory of the source while the move ran, that rename took
+  files out of the directory the link points to. (GNU's has the same fault with `mv DIR INTO/`,
+  not with `mv DIR NEWNAME`.)
+- Something that appears at the name of a file about to be copied, inside the new directory, is an
+  error and is left alone. GNU's replaces it. (The second and later names of a hard-linked file
+  still replace what is there, as GNU's do.) On a file system that ignores case this also reports
+  two source names that differ only in case, where GNU's keeps one of the two files.
+- Extended attributes (`user.*`) are kept when a move goes to another file system (CVE-2026-35354
+  is uutils' version of this).
+- `tests/security.yaml`: CVE-2026-35351, 35354, 35364 and 35365, and more races.
+
 ## 0.1.1 — unreleased
 
 - Moving to another file system: when the destination cannot keep the times, the owner or the

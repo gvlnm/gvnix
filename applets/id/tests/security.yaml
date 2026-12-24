@@ -1,0 +1,26 @@
+# `cargo xtask security id` (docs/06-testing.md §4.4).
+applet: id
+cases:
+  - id: cve-2026-35371-set-user-id
+    about: the effective user's name is looked up with the wrong id
+    setup: ''
+    user: alice
+    program: {owner: 'bob:bob', mode: '4755'}
+    run: [id]
+    check: 'true'
+
+  - id: cve-2026-35370-set-group-id
+    about: the groups are the real group's, not the effective one's
+    setup: ''
+    user: alice
+    program: {owner: 'bob:bob', mode: '2755'}
+    run: [id]
+    check: 'true'
+
+  - id: cve-2026-35370-both-names
+    about: -un, -ur and -G under a set-user-ID and set-group-ID copy
+    setup: ''
+    user: alice
+    program: {owner: 'bob:bob', mode: '6755'}
+    run: [id, -G, -n]
+    check: 'true'

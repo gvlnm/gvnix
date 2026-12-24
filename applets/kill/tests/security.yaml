@@ -1,0 +1,9 @@
+# `cargo xtask security kill` (docs/06-testing.md §4.4).
+applet: kill
+cases:
+  - id: cve-2026-35369-minus-one-alone
+    about: kill -1 sends SIGTERM to every process of the user instead of asking for a pid
+    setup: setpriv --reuid alice --regid alice --clear-groups sleep 60 >/dev/null 2>&1 </dev/null & echo $! >pid; sleep 0.1
+    user: alice
+    run: [kill, '-1']
+    check: kill -0 $(cat pid) && kill $(cat pid)

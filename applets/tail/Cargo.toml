@@ -1,6 +1,6 @@
 [package]
 name = "applet-tail"
-version = "0.2.3"
+version = "0.2.4"
 description = "gvnix applet `tail` (spec card: docs/applets/tail.md)"
 edition.workspace = true
 rust-version.workspace = true

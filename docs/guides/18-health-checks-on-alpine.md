@@ -36,7 +36,7 @@ glibc and musl distributions, and Docker picks amd64 or arm64 for you.
 
 ```dockerfile
 FROM alpine:3.22
-COPY --from=docker.io/gssmahadevan/gvnix:0.1.0 /usr/bin/gvnix /usr/local/bin/gvnix
+COPY --from=docker.io/gssmahadevan/gvnix:0.1.1 /usr/bin/gvnix /usr/local/bin/gvnix
 
 # your application here …
 
@@ -334,7 +334,7 @@ never the internet or the metadata service. The `HEALTHCHECK` is narrowed furthe
 FROM docker.io/library/alpine:3.22
 
 # gvnix: one static binary, copied out of the published image (amd64 or arm64, picked for you).
-COPY --from=docker.io/gssmahadevan/gvnix:0.1.0 /usr/bin/gvnix /usr/local/bin/gvnix
+COPY --from=docker.io/gssmahadevan/gvnix:0.1.1 /usr/bin/gvnix /usr/local/bin/gvnix
 
 # The system policy: root-owned, not writable by the app user, read by every gvnix command.
 # gvnix refuses to run at all if this directory or file is writable by group or others.
@@ -469,7 +469,7 @@ services:
       GVNIX_CRED_NATS__PASSWORD: ${NATS_PASS}
 
   ops:
-    image: docker.io/gssmahadevan/gvnix:0.1.0
+    image: docker.io/gssmahadevan/gvnix:0.1.1
     depends_on:
       nats-setup: { condition: service_completed_successfully }
     environment:

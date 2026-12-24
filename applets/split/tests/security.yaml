@@ -1,0 +1,9 @@
+# `cargo xtask security split` (docs/06-testing.md §4.4).
+applet: split
+cases:
+  - id: cve-2026-35374-output-becomes-the-input
+    about: an output file swapped for a link to the input after the check empties the input
+    setup: printf '1\n2\n3\n4\n' >in
+    run: [split, -l, '1', in]
+    swap: ln -sfn in xab
+    check: cat in; test "$(wc -l <in)" = 4

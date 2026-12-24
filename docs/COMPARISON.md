@@ -2,7 +2,7 @@
 
 *Release 0.1, December 2026. Every number below names its version, and the measurements come
 from one machine on 2026-12-07 (§6). Full, reproducible measurements of throughput are planned
-for 0.1.1.*
+for 0.1.2.*
 
 gvnix is one static binary with 99 Unix commands and a shell. The commands cover coreutils,
 findutils, grep, sed, procps, iproute2/net-tools, plocate, ping and a minimal curl. It is
@@ -338,7 +338,7 @@ commands, run them through `gvnix --batch` (one process) or one gvnix pipeline
 **Not measured here:** throughput on large inputs. Each gvnix command's CI gate runs it
 against GNU on the same inputs and fails when gvnix is slower than the spec card allows
 (typically 1.5 times, start-up deducted). A reproducible comparison of all four tool sets
-(`cargo xtask compare`) is planned for 0.1.1.
+(`cargo xtask compare`) is planned for 0.1.2.
 
 ## 7. Which one to choose
 

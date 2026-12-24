@@ -52,10 +52,8 @@ is byte-identical to it, so any anchor that disagreed with one disagreed with bo
    `DirHandle::create_dir_at`/`open_dir_at` (`crates/gvnix-applet-api/src/fs.rs:162`,
    `:129`) would be a second change of the same shape that no finding asks for. If it
    is ever done, this difference disappears rather than moving.
-3. **Extended attributes are not carried across the copy.** 9.4 copies them
-   (`copy.c:3280`); we cannot, because there is no xattr call in the contract
-   (`CONTRACT_REQUEST.md` §2, with the measurement). The move succeeds either way.
-   No option of §2 or §3 concerns attributes, so no gate sees the difference.
+3. **Only the `user.*` extended attributes are carried across the copy** (0.1.2), as in `cp`;
+   the reference copies whatever else the caller may set (`copy.c:3280`), POSIX ACLs included.
 4. **Where a name is replaced while the removal walks, we leave the new thing alone
    and the reference may empty it.** `rm_open` refuses to descend into a directory that
    is not the one the parent described, and answers the `ENOENT` that `fts_safe_changedir`
@@ -401,7 +399,8 @@ change `test: mv unit tests clean their scratch dirs with a guard`); the open qu
 are answered here so the record is complete.
 
 1. **`mknod` (CONTRACT_REQUEST §1) and xattrs (§2): accepted as known differences for
-   0.1.0.** The two `#[ignore]`d upstream tests stay, the two rows in "Known
+   0.1.0** (since 0.1.2 `user.*` attributes are kept).
+   The two `#[ignore]`d upstream tests stay, the two rows in "Known
    differences from GNU" stay, and §1/§2 of `CONTRACT_REQUEST.md` stay open: the core
    will add a FIFO call later — nothing to do here until it exists, and nothing in
    the card's flag scope touches attributes. `mv-review/cases.sh` ends at "61 cases, 1 differ" for exactly this

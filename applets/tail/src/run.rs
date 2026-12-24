@@ -137,6 +137,15 @@ pub fn run(a: &TailArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, R
     let mut buf: Vec<u8> = Vec::with_capacity(64);
     let follow_on = a.follow.on();
     let mut specs: Vec<Spec> = Vec::new();
+    // Asked before anything is opened: a link that is there later was put there.
+    let links = a.follow.on()
+        && a.operands.iter().any(|o| {
+            o != "-"
+                && ctx
+                    .fs()
+                    .metadata(Path::new(o), false)
+                    .is_ok_and(|m| m.kind == FileKind::Symlink)
+        });
 
     for src in io.open_operands(ctx, &a.operands) {
         if ctx.cancelled() {
@@ -223,7 +232,11 @@ pub fn run(a: &TailArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, R
     }
 
     if follow_on {
-        return follow(a, ctx, io, &mut specs, headers, &mut first, &mut buf);
+        let hd = Headers {
+            first: &mut first,
+            buf: &mut buf,
+        };
+        return follow(a, ctx, io, &mut specs, links, headers, hd);
     }
     Ok(io.status())
 }
@@ -705,6 +718,10 @@ struct Spec {
     /// the one thing GNU branches on kept separate: whether it was "no such file".
     errnum: Option<i32>,
     err_gone: bool,
+    /// A link stood in place of the file at the last look, and it was said.
+    link_said: bool,
+    /// Something not to be followed stood there: the name is looked at until a file is back.
+    awaited: bool,
 }
 
 impl Spec {
@@ -728,6 +745,8 @@ impl Spec {
             ignore: false,
             errnum: None,
             err_gone: false,
+            link_said: false,
+            awaited: false,
         };
         s.meta = s.input.as_mut().and_then(|i| i.meta());
         // Where the first pass leaves the descriptor: at the end of what the file held
@@ -749,6 +768,8 @@ impl Spec {
             ignore: false,
             errnum: raw_errno(e),
             err_gone: e.kind() == std::io::ErrorKind::NotFound,
+            link_said: false,
+            awaited: false,
         }
     }
     fn path(&self) -> &Path {
@@ -870,12 +891,79 @@ fn open_operand(
 /// `--follow=name`), and while following a descriptor that was lost and `--retry` keeps
 /// on the list. Every message here is an `error (0, …)`: none of them changes the exit
 /// status, so they go through `note`, not `record`.
-fn recheck(a: &TailArgs, io: &mut StageIo, ctx: &RunCtx, sp: &mut Spec) {
+///
+/// `no_links`: no operand was a link at the start (GNU's inotify case). A link that stands
+/// there now was put there in place of the file, and is not followed: its target may be
+/// anything (CVE-2026-35345 is uutils' version of this).
+fn recheck(a: &TailArgs, io: &mut StageIo, ctx: &RunCtx, sp: &mut Spec, no_links: bool) {
     let name_mode = a.follow == Follow::Name;
     let was_tailable = sp.tailable;
     let prev_errnum = sp.errnum;
     let prev_gone = sp.err_gone;
-    let (input, meta) = match open_operand(ctx, io, sp.path()) {
+    // Looked at before it is opened: the open of a FIFO, or of a link to one, waits for a
+    // writer, and every other operand with it. GNU opens with O_NONBLOCK.
+    let standing = ctx.fs().metadata(sp.path(), false);
+    if no_links {
+        if matches!(&standing, Ok(m) if m.kind == FileKind::Symlink) {
+            // GNU sets `ignore` too, but its next event for the name looks again: the name is
+            // followed once more when a file is back (measured, `-F` and `--follow=name`).
+            sp.tailable = !(a.retry && ctx.fs().metadata(sp.path(), true).is_err());
+            sp.errnum = Some(-1);
+            sp.err_gone = false;
+            sp.input = None;
+            sp.awaited = true;
+            if !sp.link_said {
+                sp.link_said = true;
+                note(
+                    io,
+                    &format!(
+                        "{} has been replaced with an untailable symbolic link",
+                        sp.quoted(QuoteStyle::ShellEscapeAlways)
+                    ),
+                );
+            }
+            return;
+        }
+        sp.link_said = false;
+    }
+    if sp.is_regular()
+        && ctx
+            .fs()
+            .metadata(sp.path(), true)
+            .is_ok_and(|m| m.kind == FileKind::Fifo)
+    {
+        // GNU follows it. Here its reads could wait too, so a FIFO in place of a file is
+        // said once and left alone until something else stands there.
+        sp.tailable = false;
+        sp.errnum = Some(-1);
+        sp.err_gone = false;
+        sp.input = None;
+        sp.awaited = true;
+        if was_tailable || prev_errnum != Some(-1) {
+            note(
+                io,
+                &format!(
+                    "{} has been replaced with an untailable file",
+                    sp.quoted(QuoteStyle::ShellEscapeAlways)
+                ),
+            );
+        }
+        return;
+    }
+    let opened = open_operand(ctx, io, sp.path());
+    if no_links
+        && let Ok(now) = ctx.fs().metadata(sp.path(), false)
+        && let Ok((_, meta)) = &opened
+        && (now.kind == FileKind::Symlink || replaced(meta.as_ref(), Some(&now)))
+    {
+        // The name changed between the two calls, so what was opened may have come through a
+        // link. The next round looks once more.
+        return;
+    }
+    if standing.is_ok() {
+        sp.awaited = false;
+    }
+    let (input, meta) = match opened {
         Ok(v) => v,
         Err(e) => {
             // `f->tailable = !(reopen_inaccessible_files && fd == -1)`; the two messages
@@ -1024,6 +1112,10 @@ fn drain_new(
             Ok(v) => v,
             Err(_) => return Ok(0),
         };
+        if replaced(meta.as_ref(), sp.meta.as_ref()) {
+            // Another file since the stat: the next round says so, or refuses it.
+            return Ok(0);
+        }
         if meta.as_ref().map_or(0, |m| m.size) <= sp.pos {
             return Ok(0);
         }
@@ -1101,7 +1193,9 @@ fn any_live(specs: &[Spec], a: &TailArgs) -> bool {
     if a.retry && name_mode {
         return true;
     }
-    specs.iter().any(|s| s.open() || (!s.ignore && a.retry))
+    specs
+        .iter()
+        .any(|s| s.open() || s.awaited || (!s.ignore && a.retry))
 }
 
 /// `tail_forever` (tail.c:1122-1291) and `tail_forever_inotify` (1431-1806) as one loop:
@@ -1115,9 +1209,9 @@ fn follow(
     ctx: &mut RunCtx,
     io: &mut StageIo,
     specs: &mut [Spec],
+    links: bool,
     headers: bool,
-    first: &mut bool,
-    buf: &mut Vec<u8>,
+    mut hd: Headers<'_>,
 ) -> Result<Status, RunError> {
     // tail.c:2262-2286 `ignore_fifo_and_pipe`: with `-f`, a `-` operand that is a pipe or
     // FIFO is not followed. It *counts* every other member, even one already given up on,
@@ -1144,6 +1238,21 @@ fn follow(
     let stdin_tailable = specs.iter().any(|s| s.stdin && !s.ignore);
     let name_mode = a.follow == Follow::Name;
     let mut watcher: Option<FileWatcher> = None;
+    // A name that was a link when it was opened may lead somewhere else later, as a log's often
+    // does. With one of those, or something that is neither a file nor a FIFO, GNU polls and
+    // follows links everywhere (tail.c:2444-2450). It also polls, and follows them, on file
+    // systems it does not know as local (overlayfs, NFS); we refuse a planted link there too.
+    let no_links = !a.disable_inotify
+        && any_open
+        && !stdin_tailable
+        && !links
+        && !specs.iter().any(|s| {
+            s.open()
+                && !matches!(
+                    s.meta.as_ref().map(|m| m.kind),
+                    None | Some(FileKind::File | FileKind::Fifo)
+                )
+        });
     let watching = if a.disable_inotify || !any_open || stdin_tailable {
         false
     } else {
@@ -1180,7 +1289,6 @@ fn follow(
     let watch_pid = a.pid != 0 && ctx.pid_alive(a.pid).is_some();
     let mut steps = 0u64;
     let mut writer_dead = false;
-    let mut hd = Headers { first, buf };
 
     loop {
         if ctx.cancelled() {
@@ -1200,7 +1308,7 @@ fn follow(
             // has just appeared is read on the *next* round, exactly as there.
             if !sp.open() {
                 if !sp.stdin {
-                    recheck(a, io, ctx, sp);
+                    recheck(a, io, ctx, sp, no_links);
                 }
                 continue;
             }
@@ -1217,7 +1325,7 @@ fn follow(
                     Ok(st) => {
                         if replaced(Some(&st), sp.meta.as_ref()) {
                             if name_mode {
-                                recheck(a, io, ctx, sp);
+                                recheck(a, io, ctx, sp, no_links);
                                 continue;
                             }
                         } else {
@@ -1244,7 +1352,7 @@ fn follow(
                     }
                     Err(_) => {
                         if name_mode {
-                            recheck(a, io, ctx, sp);
+                            recheck(a, io, ctx, sp, no_links);
                             continue;
                         }
                     }

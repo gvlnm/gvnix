@@ -3,7 +3,31 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## 0.1.1 (not released yet)
+## 0.1.1 (2026-12-24)
+
+A security release. Please update if you run `mv`, `tail -F` or `chmod -R` where other users can
+write, or if you use policy files.
+
+### Security
+
+Each of these needs another user who can write to the directory the command works on, and who swaps
+a file or directory there for a symbolic link while it runs. All were found by our own tests.
+
+- **`mv` of a directory to another file system could take files from somewhere else.** With a link
+  swapped in for a subdirectory of the source, files of the link's target were moved to the
+  destination. (`mv` 0.1.2)
+- **`tail -F` and `--follow=name` followed a link that replaced the file**, and printed what it
+  points to. They now say so, as GNU tail does, and go on when a file is back. A log that is a link
+  from the start is still followed when the link changes. A FIFO put there no longer stops
+  `tail`. (`tail` 0.2.4)
+- **`chmod -R` could change the mode of a link's target** on kernels before 6.6, and in containers
+  whose system-call filter does not know the newer call. GNU chmod 9.4 has this race too.
+- **Policy rules with `actions` or `applets` and `paths` now apply to files found during a
+  walk.** In 0.1.0 a rule against deleting under `/srv/backups` stopped
+  `rm /srv/backups/x`, but not `rm -r /srv` or `find /srv -delete`. The sample
+  `restricted.policy.json` uses such rules. Rules written with `class` were not affected.
+
+Races that remain, in GNU's tools too: [LIMITATIONS §15](docs/LIMITATIONS.md).
 
 ### New
 
@@ -20,23 +44,27 @@ What changed for users of gvnix. Each command has its own version and a detailed
 
 - **`gvnix serve`** no longer refuses a command with "4 commands are running already" when one
   of the four has just ended.
-- **Policy rules with `actions` or `applets` and `paths` now apply to files found during a
-  walk.** In 0.1.0 a rule against deleting under `/srv/backups` stopped
-  `rm /srv/backups/x`, but not `rm -r /srv` or `find /srv -delete`. The sample
-  `restricted.policy.json` uses such rules. Rules written with `class` were not affected. If you
-  rely on a policy of this kind, update.
+- `mv` to another file system keeps extended attributes (`user.*`), and exits 0 when the times, the
+  owner or the mode cannot be kept there, as GNU mv does. It exited 1 although the move had
+  succeeded.
+- `netstat`: `--help` is net-tools' own text, and abbreviated long options work as there.
+  `--econet`, `--ip6`, `--debug` and `-A local`, which net-tools does not have, are gone.
 - `find … -exec COMMAND {} +` exits 1 when COMMAND cannot be started, as GNU find does; it
   printed the message but exited 0.
 
 ### Security tests
 
+- `cargo xtask security NAME` stops a command before every path it looks up and swaps the path for
+  a link there, so a race is tested every time and not by luck. 55 cases for 13 commands: `chgrp
+  chmod chown cp id install kill mv rm sort split tail whoami`.
 - Nineteen commands have regression tests for the security bugs published for uutils
   coreutils in 2026: `comm cp cut env expr install ln mkdir mkfifo mktemp rm rmdir sort split
-  tail touch tr uniq wc`. They needed no change to gvnix.
-  [LIMITATIONS §15](docs/LIMITATIONS.md) says what is not tested yet.
+  tail touch tr uniq wc`.
 
 ### For applet authors
 
+- API 0.150: extended attributes of an open file (`ReadHandle::xattrs`,
+  `WriteHandle::set_xattr`). Nothing to change in existing applets.
 - API 0.149: a child's output can be captured (`spawn_gvnix_captured`,
   `spawn_external_captured`, `ExternalChild::wait_captured`). Nothing to change in existing
   applets.

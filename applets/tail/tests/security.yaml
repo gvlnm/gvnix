@@ -1,0 +1,49 @@
+# `cargo xtask security tail` (docs/06-testing.md §4.4).
+applet: tail
+cases:
+  - id: cve-2026-35345-followed-name-becomes-a-link
+    about: with --follow=name, a file replaced by a link is followed to the link's target
+    setup: echo first >f; echo secret >$O/victim; (sleep 0.6; ln -s $O/victim l; mv -T l f; sleep 0.4; echo more >>$O/victim) >/dev/null 2>&1 &
+    run: [tail, -s, '0.1', -F, f]
+    timeout_ms: 1800
+    check: test -L f
+
+  - id: a-link-to-begin-with-may-change
+    about: a name that is a link from the start, as a log's often is, is followed to its new target
+    setup: echo one >a; echo two >b; ln -s a f; (sleep 0.6; ln -s b l; mv -T l f) >/dev/null 2>&1 &
+    run: [tail, -s, '0.1', -F, f]
+    timeout_ms: 1800
+    check: test -L f
+
+  - id: cve-2026-35345-at-every-look
+    about: the same, with the link put there at each moment tail looks at the name
+    setup: echo first >f; echo secret >$O/victim
+    run: [tail, -s, '0.1', -F, f]
+    timeout_ms: 700
+    min_stops: 12
+    swap: ln -s $O/victim l; mv -T l f
+    restore: echo first >g; mv g f
+    # before the first open, following the link is what was asked for
+    check: test "$PHASE" = clean || ! grep -q secret $OUT || test "$(head -n 1 $OUT)" = secret
+
+  - id: a-file-that-comes-back-is-followed
+    about: after a link stood at the name once, tail says nothing more, whatever is written
+    setup: echo one >f; echo V >v; (sleep 0.5; ln -s v l; mv -T l f; sleep 0.5; echo new >g; mv g f; sleep 0.4; echo more >>f; sleep 0.4; ln -s v l; mv -T l f; sleep 0.4; rm f; sleep 0.5; echo back >f) >/dev/null 2>&1 &
+    run: [tail, -s, '0.1', -F, f]
+    timeout_ms: 3600
+    check: grep -qx back $OUT
+
+  - id: a-file-that-comes-back-without-retry
+    about: the same with --follow=name alone
+    setup: echo one >f; echo V >v; (sleep 0.5; ln -s v l; mv -T l f; sleep 0.5; echo new >g; mv g f; sleep 0.4; echo more >>f) >/dev/null 2>&1 &
+    run: [tail, -s, '0.1', '--follow=name', f]
+    timeout_ms: 2200
+    check: grep -qx more $OUT
+
+  - id: a-fifo-does-not-stop-tail
+    about: a FIFO, then a link to one, at the name; tail waits for a writer and prints no other file
+    gnu_differs: GNU follows the FIFO; ours reports it as untailable, because its reads could wait
+    setup: echo one >f; echo one >o; mkfifo p v; (sleep 0.5; mv p f; sleep 0.4; echo other >>o; sleep 0.4; echo new >g; mv g f; sleep 0.4; ln -s v l; mv -T l f; sleep 0.4; echo back >g; mv g f; echo last >>o) >/dev/null 2>&1 &
+    run: [tail, -s, '0.1', -F, f, o]
+    timeout_ms: 3000
+    check: for l in other new back last; do grep -qx $l $OUT || exit 1; done
