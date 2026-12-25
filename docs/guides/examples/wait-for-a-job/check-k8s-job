@@ -1,0 +1,11 @@
+#!/bin/sh
+# check-k8s-job JOB [NAMESPACE]: has a Kubernetes Job (a database migration, for example) ended?
+# Exit status: 0 complete, 2 failed, 3 not finished, 4 no answer.
+answer=$(kubectl get "job/$1" ${2:+--namespace "$2"} \
+    -o 'jsonpath={.status.conditions[?(@.status=="True")].type}') || exit 4
+echo "job $1: ${answer:-running}"
+case $answer in
+*Complete*) exit 0 ;;
+*Failed*) exit 2 ;;
+*) exit 3 ;;
+esac

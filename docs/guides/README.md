@@ -3,7 +3,7 @@
 Short, practical guides for people who live in a terminal: sysadmins, DevOps and SRE engineers,
 developers. Each one starts with the GNU command you already know, then shows what the same
 command can do with rows, SQL, snapshots, ports and policies. Every output in them is copied from
-a real run of gvnix 0.1.0.
+a real run of gvnix (0.1.0, or the version the guide names).
 
 ## Start here
 
@@ -39,10 +39,13 @@ a real run of gvnix 0.1.0.
 | 18 | [Health checks on Alpine](18-health-checks-on-alpine.md) | `retry` watchers that publish to NATS, a curl that stays inside |
 | 19 | [Your app on the gvnix image](19-gvnix-image-for-apps.md) | FROM scratch, still debuggable, one policy for everything |
 | 20 | [The playground and team snippets](20-playground-and-team-snippets.md) | runbook commands as forms in a browser |
+| 21 | [Wait for a build, a deployment or a migration](21-wait-for-a-job.md) | `retry` that knows "not yet" from "failed for good" |
 
 Complete, tested example folders (Dockerfile, compose file, policy, start script):
 [examples/alpine-health](examples/alpine-health/) and
 [examples/gvnix-image-app](examples/gvnix-image-app/).
+Check scripts for GitHub builds and Kubernetes, to copy:
+[examples/wait-for-a-job](examples/wait-for-a-job/).
 
 ## Follow along
 

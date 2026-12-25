@@ -1,0 +1,17 @@
+#!/bin/sh
+# pretend-job NAME N RESULT: a job to practise with. The first N times you ask, it is still
+# running; then it has RESULT (ok or failed). It counts in the file NAME.asked.
+# Exit status: 0 it worked, 2 it failed, 3 still running.
+asked=$(cat "$1.asked" 2>/dev/null || echo 0)
+echo $((asked + 1)) >"$1.asked"
+if [ "$asked" -lt "$2" ]; then
+    echo "$1: running, step $((asked + 1)) of $2"
+    exit 3
+fi
+rm -f "$1.asked"
+if [ "$3" = ok ]; then
+    echo "$1: done"
+else
+    echo "$1: step $2 failed: disk full" >&2
+    exit 2
+fi

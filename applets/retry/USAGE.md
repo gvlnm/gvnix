@@ -104,6 +104,9 @@ gvnix retry --stop-on 2 --max-time 10m -- ./deploy-status web   # 2 = rolled bac
 gvnix retry --retry-on 3 --capture --emit jsonl -- ./check-build   # a JSON row per attempt: number, start, end, exit status, stdout, stderr
 ```
 
+Step by step, with check scripts for GitHub builds and Kubernetes:
+[guide 21](../../docs/guides/21-wait-for-a-job.md).
+
 The exit status tells the outcomes apart: 0 it worked; the command's own status when it failed
 for good; 124 when it was still "not yet" as the tries or the time ran out. An attempt stopped
 by a time limit gave no answer, so it is tried again.

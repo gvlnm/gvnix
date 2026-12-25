@@ -33,6 +33,11 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
   one of them cannot be made. `cp` into a directory that can be entered but not listed works.
 - `mv` to another file system does not remove a source directory it could only list in part.
 
+### Documentation
+
+- A guide with check scripts to copy: [Wait for a build, a deployment or a
+  migration](docs/guides/21-wait-for-a-job.md).
+
 ### For applet authors
 
 - API 0.151 to 0.154: open, create, rename and link relative to an open directory

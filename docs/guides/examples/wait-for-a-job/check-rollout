@@ -1,0 +1,12 @@
+#!/bin/sh
+# check-rollout DEPLOYMENT [NAMESPACE]: is the new version of a Kubernetes Deployment up?
+# Exit status: 0 rolled out, 2 it failed or there is no such deployment, 3 not finished,
+# 4 no answer.
+answer=$(kubectl rollout status "deployment/$1" ${2:+--namespace "$2"} --watch=false 2>&1)
+echo "$answer"
+case $answer in
+*"successfully rolled out"*) exit 0 ;;
+*"exceeded its progress deadline"* | *NotFound*) exit 2 ;;
+*[Ww]aiting*) exit 3 ;;
+*) exit 4 ;;
+esac

@@ -1,0 +1,11 @@
+#!/bin/sh
+# check-github-run RUN_ID [OWNER/REPO]: how is this GitHub Actions run doing? Asks with `gh`.
+# Exit status: 0 success, 2 it ended another way, 3 not finished, 4 no answer.
+answer=$(gh run view "$1" ${2:+--repo "$2"} --json status,conclusion \
+    --jq '.status + " " + .conclusion') || exit 4
+echo "run $1: $answer"
+case $answer in
+"completed success") exit 0 ;;
+completed*) exit 2 ;;
+*) exit 3 ;;
+esac
