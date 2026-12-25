@@ -88,7 +88,7 @@ was checked against the pinned reference with `cargo xtask gnu-run cp -- …` (G
 6. **`cp -R --parents DIR/. TARGET` copies**, where the reference ends with `cannot create
    directory 'TARGET/DIR/.': File exists` and leaves the directory empty.
 
-None of these is a difference for an in-scope flag on an attribute the reference can set
+Except for (6), none of these is a difference for an in-scope flag on an attribute the reference can set
 here, except the first half of (1): the namespaces no ordinary user can write. (5) is not a
 difference in what an undisturbed copy produces.
 
