@@ -1,5 +1,18 @@
 # `mv` changelog
 
+## 0.1.3 — a move to another file system keeps its directories open
+
+- Security: while a directory is copied to another file system, every file, link, hard link,
+  mode, owner, time and attribute is reached through the open source and destination
+  directories. Another user who swaps a subdirectory of either for a symbolic link can no longer
+  redirect the copy, or have the link's target copied (CVE-2026-35364 in uutils). GNU mv 9.4 loses
+  both races.
+- A directory whose listing ends with an error is not removed from the source: what the listing
+  left out had not been copied.
+- FIFOs, sockets and, with the privilege for it, devices are made anew on the other file system,
+  as GNU's mv does. They were refused.
+- A tree deeper than about 2 000 directories can be moved to another file system.
+
 ## 0.1.2 — unreleased
 
 - Security: moving a directory to another file system no longer tries a `rename` for each file in

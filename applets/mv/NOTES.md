@@ -28,30 +28,12 @@ is byte-identical to it, so any anchor that disagreed with one disagreed with bo
 
 ## Known differences from GNU
 
-1. **A FIFO cannot be moved across devices.** `copy.c:3111-3123` re-creates it with
-   `mknodat`, which needs no privilege, so the reference succeeds. `AuthFs` has no
-   call that creates a special file, so we print `cannot create fifo '…': Operation
-   not permitted` and exit 1. Character and block devices behave the same in both,
-   because there the reference's `mknodat` fails too — `mv -v /dev/null
-   /dev/shm/probe/` prints the same two lines in both binaries (see
-   `CONTRACT_REQUEST.md` §1 for both measurements). Two upstream tests are `#[ignore]`
-   for this: `test_special_file_different_filesystem`,
-   `test_mv_dir_with_fifo_across_partitions`.
-2. **A tree deeper than about 2 000 directories cannot be *copied* across devices.**
-   The copy walks it by absolute paths (`AuthFs` takes a path, and `copy_dir` builds
-   `src/join(dst, name)` per entry), so it reaches `PATH_MAX` (4 096 bytes) and answers
-   `File name too long` where the reference, which walks with `mkdirat`/`openat`
-   relative to a parent descriptor (`copy.c:2917-3030`), keeps going. Measured on a
-   32 771-level tree under `/` of this host (`find / -xdev -type d -printf '%d\n' | sort -n | tail -1`).
-   The *stack* is no longer the limit — see "A deep tree costs heap, not stack".
-   **This is the copy phase only.** The removal phase walks by handle since the review
-   round 1 (`DirHandle`, api-0.53) and is not limited by `PATH_MAX` — see
-   "Removing the source is a walk by handle". The copy was left path-based on purpose:
-   the reference's `copy_dir` is path-based too (`copy.c:822-880`, one
-   `file_name_concat` per entry), and moving our copy to
-   `DirHandle::create_dir_at`/`open_dir_at` (`crates/gvnix-applet-api/src/fs.rs:162`,
-   `:129`) would be a second change of the same shape that no finding asks for. If it
-   is ever done, this difference disappears rather than moving.
+1. **Something at a nested name is not replaced** (0.1.2): inside a directory the move has just
+   made, a file that is already there is an error; the reference renames over it.
+2. **The copy walks by open directory** (0.1.3, `Mover::at`), where the reference's `copy_dir`
+   builds paths (`copy.c:822-880`). The results are the same unless somebody swaps a directory
+   meanwhile: then the reference follows the new name and this applet does not. A FIFO, a
+   socket or a device goes through `mknodat`; before 0.1.3 it was refused.
 3. **Only the `user.*` extended attributes are carried across the copy** (0.1.2), as in `cp`;
    the reference copies whatever else the caller may set (`copy.c:3280`), POSIX ACLs included.
 4. **Where a name is replaced while the removal walks, we leave the new thing alone
@@ -71,7 +53,7 @@ Everything else is identical where it can be measured: `cargo xtask gnu-diff mv`
 177 cases, all byte-identical, and the five golden suites are recorded from the
 reference (case ids in §8 of the card included). The review's own differentials
 agree with that: the review's `cases.sh` (not shipped) is 61 cases with one
-difference — the FIFO of §1 — and its `xerr.sh` (not shipped) is 35
+difference (a FIFO, which 0.1.3 moves) and its `xerr.sh` (not shipped) is 35
 cross-device error cases with **0** differences since review round 2 fixed the two
 wordings of FINDING 5a/5b; `prompts.py` (540 runs, stdin a pty and a pipe) differs
 only in the six `--help` runs, which are upstream's help text, not behaviour.
@@ -399,11 +381,8 @@ change `test: mv unit tests clean their scratch dirs with a guard`); the open qu
 are answered here so the record is complete.
 
 1. **`mknod` (CONTRACT_REQUEST §1) and xattrs (§2): accepted as known differences for
-   0.1.0** (since 0.1.2 `user.*` attributes are kept).
-   The two `#[ignore]`d upstream tests stay, the two rows in "Known
-   differences from GNU" stay, and §1/§2 of `CONTRACT_REQUEST.md` stay open: the core
-   will add a FIFO call later — nothing to do here until it exists, and nothing in
-   the card's flag scope touches attributes. `mv-review/cases.sh` ends at "61 cases, 1 differ" for exactly this
+   0.1.0**, closed since: `user.*` attributes are kept (0.1.2), special files are made anew
+   (0.1.3), and the two upstream tests that were ignored for it run. `mv-review/cases.sh` ends at "61 cases, 1 differ" for exactly this
    reason — the FIFO row.
 2. **`--debug`, `--no-copy`, `-S/--suffix`: refused, as they are.** Kept in `--help`
    with GNU's text, refused with `option '…' is not supported by gvnix yet`

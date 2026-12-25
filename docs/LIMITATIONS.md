@@ -382,11 +382,11 @@ gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1
   `sort`. It also covers `--preserve-root` through a link, setuid and setgid bits when the owner
   cannot be kept, owner and extended attributes of a move between file systems, and `id` and
   `whoami` under setuid and setgid.
-- **Races that remain, in GNU's tools too:** when another user can write to the destination tree
-  while the command runs, a directory swapped for a link there can redirect files that `cp -R` and
-  `mv` to another file system still have to create (`install -D` is safe since 0.1.2); a directory swapped in the
-  source of `cp -R`, or of `mv` to another file system, can make it copy what the link points to. Do not run them as root on trees
-  that other users can write to at that moment.
+- **Races that remain, in GNU's tools too:** when another user can write to the trees while the
+  command runs, a directory swapped for a link there can redirect files that `cp -R` still has to
+  create, or make it copy what the link points to. Do not run it as root on trees that other
+  users can write to at that moment. (`install -D` and `mv` to another file system are safe since
+  0.1.2.)
 - **Not tested yet:** a bind mount of `/` for `--preserve-root`, `mknod` with SELinux, and the race
   protection on macOS.
 - **Known difference:** `printf` with an absurd width (`%999999999999999999999999d`) fails with

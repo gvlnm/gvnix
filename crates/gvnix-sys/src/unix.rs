@@ -1242,32 +1242,35 @@ pub fn xattrs(p: &Path, follow: bool) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
     )
 }
 
-/// The same of an open file, whatever its name means by now.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn file_xattrs(f: &File) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
-    use std::os::fd::AsRawFd;
-    let fd = f.as_raw_fd();
+fn fd_xattrs(fd: RawFd) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
     // SAFETY: as in `xattrs`, and `fd` is open.
     all_xattrs(
         |b, n| unsafe { xa::flist(fd, b as *mut libc::c_char, n) },
         |name, b, n| unsafe { xa::fget(fd, name, b as *mut libc::c_void, n) },
     )
 }
-
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn set_file_xattr(f: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
+fn set_fd_xattr(fd: RawFd, name: &[u8], value: &[u8]) -> io::Result<()> {
     let cn = CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     // SAFETY: `cn` is NUL-terminated, `value` a live slice, the descriptor open.
-    check(unsafe { xa::fset(f.as_raw_fd(), &cn, value) })
+    check(unsafe { xa::fset(fd, &cn, value) })
 }
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn file_xattrs(_f: &File) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+fn fd_xattrs(_fd: RawFd) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
     Err(io::Error::from_raw_os_error(libc::ENOTSUP))
 }
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn set_file_xattr(_f: &File, _name: &[u8], _value: &[u8]) -> io::Result<()> {
+fn set_fd_xattr(_fd: RawFd, _name: &[u8], _value: &[u8]) -> io::Result<()> {
     Err(io::Error::from_raw_os_error(libc::ENOTSUP))
+}
+pub fn file_xattrs(f: &File) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    use std::os::fd::AsRawFd;
+    fd_xattrs(f.as_raw_fd())
+}
+pub fn set_file_xattr(f: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    set_fd_xattr(f.as_raw_fd(), name, value)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -2270,6 +2273,16 @@ impl DirFd {
         Ok(DirFd(owned(unsafe {
             libc::openat(self.raw(), c.as_ptr(), flags)
         })?))
+    }
+
+    /// The directory's own extended attributes (api-0.152).
+    pub fn xattrs(&self) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        fd_xattrs(self.raw())
+    }
+
+    /// Sets one of them (api-0.152).
+    pub fn set_xattr(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
+        set_fd_xattr(self.raw(), name, value)
     }
 
     /// Another descriptor of the same directory (api-0.151): for a call that needs two

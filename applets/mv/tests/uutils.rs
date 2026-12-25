@@ -2056,14 +2056,6 @@ fn test_mv_preserves_complex_hardlinks_across_nested_directories() {
 
 // upstream: tests/by-util/test_mv.rs:2597
 #[test]
-// gvnix: ignored for the same reason as `test_special_file_different_filesystem` above:
-// re-creating a FIFO on the other device needs `mknod`, which `AuthFs` does not offer
-// (applets/mv/CONTRACT_REQUEST.md). The rest of what this test checks — a directory
-// moved across devices, with the ordinary file in it — is covered by
-// `test_mv_preserves_hardlinks_in_directories_across_partitions` and the golden case
-// `mv-cross-device-dir` … which this file cannot express, so see the unit tests in
-// `src/run.rs` (`cross_device_directory_copy_announces_like_gnu`).
-#[ignore = "requires mknod on a second file system"]
 #[cfg(unix)]
 fn test_mv_dir_with_fifo_across_partitions() {
     use std::os::unix::fs::FileTypeExt;
@@ -2259,11 +2251,6 @@ fn test_mv_mixed_hardlinks_and_regular_files() {
 }
 // upstream: tests/by-util/test_mv.rs:2812
 #[cfg(not(windows))]
-// gvnix: kept ignored, for a second reason as well as upstream's: moving a FIFO between
-// devices means re-creating it there, and `AuthFs` has no `mknod` (CONTRACT_REQUEST.md;
-// NOTES.md "A special file cannot be re-created"). We report GNU's
-// `cannot create fifo …: Operation not permitted` and fail, where the reference succeeds.
-#[ignore = "requires access to a different filesystem, and mknod on it"]
 #[test]
 fn test_special_file_different_filesystem() {
     let (at, mut ucmd) = at_and_ucmd!();

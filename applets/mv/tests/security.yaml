@@ -13,8 +13,21 @@ cases:
     setup: mkdir $O/victim d; echo keep >$O/victim/keep; echo a >d/a; echo b >d/b
     run: [mv, d, $O/d]
     swap: mv $O/d $O/aside && ln -s $O/victim $O/d
-    gnu_loses_too: files below a directory are created by path; ours needs create, rename and link calls relative to an open directory in the core API
     check: ls -A $O/victim; test "$(ls -A $O/victim)" = keep
+
+  - id: a-nested-directory-swapped-at-the-destination
+    about: files, links, hard links and attributes of a subdirectory land where a planted link points to
+    setup: mkdir -p $O/victim d/sub/deep; echo keep >$O/victim/keep; for f in a b; do echo $f >d/sub/$f; done; ln d/sub/a d/sub/deep/c; ln d/sub/a d/z; ln -s x d/sub/l; chmod 750 d/sub/deep; /xtask __xattr d/sub user.note hello; stat -c '%a %Y' $O/victim >$O/before
+    run: [mv, d, $O/d]
+    swap: mv $O/d/sub $O/aside && ln -s $O/victim $O/d/sub
+    check: ls -A $O/victim; test "$(ls -A $O/victim)" = keep && test "$(stat -c '%a %Y' $O/victim)" = "$(cat $O/before)" && ! /xtask __xattr $O/victim user.note 2>/dev/null
+
+  - id: a-nested-directory-swapped-in-the-source
+    about: a subdirectory of the source becomes a link, and the files it points to are copied or removed
+    setup: mkdir -p $O/victim d/sub; echo theirs >$O/victim/a; echo theirs >$O/victim/b; echo ours >d/sub/a
+    run: [mv, d, $O/d]
+    swap: mv d/sub aside && ln -s $O/victim d/sub
+    check: ls -A $O/victim; test "$(cat $O/victim/a $O/victim/b)" = "$(printf 'theirs\ntheirs')" && ! grep -rqs theirs $O/d/
 
   - id: source-directory-swapped-before-its-removal
     about: after the copy, the source is removed by path, through a planted link

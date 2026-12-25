@@ -373,9 +373,8 @@ rc=126
 - `-b` / `--backup` / `-S` / `--suffix`: refused today; they need gnulib's
   `backupfile.c` and a version-control policy (`VERSION_CONTROL`, `--backup=numbered`).
 - `-Z` / `--context`, and the security labels of a copy: no label API in the contract.
-- Re-creating a **FIFO or device** at the destination of a move to another file system, and
-  extended attributes outside `user.*` (POSIX ACLs among them). Everything else about such a
-  move — contents, mode, times, owner, `user.*` attributes, hard links, the order of the
+- Extended attributes outside `user.*` (POSIX ACLs among them) at the destination of a move to
+  another file system. Everything else about such a move — contents, mode, times, owner, `user.*` attributes, hard links, the order of the
   announcements — matches the reference.
 - `--debug`, `--no-copy`, `--progress`, `--exchange`: not GNU 9.4 behaviour, or not in
   this card. `--exchange` is listed in `--help` and refused so that a uutils user

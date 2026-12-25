@@ -540,6 +540,14 @@ impl DirFd {
         }
     }
 
+    pub fn xattrs(&self) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        Err(unsupported("extended attributes"))
+    }
+
+    pub fn set_xattr(&self, _name: &[u8], _value: &[u8]) -> io::Result<()> {
+        Err(unsupported("extended attributes"))
+    }
+
     pub fn try_clone(&self) -> io::Result<DirFd> {
         Ok(DirFd(self.0.clone()))
     }

@@ -236,6 +236,26 @@ impl DirHandle {
         self.node.with(|d| d.set_mode_at(name, mode))
     }
 
+    /// The directory's own extended attributes (api-0.152), as [`ReadHandle::xattrs`]. Not
+    /// on a directory only entered ([`DirHandle::enter_dir_at`]).
+    pub fn xattrs(&self) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        self.check_self(ActionClass::Read)?;
+        self.node.with(|d| d.xattrs())
+    }
+
+    /// Sets one of them (api-0.152). Admin is checked, as for [`WriteHandle::set_xattr`].
+    pub fn set_xattr(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
+        self.check_self(ActionClass::Admin)?;
+        self.node.with(|d| d.set_xattr(name, value))
+    }
+
+    fn check_self(&self, class: ActionClass) -> io::Result<()> {
+        if !self.authz.checks_paths() {
+            return Ok(());
+        }
+        self.authz.check_path(&self.path(), class).map_err(denied)
+    }
+
     // Creating, opening and renaming by handle (api-0.151). A tree copied by path can be
     // redirected by a directory swapped for a link above the entry, GNU's cp, mv and
     // install included. Copied with one handle per level it cannot.
@@ -361,6 +381,54 @@ impl<'a> At<'a> {
         match self.dir {
             Some((d, n)) => d.open_read_at(n, true),
             None => self.fs.open_read(self.path),
+        }
+    }
+
+    /// [`AuthFs::open_read_nofollow`] (api-0.152).
+    pub fn open_read_nofollow(&self) -> io::Result<ReadHandle> {
+        match self.dir {
+            Some((d, n)) => d.open_read_at(n, false),
+            None => self.fs.open_read_nofollow(self.path),
+        }
+    }
+
+    /// Opens the entry, a directory, for a walk (api-0.152); a link is refused.
+    pub fn open_dir(&self) -> io::Result<DirHandle> {
+        match self.dir {
+            Some((d, n)) => d.open_dir_at(n),
+            None => self.fs.open_dir(self.path, false),
+        }
+    }
+
+    /// The target of the entry, a symbolic link (api-0.152).
+    pub fn read_link(&self) -> io::Result<PathBuf> {
+        match self.dir {
+            Some((d, n)) => d.read_link_at(n).map(PathBuf::from),
+            None => self.fs.read_link(self.path),
+        }
+    }
+
+    /// Makes the entry a symbolic link; `target` is stored as given (api-0.152).
+    pub fn symlink(&self, target: &Path, kind: LinkKind) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.symlink_at(target, n, kind),
+            None => self.fs.symlink(target, self.path, kind),
+        }
+    }
+
+    /// Makes the entry a FIFO, a socket or a device (api-0.152): [`AuthFs::mknod`].
+    pub fn mknod(&self, kind: FileKind, mode: Mode, rdev: u64) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.mknod_at(n, kind, mode, rdev),
+            None => self.fs.mknod(self.path, kind, mode, rdev),
+        }
+    }
+
+    /// Removes the entry, an empty directory (api-0.152).
+    pub fn remove_dir(&self) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.remove_at(n, true),
+            None => self.fs.remove_dir(self.path),
         }
     }
 
@@ -1493,6 +1561,43 @@ mod tests {
         // the temporary directory's own cleanup lists it
         for d in ["d", "d/sub"] {
             fs::set_permissions(root.join(d), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+
+    /// api-0.152: what a tree walk needs of `at`, with a handle and without.
+    #[cfg(unix)]
+    #[test]
+    fn at_walks_links_and_directories_both_ways() {
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        fs::create_dir_all(root.join("d/sub")).unwrap();
+        let fs_ = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        let d = fs_.open_dir(Path::new("d"), false).unwrap();
+        for h in [None, Some(&d)] {
+            let (l, sub) = (Path::new("d/l"), Path::new("d/sub"));
+            fs_.at(h, l)
+                .symlink(Path::new("sub"), LinkKind::File)
+                .unwrap();
+            assert_eq!(fs_.at(h, l).read_link().unwrap(), Path::new("sub"));
+            assert!(fs_.at(h, l).open_dir().is_err());
+            assert!(fs_.at(h, l).open_read_nofollow().is_err());
+            fs_.at(h, l).remove_file().unwrap();
+            let fifo = fs_.at(h, Path::new("d/p"));
+            fifo.mknod(FileKind::Fifo, 0o600, 0).unwrap();
+            assert_eq!(fifo.metadata(false).unwrap().kind, FileKind::Fifo);
+            fifo.remove_file().unwrap();
+            let s = fs_.at(h, sub).open_dir().unwrap();
+            match s.set_xattr(b"user.a", b"1") {
+                Ok(()) => assert!(
+                    s.xattrs()
+                        .unwrap()
+                        .contains(&(b"user.a".to_vec(), b"1".to_vec()))
+                ),
+                // a file system without them
+                Err(e) => assert_eq!(e.kind(), io::ErrorKind::Unsupported, "{e}"),
+            }
+            fs_.at(h, sub).remove_dir().unwrap();
+            fs_.at(h, sub).create_dir(0o755).unwrap();
         }
     }
 
