@@ -124,6 +124,12 @@ impl DirHandle {
         }
     }
 
+    /// Whether the file system keeps what it is told of its files (api-0.153): their owner,
+    /// this system's time and one inode number. Network and FUSE file systems may not.
+    pub fn is_local(&self) -> bool {
+        self.node.with(|d| Ok(d.is_local())).unwrap_or(false)
+    }
+
     /// The directory's own metadata (`fstat`).
     pub fn metadata(&self) -> io::Result<FileMeta> {
         self.node.with(|d| d.stat())
@@ -391,6 +397,14 @@ pub struct At<'a> {
     path: &'a Path,
 }
 
+/// Another user put something else at a name between two steps.
+fn replaced() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotFound,
+        "it was replaced while it was being made",
+    )
+}
+
 /// One entry held for changes to its owner, mode and times (api-0.153), from [`At::pin`]
 /// or one of the calls that make an entry and hold it. They land on the entry that was held,
 /// whatever has its name by then. (Systems without `O_PATH`: the name is compared with what
@@ -432,7 +446,7 @@ impl Pinned {
     /// `d`, opened by the name of this entry, if it is this entry.
     pub fn holds(&self, d: DirHandle) -> io::Result<DirHandle> {
         if d.metadata()?.identity() != self.metadata()?.identity() {
-            return Err(io::Error::from(io::ErrorKind::NotFound));
+            return Err(replaced());
         }
         Ok(d)
     }
@@ -461,15 +475,22 @@ impl<'a> At<'a> {
 
     /// Makes the entry with `make` and holds it. Between the two another user may have put
     /// something else at the name, so what is held must be of the `kind` made, and on a local
-    /// file system ours and born since; anything else is `ENOENT`.
-    fn made(&self, kind: FileKind, make: impl FnOnce() -> io::Result<()>) -> io::Result<Pinned> {
+    /// file system born since and ours (or `owner`'s, when a second run of the same command may
+    /// have given it away already). Anything else is an error of kind `NotFound`, which making
+    /// an entry does not give when there is something at the name.
+    fn made(
+        &self,
+        kind: FileKind,
+        owner: Option<u32>,
+        make: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Pinned> {
         let since = gvnix_sys::file_clock();
         make()?;
         let p = self.pin()?;
         let m = p.metadata()?;
         let ours = || {
             let owner = match (m.uid, gvnix_sys::euid()) {
-                (Some(a), Some(b)) => a == b,
+                (Some(a), Some(b)) => a == b || Some(a) == owner,
                 _ => true,
             };
             let born = match (m.btime, since) {
@@ -480,25 +501,50 @@ impl<'a> At<'a> {
             };
             owner && born
         };
-        if (kind != FileKind::Other && m.kind != kind) || (p.pin.local_owners() && !ours()) {
-            return Err(io::Error::from(io::ErrorKind::NotFound));
+        if (kind != FileKind::Other && m.kind != kind) || (p.pin.is_local() && !ours()) {
+            return Err(replaced());
         }
         Ok(p)
     }
 
     /// [`At::create_dir`], and the new directory held (api-0.153).
     pub fn create_dir_pinned(&self, mode: Mode) -> io::Result<Pinned> {
-        self.made(FileKind::Dir, || self.create_dir(mode))
+        self.made(FileKind::Dir, None, || self.create_dir(mode))
+    }
+
+    /// The same with `mode` as it is, without the umask, as GNU's `install` makes directories
+    /// (its umask is 0). A default ACL and the setgid bit of the parent work as usual. `owner`:
+    /// whom the directory is about to be given to. Write is checked.
+    pub fn create_dir_exact(&self, mode: Mode, owner: Option<u32>) -> io::Result<Pinned> {
+        let p = self.made(FileKind::Dir, owner, || self.create_dir(mode))?;
+        // Not by setting the umask: it is the whole process's, and other stages make files.
+        let umask = gvnix_sys::sys().umask();
+        let got = p.metadata()?.mode.unwrap_or(mode);
+        if mode & umask & 0o777 != 0
+            && got & 0o777 == mode & !umask & 0o777
+            && !p.pin.has_default_acl()
+        {
+            p.pin.set_mode(mode | (got & 0o7000))?;
+        }
+        Ok(p)
+    }
+
+    /// Whether the effective user may do `a` with the entry: [`AuthFs::access`] (api-0.153).
+    pub fn access(&self, a: Access) -> bool {
+        match self.dir {
+            Some((d, n)) => d.access_at(n, a).is_ok(),
+            None => self.fs.access(self.path, a),
+        }
     }
 
     /// [`At::mknod`], and the new entry held (api-0.153).
     pub fn mknod_pinned(&self, kind: FileKind, mode: Mode, rdev: u64) -> io::Result<Pinned> {
-        self.made(kind, || self.mknod(kind, mode, rdev))
+        self.made(kind, None, || self.mknod(kind, mode, rdev))
     }
 
     /// [`At::symlink`], and the new link held (api-0.153).
     pub fn symlink_pinned(&self, target: &Path, kind: LinkKind) -> io::Result<Pinned> {
-        self.made(FileKind::Symlink, || self.symlink(target, kind))
+        self.made(FileKind::Symlink, None, || self.symlink(target, kind))
     }
 
     /// The path as given, for messages.
@@ -1134,6 +1180,16 @@ impl AuthFs {
         let f = self.check(from, ActionClass::Delete)?;
         let t = self.check(to, ActionClass::Write)?;
         fs::rename(f, t)
+    }
+
+    /// [`AuthFs::rename`] of a path to an entry that may be in an open directory (api-0.153).
+    pub fn rename_to(&self, from: &Path, to: At) -> io::Result<()> {
+        let Some((d, n)) = to.dir else {
+            return self.rename(from, to.path);
+        };
+        let f = self.check(from, ActionClass::Delete)?;
+        d.check_as(n, ActionClass::Write, false)?;
+        d.node.with(|d| gvnix_sys::rename_into(&f, d, n))
     }
 
     pub fn hard_link(&self, src: &Path, dst: &Path) -> io::Result<()> {
@@ -1834,8 +1890,8 @@ mod tests {
             #[cfg(target_os = "linux")]
             if fs::metadata(root.join("new")).unwrap().created().is_ok() {
                 let old = fs_.at(dir, Path::new("new"));
-                assert!(old.made(FileKind::Dir, || Ok(())).is_err());
-                assert!(old.made(FileKind::Fifo, || Ok(())).is_err());
+                assert!(old.made(FileKind::Dir, None, || Ok(())).is_err());
+                assert!(old.made(FileKind::Fifo, None, || Ok(())).is_err());
             }
             fs::rename(root.join("new"), root.join("secret")).unwrap();
             fs::remove_dir(root.join("aside")).unwrap();

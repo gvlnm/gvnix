@@ -494,12 +494,24 @@ impl Pin {
         set_mode(&self.0, mode, false)
     }
 
-    pub fn local_owners(&self) -> bool {
+    pub fn is_local(&self) -> bool {
+        false
+    }
+
+    pub fn has_default_acl(&self) -> bool {
         false
     }
 }
 
+pub fn rename_into(from: &Path, dir: &DirFd, to: &std::ffi::OsStr) -> io::Result<()> {
+    std::fs::rename(from, dir.0.join(one_name(to)?))
+}
+
 impl DirFd {
+    pub fn is_local(&self) -> bool {
+        false
+    }
+
     pub fn pin_at(&self, name: &std::ffi::OsStr) -> io::Result<Pin> {
         pin(&self.0.join(one_name(name)?))
     }

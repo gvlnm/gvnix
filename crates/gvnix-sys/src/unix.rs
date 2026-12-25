@@ -2283,50 +2283,73 @@ impl Pin {
         chmod_nofollow(self.at(), &self.name, mode)
     }
 
-    /// Whether files made here belong to who made them and are dated by this system's clock.
-    /// Not so on network and FUSE file systems and those of other systems, nor where this is
-    /// not known.
-    pub fn local_owners(&self) -> bool {
+    /// Whether files made here belong to who made them, are dated by this system's clock and
+    /// keep their inode numbers: [`local_fs`].
+    pub fn is_local(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return local_fs(self.raw());
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    /// Whether the entry, a directory made just now, got a default ACL from its parent: then
+    /// the umask took no part in its mode. Also when that cannot be found out.
+    pub fn has_default_acl(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
-            const FOREIGN: [u64; 24] = [
-                0x4d44,      // msdos, vfat
-                0x2011_bab0, // exfat
-                0x5346_544e, // ntfs
-                0x7366_746e, // ntfs3
-                0x4244,      // hfs
-                0x482b,      // hfs+
-                0x4858,      // hfsx
-                0x6969,      // nfs
-                0x517b,      // smb
-                0xff53_4d42, // cifs
-                0xfe53_4d42, // smb2
-                0x6573_5546, // fuse
-                0x0102_1997, // 9p
-                0x5346_414f, // afs
-                0x6b41_4653, // kafs
-                0x7375_7245, // coda
-                0x00c3_6400, // ceph
-                0x0bd0_0bd0, // lustre
-                0x7461_636f, // ocfs2
-                0x0116_1970, // gfs2
-                0x4750_4653, // gpfs
-                0x1983_0326, // beegfs
-                0xbacb_acbc, // vmhgfs
-                0x786f_4256, // vboxsf
-            ];
-            let mut st = std::mem::MaybeUninit::<libc::statfs>::uninit();
-            // SAFETY: the descriptor is open and `st` is a valid out-pointer.
-            if unsafe { libc::fstatfs(self.raw(), st.as_mut_ptr()) } != 0 {
-                return false;
-            }
-            // SAFETY: fstatfs returned 0, so `st` is initialized.
-            let t = unsafe { st.assume_init() }.f_type as u64 & 0xffff_ffff;
-            !FOREIGN.contains(&t)
+            let Ok(p) = self.proc_name() else {
+                return true;
+            };
+            let name = c"system.posix_acl_default";
+            // SAFETY: both strings are NUL-terminated; no value is asked for, only its size.
+            let r = unsafe { libc::getxattr(p.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0) };
+            let e = io::Error::last_os_error().raw_os_error();
+            r >= 0 || !matches!(e, Some(libc::ENODATA | libc::ENOTSUP))
         }
         #[cfg(not(target_os = "linux"))]
         false
     }
+}
+
+/// Not network and FUSE file systems and those of other systems: they may give a file another
+/// owner, another clock's birth time, or a new inode number later. A file system that is not
+/// in the list counts as local; away from Linux none does.
+#[cfg(target_os = "linux")]
+fn local_fs(fd: RawFd) -> bool {
+    const FOREIGN: [u64; 24] = [
+        0x4d44,      // msdos, vfat
+        0x2011_bab0, // exfat
+        0x5346_544e, // ntfs
+        0x7366_746e, // ntfs3
+        0x4244,      // hfs
+        0x482b,      // hfs+
+        0x4858,      // hfsx
+        0x6969,      // nfs
+        0x517b,      // smb
+        0xff53_4d42, // cifs
+        0xfe53_4d42, // smb2
+        0x6573_5546, // fuse
+        0x0102_1997, // 9p
+        0x5346_414f, // afs
+        0x6b41_4653, // kafs
+        0x7375_7245, // coda
+        0x00c3_6400, // ceph
+        0x0bd0_0bd0, // lustre
+        0x7461_636f, // ocfs2
+        0x0116_1970, // gfs2
+        0x4750_4653, // gpfs
+        0x1983_0326, // beegfs
+        0xbacb_acbc, // vmhgfs
+        0x786f_4256, // vboxsf
+    ];
+    let mut st = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: the descriptor is open and `st` is a valid out-pointer.
+    if unsafe { libc::fstatfs(fd, st.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    // SAFETY: fstatfs returned 0, so `st` is initialized.
+    let t = unsafe { st.assume_init() }.f_type as u64 & 0xffff_ffff;
+    !FOREIGN.contains(&t)
 }
 
 /// The clock files are dated by, ns since the epoch (api-0.153): never later than the birth
@@ -2335,8 +2358,23 @@ pub fn file_clock() -> Option<i64> {
     #[cfg(target_os = "linux")]
     {
         let mut ts = std::mem::MaybeUninit::<libc::timespec>::uninit();
+        // The kernel is asked directly where its struct is `timespec`: a preloaded library may
+        // show the program another time (`faketime`), and the file system does not see that one.
+        #[cfg(target_pointer_width = "64")]
         // SAFETY: `ts` is a valid out-pointer.
-        check(unsafe { libc::clock_gettime(libc::CLOCK_REALTIME_COARSE, ts.as_mut_ptr()) }).ok()?;
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_clock_gettime,
+                libc::CLOCK_REALTIME_COARSE,
+                ts.as_mut_ptr(),
+            )
+        };
+        #[cfg(not(target_pointer_width = "64"))]
+        // SAFETY: `ts` is a valid out-pointer.
+        let r = unsafe { libc::clock_gettime(libc::CLOCK_REALTIME_COARSE, ts.as_mut_ptr()) };
+        if r != 0 {
+            return None;
+        }
         // SAFETY: clock_gettime returned 0, so `ts` is initialized.
         let ts = unsafe { ts.assume_init() };
         #[allow(clippy::unnecessary_cast)]
@@ -2346,7 +2384,22 @@ pub fn file_clock() -> Option<i64> {
     None
 }
 
+/// `renameat` of the path `from` to the entry `to` of an open directory (api-0.153).
+pub fn rename_into(from: &Path, dir: &DirFd, to: &std::ffi::OsStr) -> io::Result<()> {
+    let (f, t) = (cpath(from)?, one_name(to)?);
+    // SAFETY: the descriptor is open, `f` and `t` are NUL-terminated.
+    check(unsafe { libc::renameat(libc::AT_FDCWD, f.as_ptr(), dir.raw(), t.as_ptr()) })
+}
+
 impl DirFd {
+    /// [`Pin::is_local`] for a directory.
+    pub fn is_local(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return local_fs(self.raw());
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
     /// Holds an entry (not followed) for changes: [`Pin`].
     pub fn pin_at(&self, name: &std::ffi::OsStr) -> io::Result<Pin> {
         let c = one_name(name)?;

@@ -11,6 +11,8 @@
   times go to what was made; a source directory that is not the one looked at is skipped; a
   further hard link must be the file that was copied; and the removal of the source enters only
   directories that were copied.
+- Security: an existing target directory is entered once, and every operand goes into it. One
+  swapped for a link after the first operand redirected the rest. GNU's does not have this.
 - A directory whose listing ends with an error is not removed from the source: what the listing
   left out had not been copied.
 - FIFOs, sockets and, with the privilege for it, devices are made anew on the other file system,

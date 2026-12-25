@@ -87,6 +87,20 @@ cases:
     swap: '[ -d $O/d ] && [ ! -L $O/d ] && mv $O/d $O/aside && ln -s $O/victim $O/d'
     check: test "$(stat -c %h $O/victim/sub/a)" = 1 && { test ! -e $O/e/f || grep -qx ours $O/e/f; } && { test -e e/f || test -e $O/e/f; }
 
+  - id: target-directory-swapped
+    about: the second file goes where a link points that took the target directory's place
+    setup: mkdir -p d $O/into $O/victim; echo a >d/a; echo f >f; echo old >$O/victim/f
+    run: [mv, d, f, $O/into]
+    swap: '[ -e $O/into/d/a ] && [ ! -L $O/into ] && mv $O/into $O/aside && ln -s $O/victim $O/into'
+    check: ls -A $O/victim; test "$(ls -A $O/victim)" = f && grep -qx old $O/victim/f
+
+  - id: names-of-one-file-within-an-overlay
+    about: a file of an image gets another inode when it is renamed, and its second name is then refused
+    # the first run gets the image's own files, which is what this needs; later ones a stand-in
+    setup: cd /usr/bin; [ -e perl ] || { echo again >perl; ln perl perl5.38.2; }; mkdir -p /var/tmp/ov; for f in perl perl5.38.2; do echo old >/var/tmp/ov/$f; done
+    run: [mv, /usr/bin/perl, /usr/bin/perl5.38.2, /var/tmp/ov]
+    check: cd /var/tmp/ov && test perl -ef perl5.38.2 && test ! -e /usr/bin/perl && test ! -e /usr/bin/perl5.38.2 && ! grep -qx old perl
+
   - id: source-directory-swapped-before-its-removal
     about: after the copy, the source is removed by path, through a planted link
     setup: mkdir $O/victim d d/sub; echo keep >$O/victim/a; echo a >d/sub/a

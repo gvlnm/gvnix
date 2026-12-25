@@ -93,6 +93,9 @@ struct Mover<'a> {
     /// …and which inode it was when made (`made`), so that a further hard link is given to
     /// that file and to nothing put at its name since.
     copied: HashMap<Inode, (Vec<u8>, Option<Inode>)>,
+    /// The target directory the operands go into, entered once: every operand goes into this
+    /// one, whatever has its name by then.
+    target: Option<(PathBuf, DirHandle)>,
     /// The source directories whose contents were copied: the removal enters no other.
     copied_dirs: HashSet<Inode>,
     /// `chown_privileges` (`copy.c:3447`): `geteuid() == 0` on the systems we target.
@@ -218,6 +221,7 @@ impl<'a> Mover<'a> {
             io,
             dest_info: None,
             copied: HashMap::new(),
+            target: None,
             copied_dirs: HashSet::new(),
             privileged,
             stopped: false,
@@ -492,9 +496,6 @@ impl<'a> Mover<'a> {
             {
                 renamed = true; // so that the source is not removed
                 let prev = self.remember_copied(&bytes(dst), &src_md);
-                if prev.is_none() {
-                    self.made(&src_md, dm.identity());
-                }
                 if let Some(prev) = prev {
                     // copy.c:2377-2390: the destination becomes a link to the name this
                     // inode was written under a moment ago.
@@ -610,7 +611,7 @@ impl<'a> Mover<'a> {
         }
         if rn == Some(EEXIST) {
             // copy.c:2757-2760: now the real rename, this time replacing the destination.
-            rn = Some(match self.ctx.fs().rename(src, dst) {
+            rn = Some(match self.ctx.fs().rename_to(src, self.at(dst)) {
                 Ok(()) => 0,
                 Err(e) => raw(e.raw_os_error(), EINVAL),
             });
@@ -620,7 +621,11 @@ impl<'a> Mover<'a> {
                 self.emit(src, dst_name, OP_RENAME)?;
             }
             renamed = true;
-            self.made(&src_md, src_md.identity());
+            if 1 < src_md.nlink.unwrap_or(1) {
+                // looked up again: a rename may give a file of an overlay a new inode
+                let id = self.dst_identity(dst);
+                self.made(&src_md, id);
+            }
             if command_line_arg && !last_file {
                 // copy.c:2779-2791: remember what this rename put in place. The source's
                 // `dev`/`ino` describe the destination now — GNU says so at line 2782.
@@ -1270,6 +1275,8 @@ impl<'a> Mover<'a> {
         }
         let (handle, opened) =
             self.rm_open(self.ctx.fs().open_dir(p, false), copied.or(md.identity()));
+        // whether the inodes of the copy phase can be found again
+        let steady = copied.is_some() && handle.as_ref().is_some_and(|h| h.is_local());
         let (entries, opendir) = match &handle {
             Some(h) => {
                 let (v, e) = h.entries();
@@ -1328,7 +1335,7 @@ impl<'a> Mover<'a> {
                     // or that another stood in for meanwhile, still has the only copy.
                     let id = st.and_then(|m| m.identity());
                     let opened = match id {
-                        Some(i) if copied.is_some() && !self.copied_dirs.contains(&i) => {
+                        Some(i) if steady && !self.copied_dirs.contains(&i) => {
                             Err(io::Error::from_raw_os_error(ENOENT))
                         }
                         _ => opened,
@@ -1479,8 +1486,8 @@ impl<'a> Mover<'a> {
 
     // ---- small shared pieces -------------------------------------------------------
 
-    /// The entry `p`: through the open directory it is in while a tree is copied, else (an
-    /// operand) by path. The innermost frame is the directory whose entries are being
+    /// The entry `p`: through the open directory it is in while a tree is copied, or the
+    /// target directory, else (an operand) by path. The innermost frame is the directory whose entries are being
     /// copied, or, once a frame is finished, the one that holds the finished directory.
     fn at<'x>(&'x self, p: &'x Path) -> At<'x> {
         let dir = self.dirs.last().and_then(|f| {
@@ -1492,6 +1499,10 @@ impl<'a> Mover<'a> {
             } else {
                 None
             }
+        });
+        let dir = dir.or_else(|| {
+            let (t, d) = self.target.as_ref()?;
+            (p.parent() == Some(t)).then_some(d)
         });
         self.ctx.fs().at(dir, p)
     }
@@ -1513,19 +1524,23 @@ impl<'a> Mover<'a> {
 
     /// `target_directory_operand` (lib/targetdir.c:60-115) as it behaves on Linux:
     /// `open (O_PATH | O_DIRECTORY)`, which does not need read permission on the
-    /// directory itself. A name that is not a directory answers `ENOTDIR`.
-    fn as_dir(&self, p: &OsString) -> io::Result<()> {
+    /// directory itself. A name that is not a directory answers `ENOTDIR`. The directory is
+    /// kept: the operands go into it by handle (`target`). One that this user may not enter
+    /// is used by path, where each operand is refused with its own message.
+    fn as_dir(&mut self, p: &OsString) -> io::Result<()> {
         match self.stat2(&path(p), true) {
-            Ok(m) if m.kind == FileKind::Dir => Ok(()),
-            Ok(_) => Err(io::Error::from_raw_os_error(ENOTDIR)),
-            Err(e) => Err(e),
+            Ok(m) if m.kind == FileKind::Dir => {}
+            Ok(_) => return Err(io::Error::from_raw_os_error(ENOTDIR)),
+            Err(e) => return Err(e),
         }
+        match self.ctx.fs().enter_dir(&path(p), true) {
+            Ok(d) => self.target = Some((path(p), d)),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
+            Err(e) => return Err(e),
+        }
+        Ok(())
     }
 
-    /// `renameatu (…, RENAME_NOREPLACE)`: the rename happens only when the destination is
-    /// not there, and `EEXIST` is the answer when it is. The core offers plain
-    /// `rename(2)` (04 §4), so the destination is asked first; the two differ only under
-    /// a race between the two calls.
     /// `renameatu (…, RENAME_NOREPLACE)`: the rename happens only when the destination is
     /// not there, and `EEXIST` is the answer when it is. The core offers plain
     /// `rename(2)` (04 §4), so both names are looked up first, in the order `rename`
@@ -1546,10 +1561,12 @@ impl<'a> Mover<'a> {
         }
         match self.lstat(dst) {
             Ok(_) => EEXIST,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => match self.ctx.fs().rename(src, dst) {
-                Ok(()) => 0,
-                Err(e) => raw(e.raw_os_error(), EINVAL),
-            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                match self.ctx.fs().rename_to(src, self.at(dst)) {
+                    Ok(()) => 0,
+                    Err(e) => raw(e.raw_os_error(), EINVAL),
+                }
+            }
             // `b/` with `b` a file, a name under a non-directory: the errno of the failed
             // lookup is the one GNU's rename would have reported (measured:
             // `mv -v a b/` → `cannot stat 'b/': Not a directory`).
@@ -1587,6 +1604,12 @@ impl<'a> Mover<'a> {
 
     /// The file made for the source `m`, once it is there.
     fn made(&mut self, m: &FileMeta, copy: Option<(u64, u64)>) {
+        // not where an inode number may change by itself
+        let copy = copy.filter(|_| {
+            let at = self.dirs.last().map(|f| &f.into);
+            at.or(self.target.as_ref().map(|(_, d)| d))
+                .is_none_or(|d| d.is_local())
+        });
         if let Some(c) = m.identity().and_then(|t| self.copied.get_mut(&t)) {
             c.1 = copy;
         }
@@ -1621,6 +1644,10 @@ impl<'a> Mover<'a> {
             let rest = other.parent()?.strip_prefix(&f.dst).ok()?;
             Some((&f.into, rest))
         });
+        let above = above.or_else(|| {
+            let (t, d) = self.target.as_ref()?;
+            Some((d, other.parent()?.strip_prefix(t).ok()?))
+        });
         let entered;
         let dir = match above {
             Some((top, rest)) => {
@@ -1642,18 +1669,23 @@ impl<'a> Mover<'a> {
             }
         };
         let operand;
-        let into = match self.dirs.last() {
-            Some(f) => &f.into,
-            None => {
+        let into = match (self.dirs.last(), &self.target) {
+            (Some(f), _) => &f.into,
+            (None, Some((t, d))) if dst.parent() == Some(t) => d,
+            _ => {
                 operand = by_path(dst)?;
                 &operand
             }
         };
-        dir.hard_link_at(name, into, to)?;
         let copy = sm
             .identity()
             .and_then(|t| self.copied.get(&t))
             .and_then(|(_, id)| *id);
+        // asked before anything is changed, and again of the new name
+        if copy.is_some() && dir.metadata_at(name, false)?.identity() != copy {
+            return Err(io::Error::from_raw_os_error(ENOENT));
+        }
+        dir.hard_link_at(name, into, to)?;
         if copy.is_some() && into.metadata_at(to, false)?.identity() != copy {
             into.remove_at(to, false)?;
             return Err(io::Error::from_raw_os_error(ENOENT));
@@ -1758,7 +1790,7 @@ impl<'a> Mover<'a> {
     /// `PATH_MAX` — are that applet's CONTRACT_REQUEST §4, not something this applet
     /// can answer.
     fn writable_destination(&self, dst: &Path, dm: &FileMeta) -> bool {
-        dm.kind == FileKind::Symlink || self.privileged || self.ctx.fs().access(dst, Access::Write)
+        dm.kind == FileKind::Symlink || self.privileged || self.at(dst).access(Access::Write)
     }
 
     /// `overwrite_ok` (copy.c:1987-2013): the question, then [`ask`]. For a move —
@@ -1857,7 +1889,7 @@ impl<'a> Mover<'a> {
         if m.kind != FileKind::Symlink {
             return m.identity();
         }
-        self.ctx.fs().metadata(p, true).ok()?.identity()
+        self.at(p).metadata(true).ok()?.identity()
     }
 
     // ---- attributes ---------------------------------------------------------------

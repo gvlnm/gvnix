@@ -746,7 +746,7 @@ pub struct OpenAt {
 /// symbolic link (api-0.53): see [`open_dir`]. On Unix a descriptor (`openat`,
 /// `fstatat`, `unlinkat`); elsewhere a path, without that guarantee.
 pub use imp::DirFd;
-pub use imp::{Pin, file_clock, pin};
+pub use imp::{Pin, file_clock, pin, rename_into};
 
 /// Opens directory `p` for a descriptor-relative walk. `follow == false` refuses a symbolic
 /// link as the last component.

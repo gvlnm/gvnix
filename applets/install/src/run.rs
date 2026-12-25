@@ -285,23 +285,9 @@ impl Runner<'_, '_, '_> {
                 .ctx
                 .fs()
                 .at(base.as_ref(), &step.fs)
-                .create_dir_pinned(m)
+                .create_dir_exact(m, uid.filter(|_| final_parents))
             {
                 Ok(p) => {
-                    // GNU runs with a umask of 0: the parents are 0755 whatever the caller's
-                    // is. The target of `-d` gets its mode below.
-                    let umask = self.ctx.sys().umask();
-                    if !final_parents
-                        && m & umask != 0
-                        && let Err(e) = p.set_mode(m)
-                    {
-                        self.error(format!(
-                            "cannot create directory {}: {}",
-                            q(&step.msg),
-                            error_text(&e)
-                        ));
-                        return Err(());
-                    }
                     made = Some(p);
                     self.row(None, Path::new(&step.msg), action::MKDIR);
                 }

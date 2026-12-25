@@ -8,19 +8,24 @@ What changed for users of gvnix. Each command has its own version and a detailed
 ### Security
 
 Each of these needs another user who can write to a directory the command works in, and who puts
-something else at a name while it runs. GNU coreutils 9.4 has these races too.
+something else at a name while it runs. GNU coreutils 9.4 has most of these races too.
+`docs/LIMITATIONS.md` §15 says what remains.
 
-- **`install -D` and `-d` cannot be redirected** by a directory swapped for a link or for another
-  directory, and give the owner, mode and times to what they made and to nothing else.
+- **`install`: once it has made or entered a directory, putting a link or another directory at
+  its name redirects nothing**, and what it made gets the owner, mode and times, not what has the
+  name by then. What is already at a name when `install` gets there is used, as in GNU.
   (`install` 0.1.2)
-- **`mv` of a directory to another file system cannot be redirected that way either**, on the
-  source's side or the destination's; a further hard link is made to the file that was copied
-  and to no other; and only directories that were copied are emptied. (`mv` 0.1.3)
+- **The same for `mv` of a directory to another file system**, on the source's side and the
+  destination's. A further hard link is made to the file that was copied and to no other, and
+  only directories that were copied are emptied. (`mv` 0.1.3)
+- **`mv` into an existing directory** enters it once: all operands go there, as with GNU's.
+  (`mv` 0.1.3)
 
 ### Fixed
 
 - `mv` moves FIFOs and sockets to another file system, and trees deeper than 2,000 directories.
-- `install -D` and `-d` make parent directories with mode 755 whatever the umask, as GNU's does.
+- `install -D` and `-d` make parent directories with mode 755 whatever the umask, as GNU's does
+  (a default ACL and the setgid bit of the parent work as before).
 - `mv` to another file system does not remove a source directory it could only list in part.
 
 ### For applet authors
