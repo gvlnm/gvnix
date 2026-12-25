@@ -108,6 +108,31 @@ def catalog() -> dict:
     return rows
 
 
+def whats_new() -> list:
+    """The registry shows no notes per tag, so its page has them: each version of CHANGELOG.md
+    with its release page, and the headlines (the bold text) of the newest one's "Security"."""
+    found, section = [], ""
+    for line in re.sub(r"\n  +", " ", (root / "CHANGELOG.md").read_text()).splitlines():
+        if m := re.match(r"## (\d[\d.]*) \((\d{4}-\d\d-\d\d)\)", line):
+            found.append((m.group(1), m.group(2), []))
+            section = ""
+        elif line.startswith("### "):
+            section = line[4:]
+        elif found and section == "Security" and (m := re.match(r"- \*\*(.+?)\*\*", line)):
+            found[-1][2].append(f"- {m.group(1).rstrip('.:')}")
+    if not found:
+        return []
+    out = ["## What's new", "", "| Tag | Released | Changes |", "|---|---|---|"]
+    for n, (v, date, _) in enumerate(found):
+        tags = f"`{v}`, `latest`" if n == 0 else f"`{v}`"
+        out.append(f"| {tags} | {date} | [release notes]({a.repo}/releases/tag/v{v}) |")
+    out += ["", f"All changes: [CHANGELOG]({link('CHANGELOG.md')}). An image has the same gvnix as the",
+            "downloads of its version.", ""]
+    if found[0][2]:
+        out += [f"Security problems fixed in {found[0][0]}, so please update:", "", *found[0][2], ""]
+    return out
+
+
 names = sorted(p.parent.name for p in (root / "applets").glob("*/Cargo.toml") if p.parent.name != "demo")
 compat = catalog()
 
@@ -175,6 +200,8 @@ w(f"Release 0.1 is a preview: {len(names)} commands, each checked against the to
 w("(differential tests against the real GNU/procps/iproute2 tools, fuzzing, benchmarks).")
 w(f"Where it differs, [LIMITATIONS]({link('docs/LIMITATIONS.md')}) says so.")
 w("")
+if a.absolute:
+    out += whats_new()
 w("## Try it")
 w("")
 w("```sh")
