@@ -1089,9 +1089,10 @@ pub fn open_read_nofollow(p: &Path) -> io::Result<File> {
         .open(p)
 }
 
-pub fn mknod(p: &Path, kind: crate::FileKind, mode: u32, rdev: u64) -> io::Result<()> {
+/// The type bits of what `mknod` makes.
+fn node_type(kind: crate::FileKind) -> io::Result<libc::mode_t> {
     use crate::FileKind as K;
-    let t = match kind {
+    Ok(match kind {
         K::Fifo => libc::S_IFIFO,
         K::Char => libc::S_IFCHR,
         K::Block => libc::S_IFBLK,
@@ -1102,7 +1103,11 @@ pub fn mknod(p: &Path, kind: crate::FileKind, mode: u32, rdev: u64) -> io::Resul
                 "mknod makes a FIFO, a device or a socket",
             ));
         }
-    };
+    })
+}
+
+pub fn mknod(p: &Path, kind: crate::FileKind, mode: u32, rdev: u64) -> io::Result<()> {
+    let t = node_type(kind)?;
     let c = cpath(p)?;
     // SAFETY: `c` is a valid NUL-terminated path for the duration of the call.
     check(unsafe {
@@ -2238,6 +2243,129 @@ impl DirFd {
         let flags = if dir { libc::AT_REMOVEDIR } else { 0 };
         // SAFETY: descriptor open, `c` a valid single name.
         check(unsafe { libc::unlinkat(self.raw(), c.as_ptr(), flags) })
+    }
+
+    /// Another descriptor of the same directory (api-0.151): for a call that needs two
+    /// directories ([`DirFd::rename_to`]) without holding both of the caller's.
+    pub fn try_clone(&self) -> io::Result<DirFd> {
+        Ok(DirFd(self.0.try_clone()?))
+    }
+
+    /// `openat(O_RDONLY)` of an entry (api-0.151); `follow == false` adds `O_NOFOLLOW`.
+    pub fn open_read_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<File> {
+        let flags = libc::O_RDONLY | if follow { 0 } else { libc::O_NOFOLLOW };
+        self.open_at(name, flags, 0)
+    }
+
+    /// `openat(O_WRONLY)` of an entry (api-0.151). `exclusive` creates it and refuses any
+    /// entry that is there, a link included; `follow == false` adds `O_NOFOLLOW`.
+    pub fn open_write_at(
+        &self,
+        name: &std::ffi::OsStr,
+        o: crate::OpenAt,
+        follow: bool,
+    ) -> io::Result<File> {
+        let mut flags = libc::O_WRONLY;
+        for (on, f) in [
+            (o.create || o.exclusive, libc::O_CREAT),
+            (o.exclusive, libc::O_EXCL),
+            (o.truncate && !o.append, libc::O_TRUNC),
+            (o.append, libc::O_APPEND),
+            (!follow, libc::O_NOFOLLOW),
+        ] {
+            if on {
+                flags |= f;
+            }
+        }
+        self.open_at(name, flags, o.mode)
+    }
+
+    fn open_at(&self, name: &std::ffi::OsStr, flags: libc::c_int, mode: u32) -> io::Result<File> {
+        let c = one_name(name)?;
+        loop {
+            // SAFETY: descriptor open, `c` a valid single name; the mode is read only with
+            // O_CREAT, and is passed as the int a variadic call promotes it to.
+            let r = owned(unsafe {
+                libc::openat(
+                    self.raw(),
+                    c.as_ptr(),
+                    flags | libc::O_CLOEXEC,
+                    mode as libc::c_uint,
+                )
+            });
+            match r {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                r => return Ok(File::from(r?)),
+            }
+        }
+    }
+
+    /// `renameat` of the entry `from` to `to` in the directory `dir` (api-0.151). Neither
+    /// name is followed when it is a link.
+    pub fn rename_to(
+        &self,
+        from: &std::ffi::OsStr,
+        dir: &DirFd,
+        to: &std::ffi::OsStr,
+    ) -> io::Result<()> {
+        let (f, t) = (one_name(from)?, one_name(to)?);
+        // SAFETY: both descriptors are open, `f` and `t` valid single names.
+        check(unsafe { libc::renameat(self.raw(), f.as_ptr(), dir.raw(), t.as_ptr()) })
+    }
+
+    /// `linkat` of the entry `from` as `to` in the directory `dir` (api-0.151). A link at
+    /// `from` gets the new name itself; it is not followed.
+    pub fn link_to(
+        &self,
+        from: &std::ffi::OsStr,
+        dir: &DirFd,
+        to: &std::ffi::OsStr,
+    ) -> io::Result<()> {
+        let (f, t) = (one_name(from)?, one_name(to)?);
+        // SAFETY: both descriptors are open, `f` and `t` valid single names.
+        check(unsafe { libc::linkat(self.raw(), f.as_ptr(), dir.raw(), t.as_ptr(), 0) })
+    }
+
+    /// `symlinkat` (api-0.151): `target` is stored as given.
+    pub fn symlink_at(
+        &self,
+        target: &Path,
+        name: &std::ffi::OsStr,
+        _kind: LinkKind,
+    ) -> io::Result<()> {
+        let (t, c) = (cpath(target)?, one_name(name)?);
+        // SAFETY: descriptor open, `t` and `c` valid NUL-terminated strings.
+        check(unsafe { libc::symlinkat(t.as_ptr(), self.raw(), c.as_ptr()) })
+    }
+
+    /// `mknodat` (api-0.151); `mode` before the umask.
+    pub fn mknod_at(
+        &self,
+        name: &std::ffi::OsStr,
+        kind: crate::FileKind,
+        mode: u32,
+        rdev: u64,
+    ) -> io::Result<()> {
+        let t = node_type(kind)?;
+        let c = one_name(name)?;
+        let m = mode as libc::mode_t & 0o7777;
+        // SAFETY: descriptor open, `c` a valid single name.
+        check(unsafe { libc::mknodat(self.raw(), c.as_ptr(), t | m, rdev as libc::dev_t) })
+    }
+
+    /// `utimensat` (api-0.151); `follow == false` changes a link itself.
+    pub fn set_times_at(
+        &self,
+        name: &std::ffi::OsStr,
+        atime: crate::SetTime,
+        mtime: crate::SetTime,
+        follow: bool,
+    ) -> io::Result<()> {
+        let ts = [timespec(atime), timespec(mtime)];
+        let c = one_name(name)?;
+        let flags = if follow { 0 } else { libc::AT_SYMLINK_NOFOLLOW };
+        // SAFETY: descriptor open, `c` a valid single name, `ts` two timespecs.
+        check(unsafe { libc::utimensat(self.raw(), c.as_ptr(), ts.as_ptr(), flags) })
     }
 
     /// Sets an entry's permission bits (setuid, setgid and sticky included), never through

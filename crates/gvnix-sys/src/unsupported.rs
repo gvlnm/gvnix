@@ -532,6 +532,85 @@ impl DirFd {
         }
     }
 
+    pub fn try_clone(&self) -> io::Result<DirFd> {
+        Ok(DirFd(self.0.clone()))
+    }
+
+    /// Refuses a link when it must not be followed; a check and then the call, no more.
+    fn entry(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<PathBuf> {
+        let p = self.0.join(one_name(name)?);
+        if !follow && std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_symlink()) {
+            return Err(io::Error::other("is a symbolic link"));
+        }
+        Ok(p)
+    }
+
+    pub fn open_read_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<std::fs::File> {
+        std::fs::File::open(self.entry(name, follow)?)
+    }
+
+    pub fn open_write_at(
+        &self,
+        name: &std::ffi::OsStr,
+        o: crate::OpenAt,
+        follow: bool,
+    ) -> io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .append(o.append)
+            .truncate(o.truncate && !o.append)
+            .create(o.create)
+            .create_new(o.exclusive)
+            .open(self.entry(name, follow || o.exclusive)?)
+    }
+
+    pub fn rename_to(
+        &self,
+        from: &std::ffi::OsStr,
+        dir: &DirFd,
+        to: &std::ffi::OsStr,
+    ) -> io::Result<()> {
+        std::fs::rename(self.0.join(one_name(from)?), dir.0.join(one_name(to)?))
+    }
+
+    pub fn link_to(
+        &self,
+        from: &std::ffi::OsStr,
+        dir: &DirFd,
+        to: &std::ffi::OsStr,
+    ) -> io::Result<()> {
+        std::fs::hard_link(self.0.join(one_name(from)?), dir.0.join(one_name(to)?))
+    }
+
+    pub fn symlink_at(
+        &self,
+        target: &Path,
+        name: &std::ffi::OsStr,
+        kind: LinkKind,
+    ) -> io::Result<()> {
+        symlink(target, &self.0.join(one_name(name)?), kind)
+    }
+
+    pub fn mknod_at(
+        &self,
+        name: &std::ffi::OsStr,
+        kind: FileKind,
+        mode: u32,
+        rdev: u64,
+    ) -> io::Result<()> {
+        mknod(&self.0.join(one_name(name)?), kind, mode, rdev)
+    }
+
+    pub fn set_times_at(
+        &self,
+        name: &std::ffi::OsStr,
+        atime: crate::SetTime,
+        mtime: crate::SetTime,
+        follow: bool,
+    ) -> io::Result<()> {
+        set_times(&self.0.join(one_name(name)?), atime, mtime, follow)
+    }
+
     pub fn set_mode_at(&self, name: &std::ffi::OsStr, mode: u32) -> io::Result<()> {
         set_mode(&self.0.join(one_name(name)?), mode, false)
     }

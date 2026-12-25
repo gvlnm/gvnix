@@ -84,7 +84,7 @@ pub use text::{RowRef, TextFormatter, TextWriter, render_value};
 pub use version::{gvnix_version_line, version_text, version_text_with};
 
 /// Version of the contract. Bumped on every change; tagged `api-X.Y` in git.
-pub const API_VERSION: &str = "0.150";
+pub const API_VERSION: &str = "0.151";
 
 /// Flow control after an emit (04 §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

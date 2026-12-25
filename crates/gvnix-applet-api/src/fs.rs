@@ -223,6 +223,98 @@ impl DirHandle {
         self.check(name, ActionClass::Admin)?;
         self.node.with(|d| d.set_mode_at(name, mode))
     }
+
+    // Creating, opening and renaming by handle (api-0.151). A tree copied by path can be
+    // redirected by a directory swapped for a link above the entry, GNU's cp, mv and
+    // install included. Copied with one handle per level it cannot.
+
+    /// Opens an entry for reading. `follow == false` refuses a symbolic link (`ELOOP`).
+    /// Read is checked.
+    pub fn open_read_at(&self, name: &OsStr, follow: bool) -> io::Result<ReadHandle> {
+        self.check_as(name, ActionClass::Read, follow)?;
+        Ok(ReadHandle {
+            f: self.node.with(|d| d.open_read_at(name, follow))?,
+        })
+    }
+
+    /// Opens an entry for writing, as [`AuthFs::open_write`] does by path (its test hook
+    /// included). `follow == false` refuses a symbolic link (`ELOOP`); `o.exclusive`
+    /// refuses whatever is there. Without `o.mode` a new file gets `0666`. Write is
+    /// checked.
+    pub fn open_write_at(
+        &self,
+        name: &OsStr,
+        o: WriteOpts,
+        follow: bool,
+    ) -> io::Result<WriteHandle> {
+        self.check_as(name, ActionClass::Write, follow)?;
+        if (o.create || o.exclusive)
+            && let Some(budget) = test_file_budget()
+            && (o.exclusive || self.node.with(|d| d.stat_at(name, false)).is_err())
+            && !budget.take()
+        {
+            return Err(gvnix_sys::quota_exceeded());
+        }
+        let how = gvnix_sys::OpenAt {
+            create: o.create,
+            exclusive: o.exclusive,
+            truncate: o.truncate,
+            append: o.append,
+            mode: o.mode.unwrap_or(0o666),
+        };
+        Ok(WriteHandle {
+            f: self.node.with(|d| d.open_write_at(name, how, follow))?,
+            path: self.path().join(name),
+            authz: self.authz.clone(),
+        })
+    }
+
+    /// Renames the entry `from` to `to` in the directory `dir` (which may be this one).
+    /// Neither name is followed. Delete is checked on `from`, Write on `to`, as for
+    /// [`AuthFs::rename`].
+    pub fn rename_at(&self, from: &OsStr, dir: &DirHandle, to: &OsStr) -> io::Result<()> {
+        self.check(from, ActionClass::Delete)?;
+        dir.check_as(to, ActionClass::Write, false)?;
+        // a descriptor of our own: two locked handles could wait for each other
+        let here = self.node.with(|d| d.try_clone())?;
+        dir.node.with(|d| here.rename_to(from, d, to))
+    }
+
+    /// Gives the entry `from` the further name `to` in the directory `dir` (`linkat`). A
+    /// symbolic link at `from` is linked itself, not followed. Read is checked on `from`,
+    /// Write on `to`, as for [`AuthFs::hard_link`].
+    pub fn hard_link_at(&self, from: &OsStr, dir: &DirHandle, to: &OsStr) -> io::Result<()> {
+        self.check_as(from, ActionClass::Read, false)?;
+        dir.check_as(to, ActionClass::Write, false)?;
+        let here = self.node.with(|d| d.try_clone())?;
+        dir.node.with(|d| here.link_to(from, d, to))
+    }
+
+    /// Makes the symbolic link `name`; `target` is stored as given. Write is checked.
+    pub fn symlink_at(&self, target: &Path, name: &OsStr, kind: LinkKind) -> io::Result<()> {
+        self.check_as(name, ActionClass::Write, false)?;
+        self.node.with(|d| d.symlink_at(target, name, kind))
+    }
+
+    /// Makes a FIFO, a socket or a device, as [`AuthFs::mknod`]. Write is checked.
+    pub fn mknod_at(&self, name: &OsStr, kind: FileKind, mode: Mode, rdev: u64) -> io::Result<()> {
+        self.check_as(name, ActionClass::Write, false)?;
+        self.node.with(|d| d.mknod_at(name, kind, mode, rdev))
+    }
+
+    /// Sets an entry's times, as [`AuthFs::set_times_to`]; `follow == false` changes a link
+    /// itself. The same class is checked.
+    pub fn set_times_at(
+        &self,
+        name: &OsStr,
+        atime: SetTime,
+        mtime: SetTime,
+        follow: bool,
+    ) -> io::Result<()> {
+        self.check_as(name, ActionClass::Write, follow)?;
+        self.node
+            .with(|d| d.set_times_at(name, atime, mtime, follow))
+    }
 }
 
 /// Permission bits (`0o755`) plus setuid/setgid/sticky.
@@ -1135,6 +1227,194 @@ mod tests {
             stack.last().unwrap().remove_at(name, true).unwrap();
         }
         assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+    }
+
+    /// api-0.151: every call that makes something lands in the directory that was opened,
+    /// although its name is a link to another one by now.
+    #[cfg(unix)]
+    #[test]
+    fn creating_by_handle_is_not_redirected_by_a_swapped_directory() {
+        use std::io::{Read, Write};
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        for d in ["d", "victim"] {
+            fs::create_dir(root.join(d)).unwrap();
+        }
+        fs::write(root.join("d/old"), "old").unwrap();
+        fs::write(root.join("victim/old"), "theirs").unwrap();
+        let fs_ = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        let d = fs_.open_dir(Path::new("d"), false).unwrap();
+        fs::rename(root.join("d"), root.join("aside")).unwrap();
+        std::os::unix::fs::symlink("victim", root.join("d")).unwrap();
+
+        let new = WriteOpts {
+            create: true,
+            exclusive: true,
+            mode: Some(0o600),
+            ..WriteOpts::default()
+        };
+        let n = |s: &'static str| OsStr::new(s);
+        let mut w = d.open_write_at(n("new"), new, false).unwrap();
+        w.write_all(b"ours").unwrap();
+        w.close().unwrap();
+        let mut got = String::new();
+        d.open_read_at(n("old"), false)
+            .unwrap()
+            .read_to_string(&mut got)
+            .unwrap();
+        assert_eq!(got, "old");
+        d.symlink_at(Path::new("nowhere"), n("link"), LinkKind::File)
+            .unwrap();
+        d.mknod_at(n("fifo"), FileKind::Fifo, 0o600, 0).unwrap();
+        d.hard_link_at(n("new"), &d, n("name2")).unwrap();
+        d.rename_at(n("old"), &d, n("renamed")).unwrap();
+        let at = SetTime::At { secs: 7, nanos: 9 };
+        d.set_times_at(n("link"), at, at, false).unwrap();
+        d.create_dir_at(n("sub"), 0o700).unwrap();
+        let sub = d.open_dir_at(n("sub")).unwrap();
+        d.rename_at(n("fifo"), &sub, n("fifo")).unwrap();
+
+        let list = |p: &str| {
+            let mut v: Vec<_> = fs::read_dir(root.join(p))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(list("victim"), ["old"]);
+        assert_eq!(fs::read(root.join("victim/old")).unwrap(), b"theirs");
+        assert_eq!(list("aside"), ["link", "name2", "new", "renamed", "sub"]);
+        assert_eq!(list("aside/sub"), ["fifo"]);
+        let link = d.metadata_at(n("link"), false).unwrap();
+        assert_eq!(link.kind, FileKind::Symlink);
+        assert_eq!(link.mtime, Some(7_000_000_009));
+        let mode = d.metadata_at(n("new"), false).unwrap().mode.unwrap();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// api-0.151: a link at the name itself is refused unless the caller follows it, and an
+    /// exclusive create refuses it always.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_name_is_followed_only_when_asked() {
+        use std::io::Write;
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        fs::write(root.join("target"), "x").unwrap();
+        std::os::unix::fs::symlink("target", root.join("l")).unwrap();
+        let fs_ = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        let d = fs_.open_dir(Path::new("."), true).unwrap();
+        let l = OsStr::new("l");
+        assert!(d.open_read_at(l, false).is_err());
+        assert!(d.open_read_at(l, true).is_ok());
+        assert!(d.open_write_at(l, WriteOpts::truncate(), false).is_err());
+        let excl = WriteOpts {
+            exclusive: true,
+            ..WriteOpts::default()
+        };
+        let e = d.open_write_at(l, excl, true).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(root.join("target")).unwrap(), b"x");
+        d.open_write_at(l, WriteOpts::append(), true)
+            .unwrap()
+            .write_all(b"y")
+            .unwrap();
+        assert_eq!(fs::read(root.join("target")).unwrap(), b"xy");
+        // one name only
+        for bad in ["", ".", "..", "a/b"] {
+            let e = d.open_read_at(OsStr::new(bad), true).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+        }
+    }
+
+    /// api-0.151: the calls that name two directories work while the budget has closed
+    /// both, and from two threads in opposite directions.
+    #[cfg(unix)]
+    #[test]
+    fn renames_between_two_handles_do_not_wait_for_each_other() {
+        let t = tempfile::tempdir().unwrap();
+        for d in ["a", "b"] {
+            fs::create_dir(t.path().join(d)).unwrap();
+            fs::write(t.path().join(d).join(d), d).unwrap();
+        }
+        let fs_ = AuthFs::new(t.path().to_path_buf(), Arc::new(Authz::allow_all()));
+        let a = fs_.open_dir(Path::new("a"), false).unwrap();
+        let b = fs_.open_dir(Path::new("b"), false).unwrap();
+        std::thread::scope(|s| {
+            for (x, y, n) in [(&a, &b, "a"), (&b, &a, "b")] {
+                s.spawn(move || {
+                    let n = OsStr::new(n);
+                    for _ in 0..2000 {
+                        x.rename_at(n, y, n).unwrap();
+                        y.rename_at(n, x, n).unwrap();
+                    }
+                });
+            }
+        });
+        assert!(a.metadata_at(OsStr::new("a"), false).is_ok());
+        assert!(b.metadata_at(OsStr::new("b"), false).is_ok());
+    }
+
+    /// An authority whose paths are limited to `dir`.
+    #[cfg(unix)]
+    fn scoped_to(dir: &Path) -> Authz {
+        use gvnix_auth::{Constraints, Grant, Hooks, Mode, Principal};
+        Authz::new(
+            Hooks::pilot(Mode::Off),
+            Grant {
+                principal: Principal::anonymous(),
+                constraints: Constraints {
+                    path_scope: Some(vec![dir.to_path_buf()]),
+                    ..Default::default()
+                },
+            },
+        )
+    }
+
+    /// api-0.151: under a path scope the new calls reach nothing outside it, through a
+    /// followed link included, and a denied call changes nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_scope_holds_for_creating_by_handle() {
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        for d in ["in", "out"] {
+            fs::create_dir(root.join(d)).unwrap();
+            fs::write(root.join(d).join("f"), d).unwrap();
+        }
+        std::os::unix::fs::symlink("../out/f", root.join("in/l")).unwrap();
+        let open = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        let scoped = AuthFs::new(root.clone(), Arc::new(scoped_to(&root.join("in"))));
+        let din = scoped.open_dir(Path::new("in"), false).unwrap();
+        let out = {
+            // a handle outside, with the scope's policy: opened before the scope applied
+            let o = open.open_dir(Path::new("out"), false).unwrap();
+            DirHandle {
+                node: o.node.clone(),
+                authz: din.authz.clone(),
+            }
+        };
+        let (f, g, l) = (OsStr::new("f"), OsStr::new("g"), OsStr::new("l"));
+        let denied = |r: io::Result<()>| {
+            let e = r.unwrap_err();
+            assert!(e.to_string().contains("denied by policy"), "{e}");
+        };
+        denied(out.open_read_at(f, false).map(drop));
+        denied(out.open_write_at(f, WriteOpts::truncate(), false).map(drop));
+        denied(din.open_read_at(l, true).map(drop));
+        denied(din.open_write_at(l, WriteOpts::truncate(), true).map(drop));
+        denied(din.rename_at(f, &out, g));
+        denied(out.rename_at(f, &din, g));
+        denied(din.hard_link_at(f, &out, g));
+        denied(out.hard_link_at(f, &din, g));
+        denied(out.symlink_at(Path::new("x"), g, LinkKind::File));
+        denied(out.mknod_at(g, FileKind::Fifo, 0o600, 0));
+        denied(out.set_times_at(f, SetTime::Now, SetTime::Now, false));
+        assert_eq!(fs::read(root.join("out/f")).unwrap(), b"out");
+        assert!(!root.join("out/g").exists() && !root.join("in/g").exists());
+        din.rename_at(f, &din, g).unwrap();
+        assert!(din.open_read_at(g, false).is_ok());
     }
 
     /// api-0.69: under a path scope, a walk by handle compares its own known location

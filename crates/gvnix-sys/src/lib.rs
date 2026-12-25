@@ -734,6 +734,17 @@ pub fn read_dir_raw(p: &Path) -> io::Result<Box<dyn Iterator<Item = io::Result<R
 /// An open directory whose entries are reached by name relative to it, never through a
 /// symbolic link (api-0.53): see [`open_dir`]. On Unix a descriptor (`openat`,
 /// `fstatat`, `unlinkat`); elsewhere a path, without that guarantee.
+/// How [`DirFd::open_write_at`] opens an entry (api-0.151). `mode` (before the umask) is for
+/// a file it creates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenAt {
+    pub create: bool,
+    pub exclusive: bool,
+    pub truncate: bool,
+    pub append: bool,
+    pub mode: u32,
+}
+
 pub use imp::DirFd;
 
 /// Opens directory `p` for a descriptor-relative walk. `follow == false` refuses a symbolic
