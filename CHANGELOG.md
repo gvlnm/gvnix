@@ -3,6 +3,18 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
+## 0.1.2 (not released yet)
+
+### Security
+
+- **`install -D` and `-d` cannot be redirected by a directory swapped for a link** while they
+  run. GNU install 9.4 has this race too. (`install` 0.1.2)
+
+### For applet authors
+
+- API 0.151: open, create, rename and link relative to an open directory (`DirHandle`), and
+  `AuthFs::at`, one entry by directory handle or by path. Nothing to change in existing applets.
+
 ## 0.1.1 (2026-12-24)
 
 A security release. Please update if you run `mv`, `tail -F` or `chmod -R` where other users can

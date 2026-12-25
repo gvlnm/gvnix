@@ -21,7 +21,7 @@ impl AppletImpl for Install {
 
     const META: AppletMeta = AppletMeta {
         name: "install",
-        version: "0.1.1",
+        version: env!("CARGO_PKG_VERSION"),
         gnu_ref: "GNU coreutils 9.4",
         upstream: "uutils/coreutils@dc1efd89948a9ca4c78c3a4b9a6ac891019a8c69",
         kind: AppletKind::Effect,

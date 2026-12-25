@@ -753,6 +753,12 @@ pub fn open_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
     imp::open_dir(p, follow)
 }
 
+/// [`open_dir`] for a directory only entered, never listed: no read permission needed
+/// (api-0.151).
+pub fn enter_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
+    imp::enter_dir(p, follow)
+}
+
 /// The process's soft limit on open descriptors (`RLIMIT_NOFILE`, api-0.66); `None` when it
 /// is unlimited, unknown, or the platform's directory handles hold none.
 pub fn open_files_limit() -> Option<u64> {

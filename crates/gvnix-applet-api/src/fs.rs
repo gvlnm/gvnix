@@ -49,7 +49,11 @@ impl DirHandle {
                 d.open_dir_at(name)
             }
         })?;
-        Ok(DirHandle {
+        Ok(self.child_from(d, name, follow))
+    }
+
+    fn child_from(&self, d: gvnix_sys::DirFd, name: &OsStr, follow: bool) -> DirHandle {
+        DirHandle {
             node: crate::dirfd::Node::new(
                 d,
                 crate::dirfd::Origin::Child {
@@ -60,7 +64,15 @@ impl DirHandle {
                 false, // a child's exactness comes from its parent and `follow`
             ),
             authz: self.authz.clone(),
-        })
+        }
+    }
+
+    /// Enters a subdirectory to work in it, not to list it (api-0.151): needs search
+    /// permission only, as `chdir` does. [`DirHandle::entries`] may fail on the result. No
+    /// class is checked here: every operation in the directory is, with its own path.
+    pub fn enter_dir_at(&self, name: &OsStr, follow: bool) -> io::Result<DirHandle> {
+        let d = self.node.with(|d| d.enter_dir_at(name, follow))?;
+        Ok(self.child_from(d, name, follow))
     }
 
     fn check(&self, name: &OsStr, class: ActionClass) -> io::Result<()> {
@@ -314,6 +326,103 @@ impl DirHandle {
         self.check_as(name, ActionClass::Write, follow)?;
         self.node
             .with(|d| d.set_times_at(name, atime, mtime, follow))
+    }
+}
+
+/// One entry, reached through an open directory when there is one and by path otherwise
+/// (api-0.151), from [`AuthFs::at`]. An applet that sometimes has a handle on the
+/// destination's directory (`install -D`, `cp -R`) says each operation once.
+#[derive(Clone, Copy, Debug)]
+pub struct At<'a> {
+    fs: &'a AuthFs,
+    dir: Option<(&'a DirHandle, &'a OsStr)>,
+    path: &'a Path,
+}
+
+impl<'a> At<'a> {
+    /// The path as given, for messages.
+    pub fn path(&self) -> &'a Path {
+        self.path
+    }
+
+    /// Whether operations go through the open directory.
+    pub fn by_handle(&self) -> bool {
+        self.dir.is_some()
+    }
+
+    pub fn metadata(&self, follow: bool) -> io::Result<FileMeta> {
+        match self.dir {
+            Some((d, n)) => d.metadata_at(n, follow),
+            None => self.fs.metadata(self.path, follow),
+        }
+    }
+
+    pub fn open_read(&self) -> io::Result<ReadHandle> {
+        match self.dir {
+            Some((d, n)) => d.open_read_at(n, true),
+            None => self.fs.open_read(self.path),
+        }
+    }
+
+    /// [`AuthFs::open_write`]: a link at the entry itself is followed unless `o.exclusive`.
+    pub fn open_write(&self, o: WriteOpts) -> io::Result<WriteHandle> {
+        match self.dir {
+            Some((d, n)) => d.open_write_at(n, o, !o.exclusive),
+            None => self.fs.open_write(self.path, o),
+        }
+    }
+
+    /// Makes the entry a directory; `mode` before the umask.
+    pub fn create_dir(&self, mode: Mode) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.create_dir_at(n, mode),
+            None => self.fs.create_dir(self.path, Some(mode), false),
+        }
+    }
+
+    /// Enters the entry, a directory: [`DirHandle::enter_dir_at`].
+    pub fn enter_dir(&self, follow: bool) -> io::Result<DirHandle> {
+        match self.dir {
+            Some((d, n)) => d.enter_dir_at(n, follow),
+            None => self.fs.enter_dir(self.path, follow),
+        }
+    }
+
+    pub fn remove_file(&self) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.remove_at(n, false),
+            None => self.fs.remove_file(self.path),
+        }
+    }
+
+    /// Renames the entry to `name` in its own directory (a backup).
+    pub fn rename_in_place(&self, name: &OsStr) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.rename_at(n, d, name),
+            None => self.fs.rename(self.path, &self.path.with_file_name(name)),
+        }
+    }
+
+    /// Never through a link: [`DirHandle::set_mode_at`].
+    pub fn set_mode(&self, mode: Mode) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.set_mode_at(n, mode),
+            None => self.fs.set_mode(self.path, mode, false),
+        }
+    }
+
+    pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>, follow: bool) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.set_owner_at(n, uid, gid, follow),
+            None => self.fs.set_owner(self.path, uid, gid, follow),
+        }
+    }
+
+    pub fn set_times(&self, atime: SetTime, mtime: SetTime, follow: bool) -> io::Result<()> {
+        match self.dir {
+            Some((d, n)) => d.set_times_at(n, atime, mtime, follow),
+            None => self.fs.set_times_to(self.path, atime, mtime, follow),
+        }
     }
 }
 
@@ -741,12 +850,43 @@ impl AuthFs {
         Ok(())
     }
 
+    /// The entry `path`, through `dir` when that is its directory's open handle
+    /// (api-0.151). By path all the same when `path` does not end in a plain name (`d/`,
+    /// `..`): what the slash means is the kernel's to say.
+    pub fn at<'a>(&'a self, dir: Option<&'a DirHandle>, path: &'a Path) -> At<'a> {
+        let plain = |n: &&OsStr| {
+            let (p, n) = (path.as_os_str().as_encoded_bytes(), n.as_encoded_bytes());
+            p.ends_with(n)
+        };
+        At {
+            fs: self,
+            dir: dir.and_then(|d| Some((d, path.file_name().filter(plain)?))),
+            path,
+        }
+    }
+
     /// Opens directory `p` for a walk by handle (api-0.53): see [`DirHandle`]. Read is
     /// checked on `p`. `follow == false` refuses a symbolic link as the last component
     /// (`rm -r link` must not enter it); `true` follows it (`rm -r link/`).
     pub fn open_dir(&self, p: &Path, follow: bool) -> io::Result<DirHandle> {
         let abs = self.check(p, ActionClass::Read)?;
         let d = gvnix_sys::open_dir(&abs, follow)?;
+        let h = self.root_handle(d, abs, follow);
+        self.authz
+            .check_path(&h.path(), ActionClass::Read)
+            .map_err(denied)?;
+        Ok(h)
+    }
+
+    /// [`DirHandle::enter_dir_at`] by path: a directory to work in, not to list
+    /// (api-0.151). No class is checked here: every operation in it is.
+    pub fn enter_dir(&self, p: &Path, follow: bool) -> io::Result<DirHandle> {
+        let abs = self.resolve(p);
+        let d = gvnix_sys::enter_dir(&abs, follow)?;
+        Ok(self.root_handle(d, abs, follow))
+    }
+
+    fn root_handle(&self, d: gvnix_sys::DirFd, abs: PathBuf, follow: bool) -> DirHandle {
         // The policy compares where the directory really is: a link in the operand (`l/`,
         // or `a/l/b`, which the kernel resolves) must not make a path scope pass.
         let resolved = match (follow, abs.parent(), abs.file_name()) {
@@ -755,19 +895,15 @@ impl AuthFs {
         };
         // exact only when canonicalized: then nothing below needs resolving again
         let exact = resolved.is_ok();
-        let real = resolved.unwrap_or_else(|_| abs.clone());
-        self.authz
-            .check_path(&real, ActionClass::Read)
-            .map_err(denied)?;
         let origin = crate::dirfd::Origin::Root {
+            shown: resolved.unwrap_or_else(|_| abs.clone()),
             path: abs,
             follow,
-            shown: real,
         };
-        Ok(DirHandle {
+        DirHandle {
             node: crate::dirfd::Node::new(d, origin, exact),
             authz: self.authz.clone(),
-        })
+        }
     }
 
     pub fn remove_file(&self, p: &Path) -> io::Result<()> {
@@ -1326,6 +1462,82 @@ mod tests {
             let e = d.open_read_at(OsStr::new(bad), true).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{bad:?}");
         }
+    }
+
+    /// api-0.151: a directory without read permission can be entered and worked in; a link is
+    /// entered only when followed; and a scope holds for what is done inside.
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_is_entered_without_read_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        fs::create_dir_all(root.join("d/sub")).unwrap();
+        fs::create_dir(root.join("out")).unwrap();
+        std::os::unix::fs::symlink("d", root.join("l")).unwrap();
+        for d in ["d/sub", "d"] {
+            fs::set_permissions(root.join(d), fs::Permissions::from_mode(0o300)).unwrap();
+        }
+        let fs_ = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        assert!(fs_.enter_dir(Path::new("l"), false).is_err());
+        assert!(fs_.enter_dir(Path::new("l"), true).is_ok());
+        let d = fs_.enter_dir(Path::new("d"), false).unwrap();
+        let sub = d.enter_dir_at(OsStr::new("sub"), false).unwrap();
+        sub.create_dir_at(OsStr::new("made"), 0o700).unwrap();
+        assert!(root.join("d/sub/made").is_dir());
+        let scoped = AuthFs::new(root.clone(), Arc::new(scoped_to(&root.join("d"))));
+        let out = scoped.enter_dir(Path::new("out"), false).unwrap();
+        let e = out.create_dir_at(OsStr::new("no"), 0o700).unwrap_err();
+        assert!(e.to_string().contains("denied by policy"), "{e}");
+        assert!(!root.join("out/no").exists());
+        // the temporary directory's own cleanup lists it
+        for d in ["d", "d/sub"] {
+            fs::set_permissions(root.join(d), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+
+    /// api-0.151: `at` gives the same answers with a handle and without, and only the one
+    /// with a handle still means the same directory after a swap.
+    #[cfg(unix)]
+    #[test]
+    fn at_goes_through_the_handle_only_when_it_has_one() {
+        use std::io::Write;
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        for d in ["d", "victim"] {
+            fs::create_dir(root.join(d)).unwrap();
+        }
+        let fs_ = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        let d = fs_.open_dir(Path::new("d"), false).unwrap();
+        for (h, name) in [(None, "x"), (Some(&d), "y")] {
+            let p = Path::new("d").join(name);
+            let e = fs_.at(h, &p);
+            assert_eq!(e.by_handle(), h.is_some());
+            let excl = WriteOpts {
+                exclusive: true,
+                ..WriteOpts::default()
+            };
+            e.open_write(excl).unwrap().write_all(b"1").unwrap();
+            assert_eq!(e.metadata(false).unwrap().size, 1);
+            e.set_mode(0o640).unwrap();
+            let at = SetTime::At { secs: 5, nanos: 0 };
+            e.set_times(at, at, false).unwrap();
+            let m = e.metadata(false).unwrap();
+            assert_eq!(m.mode.unwrap() & 0o7777, 0o640);
+            assert_eq!(m.mtime, Some(5_000_000_000));
+            e.rename_in_place(OsStr::new("bak")).unwrap();
+            assert!(e.metadata(false).is_err());
+            assert!(root.join("d/bak").exists());
+        }
+        // a trailing slash and `..` are the kernel's to resolve
+        for p in ["d/", "d/..", "d/bak/"] {
+            assert!(!fs_.at(Some(&d), Path::new(p)).by_handle(), "{p}");
+        }
+        fs::rename(root.join("d"), root.join("aside")).unwrap();
+        std::os::unix::fs::symlink("victim", root.join("d")).unwrap();
+        let p = Path::new("d/z");
+        drop(fs_.at(Some(&d), p).open_write(WriteOpts::truncate()));
+        assert!(root.join("aside/z").exists() && !root.join("victim/z").exists());
     }
 
     /// api-0.151: the calls that name two directories work while the budget has closed

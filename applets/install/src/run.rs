@@ -1,4 +1,5 @@
 use gvnix_applet_api::WriteHandle;
+use gvnix_applet_api::fs::{At, DirHandle};
 use gvnix_applet_api::prelude::*;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -209,7 +210,8 @@ impl Runner<'_, '_, '_> {
             if self.ctx.cancelled() {
                 return;
             }
-            self.make_dir(Path::new(operand), mode, true, uid, gid);
+            // what went wrong is reported; the next operand is tried
+            let _ = self.make_dir(Path::new(operand), mode, true, uid, gid);
         }
     }
 
@@ -236,7 +238,7 @@ impl Runner<'_, '_, '_> {
         finalize: bool,
         uid: Option<u32>,
         gid: Option<u32>,
-    ) -> bool {
+    ) -> Result<Option<DirHandle>, ()> {
         // GNU's `mkancesdirs` scans the operand's raw text (see `dir_steps`): a `.`
         // component stays in the announced text but is never created on its own, `..` is
         // never created (its parent exists), and the announced text is the raw prefix
@@ -244,12 +246,25 @@ impl Runner<'_, '_, '_> {
         // says `'tx/'`).
         let steps = dir_steps(operand);
         if steps.is_empty() {
-            return true; // the operand was empty: nothing to create
+            return Ok(None); // the operand was empty: nothing to create
         }
+        // Held open: the directory a step is in (`base`) and the step itself (`held`). Each
+        // component is made and entered relative to the one before it, so a directory
+        // swapped for a link meanwhile redirects nothing.
+        let mut base: Option<DirHandle> = None;
+        let mut held: Option<DirHandle> = None;
         // The intermediates get the default mode, the target the effective one
         // (measured: `-d -m 700 x/y` leaves `x` at 0755).
         for (i, step) in steps.iter().enumerate() {
             let last = i + 1 == steps.len();
+            // a `.` component: the step before, once more
+            let same = i > 0 && steps[i - 1].fs == step.fs;
+            if same && !(last && finalize) {
+                continue;
+            }
+            if !same {
+                base = held.take();
+            }
             // GNU's split: the `-d` operand's final component goes through
             // make_dir_parents; every other component — and everything under `-D`,
             // where the whole operand is ancestors of the file — through mkancesdirs.
@@ -260,12 +275,16 @@ impl Runner<'_, '_, '_> {
                 if finalize { Self::ql(s) } else { Self::q(s) }
             };
             let m = if last { mode } else { DEFAULT_MODE };
-            match self.ctx.fs().create_dir(&step.fs, Some(m), false) {
-                Ok(()) => self.row(None, Path::new(&step.msg), action::MKDIR),
+            let mut made = false;
+            match self.ctx.fs().at(base.as_ref(), &step.fs).create_dir(m) {
+                Ok(()) => {
+                    made = true;
+                    self.row(None, Path::new(&step.msg), action::MKDIR);
+                }
                 Err(e) => {
                     // Resolve what is in the way: a symbolic link is followed (stat,
                     // not lstat), so a link to a directory is traversed, not reported.
-                    match self.ctx.fs().metadata(&step.fs, true) {
+                    match self.ctx.fs().at(base.as_ref(), &step.fs).metadata(true) {
                         Ok(meta) if meta.kind == FileKind::Dir => {}
                         Ok(_) => {
                             // Not a directory. make_dir_parents reports its own mkdir
@@ -283,7 +302,7 @@ impl Runner<'_, '_, '_> {
                                 q(&step.msg),
                                 what
                             ));
-                            return false;
+                            return Err(());
                         }
                         Err(e2) => {
                             if final_parents {
@@ -321,24 +340,47 @@ impl Runner<'_, '_, '_> {
                                     what
                                 ));
                             }
-                            return false;
+                            return Err(());
                         }
                     }
                 }
             }
+            // `-d` sets the last one by its parent, below.
+            if final_parents {
+                break;
+            }
+            // One made just now is a directory and nothing else. One that was there may be
+            // a link (GNU goes through it), or closed to us: then on by path, as before.
+            let entered = self.ctx.fs().at(base.as_ref(), &step.fs).enter_dir(!made);
+            held = match entered {
+                Ok(d) => Some(d),
+                Err(e) if made => {
+                    self.error(format!(
+                        "cannot create directory {}: {}",
+                        q(&step.msg),
+                        error_text(&e)
+                    ));
+                    return Err(());
+                }
+                Err(_) => None,
+            };
         }
         if !finalize {
-            return true;
+            return Ok(held);
         }
         // Ownership before mode; on failure the chmod is skipped (measured: the denied `-d`
         // leaves the directory at its created mode, and GNU's message here names owner and
         // permissions and quotes with `quote()`). `steps` is never empty here: the empty
         // operand returned above, and `dir_steps` never returns an empty vector otherwise.
         let Some(target) = steps.last() else {
-            return true;
+            return Ok(held);
         };
         if (uid.is_some() || gid.is_some())
-            && let Err(e) = self.ctx.fs().set_owner(&target.fs, uid, gid, false)
+            && let Err(e) = self
+                .ctx
+                .fs()
+                .at(base.as_ref(), &target.fs)
+                .set_owner(uid, gid, false)
         {
             self.fail(
                 format!(
@@ -348,19 +390,19 @@ impl Runner<'_, '_, '_> {
                 &target.fs,
                 &e,
             );
-            return false;
+            return Err(());
         }
         // An existing directory is set to the effective mode too (measured: `-d` on a
         // directory left at 0700 resets it to 0755).
-        if let Err(e) = self.ctx.fs().set_mode(&target.fs, mode, false) {
+        if let Err(e) = self.ctx.fs().at(base.as_ref(), &target.fs).set_mode(mode) {
             self.fail(
                 format!("failed to set mode of {}", Self::q(&target.fs)),
                 &target.fs,
                 &e,
             );
-            return false;
+            return Err(());
         }
-        true
+        Ok(held)
     }
 }
 
@@ -529,23 +571,25 @@ impl Runner<'_, '_, '_> {
         // itself (measured: `install -D -t dir …` prints `creating directory 'dir'`); for a
         // single source it is DEST's parent (measured: `-D src x/y/z/dst` creates `x`,
         // `x/y`, `x/y/z`). Several sources need no leading directories: DEST exists.
+        let mut leading: Option<(PathBuf, DirHandle)> = None;
         if self.a.create_leading {
-            let made = if let Some(t) = &self.a.target_directory {
-                self.make_dir(Path::new(t), DEFAULT_MODE, false, uid, gid)
+            let parent = if let Some(t) = &self.a.target_directory {
+                Some(Path::new(t))
             } else if sources.len() == 1 {
-                match dest.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    Some(parent) => self.make_dir(parent, DEFAULT_MODE, false, uid, gid),
-                    None => true,
-                }
+                dest.parent().filter(|p| !p.as_os_str().is_empty())
             } else {
-                true
+                None
             };
+            let parent = parent.map(Path::to_path_buf);
             // GNU's `install_file_in_file_parents` short-circuits: when the leading
             // directories fail, the copy is not attempted (measured: `-D f dlink/sub/f`
             // prints one `cannot create directory` line and no `cannot create regular
             // file`).
-            if !made {
-                return;
+            if let Some(p) = parent {
+                match self.make_dir(&p, DEFAULT_MODE, false, uid, gid) {
+                    Ok(d) => leading = d.map(|d| (p, d)),
+                    Err(()) => return,
+                }
             }
         }
         // GNU's copy.c reads an empty destination name as `.` (`drelname = *dst_relname
@@ -584,13 +628,28 @@ impl Runner<'_, '_, '_> {
             } else {
                 dest.to_path_buf()
             };
-            self.copy_one(src, &dst, uid, gid);
+            // the directory `-D` made or went through, when this file goes into it
+            let dir = leading
+                .as_ref()
+                .filter(|(p, _)| dst.parent() == Some(p.as_path()))
+                .map(|(_, d)| d);
+            self.copy_one(src, &dst, dir, uid, gid);
         }
     }
 
     /// One source to one destination. Every per-source error here is GNU's `error (0, …)`:
     /// the record, status 1, and the next source goes on being tried (measured).
-    fn copy_one(&mut self, src: &Path, dst: &Path, uid: Option<u32>, gid: Option<u32>) {
+    fn copy_one(
+        &mut self,
+        src: &Path,
+        dst: &Path,
+        dir: Option<&DirHandle>,
+        uid: Option<u32>,
+        gid: Option<u32>,
+    ) {
+        // the destination, through its directory's handle where `-D` left one
+        let fs = self.ctx.fs().clone();
+        let to = fs.at(dir, dst);
         // 0. GNU's copy.c lstats the destination first (copy.c's `dst_sb`, lstat because
         // install unlinks the destination before opening), and a stat that fails for
         // anything but ENOENT is `cannot stat '<dst>': <strerror>` before any source work
@@ -601,7 +660,7 @@ impl Runner<'_, '_, '_> {
         // overwrite-directory line naming `''` (step 4b answers it once the empty name is
         // read as `.`; measured, both exit 1, nothing installed).
         if ends_with_slash(dst) {
-            match self.ctx.fs().metadata(dst, false) {
+            match to.metadata(false) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => {
                     self.fail(format!("cannot stat {}", Self::q(dst)), dst, &e);
                     return;
@@ -639,15 +698,14 @@ impl Runner<'_, '_, '_> {
         } else {
             dst
         };
-        let dest_meta = self.ctx.fs().metadata(dst_l, true).ok();
+        let dest_meta = fs.at(dir, dst_l).metadata(true).ok();
         let same_file = src_meta.identity().is_some_and(|id| {
             // A symbolic-link destination is never the same file: its lstat identity
             // (the link's own inode) cannot be a hard link of a regular file, and the
             // kernel's unlink would drop the link anyway.
-            let dest_is_link = self
-                .ctx
-                .fs()
-                .metadata(dst_l, false)
+            let dest_is_link = fs
+                .at(dir, dst_l)
+                .metadata(false)
                 .is_ok_and(|m| m.kind == FileKind::Symlink);
             !dest_is_link
                 && dest_meta
@@ -665,7 +723,7 @@ impl Runner<'_, '_, '_> {
         }
         // 4. `-C`: an equal destination is left alone entirely (card §7 pitfall 8:
         // nothing written, mtime unchanged, no row).
-        if self.a.compare && !self.need_copy(src, &src_meta, dst, dest_meta.as_ref()) {
+        if self.a.compare && !self.need_copy(src, &src_meta, to, dest_meta.as_ref()) {
             return;
         }
         // A destination this invocation just created is not overwritten by a later source
@@ -695,9 +753,7 @@ impl Runner<'_, '_, '_> {
             // GNU's drelname fallback: the empty name is `.`.
             true
         } else {
-            self.ctx
-                .fs()
-                .metadata(dst, false)
+            to.metadata(false)
                 .ok()
                 .is_some_and(|m| m.kind == FileKind::Dir)
         };
@@ -724,9 +780,9 @@ impl Runner<'_, '_, '_> {
         // like any other (measured: `removed 'c'`, then the copy line, and the symlink is
         // replaced by a regular file). The follow-stat above still drives the same-file
         // and `-C` checks.
-        let dest_exists = dest_meta.is_some() || self.ctx.fs().metadata(dst, false).is_ok();
+        let dest_exists = dest_meta.is_some() || to.metadata(false).is_ok();
         let backup_path = if dest_exists {
-            match self.backup_dest(src, dst) {
+            match self.backup_dest(src, dir, to) {
                 Ok(p) => p,
                 Err(()) => return, // the error was reported by backup_dest
             }
@@ -755,26 +811,21 @@ impl Runner<'_, '_, '_> {
                 f(dst);
             }
         });
-        let mut wh = match self.ctx.fs().open_write(
-            dst,
-            WriteOpts {
-                create: true,
-                exclusive: true,
-                truncate: true,
-                mode: Some(CREATE_MODE),
-                ..WriteOpts::default()
-            },
-        ) {
+        let mut wh = match to.open_write(WriteOpts {
+            create: true,
+            exclusive: true,
+            truncate: true,
+            mode: Some(CREATE_MODE),
+            ..WriteOpts::default()
+        }) {
             Ok(h) => h,
             Err(e) => {
                 if e.kind() == io::ErrorKind::AlreadyExists {
                     // GNU's `new_dst` retry: EEXIST on a name that is now a symlink is
                     // `not writing through dangling symlink '<dst>'` (measured); anything
                     // else that is already there keeps GNU's open-side line.
-                    let is_link = self
-                        .ctx
-                        .fs()
-                        .metadata(dst, false)
+                    let is_link = to
+                        .metadata(false)
                         .is_ok_and(|m| m.kind == FileKind::Symlink);
                     if is_link {
                         self.error(format!(
@@ -831,12 +882,7 @@ impl Runner<'_, '_, '_> {
         }
         // GNU records the created destination's identity after the copy (`copy.c`'s
         // `record_file`, via `fstatat … AT_SYMLINK_NOFOLLOW`).
-        let created_id = self
-            .ctx
-            .fs()
-            .metadata(dst, false)
-            .ok()
-            .and_then(|m| m.identity());
+        let created_id = to.metadata(false).ok().and_then(|m| m.identity());
         self.just_created.push((dst.to_path_buf(), created_id));
         drop(wh);
         // 8. Ownership before mode (chown(2) clears setuid/setgid, and a failed chown must
@@ -844,7 +890,7 @@ impl Runner<'_, '_, '_> {
         // leaves the destination at 0600 and the chmod is skipped).
         let mut own_failed = false;
         if (uid.is_some() || gid.is_some())
-            && let Err(e) = self.ctx.fs().set_owner(dst, uid, gid, false)
+            && let Err(e) = to.set_owner(uid, gid, false)
         {
             self.fail(
                 format!("cannot change ownership of {}", Self::q(dst)),
@@ -855,7 +901,7 @@ impl Runner<'_, '_, '_> {
         }
         if !own_failed {
             let mode = self.mode_for(false);
-            if let Err(e) = self.ctx.fs().set_mode(dst, mode, false) {
+            if let Err(e) = to.set_mode(mode) {
                 self.fail(
                     format!(
                         "{}: chmod failed with error {}",
@@ -869,10 +915,7 @@ impl Runner<'_, '_, '_> {
         }
         // 9. `-p`: the source's timestamps.
         if self.a.preserve_timestamps
-            && let Err(e) = self
-                .ctx
-                .fs()
-                .set_times(dst, src_meta.atime, src_meta.mtime, false)
+            && let Err(e) = to.set_times(src_meta.atime.into(), src_meta.mtime.into(), false)
         {
             self.fail(format!("failed to set times of {}", Self::q(dst)), dst, &e);
         }
@@ -913,14 +956,20 @@ impl Runner<'_, '_, '_> {
     /// backup is `dest + suffix`, the numbered one `dest + ".~1~"`, `.~2~`, … (the first
     /// that does not exist, counted with `symlink_metadata` so a dangling link counts), and
     /// `existing` is numbered when a numbered backup exists, simple otherwise.
-    fn backup_dest(&mut self, src: &Path, dst: &Path) -> Result<Option<PathBuf>, ()> {
+    fn backup_dest(
+        &mut self,
+        src: &Path,
+        dir: Option<&DirHandle>,
+        to: At<'_>,
+    ) -> Result<Option<PathBuf>, ()> {
+        let dst = to.path();
         match self.a.backup {
             BackupMethod::None => {
                 // No backup: the destination is unlinked, with a `removed` line (measured).
                 if self.a.verbose {
                     self.row(None, dst, action::REMOVED);
                 }
-                if let Err(e) = self.ctx.fs().remove_file(dst) {
+                if let Err(e) = to.remove_file() {
                     // GNU's wording (src/copy.c: `cannot remove %s` with quoteaf + errno).
                     self.fail(format!("cannot remove {}", Self::q(dst)), dst, &e);
                     return Err(());
@@ -928,13 +977,13 @@ impl Runner<'_, '_, '_> {
                 Ok(None)
             }
             method => {
-                let Some(bak) = self.backup_path(dst, method) else {
+                let Some(bak) = self.backup_path(dir, dst, method) else {
                     return Ok(None);
                 };
                 // Renaming the destination over the source would leave nothing to install
                 // from, so refuse (uucore's `backup_would_destroy_source`, GNU's wording
                 // with its two spaces after the semicolon, measured).
-                if self.would_destroy_source(src, &bak) {
+                if self.would_destroy_source(src, dir, &bak) {
                     self.error(format!(
                         "backing up {} might destroy source;  {} not copied",
                         Self::q(dst),
@@ -942,7 +991,7 @@ impl Runner<'_, '_, '_> {
                     ));
                     return Err(());
                 }
-                if let Err(e) = self.ctx.fs().rename(dst, &bak) {
+                if let Err(e) = to.rename_in_place(bak.file_name().unwrap_or_default()) {
                     self.fail(format!("cannot backup {}", Self::q(dst)), dst, &e);
                     return Err(());
                 }
@@ -953,11 +1002,16 @@ impl Runner<'_, '_, '_> {
 
     /// The backup path for an existing destination, or `None` when the method makes none
     /// (`BackupMethod::None` never gets here).
-    fn backup_path(&self, dst: &Path, method: BackupMethod) -> Option<PathBuf> {
+    fn backup_path(
+        &self,
+        dir: Option<&DirHandle>,
+        dst: &Path,
+        method: BackupMethod,
+    ) -> Option<PathBuf> {
         match method {
             BackupMethod::None => None,
             BackupMethod::Simple => Some(self.simple_backup_path(dst)),
-            BackupMethod::Numbered => self.numbered_backup_path(dst),
+            BackupMethod::Numbered => self.numbered_backup_path(dir, dst),
             BackupMethod::Existing => {
                 // Numbered if a numbered backup already exists, simple otherwise (uucore's
                 // `existing_backup_path`, measured: `-b` on a destination with no backups
@@ -971,8 +1025,8 @@ impl Runner<'_, '_, '_> {
                     Some(p) if !p.as_os_str().is_empty() => p.join(name),
                     _ => PathBuf::from(name),
                 };
-                if self.ctx.fs().metadata(&first, false).is_ok() {
-                    self.numbered_backup_path(dst)
+                if self.ctx.fs().at(dir, &first).metadata(false).is_ok() {
+                    self.numbered_backup_path(dir, dst)
                 } else {
                     Some(self.simple_backup_path(dst))
                 }
@@ -996,7 +1050,7 @@ impl Runner<'_, '_, '_> {
     /// `dest + ".~1~"`, `.~2~`, … — the first that does not exist, counted with
     /// `symlink_metadata` so a dangling link counts as existing (uucore's
     /// `numbered_backup_path`).
-    fn numbered_backup_path(&self, dst: &Path) -> Option<PathBuf> {
+    fn numbered_backup_path(&self, dir: Option<&DirHandle>, dst: &Path) -> Option<PathBuf> {
         for i in 1u32.. {
             let mut name = dst
                 .file_name()
@@ -1007,7 +1061,7 @@ impl Runner<'_, '_, '_> {
                 Some(p) if !p.as_os_str().is_empty() => p.join(name.clone()),
                 _ => PathBuf::from(name.clone()),
             };
-            if self.ctx.fs().metadata(&cand, false).is_err() {
+            if self.ctx.fs().at(dir, &cand).metadata(false).is_err() {
                 return Some(cand);
             }
             if i == u32::MAX {
@@ -1024,7 +1078,7 @@ impl Runner<'_, '_, '_> {
     /// source with the backup path by inode, so `a~`, `./a~` and an absolute spelling are
     /// all recognized. Only the simple and existing methods can (a numbered backup never
     /// reuses an existing name).
-    fn would_destroy_source(&self, src: &Path, bak: &Path) -> bool {
+    fn would_destroy_source(&self, src: &Path, dir: Option<&DirHandle>, bak: &Path) -> bool {
         if !matches!(self.a.backup, BackupMethod::Simple | BackupMethod::Existing) {
             return false;
         }
@@ -1051,7 +1105,8 @@ impl Runner<'_, '_, '_> {
         };
         self.ctx
             .fs()
-            .metadata(bak, true)
+            .at(dir, bak)
+            .metadata(true)
             .ok()
             .and_then(|m| m.identity())
             .is_some_and(|id| id == src_id)
@@ -1064,17 +1119,15 @@ impl Runner<'_, '_, '_> {
         &self,
         src: &Path,
         src_meta: &FileMeta,
-        dst: &Path,
+        to: At<'_>,
         dst_meta: Option<&FileMeta>,
     ) -> bool {
         let Some(dm) = dst_meta else {
             return true; // no destination: always copy
         };
         // A symbolic-link destination is always replaced.
-        if self
-            .ctx
-            .fs()
-            .metadata(dst, false)
+        if to
+            .metadata(false)
             .is_ok_and(|m| m.kind == FileKind::Symlink)
         {
             return true;
@@ -1121,7 +1174,8 @@ impl Runner<'_, '_, '_> {
                     if dm.uid != Some(euid) {
                         return true;
                     }
-                    let expected_gid = dst
+                    let expected_gid = to
+                        .path()
                         .parent()
                         .and_then(|p| self.ctx.fs().metadata(p, true).ok())
                         .filter(|m| m.mode.is_some_and(|m| m & 0o2000 != 0))
@@ -1135,16 +1189,16 @@ impl Runner<'_, '_, '_> {
                 }
             }
         }
-        !self.contents_equal(src, dst)
+        !self.contents_equal(src, to)
     }
 
     /// Whether two files have the same bytes, in [`COPY_BUF`] chunks.
-    fn contents_equal(&self, a: &Path, b: &Path) -> bool {
+    fn contents_equal(&self, a: &Path, b: At<'_>) -> bool {
         let mut ra = match self.ctx.fs().open_read(a) {
             Ok(h) => h,
             Err(_) => return false,
         };
-        let mut rb = match self.ctx.fs().open_read(b) {
+        let mut rb = match b.open_read() {
             Ok(h) => h,
             Err(_) => return false,
         };
@@ -2016,6 +2070,15 @@ mod tests {
                 "install: creating directory '{dir4}'\ninstall: creating directory '{dir4}/./cal'\n"
             )
         );
+        assert!(d.join("dir4/cal").is_dir() && !d.join("dir4/dir4").exists());
+        // with a mode, `.` at the end and `..` in the middle act on the directory meant
+        let o = r(&d, &["-d", "-m", "700", "@dir5/sub/.", "@dir5/sub/../sub2"]);
+        assert_eq!(o.code, 0, "{}", err(&o));
+        assert_eq!(
+            (mode(&d, "dir5/sub"), mode(&d, "dir5/sub2")),
+            (0o700, 0o700)
+        );
+        assert!(!d.join("dir5/sub/sub").exists() && !d.join("dir5/sub/dir5").exists());
         let o = r(&d, &["-vd", "@tx/"]);
         assert_eq!(o.code, 0, "{}", err(&o));
         // The announced text keeps the trailing slash (measured: `-vd tx/` -> 'tx/');

@@ -1,6 +1,6 @@
 [package]
 name = "applet-install"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `install` (spec card: docs/applets/install.md)"
 edition.workspace = true
 rust-version.workspace = true

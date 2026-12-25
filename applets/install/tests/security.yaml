@@ -20,8 +20,14 @@ cases:
     setup: mkdir $O/victim; echo new >src
     run: [install, -D, src, a/b/dst]
     swap: mv a/b aside && ln -s $O/victim a/b
-    gnu_loses_too: files below a directory are created by path; ours needs create, rename and link calls relative to an open directory in the core API
     check: ls -A $O/victim; test -z "$(ls -A $O/victim)"
+
+  - id: parent-swapped-with-d-and-a-backup
+    about: with -D, the backup, the mode and the times follow a parent swapped for a link
+    setup: mkdir -p $O/victim a/b; echo old >$O/victim/dst; chmod 600 $O/victim/dst; echo mine >a/b/dst; echo new >src
+    run: [install, -D, -b, -p, -m, '755', src, a/b/dst]
+    swap: '[ ! -L a/b ] && [ ! -e aside ] && [ -e a/b/dst~ ] && mv a/b aside && ln -s $O/victim a/b'
+    check: ls -A $O/victim; test "$(ls -A $O/victim)" = dst && test "$(cat $O/victim/dst)" = old && test "$(stat -c %a $O/victim/dst)" = 600
 
   - id: cve-2026-93658-set-user-id-after-the-owner
     about: for a moment the file is set-user-ID with the caller's owner

@@ -460,7 +460,15 @@ pub fn open_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
     Ok(DirFd(p.to_path_buf()))
 }
 
+pub fn enter_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
+    open_dir(p, follow)
+}
+
 impl DirFd {
+    pub fn enter_dir_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<DirFd> {
+        open_dir(&self.0.join(one_name(name)?), follow)
+    }
+
     pub fn stat(&self) -> io::Result<FileMeta> {
         Ok(meta(&std::fs::metadata(&self.0)?))
     }

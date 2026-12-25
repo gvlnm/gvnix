@@ -1,5 +1,13 @@
 # `install` changelog
 
+## 0.1.2 — `-D` keeps the directories it makes open
+
+* `install -D` and `install -d` make each directory, and put the file, relative to the open
+  directory above it. Another user who swaps one of the new directories for a symbolic link
+  can no longer redirect the file, its backup, its mode, its owner or its times
+  (CVE-2026-35356 in uutils; GNU install 9.4 has this race too). A link that was there before is
+  still followed, as in GNU. `-s` still gives the strip program a path.
+
 ## 0.1.1 — regression tests for the uutils CVEs
 
 Rows of `docs/etc/cve1.md` planted as permanent tests (job 381, for 0.1.1); no behaviour

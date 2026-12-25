@@ -2091,6 +2091,23 @@ pub fn open_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
     Ok(DirFd(owned(unsafe { libc::open(c.as_ptr(), flags) })?))
 }
 
+/// As [`DIR_OPEN`], for a directory only entered, never listed: needs no read permission on
+/// it, as `chdir` needs none (`O_PATH`, or `O_SEARCH` where that exists).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const DIR_ENTER: libc::c_int = libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC;
+#[cfg(target_os = "macos")]
+const DIR_ENTER: libc::c_int = 0x4000_0000 | libc::O_DIRECTORY | libc::O_CLOEXEC; // O_SEARCH
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+const DIR_ENTER: libc::c_int = DIR_OPEN;
+
+/// [`open_dir`] without the right to list it (api-0.151).
+pub fn enter_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
+    let c = cpath(p)?;
+    let flags = DIR_ENTER | if follow { 0 } else { libc::O_NOFOLLOW };
+    // SAFETY: `c` is a valid NUL-terminated path.
+    Ok(DirFd(owned(unsafe { libc::open(c.as_ptr(), flags) })?))
+}
+
 impl DirFd {
     fn raw(&self) -> RawFd {
         use std::os::fd::AsRawFd;
@@ -2243,6 +2260,16 @@ impl DirFd {
         let flags = if dir { libc::AT_REMOVEDIR } else { 0 };
         // SAFETY: descriptor open, `c` a valid single name.
         check(unsafe { libc::unlinkat(self.raw(), c.as_ptr(), flags) })
+    }
+
+    /// [`DirFd::open_dir_at`] without the right to list it (api-0.151).
+    pub fn enter_dir_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<DirFd> {
+        let c = one_name(name)?;
+        let flags = DIR_ENTER | if follow { 0 } else { libc::O_NOFOLLOW };
+        // SAFETY: descriptor open, `c` a valid single name.
+        Ok(DirFd(owned(unsafe {
+            libc::openat(self.raw(), c.as_ptr(), flags)
+        })?))
     }
 
     /// Another descriptor of the same directory (api-0.151): for a call that needs two

@@ -103,7 +103,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`head`](applets/head/USAGE.md) | Prints the first part of files | 0.1.2 |
 | [`hostid`](applets/hostid/USAGE.md) | Prints the host's numeric identifier as eight lower-case hexadecimal digits | 0.1.0 |
 | [`id`](applets/id/USAGE.md) | Prints user and group identity | 0.1.0 |
-| [`install`](applets/install/USAGE.md) | Copies files and makes directories | 0.1.1 |
+| [`install`](applets/install/USAGE.md) | Copies files and makes directories | 0.1.2 |
 | [`join`](applets/join/USAGE.md) | Joins two sorted files on a common field | 0.1.1 |
 | [`link`](applets/link/USAGE.md) | Makes a hard link | 0.1.0 |
 | [`ln`](applets/ln/USAGE.md) | Makes links between files | 0.1.1 |
