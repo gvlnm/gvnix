@@ -2111,7 +2111,268 @@ pub fn enter_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
     Ok(DirFd(owned(unsafe { libc::open(c.as_ptr(), flags) })?))
 }
 
+/// One entry of a directory held for changes to its owner, mode and times (api-0.153):
+/// whatever has its name by the time they are made, they land on what was held. On Linux an
+/// `O_PATH` descriptor, which needs no permission on the entry and opens no device or FIFO;
+/// elsewhere the name, compared with the recorded `(dev, inode)` before each change.
+#[derive(Debug)]
+pub struct Pin {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fd: std::os::fd::OwnedFd,
+    /// The directory the name is in; `None`: the name is a path.
+    dir: Option<DirFd>,
+    name: std::ffi::CString,
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    id: Option<(u64, u64)>,
+}
+
+/// Holds the entry at `p` (not followed) for changes.
+pub fn pin(p: &Path) -> io::Result<Pin> {
+    let c = cpath(p)?;
+    // SAFETY: `cpath` is NUL-terminated, and lives as long as this borrow.
+    Pin::new(None, unsafe { std::ffi::CStr::from_ptr(c.as_ptr()) }.into())
+}
+
+impl Pin {
+    fn new(dir: Option<DirFd>, name: std::ffi::CString) -> io::Result<Pin> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            let at = dir.as_ref().map_or(libc::AT_FDCWD, DirFd::raw);
+            let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+            // SAFETY: `at` is open or `AT_FDCWD`, `name` NUL-terminated.
+            let fd = owned(unsafe { libc::openat(at, name.as_ptr(), flags) })?;
+            Ok(Pin { fd, dir, name })
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            let mut p = Pin {
+                dir,
+                name,
+                id: None,
+            };
+            p.id = p.named()?.identity();
+            Ok(p)
+        }
+    }
+
+    fn at(&self) -> RawFd {
+        self.dir.as_ref().map_or(libc::AT_FDCWD, DirFd::raw)
+    }
+
+    /// What has the name now.
+    fn named(&self) -> io::Result<FileMeta> {
+        let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: the directory is open, the name NUL-terminated, `st` a valid out-pointer.
+        check(unsafe {
+            libc::fstatat(
+                self.at(),
+                self.name.as_ptr(),
+                st.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        })?;
+        // SAFETY: fstatat returned 0, so `st` is initialized.
+        Ok(meta_stat(&unsafe { st.assume_init() }))
+    }
+
+    /// The name, if it still means the entry held: where no call takes the entry itself.
+    fn still_named(&self) -> io::Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let id = self.stat()?.identity();
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let id = self.id;
+        if self.named()?.identity() != id {
+            return Err(io::Error::from_raw_os_error(libc::ENOENT));
+        }
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn raw(&self) -> RawFd {
+        use std::os::fd::AsRawFd;
+        self.fd.as_raw_fd()
+    }
+
+    /// The entry by its descriptor's name in `/proc`, for kernels without the direct call.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn proc_name(&self) -> io::Result<std::ffi::CString> {
+        Ok(std::ffi::CString::new(format!(
+            "/proc/self/fd/{}",
+            self.raw()
+        ))?)
+    }
+
+    pub fn stat(&self) -> io::Result<FileMeta> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            #[cfg(all(target_os = "linux", any(target_env = "gnu", target_env = "musl")))]
+            if let Some(r) = statx_meta(self.raw(), c"", libc::AT_EMPTY_PATH) {
+                return r;
+            }
+            let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+            // SAFETY: the descriptor is open and `st` is a valid out-pointer.
+            check(unsafe { libc::fstat(self.raw(), st.as_mut_ptr()) })?;
+            // SAFETY: fstat returned 0, so `st` is initialized.
+            Ok(meta_stat(&unsafe { st.assume_init() }))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            self.still_named()?;
+            self.named()
+        }
+    }
+
+    pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        let u = uid.map_or(libc::uid_t::MAX, |u| u as libc::uid_t);
+        let g = gid.map_or(libc::gid_t::MAX, |g| g as libc::gid_t);
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        // SAFETY: the descriptor is open; the empty name is the entry itself.
+        return check(unsafe {
+            libc::fchownat(self.raw(), c"".as_ptr(), u, g, libc::AT_EMPTY_PATH)
+        });
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            self.still_named()?;
+            let f = libc::AT_SYMLINK_NOFOLLOW;
+            // SAFETY: the directory is open, the name NUL-terminated.
+            check(unsafe { libc::fchownat(self.at(), self.name.as_ptr(), u, g, f) })
+        }
+    }
+
+    pub fn set_times(&self, atime: crate::SetTime, mtime: crate::SetTime) -> io::Result<()> {
+        let ts = [timespec(atime), timespec(mtime)];
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            // SAFETY: the descriptor is open, `ts` two timespecs.
+            let r = check(unsafe {
+                libc::utimensat(self.raw(), c"".as_ptr(), ts.as_ptr(), libc::AT_EMPTY_PATH)
+            });
+            // before Linux 5.8
+            match r {
+                Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {}
+                r => return r,
+            }
+            let p = self.proc_name()?;
+            // SAFETY: `p` is NUL-terminated, `ts` two timespecs.
+            match check(unsafe { libc::utimensat(libc::AT_FDCWD, p.as_ptr(), ts.as_ptr(), 0) }) {
+                Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {} // no /proc here
+                r => return r,
+            }
+        }
+        self.still_named()?;
+        let f = libc::AT_SYMLINK_NOFOLLOW;
+        // SAFETY: the directory is open, the name NUL-terminated, `ts` two timespecs.
+        check(unsafe { libc::utimensat(self.at(), self.name.as_ptr(), ts.as_ptr(), f) })
+    }
+
+    /// The permission bits; a symbolic link has none to set (`EOPNOTSUPP`).
+    pub fn set_mode(&self, mode: u32) -> io::Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            if self.stat()?.kind == FileKind::Symlink {
+                return Err(io::Error::from_raw_os_error(libc::EOPNOTSUPP));
+            }
+            let p = self.proc_name()?;
+            // SAFETY: `p` is NUL-terminated.
+            match check(unsafe { libc::chmod(p.as_ptr(), mode as libc::mode_t) }) {
+                Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {} // no /proc here
+                r => return r,
+            }
+        }
+        self.still_named()?;
+        chmod_nofollow(self.at(), &self.name, mode)
+    }
+
+    /// Whether files made here belong to who made them and are dated by this system's clock.
+    /// Not so on network and FUSE file systems and those of other systems, nor where this is
+    /// not known.
+    pub fn local_owners(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            const FOREIGN: [u64; 24] = [
+                0x4d44,      // msdos, vfat
+                0x2011_bab0, // exfat
+                0x5346_544e, // ntfs
+                0x7366_746e, // ntfs3
+                0x4244,      // hfs
+                0x482b,      // hfs+
+                0x4858,      // hfsx
+                0x6969,      // nfs
+                0x517b,      // smb
+                0xff53_4d42, // cifs
+                0xfe53_4d42, // smb2
+                0x6573_5546, // fuse
+                0x0102_1997, // 9p
+                0x5346_414f, // afs
+                0x6b41_4653, // kafs
+                0x7375_7245, // coda
+                0x00c3_6400, // ceph
+                0x0bd0_0bd0, // lustre
+                0x7461_636f, // ocfs2
+                0x0116_1970, // gfs2
+                0x4750_4653, // gpfs
+                0x1983_0326, // beegfs
+                0xbacb_acbc, // vmhgfs
+                0x786f_4256, // vboxsf
+            ];
+            let mut st = std::mem::MaybeUninit::<libc::statfs>::uninit();
+            // SAFETY: the descriptor is open and `st` is a valid out-pointer.
+            if unsafe { libc::fstatfs(self.raw(), st.as_mut_ptr()) } != 0 {
+                return false;
+            }
+            // SAFETY: fstatfs returned 0, so `st` is initialized.
+            let t = unsafe { st.assume_init() }.f_type as u64 & 0xffff_ffff;
+            !FOREIGN.contains(&t)
+        }
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+}
+
+/// The clock files are dated by, ns since the epoch (api-0.153): never later than the birth
+/// time of a file made after the call on a local file system. `None` where it is not known.
+pub fn file_clock() -> Option<i64> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut ts = std::mem::MaybeUninit::<libc::timespec>::uninit();
+        // SAFETY: `ts` is a valid out-pointer.
+        check(unsafe { libc::clock_gettime(libc::CLOCK_REALTIME_COARSE, ts.as_mut_ptr()) }).ok()?;
+        // SAFETY: clock_gettime returned 0, so `ts` is initialized.
+        let ts = unsafe { ts.assume_init() };
+        #[allow(clippy::unnecessary_cast)]
+        Some(ts.tv_sec as i64 * 1_000_000_000 + ts.tv_nsec as i64)
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 impl DirFd {
+    /// Holds an entry (not followed) for changes: [`Pin`].
+    pub fn pin_at(&self, name: &std::ffi::OsStr) -> io::Result<Pin> {
+        let c = one_name(name)?;
+        // SAFETY: `one_name` is NUL-terminated, and lives as long as this borrow.
+        let c = unsafe { std::ffi::CStr::from_ptr(c.as_ptr()) };
+        Pin::new(Some(self.try_clone()?), c.into())
+    }
+
+    /// `fchown` of the directory itself (api-0.153). Not on one only entered.
+    pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        std::os::unix::fs::fchown(&self.0, uid, gid)
+    }
+
+    /// `fchmod` of the directory itself (api-0.153).
+    pub fn set_mode(&self, mode: u32) -> io::Result<()> {
+        // SAFETY: the descriptor is open.
+        check(unsafe { libc::fchmod(self.raw(), mode as libc::mode_t) })
+    }
+
+    /// `futimens` of the directory itself (api-0.153).
+    pub fn set_times(&self, atime: crate::SetTime, mtime: crate::SetTime) -> io::Result<()> {
+        let ts = [timespec(atime), timespec(mtime)];
+        // SAFETY: the descriptor is open and `ts` points to two timespecs.
+        check(unsafe { libc::futimens(self.raw(), ts.as_ptr()) })
+    }
+
     fn raw(&self) -> RawFd {
         use std::os::fd::AsRawFd;
         self.0.as_raw_fd()
@@ -2389,8 +2650,28 @@ impl DirFd {
         let t = node_type(kind)?;
         let c = one_name(name)?;
         let m = mode as libc::mode_t & 0o7777;
+        #[cfg(not(target_os = "macos"))]
         // SAFETY: descriptor open, `c` a valid single name.
-        check(unsafe { libc::mknodat(self.raw(), c.as_ptr(), t | m, rdev as libc::dev_t) })
+        return check(unsafe { libc::mknodat(self.raw(), c.as_ptr(), t | m, rdev as libc::dev_t) });
+        // macOS has it since version 13: looked up, so that the program starts on older ones.
+        #[cfg(target_os = "macos")]
+        {
+            type Mknodat = unsafe extern "C" fn(
+                libc::c_int,
+                *const libc::c_char,
+                libc::mode_t,
+                libc::dev_t,
+            ) -> libc::c_int;
+            // SAFETY: the name is NUL-terminated.
+            let f = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"mknodat".as_ptr()) };
+            if f.is_null() {
+                return Err(io::Error::from_raw_os_error(libc::ENOSYS));
+            }
+            // SAFETY: the system's `mknodat` has this type.
+            let f = unsafe { std::mem::transmute::<*mut libc::c_void, Mknodat>(f) };
+            // SAFETY: descriptor open, `c` a valid single name.
+            check(unsafe { f(self.raw(), c.as_ptr(), t | m, rdev as libc::dev_t) })
+        }
     }
 
     /// `utimensat` (api-0.151); `follow == false` changes a link itself.

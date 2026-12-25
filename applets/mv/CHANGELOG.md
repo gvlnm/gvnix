@@ -7,6 +7,10 @@
   directories. Another user who swaps a subdirectory of either for a symbolic link can no longer
   redirect the copy, or have the link's target copied (CVE-2026-35364 in uutils). GNU mv 9.4 loses
   both races.
+- Security: the same when another real directory or file is put at the name. The owner, mode and
+  times go to what was made; a source directory that is not the one looked at is skipped; a
+  further hard link must be the file that was copied; and the removal of the source enters only
+  directories that were copied.
 - A directory whose listing ends with an error is not removed from the source: what the listing
   left out had not been copied.
 - FIFOs, sockets and, with the privilege for it, devices are made anew on the other file system,

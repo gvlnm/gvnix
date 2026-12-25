@@ -438,3 +438,25 @@ fn action_and_applet_rules_apply_below_the_operands() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("db.dump"), "{out}");
 }
+
+/// A rule may name a place through a symbolic link. What does not exist yet is compared as it
+/// was typed, by handle as by path (api-0.153).
+#[test]
+fn a_rule_through_a_link_holds_for_new_entries() {
+    let d = setup("{\"version\":1}");
+    let w = d.path().join("w");
+    let rule = format!(
+        r#"{{"version":1,"deny":[{{"paths":["{0}/l/n/m","{0}/real/x/y"],"class":"write"}}]}}"#,
+        w.display()
+    );
+    std::fs::write(d.path().join("home/policies/t.policy.json"), rule).unwrap();
+    std::fs::create_dir(w.join("real")).unwrap();
+    std::os::unix::fs::symlink("real", w.join("l")).unwrap();
+    for (made, refused) in [("l/n/m/o", "real/n/m"), ("l/x/y/o", "real/x/y")] {
+        let (_, err, code) = gvnix(d.path(), &["install", "-d", made], &[]);
+        assert!(code != 0 && err.contains("permission denied"), "{err}");
+        assert!(!w.join(refused).exists(), "{refused}");
+    }
+    let (_, err, code) = gvnix(d.path(), &["install", "-d", "l/n/other/o"], &[]);
+    assert_eq!(code, 0, "{err}");
+}

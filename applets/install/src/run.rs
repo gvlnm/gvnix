@@ -1,5 +1,5 @@
 use gvnix_applet_api::WriteHandle;
-use gvnix_applet_api::fs::{At, DirHandle};
+use gvnix_applet_api::fs::{At, DirHandle, Pinned};
 use gvnix_applet_api::prelude::*;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -253,6 +253,8 @@ impl Runner<'_, '_, '_> {
         // swapped for a link meanwhile redirects nothing.
         let mut base: Option<DirHandle> = None;
         let mut held: Option<DirHandle> = None;
+        // the last step, when it was made here
+        let mut made: Option<Pinned> = None;
         // The intermediates get the default mode, the target the effective one
         // (measured: `-d -m 700 x/y` leaves `x` at 0755).
         for (i, step) in steps.iter().enumerate() {
@@ -275,16 +277,48 @@ impl Runner<'_, '_, '_> {
                 if finalize { Self::ql(s) } else { Self::q(s) }
             };
             let m = if last { mode } else { DEFAULT_MODE };
-            let mut made = false;
-            match self.ctx.fs().at(base.as_ref(), &step.fs).create_dir(m) {
-                Ok(()) => {
-                    made = true;
+            // held as soon as it is made: from here on nobody else's directory takes its place
+            if !same {
+                made = None;
+            }
+            match self
+                .ctx
+                .fs()
+                .at(base.as_ref(), &step.fs)
+                .create_dir_pinned(m)
+            {
+                Ok(p) => {
+                    // GNU runs with a umask of 0: the parents are 0755 whatever the caller's
+                    // is. The target of `-d` gets its mode below.
+                    let umask = self.ctx.sys().umask();
+                    if !final_parents
+                        && m & umask != 0
+                        && let Err(e) = p.set_mode(m)
+                    {
+                        self.error(format!(
+                            "cannot create directory {}: {}",
+                            q(&step.msg),
+                            error_text(&e)
+                        ));
+                        return Err(());
+                    }
+                    made = Some(p);
                     self.row(None, Path::new(&step.msg), action::MKDIR);
                 }
                 Err(e) => {
                     // Resolve what is in the way: a symbolic link is followed (stat,
                     // not lstat), so a link to a directory is traversed, not reported.
                     match self.ctx.fs().at(base.as_ref(), &step.fs).metadata(true) {
+                        // `mkdir` does not say "not found" where a directory is: what is there
+                        // took the place of the one just made, and is another user's.
+                        Ok(_) if e.kind() == io::ErrorKind::NotFound => {
+                            self.error(format!(
+                                "cannot create directory {}: {}",
+                                q(&step.msg),
+                                error_text(&e)
+                            ));
+                            return Err(());
+                        }
                         Ok(meta) if meta.kind == FileKind::Dir => {}
                         Ok(_) => {
                             // Not a directory. make_dir_parents reports its own mkdir
@@ -349,12 +383,18 @@ impl Runner<'_, '_, '_> {
             if final_parents {
                 break;
             }
-            // One made just now is a directory and nothing else. One that was there may be
-            // a link (GNU goes through it), or closed to us: then on by path, as before.
-            let entered = self.ctx.fs().at(base.as_ref(), &step.fs).enter_dir(!made);
+            // One made just now is that directory and nothing else. One that was there may be
+            // a link (GNU goes through it), or closed to us: then on by path, where every
+            // step into it is refused as well.
+            let at = self.ctx.fs().at(base.as_ref(), &step.fs);
+            let entered = match &made {
+                Some(p) => at.enter_dir(false).and_then(|d| p.holds(d)),
+                None => at.enter_dir(true),
+            };
             held = match entered {
                 Ok(d) => Some(d),
-                Err(e) if made => {
+                Err(e) if made.is_none() && e.kind() == io::ErrorKind::PermissionDenied => None,
+                Err(e) => {
                     self.error(format!(
                         "cannot create directory {}: {}",
                         q(&step.msg),
@@ -362,7 +402,6 @@ impl Runner<'_, '_, '_> {
                     ));
                     return Err(());
                 }
-                Err(_) => None,
             };
         }
         if !finalize {
@@ -375,12 +414,19 @@ impl Runner<'_, '_, '_> {
         let Some(target) = steps.last() else {
             return Ok(held);
         };
+        // Both on one directory, the one made here or the one that is there now.
+        let to = match made {
+            Some(p) => Ok(p),
+            None => self.ctx.fs().at(base.as_ref(), &target.fs).pin(),
+        };
+        let owned = to.as_ref().map_err(again).and_then(|to| {
+            if uid.is_some() || gid.is_some() {
+                to.set_owner(uid, gid)?;
+            }
+            Ok(())
+        });
         if (uid.is_some() || gid.is_some())
-            && let Err(e) = self
-                .ctx
-                .fs()
-                .at(base.as_ref(), &target.fs)
-                .set_owner(uid, gid, false)
+            && let Err(e) = owned
         {
             self.fail(
                 format!(
@@ -394,7 +440,7 @@ impl Runner<'_, '_, '_> {
         }
         // An existing directory is set to the effective mode too (measured: `-d` on a
         // directory left at 0700 resets it to 0755).
-        if let Err(e) = self.ctx.fs().at(base.as_ref(), &target.fs).set_mode(mode) {
+        if let Err(e) = to.and_then(|to| to.set_mode(mode)) {
             self.fail(
                 format!("failed to set mode of {}", Self::q(&target.fs)),
                 &target.fs,
@@ -403,6 +449,14 @@ impl Runner<'_, '_, '_> {
             return Err(());
         }
         Ok(held)
+    }
+}
+
+/// The same error once more (`io::Error` cannot be cloned).
+fn again(e: &io::Error) -> io::Error {
+    match e.raw_os_error() {
+        Some(n) => io::Error::from_raw_os_error(n),
+        None => io::Error::new(e.kind(), e.to_string()),
     }
 }
 
@@ -609,6 +663,24 @@ impl Runner<'_, '_, '_> {
                     .metadata(empty_as_dot(dest), true)
                     .is_ok_and(|m| m.kind == FileKind::Dir)
         };
+        // The directory the files go into, entered once: the one `-D` made or went through, or
+        // the one that is there. If it cannot be entered, by path: each file says why.
+        let into = match leading {
+            Some((p, d)) if !dest_is_dir || p == dest => Some((p, d)),
+            above if dest_is_dir => {
+                let above = above.as_ref().filter(|(p, _)| dest.parent() == Some(p));
+                let at = self.ctx.fs().at(above.map(|(_, d)| d), empty_as_dot(dest));
+                match at.enter_dir(true) {
+                    Ok(d) => Some((dest.to_path_buf(), d)),
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => None,
+                    Err(e) => {
+                        self.fail(format!("failed to access {}", Self::q(dest)), dest, &e);
+                        return;
+                    }
+                }
+            }
+            _ => None,
+        };
         for src in &sources {
             if self.ctx.cancelled() {
                 return;
@@ -628,8 +700,7 @@ impl Runner<'_, '_, '_> {
             } else {
                 dest.to_path_buf()
             };
-            // the directory `-D` made or went through, when this file goes into it
-            let dir = leading
+            let dir = into
                 .as_ref()
                 .filter(|(p, _)| dst.parent() == Some(p.as_path()))
                 .map(|(_, d)| d);
@@ -881,16 +952,16 @@ impl Runner<'_, '_, '_> {
             return;
         }
         // GNU records the created destination's identity after the copy (`copy.c`'s
-        // `record_file`, via `fstatat … AT_SYMLINK_NOFOLLOW`).
-        let created_id = to.metadata(false).ok().and_then(|m| m.identity());
+        // `record_file`), and takes it by name; here it is the file that was written. The
+        // same goes for the owner, the mode and the times below.
+        let created_id = wh.metadata().ok().and_then(|m| m.identity());
         self.just_created.push((dst.to_path_buf(), created_id));
-        drop(wh);
         // 8. Ownership before mode (chown(2) clears setuid/setgid, and a failed chown must
         // not leave a mode carrying them already applied — measured: the denied `-o`
         // leaves the destination at 0600 and the chmod is skipped).
         let mut own_failed = false;
         if (uid.is_some() || gid.is_some())
-            && let Err(e) = to.set_owner(uid, gid, false)
+            && let Err(e) = wh.set_owner(uid, gid)
         {
             self.fail(
                 format!("cannot change ownership of {}", Self::q(dst)),
@@ -901,7 +972,7 @@ impl Runner<'_, '_, '_> {
         }
         if !own_failed {
             let mode = self.mode_for(false);
-            if let Err(e) = to.set_mode(mode) {
+            if let Err(e) = wh.set_mode(mode) {
                 self.fail(
                     format!(
                         "{}: chmod failed with error {}",
@@ -915,10 +986,11 @@ impl Runner<'_, '_, '_> {
         }
         // 9. `-p`: the source's timestamps.
         if self.a.preserve_timestamps
-            && let Err(e) = to.set_times(src_meta.atime.into(), src_meta.mtime.into(), false)
+            && let Err(e) = wh.set_times(src_meta.atime, src_meta.mtime)
         {
             self.fail(format!("failed to set times of {}", Self::q(dst)), dst, &e);
         }
+        drop(wh);
         // 10. `-s`: the strip program, on the installed file. A failure removes the file
         // and the run goes on with the next source (measured). On a spawn failure the
         // copy block is printed a second time — GNU's child flushed the stdout buffer it

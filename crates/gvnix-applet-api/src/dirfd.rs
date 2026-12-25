@@ -38,12 +38,15 @@ pub(crate) enum Origin {
         path: PathBuf,
         follow: bool,
         shown: PathBuf,
+        /// Opened to work in, not to list (`enter_dir`): search permission is enough.
+        enter: bool,
     },
     /// Opened by name from a parent handle (`open_dir_at`, or `_following`).
     Child {
         parent: Arc<Node>,
         name: OsString,
         follow: bool,
+        enter: bool,
     },
     /// Only while the node is being dropped: its parent was taken out to be released
     /// without recursion (see `Drop`).
@@ -264,8 +267,22 @@ impl Node {
     fn open_from(&self, base: Option<&DirFd>, id: Option<(u64, u64)>) -> io::Result<DirFd> {
         REOPENS.fetch_add(1, Ordering::Relaxed);
         let d = match &self.origin {
-            Origin::Root { path, follow, .. } => gvnix_sys::open_dir(path, *follow)?,
-            Origin::Child { name, follow, .. } => match base {
+            Origin::Root {
+                path,
+                follow,
+                enter,
+                ..
+            } => match enter {
+                true => gvnix_sys::enter_dir(path, *follow)?,
+                false => gvnix_sys::open_dir(path, *follow)?,
+            },
+            Origin::Child {
+                name,
+                follow,
+                enter,
+                ..
+            } => match base {
+                Some(p) if *enter => p.enter_dir_at(name, *follow)?,
                 Some(p) if *follow => p.open_dir_at_following(name)?,
                 Some(p) => p.open_dir_at(name)?,
                 None => return Err(not_the_same()),
@@ -308,6 +325,23 @@ impl Node {
     /// the names (api-0.68). Built on demand, so a deep walk holds O(depth) names, not
     /// a full path per level.
     pub(crate) fn path(&self) -> PathBuf {
+        self.path_from(false)
+    }
+
+    /// The same under the root as it was given, when a link in it makes that another
+    /// spelling.
+    pub(crate) fn path_as_given(&self) -> Option<PathBuf> {
+        let mut n = self;
+        while let Origin::Child { parent, .. } = &n.origin {
+            n = parent;
+        }
+        match &n.origin {
+            Origin::Root { path, shown, .. } if path != shown => Some(self.path_from(true)),
+            _ => None,
+        }
+    }
+
+    fn path_from(&self, given: bool) -> PathBuf {
         let mut names: Vec<&std::ffi::OsStr> = Vec::new();
         let mut n: &Node = self;
         loop {
@@ -316,7 +350,8 @@ impl Node {
                     names.push(name);
                     n = parent;
                 }
-                Origin::Root { shown, .. } => {
+                Origin::Root { shown, path, .. } => {
+                    let shown = if given { path } else { shown };
                     let mut p = PathBuf::with_capacity(
                         shown.as_os_str().len() + names.iter().map(|x| x.len() + 1).sum::<usize>(),
                     );

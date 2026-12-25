@@ -385,8 +385,10 @@ gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1
 - **Races that remain, in GNU's tools too:** when another user can write to the trees while the
   command runs, a directory swapped for a link there can redirect files that `cp -R` still has to
   create, or make it copy what the link points to. Do not run it as root on trees that other
-  users can write to at that moment. (`install -D` and `mv` to another file system are safe since
-  0.1.2.)
+  users can write to at that moment. `install -s` gives the strip program a path, with the same
+  result. `install -D`, `install -d` and `mv` to another file system act on what they made or
+  opened since 0.1.2; on macOS part of that is a check just before the change, and on Windows
+  they go by path.
 - **Not tested yet:** a bind mount of `/` for `--preserve-root`, `mknod` with SELinux, and the race
   protection on macOS.
 - **Known difference:** `printf` with an absurd width (`%999999999999999999999999d`) fails with

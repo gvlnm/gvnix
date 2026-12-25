@@ -464,7 +464,58 @@ pub fn enter_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
     open_dir(p, follow)
 }
 
+/// One entry held for changes: here its path, without a guarantee.
+#[derive(Debug)]
+pub struct Pin(PathBuf);
+
+pub fn pin(p: &Path) -> io::Result<Pin> {
+    std::fs::symlink_metadata(p)?;
+    Ok(Pin(p.to_path_buf()))
+}
+
+pub fn file_clock() -> Option<i64> {
+    None
+}
+
+impl Pin {
+    pub fn stat(&self) -> io::Result<FileMeta> {
+        Ok(meta(&std::fs::symlink_metadata(&self.0)?))
+    }
+
+    pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        set_owner(&self.0, uid, gid, false)
+    }
+
+    pub fn set_times(&self, atime: crate::SetTime, mtime: crate::SetTime) -> io::Result<()> {
+        set_times(&self.0, atime, mtime, false)
+    }
+
+    pub fn set_mode(&self, mode: u32) -> io::Result<()> {
+        set_mode(&self.0, mode, false)
+    }
+
+    pub fn local_owners(&self) -> bool {
+        false
+    }
+}
+
 impl DirFd {
+    pub fn pin_at(&self, name: &std::ffi::OsStr) -> io::Result<Pin> {
+        pin(&self.0.join(one_name(name)?))
+    }
+
+    pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        set_owner(&self.0, uid, gid, true)
+    }
+
+    pub fn set_mode(&self, mode: u32) -> io::Result<()> {
+        set_mode(&self.0, mode, true)
+    }
+
+    pub fn set_times(&self, atime: crate::SetTime, mtime: crate::SetTime) -> io::Result<()> {
+        set_times(&self.0, atime, mtime, true)
+    }
+
     pub fn enter_dir_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<DirFd> {
         open_dir(&self.0.join(one_name(name)?), follow)
     }

@@ -29,6 +29,64 @@ cases:
     swap: mv d/sub aside && ln -s $O/victim d/sub
     check: ls -A $O/victim; test "$(cat $O/victim/a $O/victim/b)" = "$(printf 'theirs\ntheirs')" && ! grep -rqs theirs $O/d/
 
+  - id: another-directory-at-the-destination
+    about: the source's owner and mode are put on a directory of root's moved to the copy's name
+    setup: chmod 777 $O; mkdir d; echo a >d/a; chown -R alice:alice d; mkdir $O/secret; echo s >$O/secret/f; chmod 700 $O/secret; sleep 0.1
+    run: [mv, d, $O/d]
+    swap: '[ -d $O/d ] && [ -d $O/secret ] && mv $O/d $O/aside && mv $O/secret $O/d'
+    check: s=$O/secret; [ -d $s ] || s=$O/d; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '700 root' && test "$(ls $s)" = f
+
+  - id: another-directory-of-the-destination-swapped-in
+    about: a private tree is copied into a directory another user made
+    setup: mkdir d $O/theirs; echo a >d/a; chmod 700 d; chown alice $O/theirs; chmod 777 $O/theirs
+    run: [mv, d, $O/d]
+    swap: '[ -d $O/d ] && [ -d $O/theirs ] && mv $O/d $O/aside && mv $O/theirs $O/d'
+    restore: mv $O/d $O/theirs && mv $O/aside $O/d
+    check: for t in $O/theirs $O/d; do [ -d $t ] && [ "$(stat -c %U $t)" = alice ] && test -e $t/a && exit 1; done; true
+
+  - id: another-file-for-a-fifo
+    about: the source's owner and mode are put on root's file moved to the new FIFO's name
+    setup: mkfifo p; chown alice p; chmod 666 p; echo s >$O/secret; chmod 600 $O/secret
+    run: [mv, p, $O/p]
+    swap: '[ -p $O/p ] && [ -f $O/secret ] && mv $O/p $O/aside && mv $O/secret $O/p'
+    check: s=$O/secret; [ -f $s ] || s=$O/p; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '600 root'
+
+  - id: another-file-for-a-link
+    about: the source's owner is put on root's file moved to the new link's name
+    setup: ln -s x l; chown -h alice l; echo s >$O/secret; chmod 600 $O/secret
+    run: [mv, l, $O/l]
+    swap: '[ -L $O/l ] && [ -f $O/secret ] && mv $O/l $O/aside && mv $O/secret $O/l'
+    check: s=$O/secret; [ -f $s ] || s=$O/l; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '600 root'
+
+  - id: another-directory-in-the-source
+    about: an empty directory stands in for one of the source, and the real one is removed uncopied
+    setup: mkdir -p d/sub other; echo ours >d/sub/a
+    run: [mv, d, $O/d]
+    swap: mv d/sub aside && mv other d/sub
+    restore: mv d/sub other && mv aside d/sub
+    check: grep -rqx ours d aside $O/d
+
+  - id: another-directory-as-the-source
+    about: a private directory of root's is copied under the owner and mode of the one to be moved
+    setup: mkdir d secret; echo a >d/a; chown -R alice d; chmod 755 d; echo secret >secret/f; chmod 700 secret
+    run: [mv, d, $O/d]
+    swap: '[ -d secret ] && mv d aside && mv secret d'
+    check: test ! -e $O/d/f || test "$(stat -c '%a %U' $O/d)" = '700 root'
+
+  - id: a-hard-link-to-an-earlier-operand
+    about: the second name of a file is linked, by path, to another user's file of the same name
+    setup: mkdir -p d/sub $O/victim/sub; echo ours >d/sub/a; ln d/sub/a f; echo theirs >$O/victim/sub/a
+    run: [mv, d, f, $O]
+    swap: '[ -d $O/d ] && [ ! -L $O/d ] && mv $O/d $O/aside && ln -s $O/victim $O/d'
+    check: test "$(stat -c %h $O/victim/sub/a)" = 1 && { test ! -e $O/f || grep -qx ours $O/f; } && { test -e f || test -e $O/f; }
+
+  - id: a-hard-link-between-two-trees
+    about: the same between two directories of one command
+    setup: mkdir -p d/sub e $O/victim/sub; echo ours >d/sub/a; ln d/sub/a e/f; echo theirs >$O/victim/sub/a
+    run: [mv, d, e, $O]
+    swap: '[ -d $O/d ] && [ ! -L $O/d ] && mv $O/d $O/aside && ln -s $O/victim $O/d'
+    check: test "$(stat -c %h $O/victim/sub/a)" = 1 && { test ! -e $O/e/f || grep -qx ours $O/e/f; } && { test -e e/f || test -e $O/e/f; }
+
   - id: source-directory-swapped-before-its-removal
     about: after the copy, the source is removed by path, through a planted link
     setup: mkdir $O/victim d d/sub; echo keep >$O/victim/a; echo a >d/sub/a

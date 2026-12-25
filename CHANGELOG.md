@@ -7,20 +7,27 @@ What changed for users of gvnix. Each command has its own version and a detailed
 
 ### Security
 
-- **`install -D` and `-d` cannot be redirected by a directory swapped for a link** while they
-  run. GNU install 9.4 has this race too. (`install` 0.1.2)
+Each of these needs another user who can write to a directory the command works in, and who puts
+something else at a name while it runs. GNU coreutils 9.4 has these races too.
+
+- **`install -D` and `-d` cannot be redirected** by a directory swapped for a link or for another
+  directory, and give the owner, mode and times to what they made and to nothing else.
+  (`install` 0.1.2)
 - **`mv` of a directory to another file system cannot be redirected that way either**, on the
-  source's side or the destination's. GNU mv 9.4 loses both races. (`mv` 0.1.3)
+  source's side or the destination's; a further hard link is made to the file that was copied
+  and to no other; and only directories that were copied are emptied. (`mv` 0.1.3)
 
 ### Fixed
 
 - `mv` moves FIFOs and sockets to another file system, and trees deeper than 2,000 directories.
+- `install -D` and `-d` make parent directories with mode 755 whatever the umask, as GNU's does.
 - `mv` to another file system does not remove a source directory it could only list in part.
 
 ### For applet authors
 
-- API 0.151 and 0.152: open, create, rename and link relative to an open directory
-  (`DirHandle`), and `AuthFs::at`, one entry by directory handle or by path. Nothing to change in existing applets.
+- API 0.151 to 0.153: open, create, rename and link relative to an open directory
+  (`DirHandle`), `AuthFs::at`, one entry by directory handle or by path, and `Pinned`, an entry
+  held for changes to its owner, mode and times. Nothing to change in existing applets.
 
 ## 0.1.1 (2026-12-24)
 

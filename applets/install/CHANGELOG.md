@@ -7,6 +7,10 @@
   can no longer redirect the file, its backup, its mode, its owner or its times
   (CVE-2026-35356 in uutils; GNU install 9.4 has this race too). A link that was there before is
   still followed, as in GNU. `-s` still gives the strip program a path.
+* The same holds when another directory or file is put at the name, not a link: the owner, the
+  mode and the times go to the file or directory that was made, and a parent that is not the one
+  just made is an error. An existing target directory is entered once, for all files.
+* Parent directories are 0755 whatever the umask, as GNU's are. They were 0700 under `umask 077`.
 
 ## 0.1.1 — regression tests for the uutils CVEs
 

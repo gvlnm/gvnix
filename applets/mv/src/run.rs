@@ -7,7 +7,7 @@
 //! paths a recursive copy reaches as well as for the operands.
 
 use gvnix_applet_api::WriteHandle;
-use gvnix_applet_api::fs::At;
+use gvnix_applet_api::fs::{At, Pinned};
 use gvnix_applet_api::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read as _};
@@ -90,7 +90,11 @@ struct Mover<'a> {
     dest_info: Option<HashSet<(u64, u64)>>,
     /// `remember_copied`/`src_to_dest_lookup` (`copy.c:2101-2149`): the destination
     /// already written for a source inode, so hard links survive a copy across devices.
-    copied: HashMap<(u64, u64), Vec<u8>>,
+    /// …and which inode it was when made (`made`), so that a further hard link is given to
+    /// that file and to nothing put at its name since.
+    copied: HashMap<Inode, (Vec<u8>, Option<Inode>)>,
+    /// The source directories whose contents were copied: the removal enters no other.
+    copied_dirs: HashSet<Inode>,
     /// `chown_privileges` (`copy.c:3447`): `geteuid() == 0` on the systems we target.
     privileged: bool,
     /// The stage's output went away (`Flow::Stop`): stop working, as 04 §9 asks.
@@ -157,6 +161,54 @@ struct RmFrame {
     via: Option<(usize, OsString)>,
 }
 
+/// `(dev, inode)`.
+type Inode = (u64, u64);
+
+/// What gets an owner, a mode and times: always the thing that was made, held open or held by
+/// [`Pinned`], and never whatever has its name by then.
+#[derive(Clone, Copy)]
+enum To<'x> {
+    File(&'x WriteHandle),
+    Dir(&'x DirHandle),
+    Held(&'x Pinned),
+    /// The unit tests' way to an entry that is missing or that they made themselves.
+    #[cfg(test)]
+    Name(At<'x>),
+}
+
+impl To<'_> {
+    fn set_owner(self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        match self {
+            To::File(w) => w.set_owner(uid, gid),
+            To::Dir(d) => d.set_owner(uid, gid),
+            To::Held(p) => p.set_owner(uid, gid),
+            #[cfg(test)]
+            To::Name(a) => a.set_owner(uid, gid, false),
+        }
+    }
+
+    fn set_mode(self, mode: u32) -> io::Result<()> {
+        match self {
+            To::File(w) => w.set_mode(mode),
+            To::Dir(d) => d.set_mode(mode),
+            To::Held(p) => p.set_mode(mode),
+            #[cfg(test)]
+            To::Name(a) => a.set_mode(mode),
+        }
+    }
+
+    fn set_times(self, sm: &FileMeta) -> io::Result<()> {
+        let (a, m) = (sm.atime.into(), sm.mtime.into());
+        match self {
+            To::File(w) => w.set_times_to(a, m),
+            To::Dir(d) => d.set_times(a, m),
+            To::Held(p) => p.set_times(a, m),
+            #[cfg(test)]
+            To::Name(e) => e.set_times(a, m, false),
+        }
+    }
+}
+
 impl<'a> Mover<'a> {
     fn new(a: &'a MvArgs, ctx: &'a mut RunCtx, io: &'a mut StageIo) -> Mover<'a> {
         let privileged = ctx.process_ids().is_ok_and(|ids| ids.euid == 0);
@@ -166,6 +218,7 @@ impl<'a> Mover<'a> {
             io,
             dest_info: None,
             copied: HashMap::new(),
+            copied_dirs: HashSet::new(),
             privileged,
             stopped: false,
             dirs: Vec::new(),
@@ -439,10 +492,13 @@ impl<'a> Mover<'a> {
             {
                 renamed = true; // so that the source is not removed
                 let prev = self.remember_copied(&bytes(dst), &src_md);
+                if prev.is_none() {
+                    self.made(&src_md, dm.identity());
+                }
                 if let Some(prev) = prev {
                     // copy.c:2377-2390: the destination becomes a link to the name this
                     // inode was written under a moment ago.
-                    let ok = self.create_hard_link(&prev, dst)?;
+                    let ok = self.create_hard_link(&prev, dst, &src_md)?;
                     return Ok(Done { ok, renamed: true });
                 }
                 skipped = true;
@@ -530,7 +586,7 @@ impl<'a> Mover<'a> {
                     renamed: true,
                 });
             }
-            let ok = self.create_hard_link(&prev, dst)?;
+            let ok = self.create_hard_link(&prev, dst, &src_md)?;
             return Ok(Done { ok, renamed: false });
         }
 
@@ -564,6 +620,7 @@ impl<'a> Mover<'a> {
                 self.emit(src, dst_name, OP_RENAME)?;
             }
             renamed = true;
+            self.made(&src_md, src_md.identity());
             if command_line_arg && !last_file {
                 // copy.c:2779-2791: remember what this rename put in place. The source's
                 // `dev`/`ino` describe the destination now — GNU says so at line 2782.
@@ -693,14 +750,18 @@ impl<'a> Mover<'a> {
                         return Ok(false);
                     }
                 };
-                if let Err(e) = self.at(dst).symlink(&target, LinkKind::File) {
-                    self.err(
-                        dst,
-                        &format!("cannot create symbolic link {}", q(dst_name.as_os_str())),
-                        &e,
-                    );
-                    return Ok(false);
-                }
+                let link = match self.at(dst).symlink_pinned(&target, LinkKind::File) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        self.err(
+                            dst,
+                            &format!("cannot create symbolic link {}", q(dst_name.as_os_str())),
+                            &e,
+                        );
+                        return Ok(false);
+                    }
+                };
+                self.made(sm, link.metadata().ok().and_then(|m| m.identity()));
                 // copy.c:3175-3189 then 3248-3261: a symlink's owner and times, on the
                 // link itself — `lchownat` and `utimensat` with `AT_SYMLINK_NOFOLLOW`
                 // (`utimensat_flags = dest_is_symlink ? AT_SYMLINK_NOFOLLOW : 0`,
@@ -708,8 +769,8 @@ impl<'a> Mover<'a> {
                 // chown is the reference's own inline `lchownat`, not a call of
                 // `set_owner`, so a refusal names the link the way copy.c:3186 does
                 // (unquoted) — see [`ChownSite`].
-                self.preserve_owner(dst_name, dst, sm, false, ChownSite::SymbolicLink);
-                self.preserve_times(dst_name, dst, sm, false);
+                self.preserve_owner(dst_name, To::Held(&link), sm, ChownSite::SymbolicLink);
+                self.preserve_times(dst_name, To::Held(&link), sm);
                 Ok(true)
             }
             // A directory does not reach here (`copy_entry` sends it to `copy_dir`).
@@ -721,21 +782,28 @@ impl<'a> Mover<'a> {
                     FileKind::Block | FileKind::Char => sm.rdev.unwrap_or(0),
                     _ => 0,
                 };
-                if let Err(e) = self.at(dst).mknod(sm.kind, mode & !OMIT_FOR_OWNER, rdev) {
-                    let what = if sm.kind == FileKind::Fifo {
-                        "fifo"
-                    } else {
-                        "special file"
-                    };
-                    let what = format!("cannot create {what} {}", q(dst_name.as_os_str()));
-                    self.err(dst_name, &what, &e);
-                    return Ok(false);
-                }
-                // copy.c:3248-3295: the times, the owner, then the mode; by name, as it
-                // cannot be opened without waiting for the other end, and never through a link.
-                self.preserve_times(dst_name, dst, sm, false);
-                let owner_set = self.preserve_owner(dst_name, dst, sm, false, ChownSite::SetOwner);
-                if let Err(e) = self.at(dst).set_mode(mode_after_owner(mode, owner_set)) {
+                let to = self
+                    .at(dst)
+                    .mknod_pinned(sm.kind, mode & !OMIT_FOR_OWNER, rdev);
+                let to = match to {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let what = if sm.kind == FileKind::Fifo {
+                            "fifo"
+                        } else {
+                            "special file"
+                        };
+                        let what = format!("cannot create {what} {}", q(dst_name.as_os_str()));
+                        self.err(dst_name, &what, &e);
+                        return Ok(false);
+                    }
+                };
+                self.made(sm, to.metadata().ok().and_then(|m| m.identity()));
+                // copy.c:3248-3295: the times, the owner, then the mode.
+                let to = To::Held(&to);
+                self.preserve_times(dst_name, to, sm);
+                let owner_set = self.preserve_owner(dst_name, to, sm, ChownSite::SetOwner);
+                if let Err(e) = to.set_mode(mode_after_owner(mode, owner_set)) {
                     self.warn(
                         &format!("preserving permissions for {}", ql(dst_name.as_os_str())),
                         &e,
@@ -893,19 +961,12 @@ impl<'a> Mover<'a> {
                 return Ok(false);
             }
         };
+        self.made(sm, dm.identity());
         let mut owner_set = true;
         if let (Some(uid), Some(gid)) = (sm.uid, sm.gid)
             && (Some(uid), Some(gid)) != (dm.uid, dm.gid)
         {
-            owner_set = self.set_owner(
-                dst_name,
-                Some(&w),
-                dst,
-                false,
-                uid,
-                gid,
-                ChownSite::SetOwner,
-            );
+            owner_set = self.set_owner(dst_name, To::File(&w), uid, gid, ChownSite::SetOwner);
         }
         // through both descriptors, as GNU's `copy_attr` with them (copy.c:1660)
         let attrs = r.xattrs();
@@ -947,14 +1008,17 @@ impl<'a> Mover<'a> {
         // copy.c:2944-2945: `mkdirat (dst_mode_bits & ~omitted_permissions)`; the group
         // and other bits come back once the owner is right.
         let mode = sm.mode.unwrap_or(0o777) & CHMOD_MODE_BITS;
-        if let Err(e) = self.at(dst).create_dir(mode & !OMIT_FOR_OWNER) {
-            self.err(
-                dst,
-                &format!("cannot create directory {}", q(dst_name.as_os_str())),
-                &e,
-            );
-            return Ok(false);
-        }
+        let new = match self.at(dst).create_dir_pinned(mode & !OMIT_FOR_OWNER) {
+            Ok(d) => d,
+            Err(e) => {
+                self.err(
+                    dst,
+                    &format!("cannot create directory {}", q(dst_name.as_os_str())),
+                    &e,
+                );
+                return Ok(false);
+            }
+        };
         // copy.c:2952-2974: "We need search and write permissions to the new directory
         // for writing the directory's contents. Check if these permissions are there." A
         // source directory whose own bits deny the owner a write (mode 555) or a `mkdir`
@@ -964,11 +1028,11 @@ impl<'a> Mover<'a> {
         // `set_mode` of `pump_dirs`. Measured (`s/t` mode 555, `mv -v s /dev/shm/x`):
         // the reference copies `s/t/f` and only the *removal* of it fails; without this,
         // our copy of it fails with EACCES instead.
-        match self.lstat(dst) {
+        match new.metadata() {
             Ok(m) => {
                 if let Some(mode) = m.mode
                     && mode & S_IRWXU != S_IRWXU
-                    && let Err(e) = self.at(dst).set_mode(mode | S_IRWXU)
+                    && let Err(e) = new.set_mode(mode | S_IRWXU)
                 {
                     self.err(
                         dst,
@@ -1019,11 +1083,22 @@ impl<'a> Mover<'a> {
                 // `mv -v u X/` with `u` at mode 000 (review round 1, FINDING 4), where
                 // the reference leaves `X/u` at 000 and we left it at the widened 700.
                 self.err(src, &format!("cannot access {}", q(src.as_os_str())), &e);
-                self.restore_dir_attrs(None, dst, sm);
+                self.restore_dir_attrs(None, To::Held(&new), dst, sm);
                 return Ok(false);
             }
         };
-        let into = match self.at(dst).open_dir() {
+        // The directory that was described, as `copy_reg` asks of a file: another one put at
+        // its name is not copied in its place, with this one's owner and mode.
+        let id = from.metadata().ok().and_then(|m| m.identity());
+        if id != sm.identity() {
+            self.msg(&format!(
+                "skipping directory {}, as it was replaced while being copied",
+                q(src.as_os_str())
+            ));
+            self.restore_dir_attrs(None, To::Held(&new), dst, sm);
+            return Ok(false);
+        }
+        let into = match self.at(dst).open_dir().and_then(|d| new.holds(d)) {
             Ok(d) => d,
             Err(e) => {
                 self.err(
@@ -1031,9 +1106,11 @@ impl<'a> Mover<'a> {
                     &format!("cannot access {}", q(dst_name.as_os_str())),
                     &e,
                 );
+                self.restore_dir_attrs(None, To::Held(&new), dst, sm);
                 return Ok(false);
             }
         };
+        self.copied_dirs.extend(id);
         let mut entries: Vec<(u64, usize, OsString)> = listed
             .into_iter()
             .enumerate()
@@ -1078,7 +1155,7 @@ impl<'a> Mover<'a> {
             }
             if f.next >= f.entries.len() {
                 let Some(f) = self.dirs.pop() else { break };
-                self.restore_dir_attrs(Some((&f.from, &f.into)), &f.dst, &f.sm);
+                self.restore_dir_attrs(Some(&f.from), To::Dir(&f.into), &f.dst, &f.sm);
                 continue;
             }
             let name = f.entries[f.next].clone();
@@ -1112,26 +1189,20 @@ impl<'a> Mover<'a> {
     /// `un_backup` (the `mkdirat`, the `fstatat` of the new directory and the widening
     /// `lchmodat` themselves failed, 2938-2974: nothing was widened, so there is nothing
     /// to put back).
-    fn restore_dir_attrs(
-        &mut self,
-        dirs: Option<(&DirHandle, &DirHandle)>,
-        dst: &Path,
-        sm: &FileMeta,
-    ) {
-        // The times, the ownership and the mode are each asked of the path, so a name
-        // that is not there any more answers `ENOENT` — reported, and not a failure of
-        // the move (copy.c:3256-3261, 3267-3277, 3292-3294).
-        self.preserve_times(dst, dst, sm, false);
+    fn restore_dir_attrs(&mut self, from: Option<&DirHandle>, to: To, dst: &Path, sm: &FileMeta) {
+        // A refusal of the times, the ownership or the mode is reported, and is not a failure
+        // of the move (copy.c:3256-3261, 3267-3277, 3292-3294).
+        self.preserve_times(dst, to, sm);
         // copy.c:3264-3277: a directory whose owner could not be set has the
         // setuid/setgid/sticky bits taken off the mode that follows (FINDING 3: the
         // reference leaves a 6777 source directory at 777 where an ordinary user moved
         // it; see `set_owner` and `mode_after_owner`). Review round 3 pins this at the
         // call site too: a directory this user owns, asked for group 0, ends at 777
         // where a directory asked for its own group keeps 1777.
-        let owner_set = self.preserve_owner(dst, dst, sm, false, ChownSite::SetOwner);
+        let owner_set = self.preserve_owner(dst, to, sm, ChownSite::SetOwner);
         // through the directories themselves; without them (the source could not be opened)
         // there is nothing to read the attributes from
-        if let Some((from, into)) = dirs {
+        if let (Some(from), To::Dir(into)) = (from, to) {
             self.copy_xattrs(from.xattrs(), |name, value| into.set_xattr(name, value));
         }
         if let Some(m) = sm.mode {
@@ -1139,10 +1210,7 @@ impl<'a> Mover<'a> {
             // mode is `src_mode` as `set_owner` left it, and a mode the destination
             // cannot take prints `preserving permissions for %s` with `quote
             // (dst_name)` (`lib/copy-acl.c:54`) without failing the entry.
-            if let Err(e) = self
-                .at(dst)
-                .set_mode(mode_after_owner(m & CHMOD_MODE_BITS, owner_set))
-            {
+            if let Err(e) = to.set_mode(mode_after_owner(m & CHMOD_MODE_BITS, owner_set)) {
                 self.warn(
                     &format!("preserving permissions for {}", ql(dst.as_os_str())),
                     &e,
@@ -1256,7 +1324,16 @@ impl<'a> Mover<'a> {
                         Some(h) => h.open_dir_at(e.name.as_os_str()),
                         None => Err(io::Error::from_raw_os_error(ENOENT)),
                     };
-                    let (h, err) = self.rm_open(opened, st.and_then(|m| m.identity()));
+                    // After a copy, only into a directory that was copied: one that came since,
+                    // or that another stood in for meanwhile, still has the only copy.
+                    let id = st.and_then(|m| m.identity());
+                    let opened = match id {
+                        Some(i) if copied.is_some() && !self.copied_dirs.contains(&i) => {
+                            Err(io::Error::from_raw_os_error(ENOENT))
+                        }
+                        _ => opened,
+                    };
+                    let (h, err) = self.rm_open(opened, id);
                     let (entries, opendir) = match &h {
                         Some(h2) => {
                             let (v, e2) = h2.entries();
@@ -1402,10 +1479,6 @@ impl<'a> Mover<'a> {
 
     // ---- small shared pieces -------------------------------------------------------
 
-    /// `lstat`. An empty pathname is answered here, not by the file system: `AuthFs`
-    /// normalises `""` to the working directory (`absolutize`, gvnix-sys/src/lib.rs:431),
-    /// where the kernel answers `ENOENT` — and that is what GNU reports (measured:
-    /// `mv "" x` → `cannot stat '': No such file or directory`).
     /// The entry `p`: through the open directory it is in while a tree is copied, else (an
     /// operand) by path. The innermost frame is the directory whose entries are being
     /// copied, or, once a frame is finished, the one that holds the finished directory.
@@ -1423,6 +1496,10 @@ impl<'a> Mover<'a> {
         self.ctx.fs().at(dir, p)
     }
 
+    /// `lstat`. An empty pathname is answered here, not by the file system: `AuthFs`
+    /// normalises `""` to the working directory (`absolutize`, gvnix-sys/src/lib.rs:431),
+    /// where the kernel answers `ENOENT` — and that is what GNU reports (measured:
+    /// `mv "" x` → `cannot stat '': No such file or directory`).
     fn lstat(&self, p: &Path) -> io::Result<FileMeta> {
         self.stat2(p, false)
     }
@@ -1503,11 +1580,20 @@ impl<'a> Mover<'a> {
     /// destination, and answer the destination it was recorded under before, if any.
     fn remember_copied(&mut self, dst: &[u8], m: &FileMeta) -> Option<Vec<u8>> {
         let t = m.identity()?;
-        self.copied.insert(t, dst.to_vec())
+        // under a second name it is still the same file
+        let id = self.copied.get(&t).and_then(|(_, id)| *id);
+        self.copied.insert(t, (dst.to_vec(), id)).map(|(n, _)| n)
+    }
+
+    /// The file made for the source `m`, once it is there.
+    fn made(&mut self, m: &FileMeta, copy: Option<(u64, u64)>) {
+        if let Some(c) = m.identity().and_then(|t| self.copied.get_mut(&t)) {
+            c.1 = copy;
+        }
     }
 
     fn lookup_copied(&self, m: &FileMeta) -> Option<Vec<u8>> {
-        self.copied.get(&m.identity()?).cloned()
+        self.copied.get(&m.identity()?).map(|(n, _)| n.clone())
     }
 
     fn forget_created(&mut self, m: &FileMeta) {
@@ -1516,20 +1602,25 @@ impl<'a> Mover<'a> {
         }
     }
 
-    /// Gives the copy `other`, made earlier in this run, the further name `dst`. In the tree
-    /// being copied, `other` is reached from the innermost open directory above it, one real
-    /// directory at a time: no name on the way may have become a link.
-    fn link_to_copy(&self, other: &Path, dst: &Path) -> io::Result<()> {
-        let (Some(f), Some(to)) = (self.dirs.last(), dst.file_name()) else {
-            return self.ctx.fs().hard_link(other, dst);
+    /// Gives the copy `other`, made earlier in this run for the source `sm`, the further name
+    /// `dst`. In the tree being copied, `other` is reached from the innermost open directory
+    /// above it, one real directory at a time. The new name must then be the file that was
+    /// copied: a name on the way may be another user's by now (the copy of an earlier
+    /// operand is reached by path), and what it leads to is not left at `dst`.
+    fn link_to_copy(&self, other: &Path, dst: &Path, sm: &FileMeta) -> io::Result<()> {
+        let invalid = || io::Error::from_raw_os_error(EINVAL);
+        let (name, to) = match (other.file_name(), dst.file_name()) {
+            (Some(n), Some(t)) => (n, t),
+            _ => return Err(invalid()),
+        };
+        let by_path = |p: &Path| {
+            let dir = p.parent().filter(|d| !d.as_os_str().is_empty());
+            self.ctx.fs().enter_dir(dir.unwrap_or(Path::new(".")), true)
         };
         let above = self.dirs.iter().rev().find_map(|f| {
             let rest = other.parent()?.strip_prefix(&f.dst).ok()?;
             Some((&f.into, rest))
         });
-        let Some(name) = other.file_name() else {
-            return Err(io::Error::from_raw_os_error(EINVAL));
-        };
         let entered;
         let dir = match above {
             Some((top, rest)) => {
@@ -1545,25 +1636,42 @@ impl<'a> Mover<'a> {
                     None => top,
                 }
             }
-            // the copy of an earlier operand
             None => {
-                let parent = other
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."));
-                entered = self.ctx.fs().enter_dir(parent, true)?;
+                entered = by_path(other)?;
                 &entered
             }
         };
-        dir.hard_link_at(name, &f.into, to)
+        let operand;
+        let into = match self.dirs.last() {
+            Some(f) => &f.into,
+            None => {
+                operand = by_path(dst)?;
+                &operand
+            }
+        };
+        dir.hard_link_at(name, into, to)?;
+        let copy = sm
+            .identity()
+            .and_then(|t| self.copied.get(&t))
+            .and_then(|(_, id)| *id);
+        if copy.is_some() && into.metadata_at(to, false)?.identity() != copy {
+            into.remove_at(to, false)?;
+            return Err(io::Error::from_raw_os_error(ENOENT));
+        }
+        Ok(())
     }
 
     /// `create_hard_link` (`copy.c:2131-2175`): link the destination to the name this
     /// inode already has there; an existing destination is removed first, and with `-v`
     /// GNU says so.
-    fn create_hard_link(&mut self, prev: &[u8], dst: &Path) -> Result<bool, RunError> {
+    fn create_hard_link(
+        &mut self,
+        prev: &[u8],
+        dst: &Path,
+        sm: &FileMeta,
+    ) -> Result<bool, RunError> {
         let other = path_of_bytes(prev);
-        match self.link_to_copy(&other, dst) {
+        match self.link_to_copy(&other, dst, sm) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 if let Err(e) = self.unlink(dst, false)
@@ -1576,7 +1684,7 @@ impl<'a> Mover<'a> {
                     // copy.c:2172-2173
                     self.out(&crate::text::removed(&bytes(dst), false))?;
                 }
-                match self.link_to_copy(&other, dst) {
+                match self.link_to_copy(&other, dst, sm) {
                     Ok(()) => Ok(true),
                     Err(e) => {
                         self.err(
@@ -1780,14 +1888,10 @@ impl<'a> Mover<'a> {
         }
     }
 
-    fn preserve_times(&mut self, dst_name: &Path, dst: &Path, sm: &FileMeta, follow: bool) {
-        // copy.c:3248-3261: the source's atime and mtime, without following a symlink
-        // (`utimensat_flags = dest_is_symlink ? AT_SYMLINK_NOFOLLOW : 0`, copy.c:3254).
-        // A refusal is reported as a line and does not fail the entry.
-        if let Err(e) = self
-            .at(dst)
-            .set_times(sm.atime.into(), sm.mtime.into(), follow)
-        {
+    fn preserve_times(&mut self, dst_name: &Path, to: To, sm: &FileMeta) {
+        // copy.c:3248-3261: the source's atime and mtime, a link's own for a link. A refusal
+        // is reported as a line and does not fail the entry.
+        if let Err(e) = to.set_times(sm) {
             self.warn(
                 &format!("preserving times for {}", q(dst_name.as_os_str())),
                 &e,
@@ -1795,28 +1899,19 @@ impl<'a> Mover<'a> {
         }
     }
 
-    /// The ownership of a destination named by a path — the `lchownat`/`chown` of
-    /// `set_owner` (copy.c:943-955) — and with it the answer for the mode that follows.
-    fn preserve_owner(
-        &mut self,
-        dst_name: &Path,
-        dst: &Path,
-        sm: &FileMeta,
-        follow: bool,
-        site: ChownSite,
-    ) -> bool {
+    /// The source's ownership, and with it the answer for the mode that follows.
+    fn preserve_owner(&mut self, dst_name: &Path, to: To, sm: &FileMeta, site: ChownSite) -> bool {
         // `preserve_ownership = true` (`mv.c:134`), so the source's ids are always
         // asked for.
         let (Some(uid), Some(gid)) = (sm.uid, sm.gid) else {
             return true;
         };
-        self.set_owner(dst_name, None, dst, follow, uid, gid, site)
+        self.set_owner(dst_name, to, uid, gid, site)
     }
 
     /// `set_owner` (`copy.c:896-966`) in the one form both paths need: the chown of
-    /// a destination, and whether it worked. `w` is the open destination when `copy_reg`
-    /// still holds it (`fchown`, copy.c:930-941, the `dest_desc != -1` branch), else the
-    /// call goes through the path (copy.c:943-955). A refusal with `EPERM` or
+    /// a destination, and whether it worked. The call is made on what is held, where the
+    /// reference goes by name for all but a file (copy.c:943-955). A refusal with `EPERM` or
     /// `EINVAL` is retried with the group alone and that attempt ignored, as `set_owner`
     /// does (copy.c:934-941 for the handle, 947-954 for the path) while keeping the
     /// first errno for the judgement that follows. `false` is GNU's `0`: the ownership
@@ -1831,32 +1926,13 @@ impl<'a> Mover<'a> {
     /// needs `require_preserve`, which `mv.c:143` sets false, so it is not reachable
     /// here. `site` selects which of the reference's two messages a caller stands
     /// for, and with it whether the name is quoted (see [`ChownSite`]).
-    #[allow(clippy::too_many_arguments)] // copy.c:897's own list is `x, dst_name, dst_dirfd, dst_relname, dest_desc, src_sb, new_dst, dst_sb`
-    fn set_owner(
-        &mut self,
-        dst_name: &Path,
-        w: Option<&WriteHandle>,
-        dst: &Path,
-        follow: bool,
-        uid: u32,
-        gid: u32,
-        site: ChownSite,
-    ) -> bool {
-        let to = self.at(dst);
-        let e = match if let Some(w) = w {
-            w.set_owner(Some(uid), Some(gid))
-        } else {
-            to.set_owner(Some(uid), Some(gid), follow)
-        } {
+    fn set_owner(&mut self, dst_name: &Path, to: To, uid: u32, gid: u32, site: ChownSite) -> bool {
+        let e = match to.set_owner(Some(uid), Some(gid)) {
             Ok(()) => return true,
             Err(e) => e,
         };
         if matches!(e.raw_os_error(), Some(EPERM) | Some(EINVAL)) {
-            if let Some(w) = w {
-                let _ = w.set_owner(None, Some(gid));
-            } else {
-                let _ = to.set_owner(None, Some(gid), follow);
-            }
+            let _ = to.set_owner(None, Some(gid));
         }
         if !self.chown_failure_ok(&e) {
             // The block exists twice in the reference and the two copies differ
@@ -3243,6 +3319,85 @@ mod tests {
         );
     }
 
+    /// Another directory at the name of the one that was looked at is not copied in its
+    /// place, and the directory made for the copy still gets the mode it was to have.
+    #[test]
+    fn a_replaced_source_directory_is_skipped() {
+        let d = dir("dir-replaced");
+        let (src, other) = (mkdir(&d, "src"), mkdir(&d, "other"));
+        touch(&src, "theirs", "x");
+        let dst = d.join("dst");
+        let mut st = stage(&d, &src, &dst);
+        let mut m = mover(&mut st);
+        let sm = FileMeta {
+            mode: Some(0o40500),
+            ..m.lstat(&other).expect("the other directory's metadata")
+        };
+        assert!(!m.copy_dir(&src, &dst, &dst, &sm, true).expect("reported"));
+        assert!(m.dirs.is_empty() && m.copied_dirs.is_empty());
+        drop(m);
+        assert_eq!(
+            port(&st.errbuf),
+            format!(
+                "mv: skipping directory '{}', as it was replaced while being copied\n",
+                s(&src)
+            )
+        );
+        use std::os::unix::fs::MetadataExt;
+        let made = std::fs::metadata(&dst).expect("the new directory");
+        assert_eq!(made.mode() & 0o7777, 0o500);
+        assert!(!dst.join("theirs").exists());
+    }
+
+    /// A further name is given to the file that was copied and to no other: when another file
+    /// has the copy's name, the link is taken back.
+    #[test]
+    fn a_hard_link_to_another_file_is_taken_back() {
+        let d = dir("link-replaced");
+        let src = touch(&d, "src", "ours");
+        let (copy, dst) = (touch(&d, "copy", "ours"), d.join("dst"));
+        let mut st = stage(&d, &src, &dst);
+        let mut m = mover(&mut st);
+        let sm = m.lstat(&src).expect("the source's metadata");
+        let id = m.dst_identity(&copy);
+        m.remember_copied(&bytes(&copy), &sm);
+        m.made(&sm, id);
+        m.link_to_copy(&copy, &dst, &sm).expect("the copy itself");
+        assert_eq!(m.dst_identity(&dst), id);
+        std::fs::remove_file(&dst).expect("the link");
+        std::fs::rename(&copy, d.join("aside")).expect("rename");
+        touch(&d, "copy", "theirs");
+        let e = m.link_to_copy(&copy, &dst, &sm).expect_err("another file");
+        assert_eq!(e.raw_os_error(), Some(ENOENT));
+        assert!(!dst.exists() && copy.exists());
+    }
+
+    /// After a copy, the removal enters only the directories that were copied: a file in any
+    /// other is the only one there is.
+    #[test]
+    fn a_directory_that_was_not_copied_is_not_emptied() {
+        let d = dir("rm-uncopied");
+        let src = mkdir(&d, "src");
+        let (seen, new) = (mkdir(&src, "seen"), mkdir(&src, "new"));
+        touch(&seen, "f", "x");
+        touch(&new, "only", "x");
+        let mut st = stage(&d, &src, &src);
+        let mut m = mover(&mut st);
+        let top = m.dst_identity(&src);
+        let ids = [top, m.dst_identity(&seen)];
+        m.copied_dirs.extend(ids.into_iter().flatten());
+        assert!(!m.remove_tree(&src, top).expect("reported").ok);
+        drop(m);
+        assert!(!seen.exists() && new.join("only").exists());
+        assert_eq!(
+            port(&st.errbuf),
+            format!(
+                "mv: cannot remove '{}': No such file or directory\n",
+                s(&new)
+            )
+        );
+    }
+
     /// Review round 3, FINDING 3 at the other call site, `restore_dir_attrs`
     /// (copy.c:3264-3277): a directory this user owns, asked for group 0 and mode
     /// `1777` — the reference leaves such a directory at `777`, which is the last
@@ -3267,7 +3422,8 @@ mod tests {
             mode: Some(0o1777),
             ..sm
         };
-        m.restore_dir_attrs(None, &dd, &asked);
+        let fs = m.ctx.fs().clone();
+        m.restore_dir_attrs(None, To::Name(fs.at(None, &dd)), &dd, &asked);
         use std::os::unix::fs::MetadataExt;
         assert_eq!(
             std::fs::metadata(&dd)
@@ -3295,7 +3451,8 @@ mod tests {
             mode: Some(0o1777),
             ..sm
         };
-        m.restore_dir_attrs(None, &dd, &asked);
+        let fs = m.ctx.fs().clone();
+        m.restore_dir_attrs(None, To::Name(fs.at(None, &dd)), &dd, &asked);
         use std::os::unix::fs::MetadataExt;
         assert_eq!(
             std::fs::metadata(&dd)
@@ -3346,7 +3503,8 @@ mod tests {
             // The metadata of the source as `copy_entry` hands it over: real ids,
             // real times, so all three calls are asked for something.
             let sm = m.lstat(&src).expect("a real directory's metadata");
-            m.restore_dir_attrs(None, &gone, &sm);
+            let fs = m.ctx.fs().clone();
+            m.restore_dir_attrs(None, To::Name(fs.at(None, &gone)), &gone, &sm);
             drop(m);
             assert_eq!(
                 port(&st.errbuf),

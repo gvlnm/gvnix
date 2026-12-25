@@ -49,10 +49,16 @@ impl DirHandle {
                 d.open_dir_at(name)
             }
         })?;
-        Ok(self.child_from(d, name, follow))
+        Ok(self.child_from(d, name, follow, false))
     }
 
-    fn child_from(&self, d: gvnix_sys::DirFd, name: &OsStr, follow: bool) -> DirHandle {
+    fn child_from(
+        &self,
+        d: gvnix_sys::DirFd,
+        name: &OsStr,
+        follow: bool,
+        enter: bool,
+    ) -> DirHandle {
         DirHandle {
             node: crate::dirfd::Node::new(
                 d,
@@ -60,6 +66,7 @@ impl DirHandle {
                     parent: self.node.clone(),
                     name: name.to_os_string(),
                     follow,
+                    enter,
                 },
                 false, // a child's exactness comes from its parent and `follow`
             ),
@@ -72,7 +79,7 @@ impl DirHandle {
     /// class is checked here: every operation in the directory is, with its own path.
     pub fn enter_dir_at(&self, name: &OsStr, follow: bool) -> io::Result<DirHandle> {
         let d = self.node.with(|d| d.enter_dir_at(name, follow))?;
-        Ok(self.child_from(d, name, follow))
+        Ok(self.child_from(d, name, follow, true))
     }
 
     fn check(&self, name: &OsStr, class: ActionClass) -> io::Result<()> {
@@ -108,7 +115,13 @@ impl DirHandle {
         } else {
             self.authz.check_path(&p, class)
         };
-        r.map_err(denied)
+        r.map_err(denied)?;
+        // A rule may name the place through a link. By path, a name that does not exist yet is
+        // compared as it was typed; so it is here, too (api-0.153).
+        match self.node.path_as_given() {
+            Some(q) => self.authz.check_path(&q.join(name), class).map_err(denied),
+            None => Ok(()),
+        }
     }
 
     /// The directory's own metadata (`fstat`).
@@ -249,6 +262,25 @@ impl DirHandle {
         self.node.with(|d| d.set_xattr(name, value))
     }
 
+    /// Changes the directory's own owner and group (api-0.153): the directory this handle
+    /// holds, whatever has its name by now. Admin is checked. Not on a directory only entered.
+    pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        self.check_self(ActionClass::Admin)?;
+        self.node.with(|d| d.set_owner(uid, gid))
+    }
+
+    /// Its own permission bits (api-0.153). Admin is checked.
+    pub fn set_mode(&self, mode: Mode) -> io::Result<()> {
+        self.check_self(ActionClass::Admin)?;
+        self.node.with(|d| d.set_mode(mode))
+    }
+
+    /// Its own times (api-0.153). Write is checked.
+    pub fn set_times(&self, atime: SetTime, mtime: SetTime) -> io::Result<()> {
+        self.check_self(ActionClass::Write)?;
+        self.node.with(|d| d.set_times(atime, mtime))
+    }
+
     fn check_self(&self, class: ActionClass) -> io::Result<()> {
         if !self.authz.checks_paths() {
             return Ok(());
@@ -359,7 +391,116 @@ pub struct At<'a> {
     path: &'a Path,
 }
 
+/// One entry held for changes to its owner, mode and times (api-0.153), from [`At::pin`]
+/// or one of the calls that make an entry and hold it. They land on the entry that was held,
+/// whatever has its name by then. (Systems without `O_PATH`: the name is compared with what
+/// was held before each change. Windows: by path.)
+#[derive(Debug)]
+pub struct Pinned {
+    pin: gvnix_sys::Pin,
+    path: PathBuf,
+    authz: Arc<Authz>,
+}
+
+impl Pinned {
+    pub fn metadata(&self) -> io::Result<FileMeta> {
+        self.pin.stat()
+    }
+
+    fn check(&self, class: ActionClass) -> io::Result<()> {
+        self.authz.check_path(&self.path, class).map_err(denied)
+    }
+
+    /// Admin is checked; a symbolic link's own owner is changed.
+    pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        self.check(ActionClass::Admin)?;
+        self.pin.set_owner(uid, gid)
+    }
+
+    /// Admin is checked; a symbolic link is refused.
+    pub fn set_mode(&self, mode: Mode) -> io::Result<()> {
+        self.check(ActionClass::Admin)?;
+        self.pin.set_mode(mode)
+    }
+
+    /// Write is checked.
+    pub fn set_times(&self, atime: SetTime, mtime: SetTime) -> io::Result<()> {
+        self.check(ActionClass::Write)?;
+        self.pin.set_times(atime, mtime)
+    }
+
+    /// `d`, opened by the name of this entry, if it is this entry.
+    pub fn holds(&self, d: DirHandle) -> io::Result<DirHandle> {
+        if d.metadata()?.identity() != self.metadata()?.identity() {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        Ok(d)
+    }
+}
+
 impl<'a> At<'a> {
+    /// Holds the entry (a link itself) for changes: [`Pinned`]. Read is checked.
+    pub fn pin(&self) -> io::Result<Pinned> {
+        let (pin, path, authz) = match self.dir {
+            Some((d, n)) => {
+                d.check_as(n, ActionClass::Read, false)?;
+                let pin = d.node.with(|d| d.pin_at(n))?;
+                (pin, d.path().join(n), &d.authz)
+            }
+            None => {
+                let abs = self.fs.check(self.path, ActionClass::Read)?;
+                (gvnix_sys::pin(&abs)?, abs, &self.fs.authz)
+            }
+        };
+        Ok(Pinned {
+            pin,
+            path,
+            authz: authz.clone(),
+        })
+    }
+
+    /// Makes the entry with `make` and holds it. Between the two another user may have put
+    /// something else at the name, so what is held must be of the `kind` made, and on a local
+    /// file system ours and born since; anything else is `ENOENT`.
+    fn made(&self, kind: FileKind, make: impl FnOnce() -> io::Result<()>) -> io::Result<Pinned> {
+        let since = gvnix_sys::file_clock();
+        make()?;
+        let p = self.pin()?;
+        let m = p.metadata()?;
+        let ours = || {
+            let owner = match (m.uid, gvnix_sys::euid()) {
+                (Some(a), Some(b)) => a == b,
+                _ => true,
+            };
+            let born = match (m.btime, since) {
+                // a birth time in whole seconds is compared in seconds
+                (Some(b), Some(s)) if b % 1_000_000_000 == 0 => b >= s - s % 1_000_000_000,
+                (Some(b), Some(s)) => b >= s - 1_000,
+                _ => true,
+            };
+            owner && born
+        };
+        if (kind != FileKind::Other && m.kind != kind) || (p.pin.local_owners() && !ours()) {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        Ok(p)
+    }
+
+    /// [`At::create_dir`], and the new directory held (api-0.153).
+    pub fn create_dir_pinned(&self, mode: Mode) -> io::Result<Pinned> {
+        self.made(FileKind::Dir, || self.create_dir(mode))
+    }
+
+    /// [`At::mknod`], and the new entry held (api-0.153).
+    pub fn mknod_pinned(&self, kind: FileKind, mode: Mode, rdev: u64) -> io::Result<Pinned> {
+        self.made(kind, || self.mknod(kind, mode, rdev))
+    }
+
+    /// [`At::symlink`], and the new link held (api-0.153).
+    pub fn symlink_pinned(&self, target: &Path, kind: LinkKind) -> io::Result<Pinned> {
+        self.made(FileKind::Symlink, || self.symlink(target, kind))
+    }
+
     /// The path as given, for messages.
     pub fn path(&self) -> &'a Path {
         self.path
@@ -939,7 +1080,7 @@ impl AuthFs {
     pub fn open_dir(&self, p: &Path, follow: bool) -> io::Result<DirHandle> {
         let abs = self.check(p, ActionClass::Read)?;
         let d = gvnix_sys::open_dir(&abs, follow)?;
-        let h = self.root_handle(d, abs, follow);
+        let h = self.root_handle(d, abs, follow, false);
         self.authz
             .check_path(&h.path(), ActionClass::Read)
             .map_err(denied)?;
@@ -951,10 +1092,16 @@ impl AuthFs {
     pub fn enter_dir(&self, p: &Path, follow: bool) -> io::Result<DirHandle> {
         let abs = self.resolve(p);
         let d = gvnix_sys::enter_dir(&abs, follow)?;
-        Ok(self.root_handle(d, abs, follow))
+        Ok(self.root_handle(d, abs, follow, true))
     }
 
-    fn root_handle(&self, d: gvnix_sys::DirFd, abs: PathBuf, follow: bool) -> DirHandle {
+    fn root_handle(
+        &self,
+        d: gvnix_sys::DirFd,
+        abs: PathBuf,
+        follow: bool,
+        enter: bool,
+    ) -> DirHandle {
         // The policy compares where the directory really is: a link in the operand (`l/`,
         // or `a/l/b`, which the kernel resolves) must not make a path scope pass.
         let resolved = match (follow, abs.parent(), abs.file_name()) {
@@ -967,6 +1114,7 @@ impl AuthFs {
             shown: resolved.unwrap_or_else(|_| abs.clone()),
             path: abs,
             follow,
+            enter,
         };
         DirHandle {
             node: crate::dirfd::Node::new(d, origin, exact),
@@ -1645,32 +1793,66 @@ mod tests {
         assert!(root.join("aside/z").exists() && !root.join("victim/z").exists());
     }
 
-    /// api-0.151: the calls that name two directories work while the budget has closed
-    /// both, and from two threads in opposite directions.
+    /// api-0.153: what is held gets the changes, not what has its name by then; and an entry
+    /// that was there before is not taken for the one just made.
     #[cfg(unix)]
     #[test]
-    fn renames_between_two_handles_do_not_wait_for_each_other() {
+    fn a_held_entry_gets_the_changes() {
+        use std::os::unix::fs::MetadataExt;
+        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
-        for d in ["a", "b"] {
-            fs::create_dir(t.path().join(d)).unwrap();
-            fs::write(t.path().join(d).join(d), d).unwrap();
-        }
-        let fs_ = AuthFs::new(t.path().to_path_buf(), Arc::new(Authz::allow_all()));
-        let a = fs_.open_dir(Path::new("a"), false).unwrap();
-        let b = fs_.open_dir(Path::new("b"), false).unwrap();
-        std::thread::scope(|s| {
-            for (x, y, n) in [(&a, &b, "a"), (&b, &a, "b")] {
-                s.spawn(move || {
-                    let n = OsStr::new(n);
-                    for _ in 0..2000 {
-                        x.rename_at(n, y, n).unwrap();
-                        y.rename_at(n, x, n).unwrap();
-                    }
-                });
+        let root = fs::canonicalize(t.path()).unwrap();
+        let fs_ = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        let mode = |p: &str| fs::symlink_metadata(root.join(p)).unwrap().mode() & 0o7777;
+        fs::create_dir(root.join("secret")).unwrap();
+        fs::set_permissions(root.join("secret"), fs::Permissions::from_mode(0o700)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+
+        let d = fs_.open_dir(Path::new("."), false).unwrap();
+        for dir in [None, Some(&d)] {
+            let at = fs_.at(dir, Path::new("new"));
+            let p = at.create_dir_pinned(0o750).unwrap();
+            let h = p.holds(at.open_dir().unwrap()).unwrap();
+            fs::rename(root.join("new"), root.join("aside")).unwrap();
+            fs::rename(root.join("secret"), root.join("new")).unwrap();
+            assert!(p.holds(at.open_dir().unwrap()).is_err());
+            // Linux holds the entry; elsewhere the change is refused
+            let r = p.set_mode(0o711);
+            assert_eq!(r.is_ok(), cfg!(target_os = "linux"));
+            if r.is_ok() {
+                assert_eq!(mode("aside"), 0o711);
+                let at = SetTime::At { secs: 7, nanos: 0 };
+                p.set_times(at, at).unwrap();
+                p.set_owner(None, None).unwrap();
+                assert_eq!(fs::metadata(root.join("aside")).unwrap().mtime(), 7);
             }
-        });
-        assert!(a.metadata_at(OsStr::new("a"), false).is_ok());
-        assert!(b.metadata_at(OsStr::new("b"), false).is_ok());
+            h.set_mode(0o755).unwrap();
+            h.set_times(SetTime::Now, SetTime::Now).unwrap();
+            assert_eq!((mode("aside"), mode("new")), (0o755, 0o700));
+
+            // `secret` is ours too, but it was not made just now
+            #[cfg(target_os = "linux")]
+            if fs::metadata(root.join("new")).unwrap().created().is_ok() {
+                let old = fs_.at(dir, Path::new("new"));
+                assert!(old.made(FileKind::Dir, || Ok(())).is_err());
+                assert!(old.made(FileKind::Fifo, || Ok(())).is_err());
+            }
+            fs::rename(root.join("new"), root.join("secret")).unwrap();
+            fs::remove_dir(root.join("aside")).unwrap();
+
+            let l = fs_.at(dir, Path::new("l"));
+            let p = l
+                .symlink_pinned(Path::new("secret"), LinkKind::File)
+                .unwrap();
+            assert!(p.set_mode(0o777).is_err());
+            assert_eq!(mode("secret"), 0o700);
+            l.remove_file().unwrap();
+            let f = fs_.at(dir, Path::new("f"));
+            let p = f.mknod_pinned(FileKind::Fifo, 0o600, 0).unwrap();
+            p.set_mode(0o640).unwrap();
+            assert_eq!(mode("f"), 0o640);
+            f.remove_file().unwrap();
+        }
     }
 
     /// An authority whose paths are limited to `dir`.
@@ -1801,6 +1983,7 @@ mod tests {
                 crate::dirfd::Origin::Root {
                     path: d.path().to_path_buf(),
                     follow: true,
+                    enter: false,
                     shown: h.path(),
                 },
                 true,

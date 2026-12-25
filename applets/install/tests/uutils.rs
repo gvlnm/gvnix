@@ -3149,3 +3149,16 @@ fn test_install_backup_hyphen_stays_two_options() {
     assert!(at.file_exists("b~"));
     assert_eq!(at.read("b"), "A");
 }
+
+// gvnix: not an upstream test. GNU runs with a umask of 0 (src/install.c, `main`): the parents
+// of `-D` and `-d` are 0755 whatever the caller's umask is.
+#[test]
+#[cfg(unix)]
+fn test_install_parents_ignore_umask() {
+    let (at, mut ucmd) = at_and_ucmd!();
+    at.write("s", "x");
+    ucmd.args(&["-D", "s", "p/q/f"]).umask(0o077).succeeds();
+    for d in ["p", "p/q"] {
+        assert_eq!(0o40755, at.metadata(d).permissions().mode(), "{d}");
+    }
+}

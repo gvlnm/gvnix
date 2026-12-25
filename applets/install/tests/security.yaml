@@ -29,6 +29,42 @@ cases:
     swap: '[ ! -L a/b ] && [ ! -e aside ] && [ -e a/b/dst~ ] && mv a/b aside && ln -s $O/victim a/b'
     check: ls -A $O/victim; test "$(ls -A $O/victim)" = dst && test "$(cat $O/victim/dst)" = old && test "$(stat -c %a $O/victim/dst)" = 600
 
+  - id: another-directory-for-the-new-one
+    about: the owner and mode of -d are put on a directory of root's moved to the new one's name
+    setup: mkdir a secret; echo s >secret/f; chmod 700 secret; sleep 0.1
+    run: [install, -d, -o, alice, -m, '755', a/b]
+    swap: '[ -d a/b ] && [ -d secret ] && mv a/b aside && mv secret a/b'
+    check: s=secret; [ -d $s ] || s=a/b; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '700 root'
+
+  - id: another-file-for-the-new-one
+    about: the owner and mode are put on root's file moved to the new one's name
+    setup: echo s >secret; chmod 600 secret; echo new >src
+    run: [install, -D, -p, -o, alice, -m, '644', src, a/b]
+    swap: '[ -f a/b ] && [ -f secret ] && mv a/b aside && mv secret a/b'
+    check: s=secret; [ -f $s ] || s=a/b; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '600 root'
+
+  - id: another-directory-for-a-parent
+    about: with -D, the file goes into a directory another user put in place of the one made
+    setup: mkdir theirs; chown alice theirs; chmod 777 theirs; echo new >src
+    run: [install, -D, -m, '600', src, a/dst]
+    swap: '[ -d a ] && [ -d theirs ] && mv a aside && mv theirs a'
+    restore: mv a theirs && mv aside a
+    check: for t in theirs a; do [ -d $t ] && [ "$(stat -c %U $t)" = alice ] && test -e $t/dst && exit 1; done; true
+
+  - id: existing-target-directory-swapped
+    about: the second file follows a target directory swapped for a link after the first one
+    setup: mkdir -p $O/victim a/b; echo old >$O/victim/s2; echo 1 >s1; echo 2 >s2
+    run: [install, -m, '755', s1, s2, a/b]
+    swap: '[ -e a/b/s1 ] && [ ! -L a/b ] && mv a/b aside && ln -s $O/victim a/b'
+    check: ls -A $O/victim; test "$(ls -A $O/victim)" = s2 && grep -qx old $O/victim/s2
+
+  - id: existing-target-directory-swapped-with-d
+    about: the same with one file and -D, once the old file is gone
+    setup: mkdir -p $O/victim a/b; echo old >$O/victim/src; echo gone >a/b/src; echo new >src
+    run: [install, -D, src, a/b]
+    swap: '[ ! -L a/b ] && [ ! -e a/b/src ] && mv a/b aside && ln -s $O/victim a/b'
+    check: ls -A $O/victim; grep -qx old $O/victim/src
+
   - id: cve-2026-93658-set-user-id-after-the-owner
     about: for a moment the file is set-user-ID with the caller's owner
     setup: cp /usr/bin/true src
