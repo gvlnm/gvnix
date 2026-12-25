@@ -18,6 +18,9 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
 - **The same for `mv` of a directory to another file system**, on the source's side and the
   destination's. A further hard link is made to the file that was copied and to no other, and
   only directories that were copied are emptied. (`mv` 0.1.3)
+- **The same for `cp -R` and `cp -a`**, for everything below an operand, on both sides. The target
+  directory, and those `--parents` makes in it, are entered once for all operands. The operands'
+  own paths are looked up by name, as in GNU. (`cp` 0.1.5)
 - **`mv` into an existing directory** enters it once: all operands go there, as with GNU's.
   (`mv` 0.1.3)
 
@@ -26,11 +29,13 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
 - `mv` moves FIFOs and sockets to another file system, and trees deeper than 2,000 directories.
 - `install -D` and `-d` make parent directories with mode 755 whatever the umask, as GNU's does
   (a default ACL and the setgid bit of the parent work as before).
+- `cp --parents` leaves the directories it makes with the mode GNU's does, and copies nothing when
+  one of them cannot be made. `cp` into a directory that can be entered but not listed works.
 - `mv` to another file system does not remove a source directory it could only list in part.
 
 ### For applet authors
 
-- API 0.151 to 0.153: open, create, rename and link relative to an open directory
+- API 0.151 to 0.154: open, create, rename and link relative to an open directory
   (`DirHandle`), `AuthFs::at`, one entry by directory handle or by path, and `Pinned`, an entry
   held for changes to its owner, mode and times. Nothing to change in existing applets.
 

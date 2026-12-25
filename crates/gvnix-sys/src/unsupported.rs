@@ -468,7 +468,10 @@ pub fn enter_dir(p: &Path, follow: bool) -> io::Result<DirFd> {
 #[derive(Debug)]
 pub struct Pin(PathBuf);
 
-pub fn pin(p: &Path) -> io::Result<Pin> {
+pub fn pin(p: &Path, follow: bool) -> io::Result<Pin> {
+    if follow {
+        return Ok(Pin(std::fs::canonicalize(p)?));
+    }
     std::fs::symlink_metadata(p)?;
     Ok(Pin(p.to_path_buf()))
 }
@@ -494,6 +497,14 @@ impl Pin {
         set_mode(&self.0, mode, false)
     }
 
+    pub fn link(&self, dir: Option<&DirFd>, to: &Path) -> io::Result<()> {
+        link(None, &self.0, dir, to, false)
+    }
+
+    pub fn set_xattr(&self, _name: &[u8], _value: &[u8]) -> io::Result<()> {
+        Err(unsupported("extended attributes"))
+    }
+
     pub fn is_local(&self) -> bool {
         false
     }
@@ -507,13 +518,37 @@ pub fn rename_into(from: &Path, dir: &DirFd, to: &std::ffi::OsStr) -> io::Result
     std::fs::rename(from, dir.0.join(one_name(to)?))
 }
 
+pub fn link(
+    dir: Option<&DirFd>,
+    from: &Path,
+    to_dir: Option<&DirFd>,
+    to: &Path,
+    follow: bool,
+) -> io::Result<()> {
+    let at = |d: Option<&DirFd>, p: &Path| match d {
+        Some(d) => Ok(d.0.join(one_name(p.as_os_str())?)),
+        None => Ok::<_, io::Error>(p.to_path_buf()),
+    };
+    let from = at(dir, from)?;
+    let from = if follow {
+        std::fs::canonicalize(from)?
+    } else {
+        from
+    };
+    std::fs::hard_link(from, at(to_dir, to)?)
+}
+
 impl DirFd {
+    pub fn pin(&self) -> io::Result<Pin> {
+        pin(&self.0, false)
+    }
+
     pub fn is_local(&self) -> bool {
         false
     }
 
-    pub fn pin_at(&self, name: &std::ffi::OsStr) -> io::Result<Pin> {
-        pin(&self.0.join(one_name(name)?))
+    pub fn pin_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<Pin> {
+        pin(&self.0.join(one_name(name)?), follow)
     }
 
     pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {

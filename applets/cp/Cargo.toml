@@ -1,6 +1,6 @@
 [package]
 name = "applet-cp"
-version = "0.1.4"
+version = "0.1.5"
 description = "gvnix applet `cp` (spec card: docs/applets/cp.md)"
 edition.workspace = true
 rust-version.workspace = true

@@ -1,10 +1,12 @@
+use gvnix_applet_api::fs::{At, Pinned, WriteHandle};
 use gvnix_applet_api::prelude::*;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use crate::args::{CpArgs, Dereference, NO_CLOBBER_WARNING, Preserve, Update};
+use crate::args::{CpArgs, Dereference, NO_CLOBBER_WARNING, Update};
 use crate::paths;
 use crate::schema::{CP, op};
 
@@ -36,6 +38,13 @@ const ENODATA: i32 = 61;
 const ELOOP: i32 = 40;
 const ENOTSUP: i32 = 95;
 
+/// The kernel's `PATH_MAX`, final NUL included, and the most symbolic links it follows in one
+/// name. The reference hands it whole names and is stopped by both; here an entry is reached
+/// from its open directory, where neither applies, so they are kept by hand: they are what
+/// ends `cp -rL` on a tree with a link to a directory above it.
+const PATH_MAX: usize = 4096;
+const MAX_LINKS: u32 = 40;
+
 /// The data copy's working buffer: one chunk at a time, whatever the file's size (the card
 /// says `bounded_memory: true`). GNU picks `io_blksize (sb)` per file (copy.c:1549); the
 /// core's own output chunk is the same size (`output.rs:CHUNK`).
@@ -51,14 +60,91 @@ struct Pair {
     /// The directories `--parents` made for this pair and the source directories they copy:
     /// `attr_list`, for `re_protect` (cp.c:302-370).
     parents: Vec<ParentDir>,
+    /// The directory `dst` is in, open, when it is the target directory or below it.
+    dir: Option<(PathBuf, Rc<DirHandle>)>,
+    /// Its directories could not be made (`parent_exists` is false, cp.c:753-757): there is
+    /// nothing to copy into.
+    refused: bool,
 }
 
 /// One entry of GNU's `struct dir_attr` (cp.c:44-48).
 struct ParentDir {
     dst: PathBuf,
-    src: PathBuf,
     meta: FileMeta,
+    dir: Rc<DirHandle>,
+    /// `restore_mode`: what was left out of its mode, and the mode it had before it was made
+    /// accessible (cp.c:527-553).
+    omitted: u32,
+    restore: Option<u32>,
 }
+
+/// What gets an owner, a mode and times: the thing that was made or opened, never whatever has
+/// its name by then.
+#[derive(Clone, Copy)]
+enum To<'x> {
+    File(&'x WriteHandle),
+    Held(&'x Pinned),
+}
+
+impl To<'_> {
+    fn metadata(self) -> io::Result<FileMeta> {
+        match self {
+            To::File(w) => w.metadata(),
+            To::Held(p) => p.metadata(),
+        }
+    }
+
+    fn set_times(self, atime: i64, mtime: i64) -> io::Result<()> {
+        match self {
+            To::File(w) => w.set_times(Some(atime), Some(mtime)),
+            To::Held(p) => p.set_times(Some(atime).into(), Some(mtime).into()),
+        }
+    }
+
+    fn set_owner(self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        match self {
+            To::File(w) => w.set_owner(uid, gid),
+            To::Held(p) => p.set_owner(uid, gid),
+        }
+    }
+
+    fn set_mode(self, mode: u32) -> io::Result<()> {
+        match self {
+            To::File(w) => w.set_mode(mode),
+            To::Held(p) => p.set_mode(mode),
+        }
+    }
+
+    fn set_xattr(self, name: &[u8], value: &[u8]) -> io::Result<()> {
+        match self {
+            To::File(w) => w.set_xattr(name, value),
+            To::Held(p) => p.set_xattr(name, value),
+        }
+    }
+}
+
+/// What a hard link is made to.
+#[derive(Clone, Copy)]
+enum LinkTo<'x> {
+    /// `-l`: the source.
+    Source(&'x Path),
+    /// The copy this run made of the source with this metadata.
+    Copy(&'x FileMeta),
+}
+
+/// The destination a source was copied to.
+#[derive(Clone)]
+struct Copied {
+    name: PathBuf,
+    /// The directory it is in, open; `None`: `name` is a path.
+    dir: Option<Rc<DirHandle>>,
+    /// Which file it is ([`Copier::made`]): the entry and, when that is a link that was there
+    /// before and was written through, the file behind it. Empty when that cannot be told.
+    ids: Vec<DevIno>,
+}
+
+/// Extended attributes, name and value.
+type Xattrs = Vec<(Vec<u8>, Vec<u8>)>;
 
 /// A file's identity, `(st_dev, st_ino)`: what GNU's hash tables are keyed by.
 type DevIno = (u64, u64);
@@ -98,8 +184,10 @@ struct Copier<'a> {
     /// just-created …" and "will not copy … through just-created symlink …".
     seen_dst: HashMap<Vec<u8>, DevIno>,
     /// `file_hash`: the identity of a source → the destination name it was copied to
-    /// (`remember_copied`, `src_to_dest_lookup`, `forget_created`, copy.c:520-578).
-    copied: HashMap<DevIno, PathBuf>,
+    /// (`remember_copied`, `src_to_dest_lookup`, `forget_created`, copy.c:520-578), and which
+    /// file that was once it was made ([`Copier::made`]), so that a further hard link is made
+    /// to it and to no other.
+    copied: HashMap<DevIno, Copied>,
     buf: Vec<u8>,
     /// `chown_privileges` (`cp_options_default`, copy.c:3444-3456: `geteuid () == ROOT_UID`):
     /// whether failing to set the owner is worth reporting.
@@ -116,6 +204,14 @@ struct Copier<'a> {
     /// 2712-2716).
     top_src: Option<PathBuf>,
     top_dst: Option<PathBuf>,
+    /// The target directory, entered once for the whole run, and the directory the current
+    /// operand's destination is in ([`Pair::dir`]).
+    target: Option<(PathBuf, Rc<DirHandle>)>,
+    /// The directories below it that `--parents` made or went through, for the operands that
+    /// follow: they go into the same ones, whatever has the names by then. `None`: one that was
+    /// replaced as it was made; nothing goes there any more.
+    parents: HashMap<PathBuf, Option<Rc<DirHandle>>>,
+    base: Option<(PathBuf, Rc<DirHandle>)>,
     /// The directories being filled, innermost last — `copy_dir`'s recursion, as a stack
     /// (see [`Copier::walk_stack`]). Their `(dev,ino)`s are GNU's `dir_list` (`ancestors`).
     stack: Vec<DirFrame>,
@@ -146,6 +242,14 @@ struct DirFrame {
     new_dst: bool,
     omitted: u32,
     restore_dst: Option<u32>,
+    /// Both directories, open: every entry is reached through them ([`Copier::from`],
+    /// [`Copier::to`]), so a directory swapped for a link while the copy runs redirects
+    /// nothing. GNU goes by path and loses that race. `from` is `None` when the source could
+    /// not be read; then there are no entries.
+    from: Option<DirHandle>,
+    into: Rc<DirHandle>,
+    /// How many of the directories from the operand down to here are links ([`MAX_LINKS`]).
+    links: u32,
 }
 
 pub fn run(a: &CpArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, RunError> {
@@ -168,6 +272,9 @@ pub fn run(a: &CpArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, Run
         owner_privileges,
         top_src: None,
         top_dst: None,
+        target: None,
+        parents: HashMap::new(),
+        base: None,
         stack: Vec::new(),
         into_self: false,
         inherited_first: false,
@@ -229,24 +336,31 @@ impl Copier<'_> {
 
 // ------------------------------------------------------- argument handling (do_copy)
 
-impl Copier<'_> {
+impl<'a> Copier<'a> {
     fn go(&mut self) {
         // cp.c:1219-1224: `-n` says it is non-portable once, before any copying.
         for _ in 0..self.a.no_clobber_warnings {
             self.warn(NO_CLOBBER_WARNING);
         }
-        let pairs = match self.pairs() {
+        let (sources, single) = match self.pairs() {
             Some(p) => p,
             None => return, // a fatal argument error was reported
         };
         // cp.c:690-693: the two tables are only needed with two or more files to copy.
-        let many = pairs.len() >= 2;
+        let many = sources.len() >= 2;
         self.src_info = many;
         self.dest_info = many;
-        for p in pairs {
+        if let Some(p) = single {
+            self.copy_top(p);
+        }
+        for src in sources {
             if self.ctx.cancelled() {
                 return;
             }
+            let Some((target, _)) = self.target.clone() else {
+                return;
+            };
+            let p = self.pair_under_target(&target, Path::new(src));
             self.copy_top(p);
         }
     }
@@ -254,6 +368,11 @@ impl Copier<'_> {
     /// One pair, as `copy()` wraps `copy_internal`: the top-level names are what the
     /// "cannot copy a directory into itself" message uses (copy.c:3417-3420).
     fn copy_top(&mut self, p: Pair) {
+        self.base = p.dir;
+        if p.refused {
+            self.io.set_failed(1);
+            return;
+        }
         self.top_src = Some(p.src.clone());
         self.top_dst = Some(p.dst.clone());
         self.into_self = false;
@@ -270,13 +389,13 @@ impl Copier<'_> {
         }
         self.top_src = None;
         self.top_dst = None;
+        self.base = None;
     }
 
     /// The rest of the pair: every directory the copy of a source directory made, in
     /// `self.stack`, filled one entry at a time — `copy_dir`'s loop, with the descent
     /// turned into a stack so the depth of the source tree costs heap and not the machine
-    /// stack. What depth does cost is NOTES.md "Known differences" 5: an entry is reached
-    /// by a path, so a deep tree pays for every prefix of the path it is reached by.
+    /// stack. An entry is reached through its open directory, whatever the depth.
     fn walk_stack(&mut self) {
         while !self.stack.is_empty() {
             // "If we're copying into self, there's no point in continuing, and in fact,
@@ -321,7 +440,8 @@ impl Copier<'_> {
 
     /// A source directory whose copy has begun: its entries, and everything the end of the
     /// walk needs. The arguments are `copy_dir`'s own (`new_dst`, `omitted_permissions`,
-    /// `dst_mode`/`restore_dst_mode`), which is why there are so many of them.
+    /// `dst_mode`/`restore_dst_mode`), which is why there are so many of them. `from`: the
+    /// source directory, and whether a link led to it.
     #[allow(clippy::too_many_arguments)] // copy_dir's parameters, one per name in the C
     fn push_frame(
         &mut self,
@@ -332,8 +452,29 @@ impl Copier<'_> {
         new_dst: bool,
         omitted: u32,
         restore_dst: Option<u32>,
+        from: io::Result<(DirHandle, bool)>,
+        into: Rc<DirHandle>,
     ) {
-        let children = self.entries(src);
+        let above = self.stack.last().map_or(0, |f| f.links);
+        // A listing cut short by an error is an error, as in `savedir`: nothing is copied from
+        // it, and it is said.
+        let listed = from.and_then(|(d, link)| match d.entries() {
+            (v, None) => Ok((d, link, v)),
+            (_, Some(e)) => Err(e),
+        });
+        let (from, links, children) = match listed {
+            Ok((d, link, v)) => (Some(d), above + u32::from(link), Self::in_order(v)),
+            Err(e) => {
+                // "This diagnostic is a bit vague because savedir can fail in several
+                // different ways." (copy.c:837-841)
+                self.fail(
+                    format!("cannot access {}", Self::q(src.as_os_str())),
+                    src,
+                    &e,
+                );
+                (None, above, Vec::new())
+            }
+        };
         // -H: the arguments of the command line are followed, but what the recursion finds
         // is not (copy.c:849-851).
         let deep = if deref == Dereference::CommandLine {
@@ -355,6 +496,9 @@ impl Copier<'_> {
             new_dst,
             omitted,
             restore_dst,
+            from,
+            into,
+            links,
         });
     }
 
@@ -365,92 +509,183 @@ impl Copier<'_> {
             None => return,
         };
         self.inherited_first = f.accum;
-        let keep = Preserve {
-            timestamps: self.a.preserve.timestamps,
-            ownership: self.a.preserve.ownership,
-            mode: self.a.preserve.mode,
-            explicit_no_mode: self.a.preserve.explicit_no_mode,
-            require: self.a.preserve.require,
-            xattr: self.a.preserve.xattr,
-            xattr_require: self.a.preserve.xattr_require,
-            ..Preserve::default()
+        let keep = &self.a.preserve;
+        if !(keep.timestamps
+            || keep.ownership
+            || keep.mode
+            || keep.explicit_no_mode
+            || keep.xattr
+            || f.omitted != 0
+            || f.restore_dst.is_some())
+        {
+            return;
+        }
+        let xattrs = match &f.from {
+            Some(d) if keep.xattr => d.xattrs().unwrap_or_default(),
+            _ => Vec::new(),
         };
-        let dst = f.dst.clone();
-        let src = f.src.clone();
-        let meta = f.src_meta.clone();
-        self.restore(
-            &dst,
-            &src,
-            &meta,
-            f.new_dst,
-            false,
-            f.omitted,
-            &keep,
-            meta.mode.unwrap_or(0),
-            f.restore_dst,
-            0,
-        );
+        match f.into.pin() {
+            Ok(p) => {
+                self.restore(
+                    &f.dst,
+                    &f.src_meta,
+                    To::Held(&p),
+                    xattrs,
+                    &Restore {
+                        new_dst: f.new_dst,
+                        omitted_permissions: f.omitted,
+                        restore_dst: f.restore_dst,
+                        ..Restore::of(RestoreKind::Copy)
+                    },
+                );
+            }
+            Err(e) => self.fail(
+                format!("cannot stat {}", Self::q(f.dst.as_os_str())),
+                &f.dst,
+                &e,
+            ),
+        }
     }
 
     /// `savedir (src_name_in, SAVEDIR_SORT_FASTREAD)` (copy.c:834): the entries in
     /// **inode order** — `direntry_cmp_inode` (lib/savedir.c:59-67, 69-77) is what that
-    /// option means, not the raw `readdir` order. The contract's `read_dir_all` gives
-    /// `d_ino` where the platform has one; without it the listing order is kept.
-    fn entries(&mut self, src_dir: &Path) -> Vec<OsString> {
-        let mut entries: Vec<(Option<u64>, OsString)> = Vec::new();
-        match self.ctx.fs().read_dir_all(src_dir) {
-            Ok(it) => {
-                for e in it.flatten() {
-                    if e.name == "." || e.name == ".." {
-                        continue;
-                    }
-                    entries.push((e.inode, e.name));
-                }
+    /// option means, not the raw `readdir` order. Without `d_ino` (a platform that has none)
+    /// the listing order is kept.
+    fn in_order(mut entries: Vec<DirEntry>) -> Vec<OsString> {
+        if entries.iter().all(|e| e.inode.is_some()) {
+            entries.sort_by_key(|e| e.inode.unwrap_or_default());
+        }
+        entries.into_iter().map(|e| e.name).collect()
+    }
+
+    // ------------------------------------------------------ names and open directories
+
+    /// The entry `p` of the source: through the open directory being copied, else (an
+    /// operand) by path.
+    fn from<'x>(&'x self, p: &'x Path) -> At<'x> {
+        let dir = self.stack.last().filter(|f| p.parent() == Some(&f.src));
+        self.ctx.fs().at(dir.and_then(|f| f.from.as_ref()), p)
+    }
+
+    /// The same on the destination's side, where an operand's entry may be in the target
+    /// directory.
+    fn to<'x>(&'x self, p: &'x Path) -> At<'x> {
+        self.ctx.fs().at(self.dir_of(p).map(Rc::as_ref), p)
+    }
+
+    fn src_stat(&self, src: &Path, follow: bool) -> io::Result<FileMeta> {
+        if src.as_os_str().len() >= PATH_MAX {
+            return Err(io::Error::from_raw_os_error(crate::platform::ENAMETOOLONG));
+        }
+        if self.stack.last().is_some_and(|f| f.links > MAX_LINKS) {
+            return Err(io::Error::from_raw_os_error(ELOOP));
+        }
+        self.from(src).metadata(follow)
+    }
+
+    fn dst_stat(&self, dst: &Path, follow: bool) -> io::Result<FileMeta> {
+        // the reference's name is relative to the target directory
+        let above = self.target.as_ref();
+        let above = above.map_or(0, |(t, _)| t.as_os_str().len() + 1);
+        if dst.as_os_str().len() >= PATH_MAX + above {
+            return Err(io::Error::from_raw_os_error(crate::platform::ENAMETOOLONG));
+        }
+        self.to(dst).metadata(follow)
+    }
+
+    /// The source directory, open, and whether its name is a link (followed only when the
+    /// options say so).
+    fn open_source(&self, src: &Path, follow: bool) -> io::Result<(DirHandle, bool)> {
+        let at = self.from(src);
+        match at.open_dir() {
+            Ok(d) => Ok((d, false)),
+            Err(e) if follow && matches!(e.raw_os_error(), Some(ELOOP) | Some(ENOTDIR)) => {
+                Ok((at.open_dir_following()?, true))
             }
-            Err(e) => {
-                // "This diagnostic is a bit vague because savedir can fail in several
-                // different ways." (copy.c:837-841)
-                self.fail(
-                    format!("cannot access {}", Self::q(src_dir.as_os_str())),
-                    src_dir,
-                    &e,
-                );
-                return Vec::new();
+            Err(e) => Err(e),
+        }
+    }
+
+    /// An existing destination directory, `m` when it was looked at, to be merged into.
+    fn enter_existing(&self, dst: &Path, m: Option<&FileMeta>) -> io::Result<Rc<DirHandle>> {
+        let target = self.target.as_ref().filter(|_| self.stack.is_empty());
+        if let Some((_, d)) = target.filter(|(t, _)| t == dst) {
+            return Ok(d.clone()); // `cp -R d/. target`
+        }
+        let d = self.to(dst).enter_dir(false)?;
+        if let Some(m) = m
+            && Self::replaced(m, &d.metadata()?, &d)
+        {
+            return Err(io::Error::other("it was replaced while being copied"));
+        }
+        Ok(Rc::new(d))
+    }
+
+    /// Whether the directory `d`, now `is`, is another than the one described by `was`. A
+    /// file system mounted there since (an automounter's) is not a replacement, and only a
+    /// local file system is sure to keep its inode numbers.
+    fn replaced(was: &FileMeta, is: &FileMeta, d: &DirHandle) -> bool {
+        match (was.identity(), is.identity()) {
+            (Some(a), Some(b)) => a.0 == b.0 && a.1 != b.1 && d.is_local(),
+            _ => false,
+        }
+    }
+
+    /// The directory open for the entry `dst`, if there is one.
+    fn dir_of(&self, dst: &Path) -> Option<&Rc<DirHandle>> {
+        match self.stack.last() {
+            Some(f) => (dst.parent() == Some(&f.dst)).then_some(&f.into),
+            None => {
+                let base = self.base.as_ref();
+                base.filter(|(b, _)| dst.parent() == Some(b))
+                    .map(|(_, d)| d)
             }
         }
-        if entries.iter().all(|(i, _)| i.is_some()) {
-            // the guard above is what keeps `unwrap_or_default` from being reached: an
-            // entry without an inode (a platform without `d_ino`) leaves the listing
-            // order alone
-            entries.sort_by_key(|(i, _)| i.unwrap_or_default());
+    }
+
+    /// The source `m` is at `dst` now, in the file `file`; `new`: that was made for it.
+    fn made(&mut self, m: &FileMeta, dst: &Path, file: Option<DevIno>, new: bool) {
+        let Some(id) = m.identity().filter(|id| self.copied.contains_key(id)) else {
+            return;
+        };
+        let mut ids: Vec<DevIno> = file.into_iter().collect();
+        if !new {
+            let entry = self.dst_stat(dst, false).ok();
+            let entry = entry.filter(|m| m.kind == FileKind::Symlink);
+            ids.extend(entry.and_then(|m| m.identity()));
         }
-        entries.into_iter().map(|(_, n)| n).collect()
+        // not where an inode number may change by itself
+        if self.dir_of(dst).is_some_and(|d| !d.is_local()) {
+            ids.clear();
+        }
+        if let Some(c) = self.copied.get_mut(&id) {
+            c.ids = ids;
+        }
     }
 
     /// `do_copy`'s argument handling (cp.c:615-700): decide the target directory, then
     /// build the pairs. `None` means the run is over — a fatal argument error, which in
-    /// GNU is `error (EXIT_FAILURE, …)`: no further argument is looked at.
-    fn pairs(&mut self) -> Option<Vec<Pair>> {
-        let files = &self.a.operands;
-        let mut out = Vec::new();
+    /// GNU is `error (EXIT_FAILURE, …)`: no further argument is looked at. The sources that go
+    /// into the target directory, or the one pair without one.
+    fn pairs(&mut self) -> Option<(&'a [OsString], Option<Pair>)> {
+        let files: &'a [OsString] = &self.a.operands;
         // `-t`: the target directory is an option, and must be a directory.
         if let Some(t) = &self.a.target_directory {
             let t = Path::new(t);
-            // GNU *opens* it (`O_SEARCH | O_DIRECTORY`, lib/targetdir.c:81), which is
-            // where the errno comes from; `open_dir` is the same call, and the policy
-            // check the contract asks for (04 §4).
-            if let Err(e) = self.ctx.fs().open_dir(t, true) {
-                self.fail(
-                    format!("target directory {}", Self::q(t.as_os_str())),
-                    t,
-                    &e,
-                );
-                return None;
+            // GNU *opens* it (`O_PATHSEARCH | O_DIRECTORY`, lib/targetdir.c:81), which is
+            // where the errno comes from, and puts every operand into what it opened.
+            match self.ctx.fs().enter_dir(t, true) {
+                Ok(d) => self.target = Some((t.to_path_buf(), Rc::new(d))),
+                Err(e) => {
+                    self.fail(
+                        format!("target directory {}", Self::q(t.as_os_str())),
+                        t,
+                        &e,
+                    );
+                    return None;
+                }
             }
-            for src in files {
-                out.push(self.pair_under_target(t, Path::new(src)));
-            }
-            return Some(out);
+            return Some((files, None));
         }
         // Otherwise the last operand is a candidate target directory (pitfall 3) — unless
         // `-T` said it is not one (cp.c:622-633): with `-T` the operand is never opened as
@@ -464,12 +699,10 @@ impl Copier<'_> {
             None => return None,
         };
         if !self.a.no_target_directory {
-            match self.ctx.fs().open_dir(last, true) {
-                Ok(_) => {
-                    for src in &files[..files.len() - 1] {
-                        out.push(self.pair_under_target(last, Path::new(src)));
-                    }
-                    return Some(out);
+            match self.ctx.fs().enter_dir(last, true) {
+                Ok(d) => {
+                    self.target = Some((last.to_path_buf(), Rc::new(d)));
+                    return Some((&files[..files.len() - 1], None));
                 }
                 Err(e) => {
                     if files.len() > 2 {
@@ -499,13 +732,15 @@ impl Copier<'_> {
                 self.ctx.fs().metadata(dst, true),
                 Err(e) if e.raw_os_error() == Some(ENOENT)
             );
-        out.push(Pair {
+        let pair = Pair {
             src: src.to_path_buf(),
             dst: dst.to_path_buf(),
             nonexistent_dst: if known_missing { -1 } else { 0 },
             parents: Vec::new(),
-        });
-        Some(out)
+            refused: false,
+            dir: None,
+        };
+        Some((&[], Some(pair)))
     }
 
     /// The pair for one source under a target directory: the destination is the source's
@@ -519,21 +754,25 @@ impl Copier<'_> {
             let (dst, at) = paths::file_name_concat(target.as_os_str().as_encoded_bytes(), &s);
             let dst = crate::platform::path_from_bytes(&dst);
             let mut parents = Vec::new();
-            if !self.make_dir_parents(&dst, at, &mut parents) {
-                // `parent_exists` is false: `ok = false` and no copy attempt (cp.c:753-757).
-                self.io.set_failed(1);
+            let made = self.make_dir_parents(&dst, at, &mut parents);
+            let Some(dir) = made else {
                 return Pair {
                     src: src.to_path_buf(),
                     dst,
                     nonexistent_dst: 0,
                     parents,
+                    dir: None,
+                    refused: true,
                 };
-            }
+            };
+            let dir = dst.parent().map(|p| (p.to_path_buf(), dir));
             return Pair {
                 src: src.to_path_buf(),
                 dst,
                 nonexistent_dst: 0,
                 parents,
+                dir,
+                refused: false,
             };
         }
         // `arg_base = last_component (arg); strip_trailing_slashes (arg_base);
@@ -546,11 +785,15 @@ impl Copier<'_> {
             base.clear();
         }
         let (dst, _) = paths::file_name_concat(target.as_os_str().as_encoded_bytes(), &base);
+        // with no name of its own the destination is the target directory itself
+        let named = !base.is_empty() && base != b".";
         Pair {
             src: src.to_path_buf(),
             dst: crate::platform::path_from_bytes(&dst),
             nonexistent_dst: 0,
             parents: Vec::new(),
+            refused: false,
+            dir: self.target.clone().filter(|_| named),
         }
     }
 
@@ -559,19 +802,22 @@ impl Copier<'_> {
     /// names **unquoted**, unlike every other `-v` line (measured; cp.c:520-521).
     ///
     /// `dst` is the destination name and `src_offset` the index in it where the source
-    /// name begins (`arg_in_concat`).
+    /// name begins (`arg_in_concat`). The answer is the directory `dst` goes into, reached
+    /// from the target directory one name at a time.
     fn make_dir_parents(
         &mut self,
         dst: &Path,
         src_offset: usize,
         out: &mut Vec<ParentDir>,
-    ) -> bool {
+    ) -> Option<Rc<DirHandle>> {
+        let fs = self.ctx.fs().clone();
+        let mut dir = self.target.as_ref()?.1.clone();
         let dbs = dst.as_os_str().as_encoded_bytes();
         let dirlen = paths::dir_len(dbs);
         // "Succeed immediately if the parent of CONST_DIR must already exist, as the target
         // directory has already been checked." (cp.c:414-417)
         if dirlen <= src_offset {
-            return true;
+            return Some(dir);
         }
         let parent = crate::platform::path_from_bytes(&dbs[..dirlen]);
         // Two names for the same stretch of the destination path, as in the C: `src` starts
@@ -585,18 +831,20 @@ impl Copier<'_> {
         while dbs.get(first) == Some(&b'/') {
             first += 1; // `while (*dst_reldir == '/') dst_reldir++;` (cp.c:427)
         }
-        match self.ctx.fs().metadata(&parent, true) {
-            Ok(m) if m.kind != FileKind::Dir => {
-                // cp.c:571: `error (0, 0, "%s exists but is not a directory", quoteaf (…))`
-                self.say(format!(
-                    "{} exists but is not a directory",
-                    Self::q(parent.as_os_str())
-                ));
-                return false;
-            }
-            Ok(_) => return true,
-            Err(_) => {}
-        }
+        let known = self.parents.contains_key(&parent);
+        let whole = known
+            || match fs.metadata(&parent, true) {
+                Ok(m) if m.kind != FileKind::Dir => {
+                    // cp.c:571: `error (0, 0, "%s exists but is not a directory", quoteaf (…))`
+                    self.say(format!(
+                        "{} exists but is not a directory",
+                        Self::q(parent.as_os_str())
+                    ));
+                    return None;
+                }
+                Ok(_) => true,
+                Err(_) => false,
+            };
         // The loop over the slashes of the source part: truncate it at each slash and make
         // the matching directory (cp.c:440-530).
         let mut i = first;
@@ -613,17 +861,52 @@ impl Copier<'_> {
             let dst_part = &dbs[..cut];
             let src_dir = crate::platform::path_from_bytes(src_part);
             let dst_dir = crate::platform::path_from_bytes(dst_part);
-            let missing = match self.ctx.fs().metadata(&dst_dir, true) {
+            let up = dir.clone();
+            let at = fs.at(Some(&up), &dst_dir);
+            let entered = self.parents.get(&dst_dir).cloned();
+            if let Some(None) = entered {
+                let e = io::Error::other("it was replaced while it was being made");
+                self.fail(
+                    format!("cannot access {}", Self::q(dst_dir.as_os_str())),
+                    &dst_dir,
+                    &e,
+                );
+                return None;
+            }
+            let entered = entered.flatten();
+            let missing = match &entered {
+                Some(d) => d.metadata(),
+                None => at.metadata(true),
+            };
+            let missing = match missing {
                 Ok(m) if m.kind != FileKind::Dir => {
                     self.say(format!(
                         "{} exists but is not a directory",
                         Self::q(dst_dir.as_os_str())
                     ));
-                    return false;
+                    return None;
                 }
                 Ok(_) => false,
                 Err(_) => true,
             };
+            if !missing {
+                // what is there is used as it is, a link to a directory included
+                dir = match entered.map_or_else(|| at.enter_dir(true).map(Rc::new), Ok) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        self.fail(
+                            format!("cannot access {}", Self::q(dst_dir.as_os_str())),
+                            &dst_dir,
+                            &e,
+                        );
+                        return None;
+                    }
+                };
+                self.parents.insert(dst_dir.clone(), Some(dir.clone()));
+            }
+            if whole {
+                continue;
+            }
             if !(missing
                 || self.a.preserve.ownership
                 || self.a.preserve.mode
@@ -632,7 +915,7 @@ impl Copier<'_> {
                 continue;
             }
             // `stat (src, &src_st)`, and its failure message (cp.c:455-465).
-            let src_st = match self.ctx.fs().metadata(&src_dir, true) {
+            let src_st = match fs.metadata(&src_dir, true) {
                 Ok(st) if st.kind == FileKind::Dir => st,
                 Ok(_) => {
                     let e = io::Error::from_raw_os_error(ENOTDIR);
@@ -644,7 +927,7 @@ impl Copier<'_> {
                         &src_dir,
                         &e,
                     );
-                    return false;
+                    return None;
                 }
                 Err(e) => {
                     self.fail(
@@ -655,14 +938,16 @@ impl Copier<'_> {
                         &src_dir,
                         &e,
                     );
-                    return false;
+                    return None;
                 }
             };
             if !missing {
                 out.push(ParentDir {
                     dst: dst_dir,
-                    src: src_dir,
                     meta: src_st,
+                    dir: dir.clone(),
+                    omitted: 0,
+                    restore: None,
                 });
                 continue;
             }
@@ -683,21 +968,27 @@ impl Copier<'_> {
                 src_mode
             };
             let mkdir_mode = mkdir_mode & CHMOD_MODE_BITS & !omitted;
-            if let Err(e) = self.ctx.fs().create_dir(&dst_dir, Some(mkdir_mode), false) {
-                self.fail(
-                    format!("cannot make directory {}", Self::q(dst_dir.as_os_str())),
-                    &dst_dir,
-                    &e,
-                );
-                return false;
-            }
+            let new = match at.create_dir_pinned(mkdir_mode) {
+                Ok(p) => p,
+                Err(e) => {
+                    if e.raw_os_error().is_none() {
+                        self.parents.insert(dst_dir.clone(), None); // made, and replaced
+                    }
+                    self.fail(
+                        format!("cannot make directory {}", Self::q(dst_dir.as_os_str())),
+                        &dst_dir,
+                        &e,
+                    );
+                    return None;
+                }
+            };
             if self.announce(&src_dir, &dst_dir, op::MKDIR_PARENTS) == Flow::Stop {
-                return true;
+                return None;
             }
             // "We need search and write permissions to the new directory": give them to the
             // owner, and remember to take them back if they were not asked for
             // (cp.c:527-553).
-            let cur = match self.ctx.fs().metadata(&dst_dir, false) {
+            let cur = match new.metadata() {
                 Ok(m) => m,
                 Err(e) => {
                     self.fail(
@@ -708,56 +999,72 @@ impl Copier<'_> {
                         &dst_dir,
                         &e,
                     );
-                    return false;
+                    return None;
                 }
             };
             let cur_mode = cur.mode.unwrap_or(0) & CHMOD_MODE_BITS;
             if cur_mode & S_IRWXU != S_IRWXU
-                && let Err(e) = self.ctx.fs().set_mode(&dst_dir, cur_mode | S_IRWXU, false)
+                && let Err(e) = new.set_mode(cur_mode | S_IRWXU)
             {
                 self.fail(
                     format!("setting permissions for {}", Self::q(dst_dir.as_os_str())),
                     &dst_dir,
                     &e,
                 );
-                return false;
+                return None;
             }
+            dir = match at.enter_dir(false).and_then(|d| new.holds(d)) {
+                Ok(d) => Rc::new(d),
+                Err(e) => {
+                    self.parents.insert(dst_dir.clone(), None);
+                    self.fail(
+                        format!("cannot access {}", Self::q(dst_dir.as_os_str())),
+                        &dst_dir,
+                        &e,
+                    );
+                    return None;
+                }
+            };
+            self.parents.insert(dst_dir.clone(), Some(dir.clone()));
             out.push(ParentDir {
                 dst: dst_dir,
-                src: src_dir,
                 meta: src_st,
+                dir: dir.clone(),
+                omitted,
+                restore: (cur_mode & S_IRWXU != S_IRWXU).then_some(cur_mode),
             });
         }
-        true
+        Some(dir)
     }
 
     /// `re_protect` (cp.c:302-370): the directories `--parents` made get their times, then
     /// their owner, then their mode — the same order as every other preservation
     /// (pitfall 5).
     fn re_protect(&mut self, attrs: &[ParentDir]) {
+        let keep = &self.a.preserve;
+        let any = keep.timestamps || keep.ownership || keep.mode;
         for p in attrs {
-            // `re_protect` (cp.c:300-372) adjusts times, then ownership, then the mode of
-            // a directory `--parents` made, and reaches no attribute call — so this one,
-            // unlike the three above, leaves `xattr` off.
-            let keep = Preserve {
-                timestamps: self.a.preserve.timestamps,
-                ownership: self.a.preserve.ownership,
-                mode: self.a.preserve.mode,
-                ..Preserve::default()
-            };
-            let dst_now = self.ctx.fs().metadata(&p.dst, false).ok();
-            let r = Restore {
-                keep: &keep,
-                new_dst: true,
-                dest_is_symlink: false,
-                omitted_permissions: 0,
-                src_mode: p.meta.mode.unwrap_or(0),
-                kind: RestoreKind::Parents,
-                restore_dst: None,
-                create_mode: 0,
-                extra_permissions: 0,
-            };
-            let _ = self.restore_with(&p.dst, &p.src, &p.meta, dst_now.as_ref(), &r);
+            if !any && p.omitted == 0 && p.restore.is_none() {
+                continue;
+            }
+            match p.dir.pin() {
+                // `re_protect` (cp.c:300-372) adjusts times, then ownership, then the mode of
+                // a directory `--parents` made, and reaches no attribute call.
+                Ok(to) => {
+                    let r = Restore {
+                        new_dst: true,
+                        omitted_permissions: p.omitted,
+                        restore_dst: p.restore,
+                        ..Restore::of(RestoreKind::Parents)
+                    };
+                    self.restore(&p.dst, &p.meta, To::Held(&to), Vec::new(), &r);
+                }
+                Err(e) => self.fail(
+                    format!("cannot stat {}", Self::q(p.dst.as_os_str())),
+                    &p.dst,
+                    &e,
+                ),
+            }
         }
     }
 }
@@ -827,7 +1134,7 @@ impl Copier<'_> {
         // 1. The source: `follow_fstatat`, with `AT_SYMLINK_NOFOLLOW` only for -P/-d/-a
         // (copy.c:2244-2262). Note that -H *does* follow here: only the deeper levels are
         // switched to DEREF_NEVER.
-        let src_meta = match self.ctx.fs().metadata(src, deref != Dereference::Never) {
+        let mut src_meta = match self.src_stat(src, deref != Dereference::Never) {
             Ok(m) => m,
             Err(e) => {
                 self.fail(format!("cannot stat {}", Self::q(src.as_os_str())), src, &e);
@@ -893,7 +1200,7 @@ impl Copier<'_> {
             if !use_lstat && nonexistent_dst < 0 {
                 new_dst = true;
             } else {
-                match self.ctx.fs().metadata(dst_lookup, !use_lstat) {
+                match self.dst_stat(dst_lookup, !use_lstat) {
                     Ok(m) => {
                         have_dst_lstat = use_lstat;
                         dst_meta = Some(m);
@@ -937,10 +1244,14 @@ impl Copier<'_> {
             {
                 if let Some(id) = src_meta.identity() {
                     let earlier = self.remember_copied(dst, id);
+                    if earlier.is_none() {
+                        self.made(&src_meta, dst, dm.identity(), false);
+                    }
                     if let Some(ef) = earlier {
                         // "we currently replace DST_NAME unconditionally, even if it was a
                         // newer separate file" (copy.c:2378-2380)
-                        if !self.create_hard_link(None, &ef, dst, true, a.verbose, deref_now) {
+                        let to = LinkTo::Copy(&src_meta);
+                        if !self.create_hard_link(None, &ef, to, dst, true, a.verbose, deref_now) {
                             return self.un_backup(&src_meta);
                         }
                     }
@@ -1004,7 +1315,7 @@ impl Copier<'_> {
                     || (a.preserve.links && dm.nlink.unwrap_or(1) > 1)
                     || (deref == Dereference::Never && src_kind != FileKind::File))
             {
-                match self.ctx.fs().remove_file(dst) {
+                match self.to(dst).remove_file() {
                     Ok(()) => {
                         new_dst = true;
                         if a.verbose && self.announce_removal(dst) == Flow::Stop {
@@ -1029,7 +1340,7 @@ impl Copier<'_> {
             let l = if have_dst_lstat {
                 dst_meta.clone()
             } else {
-                self.ctx.fs().metadata(dst_lookup, false).ok()
+                self.dst_stat(dst_lookup, false).ok()
             };
             if let Some(l) = l
                 && l.kind == FileKind::Symlink
@@ -1073,7 +1384,7 @@ impl Copier<'_> {
                 earlier = if command_line_arg {
                     self.remember_copied(dst, id)
                 } else {
-                    self.copied.get(&id).cloned()
+                    self.copied.get(&id).map(|c| c.name.clone())
                 };
             } else if a.preserve.links
                 && !a.hard_link
@@ -1122,12 +1433,41 @@ impl Copier<'_> {
                     return self.un_backup(&src_meta);
                 }
             } else {
-                let earlier_full = self.join_under_parent(dst, &ef);
-                if !self.create_hard_link(Some(&earlier_full), &ef, dst, true, false, deref_now) {
+                let to = LinkTo::Copy(&src_meta);
+                if !self.create_hard_link(Some(&ef), &ef, to, dst, true, false, deref_now) {
                     return self.un_backup(&src_meta);
                 }
                 return true;
             }
+        }
+
+        // 9'. The source directory is opened before anything is made for it, and must be the one
+        // that was looked at, as `copy_reg` asks of a file: another one put at its name is not
+        // copied with this one's owner and mode. What keeps it from being read is said later,
+        // where the reference finds out.
+        let mut source = None;
+        if src_kind == FileKind::Dir {
+            let mut opened = self.open_source(src, deref_now);
+            if let Ok((d, link)) = &opened {
+                let above = self.stack.last().map_or(0, |f| f.links);
+                if *link && above >= MAX_LINKS {
+                    let e = io::Error::from_raw_os_error(ELOOP);
+                    self.fail(format!("cannot stat {}", Self::q(src.as_os_str())), src, &e);
+                    return self.un_backup(&src_meta);
+                }
+                match d.metadata() {
+                    Ok(m) if Self::replaced(&src_meta, &m, d) => {
+                        self.say(format!(
+                            "skipping directory {}, as it was replaced while being copied",
+                            Self::q(src.as_os_str())
+                        ));
+                        return self.un_backup(&src_meta);
+                    }
+                    Ok(m) => src_meta = m,
+                    Err(e) => opened = Err(e),
+                }
+            }
+            source = Some(opened);
         }
 
         // 10. The mode the destination is created with, and the permissions left out until
@@ -1144,10 +1484,11 @@ impl Copier<'_> {
 
         // 11. The copy itself, by kind.
         let mut dest_is_symlink = false;
-        let mut copied_as_regular = false;
         let mut restore_dst: Option<u32> = None;
         let mut done = false; // the "-l"/regular cases finish without the preservation tail
-        if src_kind == FileKind::Dir {
+        // What was made, held for the tail; `None` when that has nothing to do.
+        let mut held: Option<Pinned> = None;
+        if let Some(source) = source {
             // A symbolic link whose target is one of the directories above this one: the
             // copy cannot go on (copy.c:2911-2916).
             if let Some(id) = src_meta.identity()
@@ -1159,19 +1500,23 @@ impl Copier<'_> {
                 ));
                 return self.un_backup(&src_meta);
             }
-            if new_dst || dst_meta.as_ref().is_some_and(|m| m.kind != FileKind::Dir) {
+            let entered = if new_dst || dst_meta.as_ref().is_some_and(|m| m.kind != FileKind::Dir) {
                 let mode = dst_mode_bits & !omitted_permissions;
-                if let Err(e) = self.ctx.fs().create_dir(dst_lookup, Some(mode), false) {
-                    self.fail(
-                        format!("cannot create directory {}", Self::q(dst.as_os_str())),
-                        dst,
-                        &e,
-                    );
-                    return self.un_backup(&src_meta);
-                }
+                let made = self.to(dst_lookup).create_dir_pinned(mode);
+                let new = match made {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.fail(
+                            format!("cannot create directory {}", Self::q(dst.as_os_str())),
+                            dst,
+                            &e,
+                        );
+                        return self.un_backup(&src_meta);
+                    }
+                };
                 // The new directory must be enterable and writable by us while it is
                 // filled; the mode is put back afterwards (copy.c:2961-2977).
-                let dm = match self.ctx.fs().metadata(dst_lookup, false) {
+                let dm = match new.metadata() {
                     Ok(m) => m,
                     Err(e) => {
                         self.fail(format!("cannot stat {}", Self::q(dst.as_os_str())), dst, &e);
@@ -1184,7 +1529,7 @@ impl Copier<'_> {
                     // writing the directory's contents" (copy.c:2955-2976). The mode the
                     // directory was created with is put back at the end of the copy, which
                     // is why `cp -r` of a `000` directory leaves a `000` behind (measured).
-                    if let Err(e) = self.ctx.fs().set_mode(dst_lookup, cur | S_IRWXU, false) {
+                    if let Err(e) = new.set_mode(cur | S_IRWXU) {
                         self.fail(
                             format!("setting permissions for {}", Self::q(dst.as_os_str())),
                             dst,
@@ -1205,10 +1550,24 @@ impl Copier<'_> {
                 if a.verbose && self.announce(src, dst, op::MKDIR) == Flow::Stop {
                     return true;
                 }
+                let entered = self.to(dst_lookup).enter_dir(false);
+                entered.and_then(|d| new.holds(d)).map(Rc::new)
             } else {
                 // The destination directory is already there: its contents are merged.
                 omitted_permissions = 0;
-            }
+                self.enter_existing(dst_lookup, dst_meta.as_ref())
+            };
+            let into = match entered {
+                Ok(d) => d,
+                Err(e) => {
+                    self.fail(
+                        format!("cannot access {}", Self::q(dst.as_os_str())),
+                        dst,
+                        &e,
+                    );
+                    return self.un_backup(&src_meta);
+                }
+            };
             // The walk continues in the caller's loop: a directory's contents are copied
             // before its times, owner and mode are restored, and doing that with calls
             // would put the depth of the source tree on the machine stack (which a
@@ -1221,12 +1580,15 @@ impl Copier<'_> {
                 new_dst,
                 omitted_permissions,
                 restore_dst,
+                source,
+                into,
             );
             return true;
         } else if a.symbolic_link {
             dest_is_symlink = true;
-            if !self.make_symlink_for_src(src, dst) {
-                return self.un_backup(&src_meta);
+            match self.make_symlink_for_src(src, dst) {
+                Ok(p) => held = p,
+                Err(()) => return self.un_backup(&src_meta),
             }
         } else if a.hard_link {
             // `-l`: a hard link instead of a copy (copy.c:3071-3090). Linux's `link()`
@@ -1235,7 +1597,8 @@ impl Copier<'_> {
             done = true;
             let replace = a.unlink_dest_after_failed_open;
             let target = self.hard_link_target(src, &src_meta, deref_now);
-            if !self.create_hard_link(Some(src), &target, dst, replace, false, deref_now) {
+            let to = LinkTo::Source(src);
+            if !self.create_hard_link(Some(src), &target, to, dst, replace, false, deref_now) {
                 return self.un_backup(&src_meta);
             }
         } else if src_kind == FileKind::File || (!a.recursive && src_kind != FileKind::Symlink) {
@@ -1244,7 +1607,6 @@ impl Copier<'_> {
             // (cp.c:1225-1226, and `--copy-contents` is out of scope), so a FIFO, socket
             // or device named on the command line is read and copied as a plain file —
             // which is why `cp fifo out` waits for a writer, exactly as the reference does.
-            copied_as_regular = true;
             done = true;
             if !self.copy_reg(
                 src,
@@ -1253,13 +1615,14 @@ impl Copier<'_> {
                 &src_meta,
                 dst_mode_bits & S_IRWXUGO,
                 omitted_permissions,
+                deref,
             ) {
                 return self.un_backup(&src_meta);
             }
         } else if matches!(src_kind, FileKind::Symlink) {
             // Copy the link itself: its target text is the content (copy.c:3160-3200).
             dest_is_symlink = true;
-            let val = match self.ctx.fs().read_link(src) {
+            let val = match self.from(src).read_link() {
                 Ok(v) => v,
                 Err(e) => {
                     self.fail(
@@ -1270,11 +1633,14 @@ impl Copier<'_> {
                     return self.un_backup(&src_meta);
                 }
             };
-            if !self.force_symlink(&val, dst) {
-                return self.un_backup(&src_meta);
+            match self.force_symlink(&val, dst) {
+                Ok(p) => held = p,
+                Err(()) => return self.un_backup(&src_meta),
             }
-            if a.preserve.ownership {
-                self.preserve_link_owner(dst, &src_meta);
+            if let Some(p) = &held
+                && a.preserve.ownership
+            {
+                self.preserve_link_owner(dst, p, &src_meta);
             }
         } else if matches!(
             src_kind,
@@ -1298,7 +1664,8 @@ impl Copier<'_> {
             } else {
                 src_meta.rdev.unwrap_or(0)
             };
-            if let Err(e) = self.ctx.fs().mknod(dst, src_kind, mode, rdev) {
+            let made = self.to(dst).mknod_pinned(src_kind, mode, rdev);
+            if let Err(e) = made.map(|p| held = Some(p)) {
                 // copy.c:3118 and 3128 name them differently, and report the call's own
                 // errno: as an ordinary user a device is `EPERM`, which is what the
                 // reference says for `/dev/null`.
@@ -1328,7 +1695,7 @@ impl Copier<'_> {
         // `cp s1/a.txt s2/a.txt dst/` an error instead of a silent overwrite.
         if command_line_arg
             && self.dest_info
-            && let Ok(m) = self.ctx.fs().metadata(dst, false)
+            && let Ok(m) = self.dst_stat(dst, false)
             && let Some(id) = m.identity()
         {
             Self::record(&mut self.seen_dst, dst.as_os_str(), id);
@@ -1342,39 +1709,46 @@ impl Copier<'_> {
 
         // 14. Times, then owner, then mode — in that order, because `chown` clears the
         // setuid/setgid bits for a non-root caller (copy.c:3252-3345, pitfall 5).
-        let keep = Preserve {
-            timestamps: a.preserve.timestamps,
-            ownership: a.preserve.ownership,
-            mode: a.preserve.mode,
-            explicit_no_mode: a.preserve.explicit_no_mode,
-            require: a.preserve.require,
-            xattr: a.preserve.xattr,
-            xattr_require: a.preserve.xattr_require,
-            ..Preserve::default()
+        let Some(p) = held else {
+            return true;
         };
-        let ok = self.restore(
+        let made = p.metadata().ok().and_then(|m| m.identity());
+        self.made(&src_meta, dst, made, true);
+        // Only `-s` makes something other than a file or a directory of a source that can have
+        // `user.*` attributes.
+        let xattrs = if a.preserve.xattr && a.symbolic_link {
+            let follow = src_kind != FileKind::Symlink;
+            self.ctx.fs().xattrs(src, follow).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.restore(
             dst,
-            src,
             &src_meta,
-            new_dst,
-            dest_is_symlink,
-            omitted_permissions,
-            &keep,
-            src_meta.mode.unwrap_or(0),
-            restore_dst,
-            0,
-        );
-        let _ = copied_as_regular;
-        ok
+            To::Held(&p),
+            xattrs,
+            &Restore {
+                new_dst,
+                dest_is_symlink,
+                omitted_permissions,
+                restore_dst,
+                ..Restore::of(RestoreKind::Copy)
+            },
+        )
     }
 
     /// `remember_copied` (copy.c:546-557): record this source identity against `dst`, and
     /// answer with the destination it was already recorded against, if any.
     fn remember_copied(&mut self, dst: &Path, id: DevIno) -> Option<PathBuf> {
         match self.copied.get(&id) {
-            Some(p) => Some(p.clone()),
+            Some(c) => Some(c.name.clone()),
             None => {
-                self.copied.insert(id, dst.to_path_buf());
+                let c = Copied {
+                    name: dst.to_path_buf(),
+                    dir: self.dir_of(dst).cloned(),
+                    ids: Vec::new(),
+                };
+                self.copied.insert(id, c);
                 None
             }
         }
@@ -1417,17 +1791,6 @@ impl Copier<'_> {
             _ => false,
         }
     }
-
-    /// `same_nameat (dst_dirfd, dst_relname, dst_dirfd, earlier_file)`: an earlier
-    /// destination name, relative to the working directory like `dst`.
-    fn join_under_parent(&self, dst: &Path, rel: &Path) -> PathBuf {
-        if Path::new(rel).is_absolute() {
-            return rel.to_path_buf();
-        }
-        dst.parent()
-            .map(|p| self.join_under(p, rel.as_os_str()))
-            .unwrap_or_else(|| rel.to_path_buf())
-    }
 }
 
 /// `utimecmpat (dst, &dst_sb, &src_sb, options) >= 0`: is the destination up to date?
@@ -1463,15 +1826,10 @@ enum RestoreKind {
 }
 
 /// The inputs of the preservation tail, as `copy_internal`'s locals are.
-struct Restore<'k> {
-    keep: &'k Preserve,
+struct Restore {
     new_dst: bool,
     dest_is_symlink: bool,
     omitted_permissions: u32,
-    /// `src_mode`: the source's `st_mode`, file type bits included — and with the special
-    /// bits taken away if setting the owner failed (copy.c:3275: "chown turns off
-    /// set[ug]id bits for non-root, so do the chmod last").
-    src_mode: u32,
     kind: RestoreKind,
     /// `restore_dst_mode`/`dst_mode` (copy.c:2966-2976): the mode a directory had before
     /// this function added the `u+rwx` it needed to fill it, or `None` if it did not.
@@ -1484,6 +1842,20 @@ struct Restore<'k> {
     /// asks the file for write permission before it lets `setxattr` through; the tail takes
     /// it back with the mode (copy.c:1686-1700). "either 0 or S_IWUSR".
     extra_permissions: u32,
+}
+
+impl Restore {
+    fn of(kind: RestoreKind) -> Restore {
+        Restore {
+            new_dst: false,
+            dest_is_symlink: false,
+            omitted_permissions: 0,
+            kind,
+            restore_dst: None,
+            create_mode: 0,
+            extra_permissions: 0,
+        }
+    }
 }
 
 impl Copier<'_> {
@@ -1520,8 +1892,8 @@ impl Copier<'_> {
             if !same {
                 return true;
             }
-            let ls = self.ctx.fs().metadata(src, false);
-            let ld = self.ctx.fs().metadata(dst, false);
+            let ls = self.src_stat(src, false);
+            let ld = self.dst_stat(dst, false);
             match (ls, ld) {
                 (Ok(ls), Ok(ld)) => {
                     // Two distinct symlinks to the same file are fine when the destination
@@ -1568,7 +1940,7 @@ impl Copier<'_> {
             let ts = if src_link.kind != FileKind::Symlink {
                 src_link.clone()
             } else {
-                match self.ctx.fs().metadata(src, true) {
+                match self.src_stat(src, true) {
                     Ok(m) => m,
                     Err(_) => return true,
                 }
@@ -1576,7 +1948,7 @@ impl Copier<'_> {
             let td = if dst_link.kind != FileKind::Symlink {
                 dst_link.clone()
             } else {
-                match self.ctx.fs().metadata(dst, true) {
+                match self.dst_stat(dst, true) {
                     Ok(m) => m,
                     Err(_) => return true,
                 }
@@ -1606,7 +1978,7 @@ impl Copier<'_> {
             if src_link.kind == FileKind::Symlink
                 && dst_link.kind != FileKind::Symlink
                 && matches!(
-                    self.ctx.fs().metadata(src, true),
+                    self.src_stat(src, true),
                     Ok(t) if same_inode(&t, &dst_link)
                 )
             {
@@ -1617,9 +1989,9 @@ impl Copier<'_> {
         false
     }
 
-    /// The name to hard-link: with `--dereference` and a symbolic link source, GNU passes
-    /// `AT_SYMLINK_FOLLOW` to `linkat` (copy.c:2126-2127); the contract's `hard_link` has
-    /// no flags, so the referent's own name is used instead. Measured: `cp -l -L l l2`
+    /// The name `-l` links to, for the question whether that is the destination itself: with
+    /// `--dereference` and a symbolic link source it is the referent's own (the link is made
+    /// with `AT_SYMLINK_FOLLOW`, copy.c:2126-2127). Measured: `cp -l -L l l2`
     /// makes `l2` a second link of the file `l` points at, while `cp -l -P l l2` makes
     /// `l2` a second link of the *link*.
     fn hard_link_target(&self, src: &Path, _src_meta: &FileMeta, dereference: bool) -> PathBuf {
@@ -1637,13 +2009,13 @@ impl Copier<'_> {
 
     /// `create_hard_link` (copy.c:2122-2146) over `force_linkat` (src/force-link.c:95-125):
     /// link; on `EEXIST` with `replace`, make the link under a temporary name and rename it
-    /// into place, which is reported as `removed %s`. The contract has no `linkat` flags and
-    /// no tempname helper, so the replace case unlinks and links again — the same visible
-    /// result, one non-atomic step instead of two (see `UPSTREAM.md`).
+    /// into place, which is reported as `removed %s`.
+    #[allow(clippy::too_many_arguments)]
     fn create_hard_link(
         &mut self,
         src_name: Option<&Path>,
         src_path: &Path,
+        to: LinkTo,
         dst: &Path,
         replace: bool,
         verbose: bool,
@@ -1654,20 +2026,18 @@ impl Copier<'_> {
         if src_path == dst || (dereference && self.same_name(src_path, dst)) {
             return true;
         }
-        let fs = self.ctx.fs().clone();
+        let link = |c: &Self, dst: &Path| match to {
+            LinkTo::Source(src) => c.from(src).hard_link_to(&c.to(dst), dereference),
+            LinkTo::Copy(m) => c.link_to_copy(m, dst, dereference),
+        };
         let mut existed = false;
-        let mut err = fs.hard_link(src_path, dst).err();
+        let mut err = link(self, dst).err();
         if let Some(e) = &err
             && e.raw_os_error() == Some(EEXIST)
             && replace
         {
-            match fs.remove_file(dst) {
-                Ok(()) => {
-                    existed = true;
-                    err = fs.hard_link(src_path, dst).err();
-                }
-                Err(e2) => err = Some(e2),
-            }
+            err = self.replace(dst, |beside| link(self, beside)).err();
+            existed = err.is_none();
         }
         if let Some(e) = err {
             // `error (0, err, _("cannot create hard link %s to %s"), quoteaf_n (0, dst),
@@ -1693,13 +2063,57 @@ impl Copier<'_> {
         true
     }
 
+    /// Gives the copy this run made of the source `m` the further name `to`. It must be the file
+    /// that was copied, and it is that file which gets the name, whatever is at its own by then.
+    /// `follow`: when it was written through a link, the file behind it, else the link.
+    fn link_to_copy(&self, m: &FileMeta, to: &Path, follow: bool) -> io::Result<()> {
+        let gone = || io::Error::from_raw_os_error(ENOENT);
+        let copy = m.identity().and_then(|t| self.copied.get(&t));
+        let copy = copy.ok_or_else(gone)?;
+        let from = self.ctx.fs().at(copy.dir.as_deref(), &copy.name);
+        let to = self.to(to);
+        if copy.ids.is_empty() {
+            return from.hard_link_to(&to, follow);
+        }
+        let held = match follow {
+            true => from.pin_following()?,
+            false => from.pin()?,
+        };
+        match held.metadata()?.identity() {
+            Some(id) if copy.ids.contains(&id) => held.hard_link_to(&to),
+            _ => Err(gone()),
+        }
+    }
+
+    /// Makes `dst` anew by `make`, which gets a name beside it, and puts it in the place of
+    /// what is there in one step, as force-link.c does: what is there stays when this fails.
+    fn replace(&self, dst: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+        let Some(name) = dst.file_name() else {
+            return Err(io::Error::from_raw_os_error(EEXIST));
+        };
+        for _ in 0..100 {
+            let n = self.ctx.rng().next_u64();
+            let beside = dst.with_file_name(format!("Cu{:08x}", n >> 32));
+            match make(&beside) {
+                Ok(()) => {}
+                Err(e) if e.raw_os_error() == Some(EEXIST) => continue,
+                Err(e) => return Err(e),
+            }
+            let renamed = self.to(&beside).rename_in_place(name);
+            // two names of one file: the rename has nothing to do, and leaves both
+            let _ = self.to(&beside).remove_file();
+            return renamed;
+        }
+        Err(io::Error::from_raw_os_error(EEXIST))
+    }
+
     /// `-s`: a symbolic link whose target is the source name as it was given.
     ///
     /// `copy_internal`'s `-s` branch (copy.c:3040-3080). A *relative* source name can only
     /// be stored in a destination in the current directory: GNU stats the destination's
     /// parent and compares it with `.` (`cp -s ../x t/y` cannot make `t/y -> ../x`, which
     /// would name something else).
-    fn make_symlink_for_src(&mut self, src: &Path, dst: &Path) -> bool {
+    fn make_symlink_for_src(&mut self, src: &Path, dst: &Path) -> Result<Option<Pinned>, ()> {
         let sb = src.as_os_str().as_encoded_bytes();
         if !matches!(sb.first(), Some(b'/')) {
             let parent = crate::platform::path_from_bytes(&paths::dir_name(
@@ -1724,61 +2138,72 @@ impl Copier<'_> {
                     "{}: can make relative symbolic links only in current directory",
                     quote_name(dst.as_os_str(), QuoteStyle::ShellEscape)
                 ));
-                return false;
+                return Err(());
             }
         }
         self.force_symlink(src, dst)
     }
 
     /// `force_symlinkat` (src/force-link.c:150-180): make the link; with `-f` and an
-    /// existing destination, replace it, which is reported as `removed %s`.
-    fn force_symlink(&mut self, target: &Path, dst: &Path) -> bool {
+    /// existing destination, replace it, which is reported as `removed %s`. The new link is
+    /// held when something of it is still to be set or remembered.
+    fn force_symlink(&mut self, target: &Path, dst: &Path) -> Result<Option<Pinned>, ()> {
         let fs = self.ctx.fs().clone();
         // The kind only matters on Windows, where a symlink must say what it points at.
-        let kind = match fs.metadata(target, true) {
-            Ok(m) if m.kind == FileKind::Dir => LinkKind::Dir,
+        let kind = match crate::platform::LINKS_HAVE_A_KIND.then(|| fs.metadata(target, true)) {
+            Some(Ok(m)) if m.kind == FileKind::Dir => LinkKind::Dir,
             _ => LinkKind::File,
         };
+        let keep = &self.a.preserve;
+        let hold = keep.timestamps || keep.ownership || keep.xattr || keep.links;
+        let make = |c: &Self| match c.to(dst) {
+            at if hold => at.symlink_pinned(target, kind).map(Some),
+            at => at.symlink(target, kind).map(|()| None),
+        };
         let mut existed = false;
-        let mut err = fs.symlink(target, dst, kind).err();
-        if let Some(e) = &err
+        let mut made = make(self);
+        if let Err(e) = &made
             && e.raw_os_error() == Some(EEXIST)
             && self.a.unlink_dest_after_failed_open
         {
-            match fs.remove_file(dst) {
+            match self.to(dst).remove_file() {
                 Ok(()) => {
                     existed = true;
-                    err = fs.symlink(target, dst, kind).err();
+                    made = make(self);
                 }
-                Err(e2) => err = Some(e2),
+                Err(e2) => made = Err(e2),
             }
         }
-        if let Some(e) = err {
-            self.fail(
-                format!(
-                    "cannot create symbolic link {} to {}",
-                    Self::q(dst.as_os_str()),
-                    Self::q(target.as_os_str())
-                ),
-                dst,
-                &e,
-            );
-            return false;
+        match made {
+            Ok(p) => {
+                if existed && self.a.verbose {
+                    let _ = self.announce_removal(dst);
+                }
+                Ok(p)
+            }
+            Err(e) => {
+                self.fail(
+                    format!(
+                        "cannot create symbolic link {} to {}",
+                        Self::q(dst.as_os_str()),
+                        Self::q(target.as_os_str())
+                    ),
+                    dst,
+                    &e,
+                );
+                Err(())
+            }
         }
-        if existed && self.a.verbose {
-            let _ = self.announce_removal(dst);
-        }
-        true
     }
 
     /// The owner of a symbolic link just copied, on the link itself (`lchownat`,
     /// copy.c:3190-3210). The message is the C's, which passes `dst_name` to `%s` **with
     /// no quoting at all** — unlike every other diagnostic here.
-    fn preserve_link_owner(&mut self, dst: &Path, src_meta: &FileMeta) {
+    fn preserve_link_owner(&mut self, dst: &Path, link: &Pinned, src_meta: &FileMeta) {
         let (Some(uid), Some(gid)) = (src_meta.uid, src_meta.gid) else {
             return;
         };
-        if let Err(e) = self.ctx.fs().set_owner(dst, Some(uid), Some(gid), false) {
+        if let Err(e) = link.set_owner(Some(uid), Some(gid)) {
             let eperm = matches!(e.raw_os_error(), Some(EPERM) | Some(EINVAL));
             if !eperm || self.chown_privileges {
                 self.fail(
@@ -1808,9 +2233,14 @@ impl Copier<'_> {
         src_meta: &FileMeta,
         dst_mode: u32,
         mut omitted_permissions: u32,
+        deref: Dereference,
     ) -> bool {
-        let fs = self.ctx.fs().clone();
-        let mut src_h = match fs.open_read(src) {
+        // copy.c:1258-1261: `O_NOFOLLOW` with `x->dereference == DEREF_NEVER`
+        let opened = match deref {
+            Dereference::Never => self.from(src).open_read_nofollow(),
+            _ => self.from(src).open_read(),
+        };
+        let mut src_h = match opened {
             Ok(h) => h,
             Err(e) => {
                 self.fail(
@@ -1850,23 +2280,22 @@ impl Copier<'_> {
         let mut dest_err: Option<io::Error> = None;
         let mut dst_h = None;
         if !*new_dst {
-            match fs.open_write(
-                dst,
-                WriteOpts {
-                    create: false,
-                    append: false,
-                    truncate: true,
-                    exclusive: false,
-                    mode: None,
-                },
-            ) {
+            let opened = self.to(dst).open_write(WriteOpts {
+                create: false,
+                append: false,
+                truncate: true,
+                exclusive: false,
+                mode: None,
+            });
+            match opened {
                 Ok(h) => dst_h = Some(h),
                 Err(e) => {
                     let mut code = e.raw_os_error();
                     if code != Some(ENOENT) && self.a.unlink_dest_after_failed_open {
                         // `-f`: "if an existing destination file cannot be opened, remove
                         // it and try again" (copy.c:1310-1325).
-                        match fs.remove_file(dst) {
+                        let removed = self.to(dst).remove_file();
+                        match removed {
                             Ok(()) => {
                                 if self.a.verbose {
                                     let _ = self.announce_removal(dst);
@@ -1917,12 +2346,13 @@ impl Copier<'_> {
                 exclusive: true,
                 mode: Some((dst_mode & !omitted_permissions) | extra_permissions),
             };
-            match fs.open_write(dst, opts) {
+            let opened = self.to(dst).open_write(opts);
+            match opened {
                 Ok(h) => dst_h = Some(h),
                 Err(e) => {
                     let dangling = e.raw_os_error() == Some(EEXIST)
-                        && fs
-                            .metadata(dst, false)
+                        && self
+                            .dst_stat(dst, false)
                             .is_ok_and(|m| m.kind == FileKind::Symlink);
                     if dangling {
                         self.say(format!(
@@ -1935,7 +2365,7 @@ impl Copier<'_> {
                 }
             }
         }
-        let dst_h = match dst_h {
+        let mut w = match dst_h {
             Some(h) => h,
             None => {
                 let e = dest_err.unwrap_or_else(|| io::Error::from_raw_os_error(ENOENT));
@@ -1981,11 +2411,11 @@ impl Copier<'_> {
         // the copy here has one buffer size for every file (`CHUNK` above), so the stat is
         // asked for only when the extra bit is what it is for.
         if extra_permissions != 0 {
-            match fs.metadata(dst, false) {
+            match w.metadata() {
                 Ok(m) => {
                     let cur = m.mode.unwrap_or(0) & CHMOD_MODE_BITS;
                     let temporary = cur | extra_permissions;
-                    if temporary != cur && fs.set_mode(dst, temporary, true).is_err() {
+                    if temporary != cur && w.set_mode(temporary).is_err() {
                         extra_permissions = 0;
                     }
                 }
@@ -2002,7 +2432,6 @@ impl Copier<'_> {
 
         // The bytes, in chunks of `CHUNK` (copy.c:1546-1610, whose buffer is
         // `io_blksize`-sized and whose hole detection is `--sparse`, out of scope).
-        let mut w = dst_h;
         {
             let r = &mut src_h;
             if self.buf.len() < CHUNK {
@@ -2028,108 +2457,98 @@ impl Copier<'_> {
                 }
             }
         }
-        drop(w);
+        let made = w.metadata().ok().and_then(|m| m.identity());
+        self.made(src_meta, dst, made, *new_dst);
 
-        let keep = Preserve {
-            timestamps: self.a.preserve.timestamps,
-            ownership: self.a.preserve.ownership,
-            mode: self.a.preserve.mode,
-            explicit_no_mode: self.a.preserve.explicit_no_mode,
-            require: self.a.preserve.require,
-            xattr: self.a.preserve.xattr,
-            xattr_require: self.a.preserve.xattr_require,
-            ..Preserve::default()
-        };
-        // `copy_reg` stats the destination before preserving anything (copy.c:1531); the
-        // failure is only worth a diagnostic when the tail was going to use the answer.
-        let need = keep.ownership || keep.explicit_no_mode || omitted_permissions != 0;
-        let dst_now = match fs.metadata(dst, false) {
-            Ok(m) => Some(m),
-            Err(e) if need => {
-                self.fail(
-                    format!("cannot fstat {}", Self::q(dst.as_os_str())),
-                    dst,
-                    &e,
-                );
-                return false;
-            }
-            Err(_) => None,
+        // Everything that follows is on the two open files, as in the C (copy.c:1626-1700).
+        let xattrs = if self.a.preserve.xattr {
+            src_h.xattrs().unwrap_or_default()
+        } else {
+            Vec::new()
         };
         let r = Restore {
-            keep: &keep,
             new_dst: *new_dst,
-            dest_is_symlink: false,
             omitted_permissions,
-            src_mode: src_meta.mode.unwrap_or(0),
-            kind: RestoreKind::Reg,
-            restore_dst: None,
             create_mode: dst_mode & S_IRWXUGO,
             extra_permissions,
+            ..Restore::of(RestoreKind::Reg)
         };
-        self.restore_with(dst, src, src_meta, dst_now.as_ref(), &r)
+        let ok = self.restore(dst, src_meta, To::File(&w), xattrs, &r);
+        // copy.c:1718-1722: what a file system could not store may be said only now
+        if let Err(e) = w.close() {
+            self.fail(
+                format!("failed to close {}", Self::q(dst.as_os_str())),
+                dst,
+                &e,
+            );
+            return false;
+        }
+        ok
     }
 
     /// The preservation tail, shared by `copy_reg` (copy.c:1627-1700) and `copy_internal`
     /// (copy.c:3252-3345) — the two are the same code in the C too, one on descriptors and
-    /// one on names. Order: times, then owner, then mode (pitfall 5).
-    fn restore_with(
+    /// one on names; here both are on what was made. Order: times, then owner, then mode
+    /// (pitfall 5).
+    fn restore(
         &mut self,
         dst: &Path,
-        src: &Path,
         src_meta: &FileMeta,
-        dst_now: Option<&FileMeta>,
-        r: &Restore<'_>,
+        to: To,
+        xattrs: Xattrs,
+        r: &Restore,
     ) -> bool {
-        let fs = self.ctx.fs().clone();
+        let keep = &self.a.preserve;
+        // `re_protect` reports and goes on
+        let require = keep.require && r.kind != RestoreKind::Parents;
         let mut ok = true;
-        // The tail works on the destination *name* the way the rest of `copy_internal`
-        // does: `utimensat`, `set_owner`, `fstatat` and `lchmodat` all go through
-        // `drelname` (copy.c:3253, 3268, 3322, 3336), while the messages quote `dst_name`
-        // (see [`drelname`]).
-        let dst_lookup = drelname(dst);
+        // The C's calls that take `dst_name` and not `drelname (dst_name)` (see [`drelname`])
+        // fail for an empty one, and so do these.
+        let named = match dst.as_os_str().is_empty() {
+            true => Err(io::Error::from_raw_os_error(ENOENT)),
+            false => Ok(()),
+        };
         // `src_mode` loses the special bits if setting the owner failed, before the mode is
         // set (copy.c:3275) — see the comment on the chown block below.
-        let mut src_mode = r.src_mode;
+        let mut src_mode = src_meta.mode.unwrap_or(0);
         // Times. A symbolic link just made is not followed (copy.c:3252-3275).
-        if r.keep.timestamps
+        if keep.timestamps
             && let (Some(at), Some(mt)) = (src_meta.atime, src_meta.mtime)
+            && let Err(e) = to.set_times(at, mt)
         {
-            // `utimensat`, on the link itself when one was just made.
-            if let Err(e) = fs.set_times(dst_lookup, Some(at), Some(mt), !r.dest_is_symlink) {
-                self.fail(
-                    format!(
-                        "{} {}",
-                        match r.kind {
-                            RestoreKind::Copy | RestoreKind::Reg => "preserving times for",
-                            RestoreKind::Parents => "failed to preserve times for",
-                        },
-                        Self::q(dst.as_os_str())
-                    ),
-                    dst,
-                    &e,
-                );
-                if r.keep.require {
-                    return false;
-                }
-                ok = false;
+            self.fail(
+                format!(
+                    "{} {}",
+                    match r.kind {
+                        RestoreKind::Copy | RestoreKind::Reg => "preserving times for",
+                        RestoreKind::Parents => "failed to preserve times for",
+                    },
+                    Self::q(dst.as_os_str())
+                ),
+                dst,
+                &e,
+            );
+            if require {
+                return false;
             }
+            ok = false;
         }
 
         // Owner and group — not for a destination that is a symbolic link just made: GNU
         // does that where it copies the link, on the link itself (copy.c:3190-3210), and
         // never through one (copy.c:3264-3280).
-        if r.keep.ownership
+        if keep.ownership
             && !r.dest_is_symlink
-            && (!r.new_dst || dst_now.is_some_and(|d| !same_owner(src_meta, d)))
+            && (!r.new_dst || !to.metadata().is_ok_and(|d| same_owner(src_meta, &d)))
             && let (Some(uid), Some(gid)) = (src_meta.uid, src_meta.gid)
         {
-            match fs.set_owner(dst_lookup, Some(uid), Some(gid), true) {
+            match to.set_owner(Some(uid), Some(gid)) {
                 Ok(()) => {}
                 Err(e) => {
                     let eperm = matches!(e.raw_os_error(), Some(EPERM) | Some(EINVAL));
                     // `set_owner` (copy.c:944-963): try the group alone, then decide
                     // whether the failure is worth reporting.
-                    let _ = fs.set_owner(dst_lookup, None, Some(gid), true);
+                    let _ = to.set_owner(None, Some(gid));
                     if !eperm || self.chown_privileges {
                         self.fail(
                             format!(
@@ -2139,14 +2558,17 @@ impl Copier<'_> {
                             dst,
                             &e,
                         );
-                        if r.keep.require {
+                        if require {
                             return false;
                         }
                         ok = false;
                     }
                     // A chown that failed has taken the special bits off; do not put
-                    // them back (copy.c:3275, and copy.c:1653 in `copy_reg`).
-                    src_mode &= !(S_ISUID | S_ISGID | S_ISVTX);
+                    // them back (copy.c:3275, and copy.c:1653 in `copy_reg`). `re_protect`
+                    // does (cp.c:340-355): a `/tmp` below the target stays 1777.
+                    if r.kind != RestoreKind::Parents {
+                        src_mode &= !(S_ISUID | S_ISGID | S_ISVTX);
+                    }
                 }
             }
         }
@@ -2154,15 +2576,10 @@ impl Copier<'_> {
         // Extended attributes, after the owner and before the mode: "Set xattrs after
         // ownership as changing owners will clear capabilities" (copy.c:3279-3283, and the
         // same order inside `copy_reg`, copy.c:1643-1672).
-        if r.keep.xattr
-            && !self.copy_attr(
-                dst,
-                src,
-                src_meta.kind != FileKind::Symlink,
-                !r.dest_is_symlink,
-                r.keep,
-            )
-            && r.keep.xattr_require
+        if keep.xattr
+            && r.kind != RestoreKind::Parents
+            && !self.copy_attr(dst, to, xattrs)
+            && keep.xattr_require
         {
             // `return_val = false` (copy.c:1665-1667), not a return: `set_author` and the
             // mode below still run, which is why a refused attribute copy still leaves the
@@ -2186,8 +2603,8 @@ impl Copier<'_> {
         // and its failure is reported by lib/copy-acl.c:54 with **`quote`**, not `quoteaf`:
         // measured, `cp -a d ''` says `preserving permissions for ‘’: No such file or
         // directory` — the locale quotes of an empty name, and the ENOENT of `chmod ("")`.
-        if r.keep.mode {
-            if let Err(e) = fs.set_mode(dst, src_mode & CHMOD_MODE_BITS, !r.dest_is_symlink) {
+        if keep.mode {
+            if let Err(e) = named.and_then(|()| to.set_mode(src_mode & CHMOD_MODE_BITS)) {
                 self.fail(
                     format!(
                         "preserving permissions for {}",
@@ -2196,12 +2613,12 @@ impl Copier<'_> {
                     dst,
                     &e,
                 );
-                if r.keep.require {
+                if require {
                     return false;
                 }
                 ok = false;
             }
-        } else if r.keep.explicit_no_mode && r.new_dst {
+        } else if keep.explicit_no_mode && r.new_dst && r.kind != RestoreKind::Parents {
             // `--no-preserve=mode` (or `--no-preserve=all`): a new destination takes the
             // default permissions, not the source's masked by the umask (copy.c:3303-3310).
             let dflt = if src_meta.kind == FileKind::Dir || src_meta.kind == FileKind::Socket {
@@ -2217,7 +2634,7 @@ impl Copier<'_> {
             // --no-preserve=mode s/empty td` with `s/empty` 1777 gives 1755. A new *file*
             // is created without the special bits (copy.c:3107 passes `dst_mode_bits &
             // S_IRWXUGO`), so for one this is still plain 0666 & ~umask.
-            if let Err(e) = self.set_perm_bits(dst, dflt & !self.umask, !r.dest_is_symlink) {
+            if let Err(e) = named.and_then(|()| Self::set_perm_bits(to, dflt & !self.umask)) {
                 self.fail(
                     format!("setting permissions for {}", Self::q(dst.as_os_str())),
                     dst,
@@ -2234,14 +2651,14 @@ impl Copier<'_> {
             // `fchmod_or_lchmod (dest_desc, dst_dirfd, dst_relname, …)` (copy.c:1686-1700):
             // the destination relative name.
             if (left_out | r.extra_permissions) != 0
-                && let Err(e) = fs.set_mode(dst, want, true)
+                && let Err(e) = to.set_mode(want)
             {
                 self.fail(
                     format!("preserving permissions for {}", Self::q(dst.as_os_str())),
                     dst,
                     &e,
                 );
-                if r.keep.require {
+                if require {
                     return false;
                 }
                 ok = false;
@@ -2253,7 +2670,7 @@ impl Copier<'_> {
             let omitted = r.omitted_permissions & !self.umask;
             let mut restore = r.restore_dst;
             if omitted != 0 && restore.is_none() && r.new_dst {
-                let cur = match fs.metadata(dst_lookup, false) {
+                let cur = match to.metadata() {
                     Ok(m) => m,
                     Err(e) => {
                         self.fail(format!("cannot stat {}", Self::q(dst.as_os_str())), dst, &e);
@@ -2266,20 +2683,19 @@ impl Copier<'_> {
                 }
             }
             if let Some(before) = restore
-                && let Err(e) = fs.set_mode(dst_lookup, before | omitted, !r.dest_is_symlink)
+                && let Err(e) = to.set_mode(before | omitted)
             {
                 self.fail(
                     format!("preserving permissions for {}", Self::q(dst.as_os_str())),
                     dst,
                     &e,
                 );
-                if r.keep.require {
+                if require {
                     return false;
                 }
                 ok = false;
             }
         }
-        let _ = src;
         ok
     }
 
@@ -2291,46 +2707,12 @@ impl Copier<'_> {
     /// is a plain `chmod`, which would clear them, so they are read back and put into the
     /// mode asked for. `mode` here never has special bits (both callers mask them off), so
     /// this is a straight "leave the special bits alone".
-    fn set_perm_bits(&self, dst: &Path, mode: u32, follow: bool) -> io::Result<()> {
-        let fs = self.ctx.fs();
-        let special = match fs.metadata(dst, false) {
+    fn set_perm_bits(to: To, mode: u32) -> io::Result<()> {
+        let special = match to.metadata() {
             Ok(m) => m.mode.unwrap_or(0) & (S_ISUID | S_ISGID | S_ISVTX),
             Err(_) => 0,
         };
-        fs.set_mode(dst, mode | special, follow)
-    }
-
-    #[allow(clippy::too_many_arguments)] // the same inputs as GNU's tail, in its order
-    fn restore(
-        &mut self,
-        dst: &Path,
-        src: &Path,
-        src_meta: &FileMeta,
-        new_dst: bool,
-        dest_is_symlink: bool,
-        omitted: u32,
-        keep: &Preserve,
-        src_mode: u32,
-        restore_dst: Option<u32>,
-        create_mode: u32,
-    ) -> bool {
-        let dst_now = self.ctx.fs().metadata(drelname(dst), !dest_is_symlink).ok();
-        let r = Restore {
-            keep,
-            new_dst,
-            dest_is_symlink,
-            omitted_permissions: omitted,
-            src_mode,
-            kind: if create_mode != 0 {
-                RestoreKind::Reg
-            } else {
-                RestoreKind::Copy
-            },
-            restore_dst,
-            create_mode,
-            extra_permissions: 0,
-        };
-        self.restore_with(dst, src, src_meta, dst_now.as_ref(), &r)
+        to.set_mode(mode | special)
     }
 
     // ------------------------------------------------------- attributes (copy_attr)
@@ -2380,33 +2762,15 @@ impl Copier<'_> {
     ///   `cp: setting attributes for '/dev/shm/x2': Operation not supported`, **one** line for
     ///   a source holding three attributes, exit 1 under `--preserve=xattr` (and under
     ///   `-a --preserve=xattr`), silent under `--preserve=all` and under `-a`.
-    fn copy_attr(
-        &mut self,
-        dst: &Path,
-        src: &Path,
-        src_follow: bool,
-        dst_follow: bool,
-        keep: &Preserve,
-    ) -> bool {
-        let fs = self.ctx.fs().clone();
-        // The attributes of the file that was copied: for a source copied *as* a link, the
-        // link's own; for one followed by `-L`/`-H` or a plain operand, the target's.
-        let attrs = match fs.xattrs(src, src_follow) {
-            Ok(a) => a,
-            // Unreachable here: a source that has been copied exists, and listing its
-            // attributes needs no read permission (a mode-000 source has already failed its
-            // open, and `ELOOP` needs a list that follows, which the reference's does not).
-            // The reference's own wording for this case is therefore not measured.
-            Err(_) => return true,
-        };
-        let all_errors = keep.xattr_require;
+    fn copy_attr(&mut self, dst: &Path, to: To, attrs: Xattrs) -> bool {
+        let all_errors = self.a.preserve.xattr_require;
         let some_errors = !all_errors && !self.a.archive;
         let mut ok = true;
         for (name, value) in attrs {
             if !name.starts_with(b"user.") {
                 continue;
             }
-            if let Err(e) = fs.set_xattr(dst, &name, &value, dst_follow) {
+            if let Err(e) = to.set_xattr(&name, &value) {
                 ok = false;
                 if matches!(e.raw_os_error(), Some(ENOTSUP) | Some(ENODATA)) {
                     // No attributes here at all: the destination's name once, and the rest of
@@ -3138,9 +3502,9 @@ mod tests {
     }
 
     /// A deep tree, copied and then removed: neither the walk nor the scratch teardown may
-    /// hold a descriptor per level (see [`remove_tree`]). 1200 levels is deeper than a
-    /// runner's `RLIMIT_NOFILE`, so a per-level walk is also visible as `EMFILE` — the copy
-    /// below must simply finish.
+    /// hold a descriptor per level (see [`remove_tree`]). The open
+    /// directories of a walk share a budget, set low here; a descriptor per level, or for
+    /// every few levels, goes past it.
     #[test]
     fn a_deep_fixture_holds_no_descriptor_per_level() {
         const LEVELS: usize = 1200;
@@ -3173,7 +3537,14 @@ mod tests {
             };
             (stop, t)
         };
-        let o = r(&d, &["-r", "@s", "@dst"]);
+        let o = {
+            // the budget is the whole process's
+            let _one_run_at_a_time = crate::TEST_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+            let was = gvnix_applet_api::dirfd::set_limit(16);
+            let o = r_locked(&d, &["-r", "@s", "@dst"]);
+            gvnix_applet_api::dirfd::set_limit(was);
+            o
+        };
         let code = o.code;
         let made = exists(&d, &format!("dst/{under}/leaf"));
         chmod_all(&d, 0o700);
@@ -3184,8 +3555,9 @@ mod tests {
         assert_eq!(code, 0, "the {LEVELS}-level copy did not finish");
         assert!(made, "the {LEVELS}-level tree was not copied");
         assert!(removed.is_ok(), "the {LEVELS}-level tree was not removed");
+        // the budget set above, and what the copy of one entry adds to it
         assert!(
-            peak < 16,
+            peak <= 32,
             "a walk of a {LEVELS}-level tree held {peak} descriptors into it: one per level"
         );
         assert!(!exists(&d, "s"), "the copy left the source tree");
@@ -4274,6 +4646,129 @@ mod tests {
         }
         let stripped = src.trim_start_matches('/');
         assert_eq!(got(&d, &format!("t/{stripped}")), b"G\n");
+    }
+
+    /// `restore_mode` (cp.c:527-553): what `--parents` made accessible to fill it gets the mode
+    /// back that it had, without any option too. Measured: 500 ends as 500.
+    #[test]
+    fn parents_get_their_mode_back() {
+        let d = dir("parentsmode");
+        write(&d, "s/f", b"F\n");
+        fs::set_permissions(d.join("s"), fs::Permissions::from_mode(0o500)).expect("chmod");
+        fs::create_dir(d.join("t")).expect("mkdir");
+        let o = r(&d, &["--parents", "@s/f", "@t"]);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        let under = format!("t/{}", abs(&d, "s").trim_start_matches('/'));
+        assert_eq!(mode(&d, &under) & 0o7777, 0o500);
+    }
+
+    /// cp.c:753-757: a source whose directories could not be made is not copied.
+    #[test]
+    fn parents_that_cannot_be_made_end_the_operand() {
+        let d = dir("parentsno");
+        write(&d, "s/f", b"F\n");
+        let first = abs(&d, "s").trim_start_matches('/').to_string();
+        let first = first.split('/').next().expect("a name").to_string();
+        write(&d, &format!("t/{first}"), b"in the way\n");
+        let o = r(&d, &["--parents", "@s/f", "@t"]);
+        assert_eq!(o.code, 1, "{}", report(&o));
+        assert!(err(&o).contains("exists but is not a directory"));
+        assert_eq!(err(&o).trim_end().lines().count(), 1, "{}", report(&o));
+    }
+
+    /// The first name's destination is a link that was there: it is written through, and the
+    /// second name is one more of the link (`-a`) or of the file behind it. Measured.
+    #[test]
+    fn a_second_name_of_a_file_written_through_a_link() {
+        for (opt, same) in [("-a", "t/f"), ("--preserve=links", "o")] {
+            let d = dir("throughlink");
+            write(&d, "s/f", b"new\n");
+            fs::hard_link(d.join("s/f"), d.join("s/g")).expect("link");
+            write(&d, "o", b"old\n");
+            write(&d, "t/g", b"old\n");
+            std::os::unix::fs::symlink("../o", d.join("t/f")).expect("symlink");
+            let o = r(&d, &[opt, "@s/f", "@s/g", "@t"]);
+            assert_eq!(o.code, 0, "{opt} {}", report(&o));
+            assert_eq!(got(&d, "o"), b"new\n");
+            assert_eq!(got(&d, "t/g"), b"new\n");
+            assert_eq!(ino(&d, "t/g"), ino(&d, same), "{opt}");
+            assert_eq!(fs::read_dir(d.join("t")).expect("t").count(), 2);
+        }
+    }
+
+    /// `-u` leaves the first name's newer destination, below a link that was there, and its
+    /// second name becomes one of it.
+    #[test]
+    fn a_second_name_of_a_file_that_was_up_to_date() {
+        let d = dir("uptodate");
+        write(&d, "a/f", b"old\n");
+        fs::create_dir(d.join("b")).expect("mkdir");
+        fs::hard_link(d.join("a/f"), d.join("b/g")).expect("link");
+        let below = |n: &str| format!("t/{}/{n}", abs(&d, "").trim_matches('/'));
+        write(&d, "r/f", b"newer\n");
+        fs::create_dir_all(d.join(below("b"))).expect("mkdir");
+        std::os::unix::fs::symlink(d.join("r"), d.join(below("a"))).expect("symlink");
+        let then = std::time::SystemTime::now() + std::time::Duration::from_secs(99);
+        let r_f = fs::File::options().write(true).open(d.join("r/f"));
+        r_f.and_then(|f| f.set_modified(then)).expect("touch");
+        let o = r(&d, &["-au", "--parents", "@a/f", "@b/g", "@t"]);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        assert_eq!(ino(&d, &below("b/g")), ino(&d, "r/f"));
+    }
+
+    /// force-link.c: the new link is made beside the old destination and renamed over it, so
+    /// that one stays when it cannot be made.
+    #[test]
+    fn a_link_that_cannot_be_made_leaves_the_destination() {
+        let d = dir("linkfails");
+        write(&d, "f", b"new\n");
+        write(&d, "t/f", b"old\n");
+        let o = r(&d, &["-lf", "@f", "@t"]);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        assert_eq!(ino(&d, "t/f"), ino(&d, "f"));
+        assert_eq!(fs::read_dir(d.join("t")).expect("t").count(), 1);
+        fs::remove_file(d.join("t/f")).expect("rm");
+        write(&d, "t/f", b"old\n");
+        fs::set_permissions(d.join("t"), fs::Permissions::from_mode(0o500)).expect("chmod");
+        let o = r(&d, &["-lf", "@f", "@t"]);
+        chmod_all(&d, 0o700);
+        assert_eq!(o.code, 1, "{}", report(&o));
+        assert_eq!(got(&d, "t/f"), b"old\n");
+    }
+
+    /// The target is entered, not listed: search and write permission are enough.
+    #[test]
+    fn a_target_directory_need_not_be_readable() {
+        let d = dir("target300");
+        write(&d, "f", b"F\n");
+        write(&d, "s/g", b"G\n");
+        fs::create_dir_all(d.join("t/s")).expect("mkdir");
+        for t in ["t/s", "t"] {
+            fs::set_permissions(d.join(t), fs::Permissions::from_mode(0o300)).expect("chmod");
+        }
+        let o = r(&d, &["-r", "@f", "@s", "@t"]);
+        chmod_all(&d, 0o700);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        assert_eq!(got(&d, "t/f"), b"F\n");
+        assert_eq!(got(&d, "t/s/g"), b"G\n");
+    }
+
+    /// The kernel's 40 links in one name, counted by hand where no whole name is looked up (one
+    /// for each directory: a link to a link counts once).
+    #[test]
+    fn a_long_chain_of_links_ends_after_forty() {
+        let d = dir("chain");
+        for i in 0..45 {
+            fs::create_dir_all(d.join(format!("s/{i}"))).expect("mkdir");
+            let to = format!("../{}", i + 1);
+            std::os::unix::fs::symlink(to, d.join(format!("s/{i}/n"))).expect("symlink");
+        }
+        write(&d, "s/45/end", b"E\n");
+        let o = r(&d, &["-rL", "@s/0", "@t"]);
+        assert_eq!(o.code, 1, "{}", report(&o));
+        assert!(err(&o).contains("Too many levels of symbolic links"));
+        assert!(exists(&d, &format!("t{}", "/n".repeat(40))));
+        assert!(!exists(&d, &format!("t{}", "/n".repeat(41))));
     }
 
     /// The card's `op` includes `skip`: a pair that was considered and left alone makes no

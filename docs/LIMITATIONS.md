@@ -382,17 +382,19 @@ gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1
   `sort`. It also covers `--preserve-root` through a link, setuid and setgid bits when the owner
   cannot be kept, owner and extended attributes of a move between file systems, and `id` and
   `whoami` under setuid and setgid.
-- **Races that remain, in GNU's tools too:** when another user can write to the trees while the
-  command runs, a directory swapped for a link there can redirect files that `cp -R` still has to
-  create, or make it copy what the link points to. `install -s` gives the strip program a path,
-  with the same result. `install` and `mv` to another file system act on what they made or
-  opened since 0.1.2, but what is already at a name when they get there is used as it is. What
-  they made is recognized by its owner and birth time. Network and FUSE file systems and those of
-  other systems (NFS, SMB, vfat, NTFS) are not asked for these, and ext4 with small inodes and
-  XFS version 4 have no birth time: there another directory put in its place at that very moment
-  can be taken for it. On macOS part of this is a check just before the change; on Windows it
-  goes by path. So do not run `cp -R`, `mv` or `install` as root in directories that other users
-  can write to at that moment.
+- **Races that remain, in GNU's tools too:** since 0.1.2 `cp`, `install`, and `mv` to another file
+  system act on what they made or opened, so a directory swapped for a link below what they were
+  given redirects nothing. The path of an operand itself is looked up by name, and options that
+  follow links (`cp -L`, `cp -rl`) follow one that was just put there: a directory swapped in the
+  path of a source makes them copy, or link to, what is there instead. What is already at a name
+  when they get there is used as it is: `cp` writes through a link that stands where a file is to
+  go, as GNU's does. `install -s` gives the strip program a path, which a swapped directory can
+  redirect. What they made is recognized by its owner and birth time. Network and FUSE file systems
+  and those of other systems (NFS, SMB, vfat, NTFS) are not asked for these, and ext4 with small
+  inodes and XFS version 4 have no birth time: there another directory put in its place at that very
+  moment can be taken for it. On macOS part of this is a check just before the change; on Windows it
+  goes by path. So do not run `cp -R`, `mv` or `install` as root in directories that other users can
+  write to at that moment.
 - **Not tested yet:** a bind mount of `/` for `--preserve-root`, `mknod` with SELinux, and the race
   protection on macOS.
 - **Known difference:** `printf` with an absurd width (`%999999999999999999999999d`) fails with

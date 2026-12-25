@@ -83,7 +83,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`chown`](applets/chown/USAGE.md) | Changes file owner and group | 0.1.0 |
 | [`cksum`](applets/cksum/USAGE.md) | Prints and checks checksums | 0.1.0 |
 | [`comm`](applets/comm/USAGE.md) | Compares two sorted inputs line by line | 0.1.2 |
-| [`cp`](applets/cp/USAGE.md) | Copies files and trees | 0.1.4 |
+| [`cp`](applets/cp/USAGE.md) | Copies files and trees | 0.1.5 |
 | [`csplit`](applets/csplit/USAGE.md) | Cuts a file into pieces at line numbers and regular-expression matches | 0.1.2 |
 | [`cut`](applets/cut/USAGE.md) | Removes sections from each line | 0.1.2 |
 | [`date`](applets/date/USAGE.md) | Prints (and can describe) an instant | 0.1.1 |

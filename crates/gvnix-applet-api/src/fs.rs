@@ -287,6 +287,17 @@ impl DirHandle {
         self.node.with(|d| d.set_times(atime, mtime))
     }
 
+    /// Holds the directory itself for changes: [`Pinned`] (api-0.154), also one only entered.
+    /// Read is checked.
+    pub fn pin(&self) -> io::Result<Pinned> {
+        self.check_self(ActionClass::Read)?;
+        Ok(Pinned {
+            pin: self.node.with(|d| d.pin())?,
+            path: self.path(),
+            authz: self.authz.clone(),
+        })
+    }
+
     fn check_self(&self, class: ActionClass) -> io::Result<()> {
         if !self.authz.checks_paths() {
             return Ok(());
@@ -443,6 +454,28 @@ impl Pinned {
         self.pin.set_times(atime, mtime)
     }
 
+    /// Gives what is held, not a directory, the further name `to` (api-0.154). Read is checked
+    /// here, Write on `to`.
+    pub fn hard_link_to(&self, to: &At) -> io::Result<()> {
+        self.check(ActionClass::Read)?;
+        match to.dir {
+            Some((d, n)) => {
+                d.check_as(n, ActionClass::Write, false)?;
+                d.node.with(|d| self.pin.link(Some(d), Path::new(n)))
+            }
+            None => {
+                let t = to.fs.check(to.path, ActionClass::Write)?;
+                self.pin.link(None, &t)
+            }
+        }
+    }
+
+    /// Sets an extended attribute, never through a link (api-0.154). Admin is checked.
+    pub fn set_xattr(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
+        self.check(ActionClass::Admin)?;
+        self.pin.set_xattr(name, value)
+    }
+
     /// `d`, opened by the name of this entry, if it is this entry.
     pub fn holds(&self, d: DirHandle) -> io::Result<DirHandle> {
         if d.metadata()?.identity() != self.metadata()?.identity() {
@@ -455,15 +488,24 @@ impl Pinned {
 impl<'a> At<'a> {
     /// Holds the entry (a link itself) for changes: [`Pinned`]. Read is checked.
     pub fn pin(&self) -> io::Result<Pinned> {
+        self.pin_as(false)
+    }
+
+    /// The same for what a link at the entry leads to (api-0.154).
+    pub fn pin_following(&self) -> io::Result<Pinned> {
+        self.pin_as(true)
+    }
+
+    fn pin_as(&self, follow: bool) -> io::Result<Pinned> {
         let (pin, path, authz) = match self.dir {
             Some((d, n)) => {
-                d.check_as(n, ActionClass::Read, false)?;
-                let pin = d.node.with(|d| d.pin_at(n))?;
+                d.check_as(n, ActionClass::Read, follow)?;
+                let pin = d.node.with(|d| d.pin_at(n, follow))?;
                 (pin, d.path().join(n), &d.authz)
             }
             None => {
                 let abs = self.fs.check(self.path, ActionClass::Read)?;
-                (gvnix_sys::pin(&abs)?, abs, &self.fs.authz)
+                (gvnix_sys::pin(&abs, follow)?, abs, &self.fs.authz)
             }
         };
         Ok(Pinned {
@@ -584,6 +626,45 @@ impl<'a> At<'a> {
         match self.dir {
             Some((d, n)) => d.open_dir_at(n),
             None => self.fs.open_dir(self.path, false),
+        }
+    }
+
+    /// [`At::open_dir`] through a link at the entry (api-0.154).
+    pub fn open_dir_following(&self) -> io::Result<DirHandle> {
+        match self.dir {
+            Some((d, n)) => d.open_dir_at_following(n),
+            None => self.fs.open_dir(self.path, true),
+        }
+    }
+
+    /// Gives the entry the further name `to` (api-0.154): [`AuthFs::hard_link`], with either
+    /// end by handle or by path. `follow`: a link here is followed, not named itself. Read is
+    /// checked here, Write on `to`.
+    pub fn hard_link_to(&self, to: &At, follow: bool) -> io::Result<()> {
+        let from_abs;
+        let from_dir;
+        let (dir, from) = match self.dir {
+            Some((d, n)) => {
+                d.check_as(n, ActionClass::Read, follow)?;
+                // a descriptor of our own: two locked handles could wait for each other
+                from_dir = d.node.with(|d| d.try_clone())?;
+                (Some(&from_dir), Path::new(n))
+            }
+            None => {
+                from_abs = self.fs.check(self.path, ActionClass::Read)?;
+                (None, from_abs.as_path())
+            }
+        };
+        match to.dir {
+            Some((d, n)) => {
+                d.check_as(n, ActionClass::Write, false)?;
+                d.node
+                    .with(|d| gvnix_sys::link(dir, from, Some(d), Path::new(n), follow))
+            }
+            None => {
+                let t = to.fs.check(to.path, ActionClass::Write)?;
+                gvnix_sys::link(dir, from, None, &t, follow)
+            }
         }
     }
 
@@ -1136,6 +1217,9 @@ impl AuthFs {
     /// [`DirHandle::enter_dir_at`] by path: a directory to work in, not to list
     /// (api-0.151). No class is checked here: every operation in it is.
     pub fn enter_dir(&self, p: &Path, follow: bool) -> io::Result<DirHandle> {
+        if p.as_os_str().is_empty() {
+            return Err(io::Error::from_raw_os_error(ENOENT)); // as `check`
+        }
         let abs = self.resolve(p);
         let d = gvnix_sys::enter_dir(&abs, follow)?;
         Ok(self.root_handle(d, abs, follow, true))
@@ -1150,7 +1234,13 @@ impl AuthFs {
     ) -> DirHandle {
         // The policy compares where the directory really is: a link in the operand (`l/`,
         // or `a/l/b`, which the kernel resolves) must not make a path scope pass.
-        let resolved = match (follow, abs.parent(), abs.file_name()) {
+        // `l/` and `l/.` go through the link even when links are not to be followed
+        let follow_name = follow
+            || !abs.file_name().is_some_and(|n| {
+                let p = abs.as_os_str().as_encoded_bytes();
+                p.ends_with(n.as_encoded_bytes())
+            });
+        let resolved = match (follow_name, abs.parent(), abs.file_name()) {
             (false, Some(dir), Some(name)) => fs::canonicalize(dir).map(|d| d.join(name)),
             _ => fs::canonicalize(&abs),
         };
@@ -1908,6 +1998,106 @@ mod tests {
             p.set_mode(0o640).unwrap();
             assert_eq!(mode("f"), 0o640);
             f.remove_file().unwrap();
+        }
+    }
+
+    /// api-0.154: a directory held from its own handle, also one only entered; a further name
+    /// for what is held, whatever has its name by then; links with either end by handle.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_held_is_linked_and_changed() {
+        use std::os::unix::fs::{MetadataExt, symlink};
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        let fs_ = AuthFs::new(root.clone(), Arc::new(Authz::allow_all()));
+        fs::create_dir(root.join("d")).unwrap();
+        let handles = [
+            fs_.open_dir(Path::new("d"), false).unwrap(),
+            fs_.enter_dir(Path::new("d"), false).unwrap(),
+        ];
+        fs::rename(root.join("d"), root.join("aside")).unwrap();
+        fs::create_dir(root.join("d")).unwrap();
+        for (h, mode) in handles.iter().zip([0o710, 0o701]) {
+            h.pin().unwrap().set_mode(mode).unwrap();
+            let got = fs::metadata(root.join("aside")).unwrap().mode();
+            assert_eq!(got & 0o777, mode);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let p = handles[1].pin().unwrap();
+            match p.set_xattr(b"user.t", b"v") {
+                Ok(()) => {
+                    let of = |n| fs_.xattrs(Path::new(n), false).unwrap().len();
+                    assert_eq!((of("aside"), of("d")), (1, 0));
+                }
+                Err(e) => assert_eq!(e.raw_os_error(), Some(95), "{e}"), // a tmpfs without them
+            }
+        }
+
+        let ino = |n: &str| fs::symlink_metadata(root.join(n)).unwrap().ino();
+        let name = |n: &'static str| Path::new(n);
+        let into = &handles[0];
+        fs::write(root.join("f"), b"f").unwrap();
+        symlink("f", root.join("l")).unwrap();
+        for (dir, prefix) in [(None, ""), (Some(into), "aside/")] {
+            for (from, to) in [("f", "f2"), ("l", "l2")] {
+                let held = fs_.at(None, name(from)).pin().unwrap();
+                let was = ino(from);
+                #[cfg(target_os = "linux")]
+                {
+                    // another file has the name when the link is made
+                    fs::rename(root.join(from), root.join("kept")).unwrap();
+                    fs::write(root.join(from), b"other").unwrap();
+                }
+                held.hard_link_to(&fs_.at(dir, name(to))).unwrap();
+                assert_eq!(ino(&format!("{prefix}{to}")), was, "{prefix}{to}");
+                let again = held.hard_link_to(&fs_.at(dir, name(to))).unwrap_err();
+                assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+                #[cfg(target_os = "linux")]
+                fs::rename(root.join("kept"), root.join(from)).unwrap();
+            }
+            // by name: a link itself, or what it leads to
+            let l = fs_.at(None, name("l"));
+            l.hard_link_to(&fs_.at(dir, name("l3")), false).unwrap();
+            l.hard_link_to(&fs_.at(dir, name("f3")), true).unwrap();
+            assert_eq!(ino(&format!("{prefix}l3")), ino("l"));
+            assert_eq!(ino(&format!("{prefix}f3")), ino("f"));
+        }
+        // and from a directory's entry to a path
+        let from = fs_.at(Some(into), name("f3"));
+        from.hard_link_to(&fs_.at(None, name("f4")), false).unwrap();
+        assert_eq!(ino("f4"), ino("f"));
+
+        symlink("aside", root.join("ld")).unwrap();
+        let ld = fs_.at(None, name("ld"));
+        assert!(ld.open_dir().is_err());
+        assert_eq!(
+            ld.open_dir_following().unwrap().metadata().unwrap().inode,
+            Some(ino("aside"))
+        );
+        assert_eq!(
+            fs_.enter_dir(Path::new(""), true).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    /// `l/` goes through the link `l` even when links are not to be followed: what is below is
+    /// where the link leads, for the policy too.
+    #[cfg(unix)]
+    #[test]
+    fn a_scope_holds_below_a_link_named_with_a_slash() {
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        for d in ["in", "out"] {
+            fs::create_dir(root.join(d)).unwrap();
+            fs::write(root.join(d).join("f"), d).unwrap();
+        }
+        std::os::unix::fs::symlink("../out", root.join("in/l")).unwrap();
+        let scoped = AuthFs::new(root.clone(), Arc::new(scoped_to(&root.join("in"))));
+        for p in ["in/l/", "in/l/."] {
+            let d = scoped.enter_dir(Path::new(p), false).unwrap();
+            let e = d.open_read_at(OsStr::new("f"), false).unwrap_err();
+            assert!(e.to_string().contains("denied by policy"), "{p}: {e}");
         }
     }
 

@@ -1,5 +1,32 @@
 # `cp` changelog
 
+## 0.1.5 — a tree is copied through open directories
+
+Security, where another user can write to the trees while `cp` runs (GNU 9.4 loses these races):
+
+* `cp -R` keeps the directories of both trees open and reaches every entry below an operand
+  through them, so a directory swapped there for a link, or for another directory, redirects
+  nothing. The operands' own paths are looked up by name, as in GNU, and options that follow
+  links (`-L`, `-rl`) follow one that was just put there. What `cp` made gets the owner, mode,
+  times and attributes, not what has its name by then.
+* The target directory is entered once for all operands, as in GNU; with `--parents` the
+  directories below it are entered one by one, and once for all operands.
+* A further hard link (`-a`, `--preserve=links`) is made to the file that was copied and to no
+  other.
+
+Fixed, all as GNU:
+
+* `--parents` gives the directories it made their mode back when it had to widen it.
+* `--parents` does not try the copy when a directory could not be made.
+* `--parents -p` keeps the sticky bit of a directory whose owner cannot be kept.
+* `--parents` handles one operand after the other, so the lines of `-v` come in GNU's order.
+* A hard link replaces an existing destination in one step; that stays when the link fails.
+* A target directory that may be entered but not listed (mode 300) works.
+* A directory that can be listed only in part is an error, and an error of closing the new file
+  is reported.
+
+Copying deep trees is much faster, and many small files a little.
+
 ## 0.1.4 — regression tests for the uutils CVEs
 
 Rows of `docs/etc/cve1.md` planted as permanent tests (job 381, for 0.1.1); no behaviour

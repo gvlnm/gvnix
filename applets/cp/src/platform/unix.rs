@@ -2,6 +2,12 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+/// The error number for a name that is too long.
+pub const ENAMETOOLONG: i32 = 63;
+
+/// Whether a symbolic link is made for a file or for a directory.
+pub const LINKS_HAVE_A_KIND: bool = false;
+
 /// A path made of raw bytes, as the operating system spells them (04 §6: the platform's
 /// path encoding lives here; the applet works on `OsStr` bytes elsewhere). Every call
 /// slices an existing name — at a `/`, at a `,` in an option value, or at the `=` of a

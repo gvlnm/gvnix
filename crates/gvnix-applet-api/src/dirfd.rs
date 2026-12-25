@@ -86,7 +86,7 @@ static REOPENS: AtomicU64 = AtomicU64::new(0);
 static LIMIT: AtomicUsize = AtomicUsize::new(0);
 
 /// How many directory descriptors the handles may hold at once: a quarter of the soft
-/// `RLIMIT_NOFILE`, at least 8 and at most 256 (`fts` itself keeps 4). `GVNIX_TEST_DIR_FDS`
+/// `RLIMIT_NOFILE`, at least 4 (what `fts` keeps) and at most 256. `GVNIX_TEST_DIR_FDS`
 /// sets it for tests. Paths handles (non-Unix) are never limited.
 pub fn limit() -> usize {
     let n = LIMIT.load(Ordering::Relaxed);
@@ -106,7 +106,7 @@ pub fn limit() -> usize {
             return usize::MAX;
         }
         match gvnix_sys::open_files_limit() {
-            Some(n) => usize::try_from(n / 4).unwrap_or(usize::MAX).clamp(8, 256),
+            Some(n) => usize::try_from(n / 4).unwrap_or(usize::MAX).clamp(4, 256),
             None => 256,
         }
     })

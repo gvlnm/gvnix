@@ -23,7 +23,6 @@ cases:
     run: [cp, -R, d, out]
     swap: mv d/sub aside; ln -sn $O/victim d/sub
     restore: rm d/sub; mv aside d/sub
-    gnu_loses_too: the source directory is opened by path and may be a link by then; ours needs the copy to walk by open directories
     check: '[ -L out/sub ] || ! grep -qs secret out/sub/f'
 
   - id: directory-of-the-destination-swapped
@@ -31,7 +30,6 @@ cases:
     setup: mkdir -p $O/victim d/sub; echo keep >$O/victim/keep; echo mine >d/sub/f
     run: [cp, -R, d, out]
     swap: mv out/sub aside && ln -s $O/victim out/sub
-    gnu_loses_too: files below a directory are created by path; ours needs create, rename and link calls relative to an open directory in the core API
     check: ls -A $O/victim; test "$(ls -A $O/victim)" = keep
 
   - id: remove-destination-then-a-planted-link
@@ -54,3 +52,68 @@ cases:
     run: [cp, -p, f, g]
     swap: '[ ! -e g ] || case $(stat -c %a g) in ?00) ;; *) touch wide ;; esac'
     check: test ! -e wide
+
+  - id: another-directory-in-the-tree
+    about: a private directory is copied with the mode of the one that had its name
+    setup: mkdir -p d/sub secret; echo a >d/sub/a; echo secret >secret/f; chmod 755 d/sub; chmod 700 secret
+    run: [cp, -R, d, out]
+    swap: '[ -d secret ] && mv d/sub aside && mv secret d/sub'
+    check: test ! -e out/sub/f || test "$(stat -c %a out/sub)" = 700
+
+  - id: another-directory-at-the-destination
+    about: files, an owner and a mode go to a directory put in the place of the new one
+    setup: mkdir -p d/sub victim; echo a >d/sub/a; chown -R alice d; chmod 777 d/sub; echo keep >victim/keep; chmod 700 victim
+    run: [cp, -a, d, out]
+    swap: '[ -d victim ] && [ -d out/sub ] && mv out/sub aside && mv victim out/sub'
+    check: 'v=victim; [ -d $v ] || v=out/sub; ls -A $v; test "$(ls -A $v)" = keep && test "$(stat -c "%a %U" $v)" = "700 root"'
+
+  - id: target-directory-swapped
+    about: the second operand goes where a link points that took the target directory's place
+    setup: mkdir -p d into $O/victim; echo a >d/a; echo f >f; echo old >$O/victim/f
+    run: [cp, -R, d, f, into]
+    swap: '[ -e into/d/a ] && [ ! -L into ] && mv into aside && ln -s $O/victim into'
+    check: ls -A $O/victim; test "$(ls -A $O/victim)" = f && grep -qx old $O/victim/f
+
+  - id: a-hard-link-to-an-earlier-operand
+    about: the second name of a file is linked, by path, to another user's file of the same name
+    setup: mkdir -p d/sub into victim/sub; echo ours >d/sub/a; ln d/sub/a f; echo theirs >victim/sub/a
+    run: [cp, -a, d, f, into]
+    swap: '[ -d into/d ] && [ ! -L into/d ] && mv into/d aside && ln -s $PWD/victim into/d'
+    check: test "$(stat -c %h victim/sub/a)" = 1 && { test ! -e into/f || grep -qx ours into/f; }
+
+  - id: parents-swapped
+    about: with --parents, the file and the attributes go where a planted link points
+    setup: mkdir -p a/b into victim; echo f >a/b/f; chmod 777 a/b; echo keep >victim/keep; chmod 700 victim
+    run: [cp, -p, --parents, a/b/f, into]
+    swap: '[ -d into/a/b ] && [ ! -L into/a/b ] && mv into/a/b aside && ln -s $PWD/victim into/a/b'
+    check: ls -A victim; test "$(ls -A victim)" = keep && test "$(stat -c %a victim)" = 700
+
+  - id: parents-swapped-between-operands
+    about: later operands go through a link in the place of a directory made for an earlier one
+    setup: mkdir -p s/a/b t victim/b; for f in s/a/b/f s/a/h s/a/b/g; do echo x >$f; done
+    run: [cp, -a, --parents, s/a/b/f, s/a/h, s/a/b/g, t]
+    swap: '[ -d t/s/a ] && [ ! -L t/s/a ] && mv t/s/a aside && ln -s $PWD/victim t/s/a'
+    check: find victim; test "$(find victim | wc -l)" = 2
+
+  - id: hard-links-from-a-swapped-directory
+    about: with -l, another user's file gets a further name
+    setup: mkdir -p d/sub victim; echo mine >d/sub/f; echo secret >victim/f
+    run: [cp, -RPl, d, out]
+    swap: mv d/sub aside; ln -sn $PWD/victim d/sub
+    restore: rm d/sub; mv aside d/sub
+    check: test "$(stat -c %h victim/f)" = 1
+
+  - id: owner-of-a-swapped-link
+    about: the owner of a copied link goes to a file put in its place
+    setup: ln -s x l; chown -h bob l; echo secret >victim; chmod 600 victim
+    run: [cp, -a, l, m]
+    swap: '[ -L m ] && rm m && ln victim m'
+    check: test "$(stat -c '%a %U' victim)" = '600 root'
+
+  - id: names-of-one-file-within-an-overlay
+    about: a file of an image is written through, and the copy's second name is then refused
+    # the first run meets the image's own files, which is what this needs
+    setup: mkdir s; echo new >s/yes; ln s/yes s/factor
+    run: [cp, -a, s/yes, s/factor, /usr/bin]
+    # two names of one file (though an overlay may show two inode numbers for it)
+    check: cd /usr/bin && grep -qx new factor && echo more >>yes && grep -qx more factor

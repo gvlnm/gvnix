@@ -2122,32 +2122,45 @@ pub struct Pin {
     /// The directory the name is in; `None`: the name is a path.
     dir: Option<DirFd>,
     name: std::ffi::CString,
+    /// A link at the name was followed when it was held.
+    follow: bool,
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     id: Option<(u64, u64)>,
 }
 
-/// Holds the entry at `p` (not followed) for changes.
-pub fn pin(p: &Path) -> io::Result<Pin> {
+/// Holds the entry at `p` for changes; `follow`: what a link there leads to.
+pub fn pin(p: &Path, follow: bool) -> io::Result<Pin> {
     let c = cpath(p)?;
     // SAFETY: `cpath` is NUL-terminated, and lives as long as this borrow.
-    Pin::new(None, unsafe { std::ffi::CStr::from_ptr(c.as_ptr()) }.into())
+    Pin::new(
+        None,
+        unsafe { std::ffi::CStr::from_ptr(c.as_ptr()) }.into(),
+        follow,
+    )
 }
 
 impl Pin {
-    fn new(dir: Option<DirFd>, name: std::ffi::CString) -> io::Result<Pin> {
+    fn new(dir: Option<DirFd>, name: std::ffi::CString, follow: bool) -> io::Result<Pin> {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             let at = dir.as_ref().map_or(libc::AT_FDCWD, DirFd::raw);
-            let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+            let nofollow = if follow { 0 } else { libc::O_NOFOLLOW };
+            let flags = libc::O_PATH | nofollow | libc::O_CLOEXEC;
             // SAFETY: `at` is open or `AT_FDCWD`, `name` NUL-terminated.
             let fd = owned(unsafe { libc::openat(at, name.as_ptr(), flags) })?;
-            Ok(Pin { fd, dir, name })
+            Ok(Pin {
+                fd,
+                dir,
+                name,
+                follow,
+            })
         }
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         {
             let mut p = Pin {
                 dir,
                 name,
+                follow,
                 id: None,
             };
             p.id = p.named()?.identity();
@@ -2159,6 +2172,14 @@ impl Pin {
         self.dir.as_ref().map_or(libc::AT_FDCWD, DirFd::raw)
     }
 
+    fn nofollow(&self) -> libc::c_int {
+        if self.follow {
+            0
+        } else {
+            libc::AT_SYMLINK_NOFOLLOW
+        }
+    }
+
     /// What has the name now.
     fn named(&self) -> io::Result<FileMeta> {
         let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
@@ -2168,7 +2189,7 @@ impl Pin {
                 self.at(),
                 self.name.as_ptr(),
                 st.as_mut_ptr(),
-                libc::AT_SYMLINK_NOFOLLOW,
+                self.nofollow(),
             )
         })?;
         // SAFETY: fstatat returned 0, so `st` is initialized.
@@ -2283,6 +2304,60 @@ impl Pin {
         chmod_nofollow(self.at(), &self.name, mode)
     }
 
+    /// Gives what is held the further name `to`, in the open directory `dir` or (`None`) at
+    /// that path (api-0.154).
+    pub fn link(&self, dir: Option<&DirFd>, to: &Path) -> io::Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let p = self.proc_name()?;
+            // following this name leads to what is held, a link itself included
+            let p = Path::new(std::ffi::OsStr::from_bytes(p.as_bytes()));
+            match link(None, p, dir, to, true) {
+                Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {} // no /proc here
+                r => return r,
+            }
+        }
+        self.still_named()?;
+        let flags = if self.follow {
+            libc::AT_SYMLINK_FOLLOW
+        } else {
+            0
+        };
+        let t = cpath(to)?;
+        let at = dir.map_or(libc::AT_FDCWD, DirFd::raw);
+        // SAFETY: the descriptors are open or `AT_FDCWD`, the names NUL-terminated.
+        check(unsafe { libc::linkat(self.at(), self.name.as_ptr(), at, t.as_ptr(), flags) })
+    }
+
+    /// Sets an extended attribute, never through a link (api-0.154). `ENOTSUP` where the
+    /// entry cannot be reached for it (no `/proc`).
+    pub fn set_xattr(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let p = self.proc_name()?;
+            let p = Path::new(std::ffi::OsStr::from_bytes(p.as_bytes()));
+            match set_xattr(p, name, value, true) {
+                Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {
+                    Err(io::Error::from_raw_os_error(libc::ENOTSUP))
+                }
+                r => r,
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+            // SAFETY: the directory is open, the name NUL-terminated.
+            let fd = owned(unsafe { libc::openat(self.at(), self.name.as_ptr(), flags) })?;
+            let d = DirFd(fd);
+            if d.stat()?.identity() != self.id {
+                return Err(io::Error::from_raw_os_error(libc::ENOENT));
+            }
+            d.set_xattr(name, value)
+        }
+    }
+
     /// Whether files made here belong to who made them, are dated by this system's clock and
     /// keep their inode numbers: [`local_fs`].
     pub fn is_local(&self) -> bool {
@@ -2391,7 +2466,43 @@ pub fn rename_into(from: &Path, dir: &DirFd, to: &std::ffi::OsStr) -> io::Result
     check(unsafe { libc::renameat(libc::AT_FDCWD, f.as_ptr(), dir.raw(), t.as_ptr()) })
 }
 
+/// `linkat`: the entry `from`, in the open directory `dir` or (`None`) at that path, gets the
+/// further name `to` in the same way (api-0.154). `follow`: a link at `from` is followed,
+/// otherwise it gets the name itself.
+pub fn link(
+    dir: Option<&DirFd>,
+    from: &Path,
+    to_dir: Option<&DirFd>,
+    to: &Path,
+    follow: bool,
+) -> io::Result<()> {
+    let name = |d: Option<&DirFd>, p: &Path| {
+        if d.is_some() {
+            one_name(p.as_os_str())?; // refuses all but a single name
+        }
+        cpath(p)
+    };
+    let (f, t) = (name(dir, from)?, name(to_dir, to)?);
+    let raw = |d: Option<&DirFd>| d.map_or(libc::AT_FDCWD, DirFd::raw);
+    let flags = if follow { libc::AT_SYMLINK_FOLLOW } else { 0 };
+    // SAFETY: the descriptors are open or `AT_FDCWD`, `f` and `t` are NUL-terminated.
+    check(unsafe { libc::linkat(raw(dir), f.as_ptr(), raw(to_dir), t.as_ptr(), flags) })
+}
+
 impl DirFd {
+    /// Holds the directory itself for changes, also one only entered (api-0.154).
+    pub fn pin(&self) -> io::Result<Pin> {
+        Ok(Pin {
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            fd: self.0.try_clone()?,
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
+            id: self.stat()?.identity(),
+            dir: Some(self.try_clone()?),
+            name: c".".into(),
+            follow: false,
+        })
+    }
+
     /// [`Pin::is_local`] for a directory.
     pub fn is_local(&self) -> bool {
         #[cfg(target_os = "linux")]
@@ -2400,12 +2511,12 @@ impl DirFd {
         false
     }
 
-    /// Holds an entry (not followed) for changes: [`Pin`].
-    pub fn pin_at(&self, name: &std::ffi::OsStr) -> io::Result<Pin> {
+    /// Holds an entry for changes: [`Pin`]. `follow`: what a link there leads to.
+    pub fn pin_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<Pin> {
         let c = one_name(name)?;
         // SAFETY: `one_name` is NUL-terminated, and lives as long as this borrow.
         let c = unsafe { std::ffi::CStr::from_ptr(c.as_ptr()) };
-        Pin::new(Some(self.try_clone()?), c.into())
+        Pin::new(Some(self.try_clone()?), c.into(), follow)
     }
 
     /// `fchown` of the directory itself (api-0.153). Not on one only entered.

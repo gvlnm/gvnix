@@ -1,6 +1,12 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+/// The error number for a name that is too long.
+pub const ENAMETOOLONG: i32 = 36;
+
+/// Whether a symbolic link is made for a file or for a directory.
+pub const LINKS_HAVE_A_KIND: bool = true;
+
 /// A path made of raw bytes (04 §6). On Windows `OsStr`'s encoded bytes are the platform's
 /// wide form in a UTF-8-compatible encoding, which is what `as_encoded_bytes` returns.
 pub fn path_from_bytes(b: &[u8]) -> PathBuf {

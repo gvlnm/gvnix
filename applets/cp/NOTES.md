@@ -75,26 +75,22 @@ was checked against the pinned reference with `cargo xtask gnu-run cp -- …` (G
    the reference's own words (`cannot preserve security context without an SELinux-enabled
    kernel`, cp.c:1255-1258 — the reference is not SELinux-enabled, measured), which is what
    the reference does; `-Z`/`--context` themselves are out of scope (card §3).
-5. **A deep tree costs more than the reference, and the difference grows with the depth.**
-   The result is the same; only the price differs. The reference walks a directory by
-   descriptor: it holds the parent's descriptor open and asks for each entry by name
-   (`openat`/`fstatat`, `savedir` at copy.c:834), so a chain `n` levels deep costs `n` of
-   those. The contract reaches an entry either by a path from the root or through a
-   `DirHandle`'s `*_at` calls, and the second kind covers listing, `stat`, ownership and
-   access but not opening a file's bytes — and the core resolves a path it is handed, because
-   an opened directory's scope is exact only once canonicalized
-   (`crates/gvnix-applet-api/src/fs.rs:553-556`). So a chain `n` levels deep costs us a
-   resolution of every prefix per entry, `n²/2` of those. Measured on a 950-level chain:
-   454 589 `readlink` calls and 17.9 s for us against 0.46 s for the reference. The first number is
-   the shape, not the machine — a few hundred levels is already hundreds of thousands of
-   calls — while real trees are far shallower than that (the 500- and 1200-level fixtures
-   in `src/run.rs` sit inside a unit suite that runs in under a second). A `DirHandle`
-   cannot carry the data path today; whether the core gives one is the owner's call, not a
-   difference this branch can close.
+5. **A tree is walked by its open directories, on both sides**, where the reference looks names
+   up below the working or the target directory. The results differ only when somebody changes
+   the trees meanwhile: a directory swapped for a link or for another directory redirects
+   nothing here (`tests/security.yaml`), and a source directory that is not the one looked at is
+   reported as `skipping directory 'd', as it was replaced while being copied`, the words
+   `copy_reg` has for a file. An operand itself is
+   looked up by its name, as given. The kernel's limits on one name (4,096 bytes, 40 links) are
+   kept by hand, because they end `cp -rL` on a tree with a link to a directory above it; a link
+   that leads to a link counts once, where the kernel counts two.
+
+6. **`cp -R --parents DIR/. TARGET` copies**, where the reference ends with `cannot create
+   directory 'TARGET/DIR/.': File exists` and leaves the directory empty.
 
 None of these is a difference for an in-scope flag on an attribute the reference can set
 here, except the first half of (1): the namespaces no ordinary user can write. (5) is not a
-difference in what a copy produces.
+difference in what an undisturbed copy produces.
 
 ## In-loop and post-loop checks (api-0.80, `OPTIONS_IN_ORDER`)
 
