@@ -2635,6 +2635,13 @@ impl DirFd {
         Ok(DirFd(owned(fd)?))
     }
 
+    /// The same to work in, not to list (api-0.156), as [`DirFd::enter_dir_at`].
+    pub fn enter_parent(&self) -> io::Result<DirFd> {
+        // SAFETY: descriptor open, the name a valid NUL-terminated literal.
+        let fd = unsafe { libc::openat(self.raw(), c"..".as_ptr(), DIR_ENTER) };
+        Ok(DirFd(owned(fd)?))
+    }
+
     /// `openat(O_DIRECTORY)` of an entry, following a symbolic link (api-0.56; `fts`'s
     /// `FTS_LOGICAL` and `FTS_COMFOLLOW`). The name is resolved relative to the held
     /// descriptor, so only a link that is this entry is followed, never a swapped parent.

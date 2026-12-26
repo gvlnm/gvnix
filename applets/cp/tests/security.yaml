@@ -109,6 +109,13 @@ cases:
     swap: '[ -d t/a/x ] && [ ! -L t/a/x ] && mv t/a/x aside && ln -s $PWD/victim/in t/a/x'
     check: find victim; test "$(find victim | wc -l)" = 2
 
+  - id: parents-swapped-with-two-dots-after-a-link
+    about: two dots after a link in the target are looked up in what has the target's name by then
+    setup: mkdir -p w b o/t real/in victim/w; echo x >x; echo f >b/f; ln -s ../../real/in o/t/w
+    run: [cp, --parents, x, w/../b/f, o/t]
+    swap: '[ -e o/t/x ] && [ ! -L o/t ] && mv o/t aside && ln -s $PWD/victim o/t'
+    check: find victim; test "$(find victim | wc -l)" = 2
+
   - id: hard-links-from-a-swapped-directory
     about: with -l, another user's file gets a further name
     setup: mkdir -p d/sub victim; echo mine >d/sub/f; echo secret >victim/f

@@ -145,9 +145,6 @@ struct Copied {
     ids: Vec<DevIno>,
 }
 
-/// A directory of `--parents`, open, and whether it is right there and not behind a link.
-type Entered = (Rc<DirHandle>, bool);
-
 /// The name of an earlier copy, and its directory, open.
 type Earlier = (PathBuf, Option<Rc<DirHandle>>);
 
@@ -221,7 +218,7 @@ struct Copier<'a> {
     /// The directories below it that `--parents` made or went through, for the operands that
     /// follow: they go into the same ones, whatever has the names by then. `None`: one that was
     /// replaced as it was made; nothing goes there any more.
-    parents: HashMap<PathBuf, Option<Entered>>,
+    parents: HashMap<PathBuf, Option<Rc<DirHandle>>>,
     base: Option<(PathBuf, Rc<DirHandle>)>,
     /// The pair's destination itself, open ([`Pair::itself`]).
     itself: Option<Rc<DirHandle>>,
@@ -786,10 +783,24 @@ impl<'a> Copier<'a> {
                     refused: true,
                 };
             };
-            let (dir, above) = dir;
             let itself = match paths::basename(&s) {
                 b"." => Some(dir.clone()),
-                b".." => above,
+                b".." => match dir.enter_parent() {
+                    Ok(d) => Some(Rc::new(d)),
+                    Err(e) => {
+                        let m = format!("cannot access {}", Self::q(dst.as_os_str()));
+                        self.fail(m, &dst, &e);
+                        return Pair {
+                            src: src.to_path_buf(),
+                            dst,
+                            nonexistent_dst: 0,
+                            parents,
+                            dir: None,
+                            itself: None,
+                            refused: true,
+                        };
+                    }
+                },
                 _ => None,
             };
             let dir = dst.parent().map(|p| (p.to_path_buf(), dir));
@@ -832,14 +843,13 @@ impl<'a> Copier<'a> {
     ///
     /// `dst` is the destination name and `src_offset` the index in it where the source
     /// name begins (`arg_in_concat`). The answer is the directory `dst` goes into, reached
-    /// from the target directory one name at a time, and the one it was reached from, unless
-    /// that is not its `..`.
+    /// from the target directory one name at a time.
     fn make_dir_parents(
         &mut self,
         dst: &Path,
         src_offset: usize,
         out: &mut Vec<ParentDir>,
-    ) -> Option<(Rc<DirHandle>, Option<Rc<DirHandle>>)> {
+    ) -> Option<Rc<DirHandle>> {
         let fs = self.ctx.fs().clone();
         let mut dir = self.target.as_ref()?.1.clone();
         let dbs = dst.as_os_str().as_encoded_bytes();
@@ -847,7 +857,7 @@ impl<'a> Copier<'a> {
         // "Succeed immediately if the parent of CONST_DIR must already exist, as the target
         // directory has already been checked." (cp.c:414-417)
         if dirlen <= src_offset {
-            return Some((dir, None));
+            return Some(dir);
         }
         let parent = crate::platform::path_from_bytes(&dbs[..dirlen]);
         // Two names for the same stretch of the destination path, as in the C: `src` starts
@@ -878,9 +888,6 @@ impl<'a> Copier<'a> {
         // The loop over the slashes of the source part: truncate it at each slash and make
         // the matching directory (cp.c:440-530).
         let mut i = first;
-        // What `..` is from where we are: the directories passed, as far as there is no link
-        // between them. By name it would be wherever the directory with that name leads now.
-        let mut above: Vec<Rc<DirHandle>> = Vec::new();
         while let Some(k) = dbs[i..].iter().position(|b| *b == b'/') {
             let cut = i + k;
             i = cut + 1;
@@ -896,11 +903,16 @@ impl<'a> Copier<'a> {
             let dst_dir = crate::platform::path_from_bytes(dst_part);
             let up = dir.clone();
             let at = fs.at(Some(&up), &dst_dir);
-            let name = paths::basename(dst_part);
-            let entered = match name {
-                b"." => Some(Some((dir.clone(), true))),
-                b".." if !above.is_empty() => above.last().map(|d| Some((d.clone(), true))),
-                _ => self.parents.get(&dst_dir).cloned(),
+            // `.` and `..` are asked of the directory we are in: by name they would be wherever
+            // that leads now
+            let mut named = match paths::basename(dst_part) {
+                b"." => Some(Ok(dir.clone())),
+                b".." => Some(dir.enter_parent().map(Rc::new)),
+                _ => None,
+            };
+            let entered = match &named {
+                Some(_) => None,
+                None => self.parents.get(&dst_dir).cloned(),
             };
             if let Some(None) = entered {
                 let e = io::Error::other("it was replaced while it was being made");
@@ -912,29 +924,45 @@ impl<'a> Copier<'a> {
                 return None;
             }
             let entered = entered.flatten();
-            let missing = match &entered {
-                Some((d, _)) => d.metadata(),
-                None => at.metadata(true),
+            let there = match (&named, &entered) {
+                (Some(d), _) => d.is_ok().then_some(FileKind::Dir),
+                (None, Some(d)) => d.metadata().ok().map(|m| m.kind),
+                (None, None) => at.metadata(true).ok().map(|m| m.kind),
             };
-            let missing = match missing {
-                Ok(m) if m.kind != FileKind::Dir => {
-                    self.say(format!(
-                        "{} exists but is not a directory",
-                        Self::q(dst_dir.as_os_str())
-                    ));
-                    return None;
+            let missing = there.is_none();
+            // `stat (src, &src_st)`, and its failure message (cp.c:455-465).
+            let keep = &self.a.preserve;
+            let asked = missing || keep.ownership || keep.mode || keep.timestamps;
+            let mut src_st = None;
+            if asked && !whole {
+                let st = match fs.metadata(&src_dir, true) {
+                    Ok(st) if st.kind != FileKind::Dir => Err(io::Error::from_errno(ENOTDIR)),
+                    st => st,
+                };
+                match st {
+                    Ok(st) => src_st = Some(st),
+                    Err(e) => {
+                        let name = Self::q(src_dir.as_os_str());
+                        self.fail(format!("failed to get attributes of {name}"), &src_dir, &e);
+                        return None;
+                    }
                 }
-                Ok(_) => false,
-                Err(_) => true,
-            };
+            }
+            if there.is_some_and(|k| k != FileKind::Dir) {
+                self.say(format!(
+                    "{} exists but is not a directory",
+                    Self::q(dst_dir.as_os_str())
+                ));
+                return None;
+            }
             if !missing {
                 // what is there is used as it is, a link to a directory included
-                let enter = || match at.enter_dir(false) {
-                    Ok(d) => Ok((Rc::new(d), true)),
-                    Err(_) => at.enter_dir(true).map(|d| (Rc::new(d), false)),
-                };
-                let direct;
-                (dir, direct) = match entered.map_or_else(enter, Ok) {
+                let keep = named.is_none();
+                let open = || at.enter_dir(true).map(Rc::new);
+                dir = match named
+                    .take()
+                    .unwrap_or_else(|| entered.map_or_else(open, Ok))
+                {
                     Ok(d) => d,
                     Err(e) => {
                         self.fail(
@@ -945,53 +973,15 @@ impl<'a> Copier<'a> {
                         return None;
                     }
                 };
-                match name {
-                    b"." => {}
-                    b".." if !above.is_empty() => {
-                        above.pop();
-                    }
-                    _ if direct && name != b".." => above.push(up.clone()),
-                    _ => above.clear(),
+                if keep {
+                    self.parents.insert(dst_dir.clone(), Some(dir.clone()));
                 }
-                self.parents
-                    .insert(dst_dir.clone(), Some((dir.clone(), direct)));
             }
             if whole {
                 continue;
             }
-            if !(missing
-                || self.a.preserve.ownership
-                || self.a.preserve.mode
-                || self.a.preserve.timestamps)
-            {
+            let Some(src_st) = src_st else {
                 continue;
-            }
-            // `stat (src, &src_st)`, and its failure message (cp.c:455-465).
-            let src_st = match fs.metadata(&src_dir, true) {
-                Ok(st) if st.kind == FileKind::Dir => st,
-                Ok(_) => {
-                    let e = io::Error::from_errno(ENOTDIR);
-                    self.fail(
-                        format!(
-                            "failed to get attributes of {}",
-                            Self::q(src_dir.as_os_str())
-                        ),
-                        &src_dir,
-                        &e,
-                    );
-                    return None;
-                }
-                Err(e) => {
-                    self.fail(
-                        format!(
-                            "failed to get attributes of {}",
-                            Self::q(src_dir.as_os_str())
-                        ),
-                        &src_dir,
-                        &e,
-                    );
-                    return None;
-                }
             };
             if !missing {
                 out.push(ParentDir {
@@ -1020,7 +1010,11 @@ impl<'a> Copier<'a> {
                 src_mode
             };
             let mkdir_mode = mkdir_mode & CHMOD_MODE_BITS & !omitted;
-            let new = match at.create_dir_pinned(mkdir_mode) {
+            let new = match named {
+                Some(Err(e)) => Err(e), // `..` is not made
+                _ => at.create_dir_pinned(mkdir_mode),
+            };
+            let new = match new {
                 Ok(p) => p,
                 Err(e) => {
                     if e.errno().is_none() {
@@ -1077,9 +1071,7 @@ impl<'a> Copier<'a> {
                     return None;
                 }
             };
-            above.push(up.clone());
-            self.parents
-                .insert(dst_dir.clone(), Some((dir.clone(), true)));
+            self.parents.insert(dst_dir.clone(), Some(dir.clone()));
             out.push(ParentDir {
                 dst: dst_dir,
                 meta: src_st,
@@ -1088,7 +1080,7 @@ impl<'a> Copier<'a> {
                 restore: (cur_mode & S_IRWXU != S_IRWXU).then_some(cur_mode),
             });
         }
-        Some((dir, above.pop()))
+        Some(dir)
     }
 
     /// `re_protect` (cp.c:302-370): the directories `--parents` made get their times, then
@@ -1097,7 +1089,8 @@ impl<'a> Copier<'a> {
     fn re_protect(&mut self, attrs: &[ParentDir]) {
         let keep = &self.a.preserve;
         let any = keep.timestamps || keep.ownership || keep.mode;
-        for p in attrs {
+        // the last first: `a/b/..` is `a` again, whose own entry has the last word
+        for p in attrs.iter().rev() {
             if !any && p.omitted == 0 && p.restore.is_none() {
                 continue;
             }
@@ -1306,15 +1299,7 @@ impl Copier<'_> {
                         // "we currently replace DST_NAME unconditionally, even if it was a
                         // newer separate file" (copy.c:2378-2380)
                         let to = LinkTo::Copy(&src_meta);
-                        if !self.create_hard_link(
-                            Some(&ef),
-                            &ef,
-                            to,
-                            dst,
-                            true,
-                            a.verbose,
-                            deref_now,
-                        ) {
+                        if !self.create_hard_link(&ef, to, dst, true, a.verbose, deref_now) {
                             return false; // the record is the first copy's
                         }
                     }
@@ -1501,7 +1486,7 @@ impl Copier<'_> {
                 }
             } else {
                 let to = LinkTo::Copy(&src_meta);
-                if !self.create_hard_link(Some(&ef), &ef, to, dst, true, a.verbose, deref_now) {
+                if !self.create_hard_link(&ef, to, dst, true, a.verbose, deref_now) {
                     return self.un_backup(&src_meta, first);
                 }
                 return true;
@@ -1660,12 +1645,11 @@ impl Copier<'_> {
         } else if a.hard_link {
             // `-l`: a hard link instead of a copy (copy.c:3071-3090). Linux's `link()`
             // does not follow a symbolic link source, which is what `-l -P` wants;
-            // `--dereference` asks for the referent, so the name is resolved first.
+            // `--dereference` asks for the referent.
             done = true;
             let replace = a.unlink_dest_after_failed_open;
-            let target = self.hard_link_target(src, &src_meta, deref_now);
             let to = LinkTo::Source(src);
-            if !self.create_hard_link(Some(src), &target, to, dst, replace, false, deref_now) {
+            if !self.create_hard_link(src, to, dst, replace, false, deref_now) {
                 return self.un_backup(&src_meta, first);
             }
         } else if src_kind == FileKind::File || (!a.recursive && src_kind != FileKind::Symlink) {
@@ -1841,8 +1825,12 @@ impl Copier<'_> {
     /// The target directory, open, when the destination `dst` is right in it: the reference
     /// looks for `.` there, so a target given as a link counts as the directory.
     fn target_of(&self, dst: &Path) -> Option<&Rc<DirHandle>> {
-        let t = self.target.as_ref();
-        t.filter(|(t, _)| dst.parent() == Some(t)).map(|(_, d)| d)
+        // by bytes: to `Path`, `t/s/.` is `t/s`
+        let up = paths::dir_name(dst.as_os_str().as_encoded_bytes());
+        let (t, d) = self.target.as_ref()?;
+        let mut t = t.as_os_str().as_encoded_bytes().to_vec();
+        paths::strip_trailing_slashes(&mut t);
+        (up == t).then_some(d)
     }
 
     /// `same_nameat` (lib/same.c:69-150): the same base name, and the same parent directory by
@@ -1992,7 +1980,7 @@ impl Copier<'_> {
             if dst_link.kind == FileKind::Symlink {
                 return true;
             }
-            if same_inode(src_meta, dst_meta)
+            if same_inode(&src_link, &dst_link)
                 && dst_link.nlink.unwrap_or(1) > 1
                 && !self.same_name((src, None), (dst, self.target_of(dst)))
             {
@@ -2036,46 +2024,19 @@ impl Copier<'_> {
         false
     }
 
-    /// The name `-l` links to, for the question whether that is the destination itself: with
-    /// `--dereference` and a symbolic link source it is the referent's own (the link is made
-    /// with `AT_SYMLINK_FOLLOW`, copy.c:2126-2127). Measured: `cp -l -L l l2`
-    /// makes `l2` a second link of the file `l` points at, while `cp -l -P l l2` makes
-    /// `l2` a second link of the *link*.
-    fn hard_link_target(&self, src: &Path, _src_meta: &FileMeta, dereference: bool) -> PathBuf {
-        match if dereference {
-            self.ctx.fs().canonicalize(src, CanonMode::Existing)
-        } else {
-            Err(io::Error::from_errno(EINVAL))
-        } {
-            Ok(p) => p,
-            // `-P`, `-d`, `-a`: the link itself is what gets a second name, which is what
-            // `link()` does without `AT_SYMLINK_FOLLOW`; anything else keeps the name.
-            Err(_) => src.to_path_buf(),
-        }
-    }
-
     /// `create_hard_link` (copy.c:2122-2146) over `force_linkat` (src/force-link.c:95-125):
     /// link; on `EEXIST` with `replace`, make the link under a temporary name and rename it
     /// into place, which is reported as `removed %s`.
     #[allow(clippy::too_many_arguments)]
     fn create_hard_link(
         &mut self,
-        src_name: Option<&Path>,
-        src_path: &Path,
+        src_name: &Path,
         to: LinkTo,
         dst: &Path,
         replace: bool,
         verbose: bool,
         dereference: bool,
     ) -> bool {
-        // "Do not link a file to itself" (force-link.c's caller, and `same_nameat` when
-        // the source is reached by dereferencing).
-        if matches!(to, LinkTo::Source(_))
-            && (src_path == dst
-                || (dereference && self.same_name((src_path, None), (dst, self.target_of(dst)))))
-        {
-            return true;
-        }
         let link = |c: &Self, dst: &Path| match to {
             LinkTo::Source(src) => c.from(src).hard_link_to(&c.to(dst), dereference),
             LinkTo::Copy(m) => c.link_to_copy(m, dst, dereference),
@@ -2092,12 +2053,11 @@ impl Copier<'_> {
         if let Some(e) = err {
             // `error (0, err, _("cannot create hard link %s to %s"), quoteaf_n (0, dst),
             //  quoteaf_n (1, src))` — the destination first, whatever the caller passed.
-            let named = src_name.unwrap_or(dst);
             self.fail(
                 format!(
                     "cannot create hard link {} to {}",
                     Self::q(dst.as_os_str()),
-                    Self::q(named.as_os_str())
+                    Self::q(src_name.as_os_str())
                 ),
                 dst,
                 &e,
@@ -5274,5 +5234,83 @@ mod tests {
             assert_eq!(o.code, 0, "{}", report(&o));
             assert!(top.join(made).is_file(), "{src}");
         }
+    }
+
+    /// `.` in one operand changes nothing for the next: `t/a` is a link, and `a/..` is where
+    /// that leads, not the target.
+    #[test]
+    fn parents_through_a_link_and_back() {
+        let d = dir("parents-link");
+        write(&d, "a/f", b"A\n");
+        write(&d, "b/g", b"NEW\n");
+        let top = abs(&d, "t") + &abs(&d, "");
+        let top = Path::new(&top);
+        for made in ["b", "real/in", "real/b"] {
+            fs::create_dir_all(top.join(made)).expect("mkdir");
+        }
+        fs::write(top.join("b/g"), b"KEEP\n").expect("write");
+        std::os::unix::fs::symlink("real/in", top.join("a")).expect("symlink");
+        let o = r(&d, &["--parents", "@a/./f", "@a/../b/g", "@t"]);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        assert_eq!(fs::read(top.join("b/g")).expect("read"), b"KEEP\n");
+        assert_eq!(fs::read(top.join("real/b/g")).expect("read"), b"NEW\n");
+    }
+
+    /// `d/.` twice with `--parents` is the same directory twice.
+    #[test]
+    fn parents_with_a_dot_twice_is_a_warning() {
+        let d = dir("parents-dot-twice");
+        write(&d, "s/f", b"A\n");
+        fs::create_dir_all(abs(&d, "t") + &abs(&d, "s")).expect("mkdir");
+        let o = r(&d, &["-r", "--parents", "@s/.", "@s/.", "@t"]);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        assert!(
+            err(&o).contains("specified more than once"),
+            "{}",
+            report(&o)
+        );
+    }
+
+    /// `a/b/..` is `a`, and `a`'s own mode is the one that counts.
+    #[test]
+    fn parents_gives_a_directory_its_own_mode_last() {
+        let d = dir("parents-mode");
+        write(&d, "s/f", b"A\n");
+        fs::create_dir_all(d.join("real/in")).expect("mkdir");
+        fs::create_dir(d.join("t")).expect("mkdir");
+        std::os::unix::fs::symlink("../real/in", d.join("s/l")).expect("symlink");
+        fs::write(d.join("real/f"), b"R\n").expect("write");
+        for (n, m) in [("s", 0o700), ("real", 0o755)] {
+            fs::set_permissions(d.join(n), fs::Permissions::from_mode(m)).expect("chmod");
+        }
+        let o = r(&d, &["-p", "--parents", "@s/l/../f", "@t"]);
+        assert_eq!(o.code, 0, "{}", report(&o));
+        let made = abs(&d, "t") + &abs(&d, "s");
+        let mode = fs::metadata(made).expect("stat").mode() & 0o777;
+        assert_eq!(mode, 0o700, "{mode:o}");
+    }
+
+    /// The target is a link to the source's directory: a link that cannot be made is an error.
+    #[test]
+    fn a_hard_link_onto_itself_through_the_target_is_reported() {
+        let d = dir("link-onto-itself");
+        write(&d, "o", b"O\n");
+        write(&d, "t2/f", b"F\n");
+        fs::hard_link(d.join("t2/f"), d.join("t2/g")).expect("hard link");
+        fs::create_dir(d.join("s")).expect("mkdir");
+        std::os::unix::fs::symlink("../o", d.join("s/f")).expect("symlink");
+        std::os::unix::fs::symlink("s", d.join("t")).expect("symlink");
+        let o = r(&d, &["-l", "--remove-destination", "@s/f", "@t"]);
+        assert_eq!(o.code, 1, "{}", report(&o));
+        assert!(
+            err(&o).contains("cannot create hard link"),
+            "{}",
+            report(&o)
+        );
+        // a link to another name of the destination: refused, as GNU does
+        std::os::unix::fs::symlink("../t2/g", d.join("s/f")).expect("symlink");
+        let o = r(&d, &["--remove-destination", "@s/f", "@t2"]);
+        assert_eq!(o.code, 1, "{}", report(&o));
+        assert!(err(&o).contains("are the same file"), "{}", report(&o));
     }
 }

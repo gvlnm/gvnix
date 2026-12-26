@@ -87,8 +87,8 @@ was checked against the pinned reference with `cargo xtask gnu-run cp -- …` (G
 
 6. **`cp -R --parents` copies into a directory it has just made for another operand's path**:
    `DIR/.`, `DIR/..`, or `s/g s`. The reference ends with `cannot create directory
-   'TARGET/DIR/.': File exists` and leaves the directory without the rest. `..` is the directory
-   we came from, by its open handle, not what has that name by then.
+   'TARGET/DIR/.': File exists` and leaves the directory without the rest. `..` is
+   asked of the open directory, not looked up by name.
 7. **`-rL` (and `-rl`) with `--preserve=xattr` keeps the attributes of a directory reached through a link**, which
    the reference loses.
 

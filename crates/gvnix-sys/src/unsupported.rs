@@ -653,6 +653,10 @@ impl DirFd {
         }
     }
 
+    pub fn enter_parent(&self) -> io::Result<DirFd> {
+        self.open_parent()
+    }
+
     pub fn open_dir_at_following(&self, name: &std::ffi::OsStr) -> io::Result<DirFd> {
         open_dir(&self.0.join(one_name(name)?), true)
     }

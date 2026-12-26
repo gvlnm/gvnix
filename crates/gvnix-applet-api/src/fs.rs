@@ -82,6 +82,32 @@ impl DirHandle {
         Ok(self.child_from(d, name, follow, true))
     }
 
+    /// Enters the directory this one is in, its `..` (api-0.156), whatever leads to it by
+    /// name now. An error of kind `NotFound` when it is not the one its path says: the policy
+    /// goes by the path.
+    pub fn enter_parent(&self) -> io::Result<DirHandle> {
+        let d = self.node.with(|d| d.enter_parent())?;
+        let here = self.path();
+        let up = match here.parent() {
+            _ if !self.node.exact() => fs::canonicalize(here.join(".."))?,
+            Some(up) => up.to_path_buf(),
+            None => here,
+        };
+        if gvnix_sys::enter_dir(&up, false)?.stat()?.identity() != d.stat()?.identity() {
+            return Err(io::Error::from_raw_os_error(ENOENT));
+        }
+        let origin = crate::dirfd::Origin::Root {
+            path: up.clone(),
+            follow: false,
+            shown: up,
+            enter: true,
+        };
+        Ok(DirHandle {
+            node: crate::dirfd::Node::new(d, origin, true),
+            authz: self.authz.clone(),
+        })
+    }
+
     fn check(&self, name: &OsStr, class: ActionClass) -> io::Result<()> {
         self.check_as(name, class, class != ActionClass::Delete)
     }
@@ -1848,6 +1874,24 @@ mod tests {
         let sub = d.enter_dir_at(OsStr::new("sub"), false).unwrap();
         sub.create_dir_at(OsStr::new("made"), 0o700).unwrap();
         assert!(root.join("d/sub/made").is_dir());
+        // `..` is where the directory is, also when it was reached through a link
+        std::os::unix::fs::symlink("d/sub", root.join("ls")).unwrap();
+        let same = |h: DirHandle, p: &str| {
+            assert_eq!(h.path(), root.join(p));
+            let m = fs_.metadata(&root.join(p), true).unwrap();
+            assert_eq!(h.metadata().unwrap().identity(), m.identity());
+        };
+        same(sub.enter_parent().unwrap(), "d");
+        let top = fs_.enter_dir(Path::new("."), true).unwrap();
+        let ls = top.enter_dir_at(OsStr::new("ls"), true).unwrap();
+        same(ls.enter_parent().unwrap(), "d");
+        let slash = fs_.enter_dir(Path::new("/"), true).unwrap();
+        assert_eq!(slash.enter_parent().unwrap().path(), Path::new("/"));
+        // and an error when something else has its place
+        fs::rename(root.join("d/sub"), root.join("out/sub")).unwrap();
+        let e = sub.enter_parent().unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        fs::rename(root.join("out/sub"), root.join("d/sub")).unwrap();
         let scoped = AuthFs::new(root.clone(), Arc::new(scoped_to(&root.join("d"))));
         let out = scoped.enter_dir(Path::new("out"), false).unwrap();
         let e = out.create_dir_at(OsStr::new("no"), 0o700).unwrap_err();

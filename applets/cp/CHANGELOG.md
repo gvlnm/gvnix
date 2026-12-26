@@ -11,7 +11,7 @@ Security, where another user can write to the trees while `cp` runs (GNU 9.4 los
   times and attributes, not what has its name by then.
 * The target directory is entered once for all operands, as in GNU; with `--parents` the
   directories below it are entered one by one, and once for all operands; `.` and `..` in an
-  operand are the directories passed on the way, by their handles.
+  operand are asked of the open directory.
 * A further hard link (`-a`, `--preserve=links`) is made to the file that was copied and to no
   other.
 
@@ -36,6 +36,9 @@ Fixed, all as GNU:
 * A source directory named again after a refused copy is not copied a second time.
 * `cp -R` of a FIFO or device replaces a symbolic link that has its name, and `cp -dl LINK FILE`, where
   LINK leads to FILE, succeeds.
+* `--parents -p` with `a/b/..` in an operand leaves `a` with its own mode, not that of the
+  directory `b` leads to.
+* `--remove-destination` refuses a link to another name of the file it would replace.
 * `-v` reports a file that a hard link replaced, and a few messages name what GNU's do.
 
 Copying deep trees is much faster, and many small files a little.

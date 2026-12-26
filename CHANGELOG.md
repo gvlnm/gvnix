@@ -50,7 +50,7 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
 
 ### For applet authors
 
-- API 0.151 to 0.155: open, create, rename and link relative to an open directory
+- API 0.151 to 0.156: open, create, rename and link relative to an open directory
   (`DirHandle`), `AuthFs::at`, one entry by directory handle or by path, and `Pinned`, an entry
   held for changes to its owner, mode and times. `ErrnoExt` gives the same error numbers on
   Windows as on Unix. Nothing to change in existing applets.
