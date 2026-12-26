@@ -95,6 +95,20 @@ cases:
     swap: '[ -d t/s/a ] && [ ! -L t/s/a ] && mv t/s/a aside && ln -s $PWD/victim t/s/a'
     check: find victim; test "$(find victim | wc -l)" = 2
 
+  - id: parents-swapped-with-a-dot
+    about: a source that ends in a dot is copied into what has the name of its directory by then
+    setup: mkdir -p a/b t victim; echo f >a/b/f; echo keep >victim/keep; chmod 700 victim
+    run: [cp, -a, --parents, a/b/f, a/b/., t]
+    swap: '[ -d t/a/b ] && [ ! -L t/a/b ] && mv t/a/b aside && ln -s $PWD/victim t/a/b'
+    check: ls -A victim; test "$(ls -A victim)" = keep && test "$(stat -c %a victim)" = 700
+
+  - id: parents-swapped-with-two-dots
+    about: two dots in the source lead out of the target through a planted link
+    setup: mkdir -p a/x b t victim/in; for f in a/x/h a/f b/g; do echo x >$f; done
+    run: [cp, -R, --parents, a/x/h, a/x/.., a/x/../../b/g, t]
+    swap: '[ -d t/a/x ] && [ ! -L t/a/x ] && mv t/a/x aside && ln -s $PWD/victim/in t/a/x'
+    check: find victim; test "$(find victim | wc -l)" = 2
+
   - id: hard-links-from-a-swapped-directory
     about: with -l, another user's file gets a further name
     setup: mkdir -p d/sub victim; echo mine >d/sub/f; echo secret >victim/f

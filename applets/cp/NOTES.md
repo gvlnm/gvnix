@@ -85,10 +85,14 @@ was checked against the pinned reference with `cargo xtask gnu-run cp -- …` (G
    kept by hand, because they end `cp -rL` on a tree with a link to a directory above it; a link
    that leads to a link counts once, where the kernel counts two.
 
-6. **`cp -R --parents DIR/. TARGET` copies**, where the reference ends with `cannot create
-   directory 'TARGET/DIR/.': File exists` and leaves the directory empty.
+6. **`cp -R --parents` copies into a directory it has just made for another operand's path**:
+   `DIR/.`, `DIR/..`, or `s/g s`. The reference ends with `cannot create directory
+   'TARGET/DIR/.': File exists` and leaves the directory without the rest. `..` is the directory
+   we came from, by its open handle, not what has that name by then.
+7. **`-rL` (and `-rl`) with `--preserve=xattr` keeps the attributes of a directory reached through a link**, which
+   the reference loses.
 
-Except for (6), none of these is a difference for an in-scope flag on an attribute the reference can set
+Except for (6) and (7), none of these is a difference for an in-scope flag on an attribute the reference can set
 here, except the first half of (1): the namespaces no ordinary user can write. (5) is not a
 difference in what an undisturbed copy produces.
 
@@ -168,9 +172,8 @@ measured against the reference (`cargo xtask gnu-run cp -- …` plus the same fi
 scratch tree: `cp -d l f`, `cp -f --no-dereference l c`, `cp a ./a d/`,
 `cp -av h1 h2 out/`, `cp --preserve=xattr a /dev/shm/m1`):
 
-* `same_file_ok` under `-P`/`-d`/`-a` compares the two **`lstat`s**, but GNU still
-  follows one level from a *source* link when it decides whether the pair is one file.
-  Both halves are in the code and pinned by `run.rs`'s
+* `same_file_ok` under `-P`/`-d`/`-a` asks what the two names *lead to*, unless both are links
+  (copy.c:1950-1975), and so does the code and pinned by `run.rs`'s
   `a_link_is_not_the_file_it_points_at`.
 * `x->src_info` is hashed by inode and compared with `same_nameat`
   (lib/hash-triple.c:29-45; `src_info_init`'s comment at copy.c:2039-2045 names
@@ -219,12 +222,6 @@ without this.
    (`POSIXLY_CORRECT` is not in the card); the reference changes one refusal into a
    copy in that mode (upstream's `test_copy_through_dangling_symlink_posixly_correct`,
    which is excluded with that reason).
-7. **`--parents` with a source ending in `/..`** (`cp --parents -r src/sub/.. d`):
-   the reference concatenates the source path literally and reports
-   `cannot create directory 'd/src/sub/..': File exists`; we stop after `d/src`. That
-   is the one in-scope difference the ported suite still does not pin:
-   `test_cp_parents_recursive_source_ending_in_parent_dir` is excluded with this note.
-
 2. **The `-n` warning's second half** — whether `--update=all` *after* `-n` should undo
    the no-clobber state (pristine 9.4: no, the case body is guarded at cp.c:1136; the
    patched reference: it re-reads `x.interactive`, so arguably yes). We keep `-n`

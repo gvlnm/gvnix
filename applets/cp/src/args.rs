@@ -936,8 +936,9 @@ pub fn parse(m: &ArgMatches, c: &ParseCtx) -> Result<CpArgs, UsageError> {
             // the reference turns that back off at cp.c:1217-1218 when `-n` was given, so
             // a plain `-u` after `-n` leaves the no-clobber state in charge (measured:
             // `cp -n -u s d` and `cp -n --update s d` both leave an existing `d` alone).
+            // The same after `--update=none`, which sets what `-n` does.
             Spec::UpdateOlder => {
-                if a.update != Update::NoClobber {
+                if !matches!(a.update, Update::NoClobber | Update::None) {
                     a.update = Update::Older;
                 }
             }

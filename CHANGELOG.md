@@ -31,8 +31,9 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
   (a default ACL and the setgid bit of the parent work as before).
 - `cp --parents` leaves the directories it makes with the mode GNU's does, and copies nothing when
   one of them cannot be made. `cp` into a directory that can be entered but not listed works.
+- `cp --update=none -u` keeps existing files. `cp -rL DIR LINK`, where LINK leads to DIR, stops
+  instead of filling the disk, and `cp` reports a further hard link it could not make.
 - `mv` to another file system does not remove a source directory it could only list in part.
-
 - The downloads and the image no longer contain the names of folders on the machine that built them.
 
 ### Windows (an experiment, no download yet)
@@ -49,9 +50,10 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
 
 ### For applet authors
 
-- API 0.151 to 0.154: open, create, rename and link relative to an open directory
+- API 0.151 to 0.155: open, create, rename and link relative to an open directory
   (`DirHandle`), `AuthFs::at`, one entry by directory handle or by path, and `Pinned`, an entry
-  held for changes to its owner, mode and times. Nothing to change in existing applets.
+  held for changes to its owner, mode and times. `ErrnoExt` gives the same error numbers on
+  Windows as on Unix. Nothing to change in existing applets.
 
 ## 0.1.1 (2026-12-24)
 

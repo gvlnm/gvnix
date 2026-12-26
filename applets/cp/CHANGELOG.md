@@ -10,7 +10,8 @@ Security, where another user can write to the trees while `cp` runs (GNU 9.4 los
   links (`-L`, `-rl`) follow one that was just put there. What `cp` made gets the owner, mode,
   times and attributes, not what has its name by then.
 * The target directory is entered once for all operands, as in GNU; with `--parents` the
-  directories below it are entered one by one, and once for all operands.
+  directories below it are entered one by one, and once for all operands; `.` and `..` in an
+  operand are the directories passed on the way, by their handles.
 * A further hard link (`-a`, `--preserve=links`) is made to the file that was copied and to no
   other.
 
@@ -26,6 +27,16 @@ Fixed, all as GNU:
 * A target directory that may be entered but not listed (mode 300) works.
 * A directory that can be listed only in part is an error, and an error of closing the new file
   is reported.
+
+* `--update=none -u` keeps an existing file; `-u` had the last word.
+* `cp -rL DIR LINK`, where LINK leads to DIR, stops with "cannot copy a directory into itself"; it
+  filled itself until the path was too long.
+* When the copy a further hard link is to be made to is gone, that is an error; `cp` said nothing
+  and exited with 0, without the file.
+* A source directory named again after a refused copy is not copied a second time.
+* `cp -R` of a FIFO or device replaces a symbolic link that has its name, and `cp -dl LINK FILE`, where
+  LINK leads to FILE, succeeds.
+* `-v` reports a file that a hard link replaced, and a few messages name what GNU's do.
 
 Copying deep trees is much faster, and many small files a little.
 
