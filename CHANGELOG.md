@@ -18,6 +18,10 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
   administrator.
 - `gvnix install-links` works on Windows: `ls`, `grep`, `sed` and the rest under their own names, or
   as `gv-ls`, …, without WSL and without administrator rights.
+- On Windows and macOS a command that shows a column the system has no values for says so after its
+  table: `ps: note: not known on windows: tty`. Only on a terminal; `GVNIX_NOTES=off` turns it off.
+  The page's list of a command's fields says `(not on Windows)` or `(not on macOS)`.
+- `ps` on macOS: `--select psr` and `--select wchan` are errors now; they were always empty there.
 - A parameter of a `gvnix serve` snippet can have another default on some systems
   (`default_on: {windows: SYSTEM}`).
 

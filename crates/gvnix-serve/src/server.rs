@@ -696,7 +696,30 @@ fn describe(state: &State, argv: &[String]) -> serde_json::Value {
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| serde_json::from_slice(&o.stdout).ok())
+        .map(|d| mark_unknown_here(d, std::env::consts::OS))
         .unwrap_or(serde_json::Value::Null)
+}
+
+/// The page lists every field of a command; those that this system does not have say so first.
+fn mark_unknown_here(mut d: serde_json::Value, os: &str) -> serde_json::Value {
+    let system = match os {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        _ => "Linux",
+    };
+    let fields = d
+        .pointer_mut("/schema/fields")
+        .and_then(serde_json::Value::as_array_mut);
+    for f in fields.into_iter().flatten() {
+        let has = f["platforms"]
+            .as_array()
+            .is_none_or(|p| p.iter().any(|x| x == os));
+        if !has {
+            let doc = f["doc"].as_str().unwrap_or_default();
+            f["doc"] = format!("(not on {system}) {doc}").into();
+        }
+    }
+    d
 }
 
 struct ChunkSink<'a, 'b>(&'a mut Chunked<'b>);
@@ -1289,6 +1312,17 @@ fn check(env: &Env, run_too: bool) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fields_the_system_lacks_say_so() {
+        let d = serde_json::json!({"schema": {"fields": [
+            {"name": "pid", "doc": "id", "platforms": ["linux", "windows"]},
+            {"name": "tty", "doc": "terminal", "platforms": ["linux", "macos"]}]}});
+        let m = mark_unknown_here(d.clone(), "windows");
+        assert_eq!(m["schema"]["fields"][0]["doc"], "id");
+        assert_eq!(m["schema"]["fields"][1]["doc"], "(not on Windows) terminal");
+        assert_eq!(mark_unknown_here(d.clone(), "linux"), d);
+    }
 
     #[test]
     fn password_hash_lines() {

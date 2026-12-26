@@ -4,6 +4,7 @@
 
 - `blocks`, `mode`, `nlink` and `inode` are shown on Windows too, which has had their values since
   0.1.2 of gvnix. Owner and group stay `?` there.
+- `owner` is `platforms = UNIX`; a note after `ls -l` names owner and group (api-0.158).
 
 ## 0.1.12 (jobs 355, 360): the `listings` test no longer depends on the filesystem's atime policy
 

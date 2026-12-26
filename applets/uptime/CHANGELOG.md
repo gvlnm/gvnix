@@ -5,6 +5,7 @@
 - **`uptime` runs on Windows**, with the people signed in. Windows measures no load average, so the
   line ends before it and `load1`, `load5` and `load15` are `platforms = UNIX`.
 - Nothing changes on Linux and macOS.
+- A note names the load averages that are missing (api-0.158).
 
 ## 0.1.1 — unreleased
 

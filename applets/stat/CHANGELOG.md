@@ -4,6 +4,7 @@
 
 - `blocks`, `dev`, `inode`, `nlink` and `mode` (`%b %d %i %h %a`) are shown on Windows too, which has
   had their values since 0.1.2 of gvnix; they were 0.
+- A note after the default text names the owner and group ids (api-0.158).
 
 ## 0.1.1 — the run's zone (`ctx.tz()`, api-0.92)
 

@@ -626,6 +626,16 @@ impl<A: AppletImpl> DynApplet for Adapter<A> {
     }
 }
 
+/// Notes are for a person: on a terminal, never in a script's or a log's stderr.
+/// `GVNIX_NOTES=on` or `off` decides instead.
+fn notes_wanted() -> bool {
+    match std::env::var("GVNIX_NOTES").as_deref() {
+        Ok("on") => true,
+        Ok("off") => false,
+        _ => std::io::IsTerminal::is_terminal(&std::io::stderr()),
+    }
+}
+
 /// Turns a stage's result into its final status: reports a fatal error or a write error
 /// on stdout GNU-style (`<prog>: write error: …`), flushes, and sends `Eos`. `failure` is
 /// the applet's [`AppletImpl::FAILURE_EXIT`], the status of both.
@@ -636,6 +646,13 @@ pub fn finish_run(
     r: Result<Status, RunError>,
     io: &mut StageIo,
 ) -> Status {
+    if r.is_ok()
+        && let Some(n) = io.out().unknown_here()
+        && notes_wanted()
+    {
+        let _ = io.out().flush();
+        let _ = io.err().line(format!("{prog}: note: {n}").as_bytes());
+    }
     if r.is_err() {
         // As glibc's `error()`: the output so far goes out before the diagnostic.
         let _ = io.out().flush();

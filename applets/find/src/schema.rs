@@ -12,7 +12,7 @@ define_schema! {
         mode   : Mode [Stat]   "permission bits",
         uid    : U64  [Stat]   "owner id" ; platforms = UNIX,
         gid    : U64  [Stat]   "group id" ; platforms = UNIX,
-        owner  : Str  [Lookup] "owner name (Null when the id has none)",
+        owner  : Str  [Lookup] "owner name (Null when the id has none)" ; platforms = UNIX,
         group  : Str  [Lookup] "group name (Null when the id has none)" ; platforms = UNIX,
         mtime  : Time [Stat]   "modification time",
         atime  : Time [Stat]   "access time",

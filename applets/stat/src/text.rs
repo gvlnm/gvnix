@@ -269,6 +269,14 @@ impl StatText {
 }
 
 impl TextFormatter for StatText {
+    fn shown_fields(&self) -> Vec<&str> {
+        // a format of the user's own is as asked for
+        if self.user.is_some() || self.a.file_system {
+            return Vec::new();
+        }
+        vec!["uid", "gid"]
+    }
+
     fn row(&mut self, r: &RowRef<'_>, w: &mut TextWriter<'_>) -> io::Result<()> {
         // the device variant is a file-mode choice (stat.c:1404-1406): `-f` never has one
         let device = !self.a.file_system && matches!(self.kind_name(r).as_str(), "block" | "char");

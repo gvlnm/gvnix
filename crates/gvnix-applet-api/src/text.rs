@@ -77,6 +77,11 @@ pub trait TextFormatter: Send {
     fn header_without_rows(&self) -> bool {
         false
     }
+    /// The schema fields its columns show (api-0.158). The core names those that this system
+    /// does not have in a note after the table; empty: no note.
+    fn shown_fields(&self) -> Vec<&str> {
+        Vec::new()
+    }
     /// E.g. `du -c` total, `wc` total.
     fn footer(&mut self, _w: &mut TextWriter<'_>) -> io::Result<()> {
         Ok(())

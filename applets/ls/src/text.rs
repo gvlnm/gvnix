@@ -720,6 +720,15 @@ impl LsText {
 }
 
 impl TextFormatter for LsText {
+    fn shown_fields(&self) -> Vec<&str> {
+        let mut v = Vec::new();
+        if self.a.long() {
+            v.extend(self.a.owner.then_some("owner"));
+            v.extend(self.a.group.then_some("group"));
+        }
+        v
+    }
+
     fn row(&mut self, r: &RowRef<'_>, w: &mut TextWriter<'_>) -> io::Result<()> {
         if r.schema().id == GROUP.id {
             let v = r.values();

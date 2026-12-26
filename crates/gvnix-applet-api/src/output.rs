@@ -3,7 +3,7 @@
 
 use crate::Flow;
 use crate::text::{RowRef, TextFormatter, TextWriter, render_row};
-use gvnix_core::{Batch, FieldId, Frame, Schema, Sequencer, Status, Value};
+use gvnix_core::{Batch, FieldId, Frame, PlatformSet, Schema, Sequencer, Status, Value};
 use gvnix_ports::{OutPort, SendError};
 use gvnix_sys::FileMeta;
 use std::io::{self, BufWriter, Write};
@@ -604,6 +604,16 @@ impl Output {
         }
     }
 
+    /// `not known on windows: tty, state`: the fields that the table just written has a column
+    /// for and this system does not have. `None` when there are none, or no table was written.
+    pub(crate) fn unknown_here(&self) -> Option<String> {
+        let Sink::Writer(w) = &self.sink else {
+            return None;
+        };
+        let f = w.fmt.as_ref().filter(|_| w.header_done)?;
+        unknown_on(PlatformSet::current(), &self.schema, &f.shown_fields())
+    }
+
     /// Ends the stream: footer, flush, `Eos(status)`. Returns a write error to report.
     pub(crate) fn finish(&mut self, status: Status) -> Option<io::Error> {
         if !self.closed {
@@ -725,6 +735,18 @@ impl RowBuilder<'_> {
     }
 }
 
+fn unknown_on(here: PlatformSet, schema: &Schema, shown: &[&str]) -> Option<String> {
+    let mut names: Vec<&str> = Vec::new();
+    for n in shown {
+        let f = schema.fields.iter().find(|f| &*f.path == *n);
+        if f.is_some_and(|f| !f.platforms.contains(here)) && !names.contains(n) {
+            names.push(n);
+        }
+    }
+    let system = here.names().join(", ");
+    (!names.is_empty()).then(|| format!("not known on {system}: {}", names.join(", ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -759,6 +781,20 @@ mod tests {
             LineMode::Bytes,
             Schema::text(),
         )
+    }
+
+    #[test]
+    fn the_note_names_only_shown_fields_that_the_system_lacks() {
+        let s = crate::procs::PROCESS::schema();
+        let shown = ["pid", "tty", "wchan", "tty", "no-such-field"];
+        let on = |p| unknown_on(p, &s, &shown);
+        assert_eq!(on(PlatformSet::LINUX), None);
+        assert_eq!(on(PlatformSet::MACOS).unwrap(), "not known on macos: wchan");
+        assert_eq!(
+            on(PlatformSet::WINDOWS).unwrap(),
+            "not known on windows: tty, wchan"
+        );
+        assert_eq!(unknown_on(PlatformSet::WINDOWS, &s, &["pid"]), None);
     }
 
     #[test]

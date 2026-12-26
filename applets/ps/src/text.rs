@@ -205,6 +205,12 @@ impl PsText {
 }
 
 impl TextFormatter for PsText {
+    fn shown_fields(&self) -> Vec<&str> {
+        // the first is what the column shows, the rest what it is worked out from
+        let first = |c: &&'static Col| c.fields.first().copied();
+        self.cols.iter().filter_map(first).collect()
+    }
+
     fn header(&mut self, w: &mut TextWriter<'_>) -> io::Result<()> {
         if self.show_header {
             w.write_all(self.header_line().as_bytes())?;

@@ -6,7 +6,9 @@
   group, terminal, state, nice, flags, …) is `-`, the terminal `?`, never a 0; the fields are
   `platforms = UNIX`, so a query on one says so. A user that may not be read is `-` too.
 - "System Idle Process" is not listed: its CPU time is the time nothing ran.
-- Nothing changes on Linux and macOS.
+- Nothing changes on Linux.
+- A note after the table names the columns Windows or macOS has no values for (api-0.158). `psr` and
+  `wchan` are `platforms = LINUX`: macOS never had values for them.
 
 ## 0.1.6 — `etime` and `etimes`
 

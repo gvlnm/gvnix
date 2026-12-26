@@ -15,7 +15,7 @@ define_schema! {
         nlink     : U64  [Stat]   "hard links",
         uid       : U64  [Stat]   "owner id" ; platforms = UNIX,
         gid       : U64  [Stat]   "group id" ; platforms = UNIX,
-        owner     : Str  [Lookup] "owner name",
+        owner     : Str  [Lookup] "owner name" ; platforms = UNIX,
         group     : Str  [Lookup] "group name" ; platforms = UNIX,
         inode     : U64  [Stat]   "inode",
         mtime     : Time [Stat]   "modification time",

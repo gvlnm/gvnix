@@ -421,6 +421,9 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   or load averages; they are shown as missing. Without administrator rights, the users of other
   people's processes are missing too. A disk mounted in a folder is not in `df`'s list, only in
   the answer for a path on it.
+- **Columns without values** stay in the tables (`TTY`, `STAT`, owner and group), so that a table looks
+  the same everywhere. On a terminal a note after the table names them; `GVNIX_NOTES=off` turns
+  notes off, `on` writes them always. The same holds on macOS (`psr`, `wchan`).
 - **Snapshots need the build with `--features desktop`.** They are in `%LOCALAPPDATA%\gvnix`.
   There is no system-wide configuration, policy or snapshot folder on Windows.
 - **Time zone:** the computer's rule for this year is used for all years, so an old time can be an

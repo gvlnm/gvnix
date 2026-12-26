@@ -3,6 +3,7 @@
 ## 0.2.6 — more tests on Windows
 
 - `mode`, `inode` and `nlink` (`-perm`, `-inum`, `-links`, `--sql`) have values on Windows too.
+- `owner` is `platforms = UNIX`: Windows has no value for it.
 
 ## 0.2.5 — a batch command that cannot start fails `find`
 

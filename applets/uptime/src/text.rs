@@ -88,6 +88,13 @@ pub struct UpText {
 }
 
 impl TextFormatter for UpText {
+    fn shown_fields(&self) -> Vec<&str> {
+        if self.pretty {
+            return Vec::new();
+        }
+        vec!["load1", "load5", "load15"]
+    }
+
     fn row(&mut self, r: &RowRef<'_>, w: &mut TextWriter<'_>) -> io::Result<()> {
         let up = r
             .get_named("up_secs")
