@@ -3,7 +3,7 @@
 FROM docker.io/library/alpine:3.22
 
 # gvnix: one static binary, copied out of the published image (amd64 or arm64, picked for you).
-COPY --from=docker.io/gssmahadevan/gvnix:0.1.1 /usr/bin/gvnix /usr/local/bin/gvnix
+COPY --from=docker.io/gssmahadevan/gvnix:0.1.2 /usr/bin/gvnix /usr/local/bin/gvnix
 
 # The system policy: root-owned, not writable by the app user, read by every gvnix command.
 # gvnix refuses to run at all if this directory or file is writable by group or others.

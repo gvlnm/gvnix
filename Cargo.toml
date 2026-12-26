@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
 publish = false
-version = "0.1.1"
+version = "0.1.2"
 
 [workspace.metadata.gvnix]
 # The milestone whose work is in progress on main. `xtask catalog-check` expects every

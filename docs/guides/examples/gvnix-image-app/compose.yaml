@@ -69,7 +69,7 @@ services:
       - curl -fsS -o /dev/null -m 3 http://web:8080/health
 
   ops:
-    image: docker.io/gssmahadevan/gvnix:0.1.1
+    image: docker.io/gssmahadevan/gvnix:0.1.2
     depends_on:
       nats-setup: { condition: service_completed_successfully }
     environment:

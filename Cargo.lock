@@ -2020,7 +2020,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "gvnix-applet-api"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake2",
  "bstr",
@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-auth"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-core",
  "serde",
@@ -2068,7 +2068,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "applet-arch",
  "applet-b2sum",
@@ -2209,7 +2209,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytes",
  "serde",
@@ -2219,7 +2219,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-formats"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-core",
  "gvnix-sql",
@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-http"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "httparse",
  "rustls",
@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-macros"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-mqtt"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-s3",
  "secrecy",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-nats"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-http",
  "secrecy",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-plan"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-core",
  "gvnix-sql",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-ports"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytes",
  "crossbeam-channel",
@@ -2286,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-runner"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytes",
  "gvnix-applet-api",
@@ -2309,7 +2309,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-s3"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-http",
  "hmac",
@@ -2322,7 +2322,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-secrets"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-sys",
  "secrecy",
@@ -2332,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-serve"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-runner",
  "gvnix-sys",
@@ -2349,7 +2349,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-shell"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "brush-builtins",
  "brush-core",
@@ -2360,7 +2360,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-sql"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-core",
  "gvnix-sys",
@@ -2373,7 +2373,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gvnix-core",
  "gvnix-sql",
@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-sys"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "libc",
@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "gvnix-test"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ctor",
  "libc",
@@ -4476,7 +4476,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "gvnix-serve",

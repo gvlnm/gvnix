@@ -56,9 +56,9 @@ output matches the guides'.
 **1. Get gvnix**, one of:
 
 ```sh
-# Linux x86-64 (arm64: gvnix-0.1.1-linux-arm64; macOS: gvnix-0.1.1-macos-universal)
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.1/gvnix-0.1.1-linux-x86_64.tar.gz
-tar xzf gvnix-0.1.1-linux-x86_64.tar.gz && export PATH="$PWD/gvnix-0.1.1-linux-x86_64:$PATH"
+# Linux x86-64 (arm64: gvnix-0.1.2-linux-arm64; macOS: gvnix-0.1.2-macos-universal)
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.2/gvnix-0.1.2-linux-x86_64.tar.gz
+tar xzf gvnix-0.1.2-linux-x86_64.tar.gz && export PATH="$PWD/gvnix-0.1.2-linux-x86_64:$PATH"
 
 # or no install: the container image, with the current directory mounted
 alias gvnix='docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w docker.io/gssmahadevan/gvnix gvnix'

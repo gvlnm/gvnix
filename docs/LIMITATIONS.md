@@ -141,7 +141,7 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
 - **No memory limit or watchdog per pipeline worker yet** (docs/07 §6.2): a runaway stage is
   bounded only by the limits the shell itself runs under. A worker that crashes or is killed
   is reported, and every stage gets its status (128 + N); the shell goes on.
-- **Not in 0.1:** completions from schemas (B10; designed in docs/02 §3.5.3 for 0.1.2:
+- **Not in 0.1:** completions from schemas (B10; designed in docs/02 §3.5.3, for a later release:
   built into `gvnix sh`, `gvnix completion bash|zsh|fish` for the others), the pipe handshake between separate
   `gvnix` processes under plain bash, the schema cache; the `GVNIX_THREADS=0` golden run.
 
@@ -308,7 +308,7 @@ or started by the application — runs outside the policy and the log. Not in 0.
   for a closed network you trust (a home, a lab): **one password** for every user of a server,
   no accounts or per-user rights, and a self-signed certificate; sessions last 12 hours and
   end when the server stops. Client certificates per user (the connection is refused without
-  one) with a password on top come in 0.1.2; the multi-host console after that (F41).
+  one) with a password on top come in a later release; the multi-host console after that (F41).
 - **In a container,** the loopback address is the container's: on Linux use `--network host`
   (docs/TRY.md). Docker Desktop (Windows, macOS) cannot share the host's loopback this way;
   there, use the binary, or a password and a certificate.
@@ -321,7 +321,7 @@ The macOS binary (universal: Apple silicon and Intel) runs the portable applets,
 It is tested on one Mac (macOS 27, Apple silicon) for each release, not in CI.
 
 - **Not on macOS yet:** `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ss`, `netstat`, `ip`,
-  `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. Planned for 0.1.2.
+  `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. Planned for a later release.
 - **Other users' processes** (without `sudo`): macOS gives their ids, state, start time and
   terminal, not their size, CPU time, threads or arguments; `ps` shows their program's path, as
   macOS's own `ps` does. A session id is not given at all (`sid` is 0).

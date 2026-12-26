@@ -21,7 +21,7 @@ up)
   mkdir -p alarms
   # shellcheck disable=SC2086
   podman run -d --name ops --network $NET -v "$PWD/alarms:/alarms:Z" $CRED \
-    docker.io/gssmahadevan/gvnix:0.1.1 gvnix from jsonl \
+    docker.io/gssmahadevan/gvnix:0.1.2 gvnix from jsonl \
     --port='in=nats://nats:4222/alarms.>?cred=nats&tls=false' \
     --sql='SELECT host, state, status, attempt' \
     --out_Http='status = 22' --port=Http=/alarms/http-errors.jsonl \

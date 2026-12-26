@@ -3,7 +3,10 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## 0.1.2 (not released yet)
+## 0.1.2 (2026-12-26)
+
+Fewer ways to lead `cp`, `mv` and `install` elsewhere while they run, and fixes to them. Please
+update if you use them in directories that other users can write to.
 
 ### Security
 
@@ -32,7 +35,7 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
 - `cp --parents` leaves the directories it makes with the mode GNU's does, and copies nothing when
   one of them cannot be made. `cp` into a directory that can be entered but not listed works.
 - `cp --update=none -u` keeps existing files. `cp -rL DIR LINK`, where LINK leads to DIR, stops
-  instead of filling the disk, and `cp` reports a further hard link it could not make.
+  instead of copying it into itself again and again, and `cp` reports a further hard link it could not make.
 - `mv` to another file system does not remove a source directory it could only list in part.
 - The downloads and the image no longer contain the names of folders on the machine that built them.
 

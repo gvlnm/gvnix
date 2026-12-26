@@ -1,6 +1,6 @@
 # 21. Wait for a build, a deployment or a migration: `retry` that knows "not yet" from "failed"
 
-> gvnix 0.1.1 · [all guides](README.md) · the scripts are in
+> gvnix 0.1.2 · [all guides](README.md) · the scripts are in
 > [examples/wait-for-a-job](examples/wait-for-a-job/)
 
 Release scripts are full of loops like this one:

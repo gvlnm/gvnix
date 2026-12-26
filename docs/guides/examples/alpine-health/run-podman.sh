@@ -20,7 +20,7 @@ up)
   mkdir -p alarms
   podman run -d --name ops --network $NET -v "$PWD/alarms:/alarms:Z" \
     -e GVNIX_CRED_NATS__USERNAME="$NATS_USER" -e GVNIX_CRED_NATS__PASSWORD="$NATS_PASS" \
-    docker.io/gssmahadevan/gvnix:0.1.1 gvnix from jsonl \
+    docker.io/gssmahadevan/gvnix:0.1.2 gvnix from jsonl \
     --port 'in=nats://nats:4222/alarms.>?cred=nats&tls=false' \
     --sql 'SELECT host, state, status, attempt' \
     --out_Refused='status = 7' --port Refused=/alarms/refused.jsonl \

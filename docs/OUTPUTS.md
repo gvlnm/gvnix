@@ -172,4 +172,4 @@ The shell's version is a loop that remembers the last state in a variable and ca
   (`--mode=all`), jumps between rule sets (`--mode=goto`) and the fast matchers for many
   rules (`--matcher=radix|aho|regexset|hash`) come later (F8).
 - No performance claim is made here: the routing has not been measured against `tee` and
-  `grep` yet (docs/COMPARISON.md, full measurements in 0.1.2).
+  `grep` yet (docs/COMPARISON.md, full measurements in a later release).
