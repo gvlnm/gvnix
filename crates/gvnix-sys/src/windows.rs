@@ -200,6 +200,18 @@ pub fn set_file_mode(f: &File, mode: u32) -> io::Result<()> {
     f.set_permissions(perm)
 }
 
+/// As `rename(2)` when both names are one file already: nothing to do, and both stay. Some
+/// systems say that the target exists.
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::rename(from, to).or_else(|e| {
+        let id = |p| stat(p, false).ok().and_then(|m| Some((m.dev?, m.inode?)));
+        match (id(from), id(to)) {
+            (Some(a), Some(b)) if a == b => Ok(()),
+            _ => Err(e),
+        }
+    })
+}
+
 /// `None`: leave it.
 fn instant(t: SetTime) -> io::Result<Option<SystemTime>> {
     let far = || io::Error::new(io::ErrorKind::InvalidInput, "time out of range");
@@ -413,6 +425,19 @@ mod tests {
         let m = sys().file_metadata(&File::open(&a).unwrap()).unwrap();
         assert_eq!((m.dev, m.inode, m.nlink), id(&a));
         assert!(m.blocks.is_some());
+    }
+
+    #[test]
+    fn a_rename_onto_another_name_of_the_file_succeeds() {
+        let d = Dir::new("rename");
+        let (a, b) = (d.file("a"), d.0.join("b"));
+        std::fs::hard_link(&a, &b).unwrap();
+        crate::rename(&a, &b).unwrap();
+        assert!(b.exists());
+        let c = d.file("c");
+        crate::rename(&c, &b).unwrap();
+        assert!(b.exists() && !c.exists());
+        assert_eq!(crate::rename(&c, &b).unwrap_err().errno(), Some(2));
     }
 
     #[test]

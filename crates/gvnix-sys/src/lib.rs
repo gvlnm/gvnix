@@ -314,6 +314,14 @@ impl ErrnoExt for io::Error {
     }
 }
 
+/// `rename(2)`, on every system (api-0.155): on Windows also when both names are one file.
+pub fn rename(from: &std::path::Path, to: &std::path::Path) -> io::Result<()> {
+    #[cfg(windows)]
+    return windows::rename(from, to);
+    #[cfg(not(windows))]
+    std::fs::rename(from, to)
+}
+
 /// Where temporary files go when `$TMPDIR` does not say: `/tmp`; on Windows the user's own
 /// folder (`%TMP%`, `%TEMP%`).
 pub fn default_tmp_dir() -> std::path::PathBuf {

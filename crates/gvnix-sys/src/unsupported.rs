@@ -573,7 +573,7 @@ impl Pin {
 }
 
 pub fn rename_into(from: &Path, dir: &DirFd, to: &std::ffi::OsStr) -> io::Result<()> {
-    std::fs::rename(from, dir.0.join(one_name(to)?))
+    crate::rename(from, &dir.0.join(one_name(to)?))
 }
 
 pub fn link(
@@ -732,7 +732,7 @@ impl DirFd {
         dir: &DirFd,
         to: &std::ffi::OsStr,
     ) -> io::Result<()> {
-        std::fs::rename(self.0.join(one_name(from)?), dir.0.join(one_name(to)?))
+        crate::rename(&self.0.join(one_name(from)?), &dir.0.join(one_name(to)?))
     }
 
     pub fn link_to(

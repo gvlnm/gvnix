@@ -414,8 +414,7 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   as 600, is refused with an error, because the flag cannot do that. `cp -p` keeps the
   flag and the times, not the access list.
 - **Listings:** `ls -l` shows `?` for owner, group and the number of links, and `stat` shows 0
-  for them and for the file's number and blocks.
+  for them and for the mode as a number (`%a`), the file's number and its blocks.
 - **Links:** `ln -s` needs Developer Mode or an administrator, as every symbolic link on Windows.
 - **Directories that change while a command runs:** paths are looked up by name at each step, so
   the protection of §15 against another user who swaps a directory for a link does not exist here.
-- **`mv -T DIR EMPTY-DIR`** may say "Permission denied" where Linux replaces the empty directory.

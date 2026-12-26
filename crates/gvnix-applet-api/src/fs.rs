@@ -1270,7 +1270,7 @@ impl AuthFs {
     pub fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         let f = self.check(from, ActionClass::Delete)?;
         let t = self.check(to, ActionClass::Write)?;
-        fs::rename(f, t)
+        gvnix_sys::rename(&f, &t)
     }
 
     /// [`AuthFs::rename`] of a path to an entry that may be in an open directory (api-0.153).
