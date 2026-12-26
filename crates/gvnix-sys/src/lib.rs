@@ -15,7 +15,9 @@ pub mod children;
 #[cfg(windows)]
 mod desktop_win;
 #[cfg(windows)]
-pub use desktop_win::{NoEcho, host_name, keep_from_children, open_for_user, peer_hung_up};
+pub use desktop_win::{
+    Leash, NoEcho, end_with_us, host_name, keep_from_children, open_for_user, peer_hung_up,
+};
 mod fstype;
 pub mod net;
 mod process;

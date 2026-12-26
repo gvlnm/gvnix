@@ -45,7 +45,7 @@ mod server;
 pub use snippets::Applets;
 
 pub const USAGE: &str = "\
-usage: gvnix serve [--address HOST[:PORT]] [--require-password] [--https] [--logs LEVEL] [--open] [--allow-root] [--insecure-http]
+usage: gvnix serve [--address HOST[:PORT]] [--require-password] [--https] [--logs LEVEL] [--open] [--tray] [--allow-root] [--insecure-http]
        gvnix serve --set-password
        gvnix serve --check [--run]
 
@@ -58,6 +58,10 @@ The playground page: snippets of read-only commands with a form, results as a ta
   --open                 open the page in your browser (xdg-open or wslview on Linux,
                          open on macOS, the default browser on Windows); the address is
                          printed as well
+  --tray                 for gvnix's icon, which starts the server: the first line out is
+                         `ready ADDRESS`, the line `open` on stdin opens the page, and the
+                         end of stdin stops the server and its commands. When port 8090 is
+                         taken it uses a free one
   --https                HTTPS on loopback too (off this computer it always is, with
                          serve.tls or a self-signed certificate made in
                          $GVNIX_HOME/serve/tls)
@@ -85,6 +89,8 @@ pub struct Args {
     pub logs: u8,
     /// `--open`: open the page in the browser after the server listens.
     pub open: bool,
+    /// Started by the icon: see `--tray` in [`USAGE`].
+    pub tray: bool,
 }
 
 pub const DEFAULT_PORT: u16 = 8090;
@@ -111,6 +117,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
         https: false,
         logs: 1,
         open: false,
+        tray: false,
     };
     let mut it = args.iter();
     while let Some(w) = it.next() {
@@ -123,6 +130,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
             "--require-password" => a.require_password = true,
             "--https" => a.https = true,
             "--open" => a.open = true,
+            "--tray" => a.tray = true,
             "--logs" => {
                 a.logs = log_level(it.next().ok_or("option '--logs' requires an argument")?)?;
             }

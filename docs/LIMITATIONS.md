@@ -413,6 +413,9 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 - **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only
   (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another
   program has locked cannot be read; the page shows the message and the other results.
+- **The icon** (`gvnix-tray.exe`, built from `crates/gvnix-tray`) needs `gvnix.exe` in its folder.
+  Windows may put a new icon behind the arrow (`^`) of the taskbar. It does not start the page as
+  administrator, unless it was itself started with `--allow-root`.
 - **`gvnix install-links`** writes hard links (`ls.exe`), for the commands that work on Windows. They
   must be on the same drive as `gvnix.exe`. Windows does not delete a program that runs, so
   `--remove` moves them to your temporary folder (`gvnix-removed-…`), where they take no space of

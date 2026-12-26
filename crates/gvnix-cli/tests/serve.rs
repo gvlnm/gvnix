@@ -695,3 +695,139 @@ fn cancel_stops_a_run_whose_connection_stays_open() {
         401
     );
 }
+
+/// Waits at most 10 s for the end.
+fn ends(c: &mut Child) -> Option<std::process::ExitStatus> {
+    for _ in 0..200 {
+        if let Some(s) = c.try_wait().unwrap() {
+            return Some(s);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = c.kill();
+    let _ = c.wait();
+    None
+}
+
+/// `--tray`, for the icon: the address without the token, and the end of stdin is the end of
+/// the server.
+#[test]
+fn the_icon_gets_no_token_and_its_end_ends_the_server() {
+    let d = tempfile::tempdir().unwrap();
+    let mut child = serve(&["--tray", "--address", "127.0.0.1:0"])
+        .env("GVNIX_HOME", d.path().join("gv"))
+        .env_remove("GVNIX_RESTRICT_POLICY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    out.read_line(&mut line).unwrap();
+    let port = line.trim_end().strip_prefix("ready http://127.0.0.1:");
+    let port = port.and_then(|p| p.strip_suffix('/')).expect(&line);
+    TcpStream::connect(("127.0.0.1", port.parse().unwrap())).expect("it listens");
+    drop(child.stdin.take());
+    let end = ends(&mut child).expect("the server goes on without the icon");
+    assert!(end.success(), "{end:?}");
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "", "nothing else is said");
+}
+
+/// The icon's `open` line opens the page, and a command that runs ends with the server.
+/// Linux: the test puts its own opener in the way, which it cannot on Windows.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_icon_opens_the_page_and_leaves_no_command_behind() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let d = tempfile::tempdir().unwrap();
+    let opened = d.path().join("opened");
+    let opener = d.path().join("xdg-open");
+    let script = format!(
+        "#!/bin/sh\n/bin/cat \"$1\" > {0}.tmp && /bin/mv {0}.tmp {0}\n",
+        opened.display()
+    );
+    std::fs::write(&opener, script).unwrap();
+    std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(d.path().join("keep"), "").unwrap();
+    let mut child = serve(&["--tray", "--address", "127.0.0.1:0"])
+        .env("GVNIX_HOME", d.path().join("gv"))
+        .env("HOME", d.path())
+        .env("PATH", d.path())
+        .env_remove("GVNIX_RESTRICT_POLICY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut icon = child.stdin.take().unwrap();
+    icon.write_all(b"open\n").unwrap();
+    let page = (0..100)
+        .find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::fs::read_to_string(&opened).ok()
+        })
+        .expect("the page opens");
+    let rest = page.split_once("http://127.0.0.1:").expect(&page).1;
+    let (port, rest) = rest.split_once("/#token=").unwrap();
+    let token = rest.split_once('"').unwrap().0;
+    let mut c = TcpStream::connect(("127.0.0.1", port.parse().unwrap())).unwrap();
+    let body = r#"{"argv":["tail","-n","0","-f","keep"],"output":"text"}"#;
+    write!(
+        c,
+        "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !String::from_utf8_lossy(&got).contains("\"start\"") {
+        let n = c.read(&mut buf).unwrap();
+        assert!(n > 0, "{}", String::from_utf8_lossy(&got));
+        got.extend_from_slice(&buf[..n]);
+    }
+    // "start" is told just before the command is there
+    let command = (0..50)
+        .find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            children(child.id()).pop()
+        })
+        .expect("the command runs");
+    drop(icon);
+    assert!(ends(&mut child).expect("the server ends").success());
+    let left = std::fs::read_to_string(format!("/proc/{}/cmdline", command));
+    assert!(
+        !left.is_ok_and(|l| l.contains("tail")),
+        "the command still runs"
+    );
+}
+
+/// Killed, not asked to end: Windows then ends the commands too (they are in its job).
+#[cfg(windows)]
+#[test]
+fn a_killed_server_leaves_no_command_behind() {
+    let mut s = start();
+    let body = r#"{"argv":["tail","-n","0","-f","keep"],"output":"text"}"#;
+    let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    write!(
+        c,
+        "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+        s.port,
+        s.token,
+        body.len()
+    )
+    .unwrap();
+    let server = s.child.id();
+    let wait = |want: usize| {
+        (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            children(server).len() == want
+        })
+    };
+    assert!(wait(1), "the command runs");
+    s.child.kill().unwrap();
+    s.child.wait().unwrap();
+    assert!(wait(0), "still there: {:?}", children(server));
+}

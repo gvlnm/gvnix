@@ -317,6 +317,11 @@ impl Owned {
     }
 }
 
+// SAFETY: a handle belongs to the process, not to a thread; the system's calls on it lock.
+unsafe impl Send for Owned {}
+// SAFETY: as above.
+unsafe impl Sync for Owned {}
+
 impl Drop for Owned {
     fn drop(&mut self) {
         // SAFETY: an open handle that nobody else closes.

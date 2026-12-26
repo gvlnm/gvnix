@@ -91,6 +91,13 @@ pub fn main(a: &Args, env: &Env) -> u8 {
 
 fn serve(a: &Args, env: &Env) -> Result<(), String> {
     if gvnix_sys::elevated() && !a.allow_root {
+        if a.tray {
+            return Err(
+                "the page does not run as administrator, because it would then have an \
+                 administrator's rights. Start gvnix as an ordinary user."
+                    .into(),
+            );
+        }
         #[cfg(windows)]
         return Err(
             "refusing to run as administrator: the page would act with an administrator's \
@@ -140,7 +147,12 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         None => None,
     };
     let exe = std::env::current_exe().map_err(|e| format!("cannot find gvnix itself: {e}"))?;
-    let listener = TcpListener::bind(addr).map_err(|e| format!("{addr}: {e}"))?;
+    let mut listener = TcpListener::bind(addr);
+    // nobody types the icon's address, so any port will do
+    if a.tray && addr.port() == crate::DEFAULT_PORT && listener.is_err() {
+        listener = TcpListener::bind(SocketAddr::new(addr.ip(), 0));
+    }
+    let listener = listener.map_err(|e| format!("{addr}: {e}"))?;
     #[cfg(windows)]
     gvnix_sys::keep_from_children(std::os::windows::io::AsRawSocket::as_raw_socket(&listener))
         .map_err(|e| format!("{addr}: {e}"))?;
@@ -170,6 +182,8 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
     };
     let scheme = if tls.is_some() { "https" } else { "http" };
     match &state.access {
+        // the token stays out of what the icon reads
+        _ if a.tray => say!("ready {scheme}://{bound}/"),
         Access::Token(t) => {
             say!("gvnix serve: open {scheme}://127.0.0.1:{port}/#token={t}");
             say!("  (this address works only on this computer; the token is new each start)");
@@ -189,9 +203,11 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
             }
         }
     }
-    say!("  every command runs read-only; Ctrl-C stops the server");
+    if !a.tray {
+        say!("  every command runs read-only; Ctrl-C stops the server");
+    }
     let _ = std::io::stdout().flush();
-    if a.open {
+    let open = || {
         let host = if bound.ip().is_unspecified() {
             format!("127.0.0.1:{port}")
         } else {
@@ -204,9 +220,22 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         if let Err(e) = open_page(env, &format!("{scheme}://{host}/"), secret) {
             warn!("gvnix serve: --open: {e}; open the address above in your browser");
         }
+    };
+    if a.open {
+        open();
     }
     let active = AtomicUsize::new(0);
     std::thread::scope(|scope| {
+        if a.tray {
+            scope.spawn(|| {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    if line.trim() == "open" {
+                        open();
+                    }
+                }
+                end(&state)
+            });
+        }
         for conn in listener.incoming() {
             let Ok(tcp) = conn else { continue };
             // or a command started for one page would keep the other pages' connections open
@@ -228,6 +257,24 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// The icon is gone: stops the commands that run, then the server.
+fn end(state: &State) -> ! {
+    let t = Instant::now();
+    // again and again: a page may start one more command meanwhile
+    while state.running.load(Ordering::SeqCst) > 0 && t.elapsed() < Duration::from_secs(2) {
+        for cancel in state
+            .runs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+        {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::process::exit(0)
 }
 
 /// `--open`: starts the system's opener on the page. A token is a secret, and another user of

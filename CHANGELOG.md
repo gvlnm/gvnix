@@ -16,6 +16,10 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - `ls`, `stat` and `find` know the number of links, the file's number and its blocks on Windows.
 - `gvnix serve` works on Windows, for your own computer only (`127.0.0.1`). It refuses to start as
   administrator.
+- An icon in the Windows taskbar, `gvnix-tray.exe`, for people who use no terminal. Its menu opens
+  the page, stops and starts it, and starts it when you log in. Quit ends everything it started.
+- On Windows the commands of the page end with `gvnix serve`, also when it is killed, and each may
+  use 2 GiB of memory at most.
 - `gvnix install-links` works on Windows: `ls`, `grep`, `sed` and the rest under their own names, or
   as `gv-ls`, …, without WSL and without administrator rights.
 - On Windows and macOS a command that shows a column the system has no values for says so after its

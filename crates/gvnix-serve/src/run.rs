@@ -231,6 +231,9 @@ pub fn run(
             };
         }
     };
+    // it ends with this server, however that ends; without that it runs all the same
+    #[cfg(windows)]
+    let _ = gvnix_sys::end_with_us(&child);
     let stdout = child.stdout.take().expect("piped");
     let mut stderr = child.stderr.take().expect("piped");
     let child = Arc::new(Mutex::new(child));

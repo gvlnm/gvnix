@@ -2418,6 +2418,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gvnix-tray"
+version = "0.1.2"
+dependencies = [
+ "gvnix-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

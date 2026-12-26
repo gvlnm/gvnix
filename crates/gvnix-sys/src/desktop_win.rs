@@ -1,9 +1,10 @@
 //! What a program with a page needs on Windows: is it an administrator, is the browser still
 //! connected, opening the page, the computer's name, a password that does not show.
 
-use crate::windows::{ask, last, token, wide};
+use crate::windows::{Owned, ask, last, token, wide};
 use std::io;
-use std::os::windows::io::RawSocket;
+use std::os::windows::io::{AsRawHandle as _, RawSocket};
+use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
 use windows_sys::Win32::Networking::WinSock::{
     POLLERR, POLLHUP, POLLNVAL, POLLRDNORM, WSAPOLLFD, WSAPoll,
@@ -11,6 +12,12 @@ use windows_sys::Win32::Networking::WinSock::{
 use windows_sys::Win32::Security::{TOKEN_ELEVATION, TokenElevation};
 use windows_sys::Win32::System::Console::{
     ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
+};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+    JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
@@ -49,6 +56,62 @@ pub fn keep_from_children(s: RawSocket) -> io::Result<()> {
         return Err(last());
     }
     Ok(())
+}
+
+/// What one command of the page may use: more than any of ours needs, less than would make a
+/// small computer stop.
+const COMMAND_MEMORY: usize = 2 << 30;
+
+/// Ends the child when this process ends, also when it is killed or crashes, and limits the
+/// child's memory. A browser that this process opens is not a child of this kind.
+pub fn end_with_us(child: &std::process::Child) -> io::Result<()> {
+    static JOB: OnceLock<Option<Owned>> = OnceLock::new();
+    let job = JOB.get_or_init(|| job(JOB_OBJECT_LIMIT_PROCESS_MEMORY, COMMAND_MEMORY).ok());
+    match job {
+        Some(j) => join(j, child),
+        None => Err(io::ErrorKind::Unsupported.into()),
+    }
+}
+
+/// Programs in it end when its last handle is closed, by us or by the system.
+fn job(flags: JOB_OBJECT_LIMIT, memory: usize) -> io::Result<Owned> {
+    // SAFETY: no name and no access list; the handle is private to this process.
+    let j = Owned::new(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) });
+    let j = j.ok_or_else(last)?;
+    // SAFETY: a structure of numbers, all of which may be 0.
+    let mut l: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+    l.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | flags;
+    l.ProcessMemoryLimit = memory;
+    // SAFETY: the job is open, and `l` has the size given.
+    let ok = unsafe {
+        SetInformationJobObject(
+            j.get(),
+            JobObjectExtendedLimitInformation,
+            (&raw const l).cast(),
+            size_of_val(&l) as u32,
+        )
+    };
+    if ok == 0 { Err(last()) } else { Ok(j) }
+}
+
+fn join(j: &Owned, child: &std::process::Child) -> io::Result<()> {
+    // SAFETY: both handles are open.
+    if unsafe { AssignProcessToJobObject(j.get(), child.as_raw_handle()) } == 0 {
+        return Err(last());
+    }
+    Ok(())
+}
+
+/// A program with everything it does: it ends when this is dropped or this process ends. The
+/// programs that it starts itself, as a browser, go on.
+pub struct Leash(#[expect(dead_code, reason = "closed when dropped")] Owned);
+
+impl Leash {
+    pub fn on(child: &std::process::Child) -> io::Result<Self> {
+        let j = job(JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, 0)?;
+        join(&j, child)?;
+        Ok(Leash(j))
+    }
 }
 
 /// Opens a file or an address with the program the user has chosen for it.
