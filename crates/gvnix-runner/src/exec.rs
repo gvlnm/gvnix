@@ -48,11 +48,11 @@ pub struct Session {
 }
 
 impl Session {
-    /// `$TMPDIR` when it is absolute, else `/tmp`: spill files (C4.8) and `ctx.tmp_dir()`.
+    /// `$TMPDIR` when it is absolute, else `/tmp` (Windows: the user's folder): spill files (C4.8) and `ctx.tmp_dir()`.
     pub fn tmp_dir(&self) -> PathBuf {
         match self.env.get(&OsString::from("TMPDIR")).map(PathBuf::from) {
             Some(p) if p.is_absolute() => p,
-            _ => PathBuf::from("/tmp"),
+            _ => gvnix_sys::default_tmp_dir(),
         }
     }
 

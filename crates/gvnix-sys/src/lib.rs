@@ -35,6 +35,8 @@ cfg_if::cfg_if! {
         use unix as imp;
     } else {
         mod unsupported;
+        #[cfg(windows)]
+        mod windows;
         use unsupported as imp;
     }
 }
@@ -285,6 +287,43 @@ pub fn errno_name(e: &io::Error) -> Option<&'static str> {
     })
 }
 
+/// Linux error numbers on every system (api-0.155), for code that compares them. On Unix both
+/// functions pass the number through. Windows numbers its errors otherwise (17 is "another
+/// drive" there and `EEXIST` on Linux): `errno` translates what the system said, and
+/// `from_errno` makes the Windows error that says the same, so that its text and its
+/// `ErrorKind` are right. An error without a Linux number keeps its own, moved out of the way.
+pub trait ErrnoExt {
+    /// `raw_os_error()`, as the number the platform's `errno.h` (on Windows: Linux's) has.
+    fn errno(&self) -> Option<i32>;
+    /// `from_raw_os_error()` for such a number.
+    fn from_errno(n: i32) -> io::Error;
+}
+
+impl ErrnoExt for io::Error {
+    fn errno(&self) -> Option<i32> {
+        #[cfg(windows)]
+        return self.raw_os_error().map(windows::to_errno);
+        #[cfg(not(windows))]
+        self.raw_os_error()
+    }
+
+    fn from_errno(n: i32) -> io::Error {
+        #[cfg(windows)]
+        let n = windows::of_errno(n);
+        io::Error::from_raw_os_error(n)
+    }
+}
+
+/// Where temporary files go when `$TMPDIR` does not say: `/tmp`; on Windows the user's own
+/// folder (`%TMP%`, `%TEMP%`).
+pub fn default_tmp_dir() -> std::path::PathBuf {
+    if cfg!(windows) {
+        std::env::temp_dir()
+    } else {
+        "/tmp".into()
+    }
+}
+
 /// The GNU wording of an I/O error: `strerror` text without Rust's ` (os error N)` suffix.
 /// On Linux the text is glibc's for every errno ([`glibc_strerror`]), whatever libc gvnix
 /// was linked with: the arm64 image is a musl build, and musl words them differently
@@ -292,6 +331,13 @@ pub fn errno_name(e: &io::Error) -> Option<&'static str> {
 pub fn error_text(e: &io::Error) -> String {
     #[cfg(target_os = "linux")]
     if let Some(n) = e.raw_os_error() {
+        return glibc_strerror(n);
+    }
+    // the same words, where Linux has a number for it
+    #[cfg(windows)]
+    if let Some(n) = e.errno()
+        && n < windows::OTHER
+    {
         return glibc_strerror(n);
     }
     let s = match e.raw_os_error() {
@@ -333,7 +379,7 @@ fn glibc_lookup_text(s: &str) -> Option<String> {
 /// glibc 2.39's `strerror(n)` on Linux (generated from it on 2026-12-10; the errno numbers
 /// are the kernel's generic ones, the same on x86-64 and arm64). Numbers the kernel does not
 /// use read "Unknown error N", as glibc's do.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn glibc_strerror(n: i32) -> String {
     let s = match n {
         0 => "Success",
@@ -1137,6 +1183,7 @@ mod tests {
         assert_eq!(fm.identity(), m.identity());
     }
 
+    #[cfg(unix)] // on Windows a link needs a right the user may not have
     #[test]
     fn symlink_and_lstat() {
         let d = tempfile::tempdir().unwrap();
@@ -1146,6 +1193,7 @@ mod tests {
         assert!(sys().metadata(&l, true).is_err());
     }
 
+    #[cfg(unix)] // Windows: windows.rs
     #[test]
     fn modes_and_times() {
         let d = tempfile::tempdir().unwrap();
@@ -1160,6 +1208,7 @@ mod tests {
         assert_eq!(sys().metadata(&f, true).unwrap().mtime, Some(1_000_000_000));
     }
 
+    #[cfg(unix)]
     #[test]
     fn users_and_clock() {
         assert_eq!(sys().user_name(0).as_deref(), Some("root"));

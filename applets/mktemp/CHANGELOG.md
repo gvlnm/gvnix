@@ -1,5 +1,11 @@
 # `mktemp` changelog
 
+## 0.1.2 — Windows (experimental)
+
+- On Windows, without `$TMPDIR` and `-p`, the file goes to the user's own folder for
+  temporary files (`%TMP%`, `%TEMP%`); there is no `/tmp`.
+- No change on Linux and macOS.
+
 ## 0.1.1 — regression tests for the uutils CVEs
 
 - docs/etc/cve1.md CVE-2026-35342 (an empty `TMPDIR` was used as `.`): the golden

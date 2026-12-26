@@ -340,8 +340,8 @@ $ echo $?
   compare; `NOTES.md` ("Random names") says why.
 - Windows: the applet builds and runs there (04 §6 keeps the path encoding in
   `src/platform/`), but the reference behaviour of `mktemp` on Windows is not pinned by
-  this project's container; the `/tmp` fallback and `-t`'s ordering are the POSIX rules
-  GNU uses.
+  this project's container. `-t`'s ordering is the POSIX rule GNU uses; instead of `/tmp`
+  it is the user's own folder for temporary files (`%TMP%`, `%TEMP%`).
 - `close(fd)` after creating the file: the reference reports a failing `close` as a create
   failure (`src/mktemp.c:317`); `AuthFs::open_write`'s handle is closed on drop with no
   way to see the error.

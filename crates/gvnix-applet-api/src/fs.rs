@@ -953,6 +953,7 @@ pub struct DirIter {
     inner: Inner,
 }
 
+#[cfg_attr(windows, allow(clippy::large_enum_variant))] // one per open directory
 enum Inner {
     Std(fs::ReadDir),
     Raw(Box<dyn Iterator<Item = io::Result<gvnix_sys::RawDirEntry>>>),

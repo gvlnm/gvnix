@@ -605,7 +605,7 @@ impl<'a> Mover<'a> {
                     q(src.as_os_str()),
                     q(dst_name.as_os_str())
                 ),
-                &io::Error::from_raw_os_error(EEXIST),
+                &io::Error::from_errno(EEXIST),
             );
             return Ok(no());
         }
@@ -613,7 +613,7 @@ impl<'a> Mover<'a> {
             // copy.c:2757-2760: now the real rename, this time replacing the destination.
             rn = Some(match self.ctx.fs().rename_to(src, self.at(dst)) {
                 Ok(()) => 0,
-                Err(e) => raw(e.raw_os_error(), EINVAL),
+                Err(e) => raw(e.errno(), EINVAL),
             });
         }
         if rn == Some(0) {
@@ -652,7 +652,7 @@ impl<'a> Mover<'a> {
         if rn != Some(EXDEV) {
             // copy.c:2838-2866
             let code = rn.unwrap_or(EINVAL);
-            let e = io::Error::from_raw_os_error(code);
+            let e = io::Error::from_errno(code);
             if matches!(
                 code,
                 EDQUOT | EEXIST | EISDIR | EMLINK | ENOSPC | ETXTBSY | ENOTEMPTY
@@ -681,7 +681,7 @@ impl<'a> Mover<'a> {
         // EXDEV (card §6): copy, then remove the source. First the destination goes away,
         // so the copy starts from nothing (copy.c:2869-2892).
         if let Err(e) = self.unlink(dst, src_md.kind == FileKind::Dir)
-            && raw(e.raw_os_error(), ENOENT) != ENOENT
+            && raw(e.errno(), ENOENT) != ENOENT
         {
             self.err(
                 dst,
@@ -1280,7 +1280,7 @@ impl<'a> Mover<'a> {
         let (entries, opendir) = match &handle {
             Some(h) => {
                 let (v, e) = h.entries();
-                (v, opened.or(e.and_then(|e2| e2.raw_os_error())))
+                (v, opened.or(e.and_then(|e2| e2.errno())))
             }
             None => (Vec::new(), opened),
         };
@@ -1329,14 +1329,14 @@ impl<'a> Mover<'a> {
                     // the name happens to mean today.
                     let opened = match &self.rms[top].handle {
                         Some(h) => h.open_dir_at(e.name.as_os_str()),
-                        None => Err(io::Error::from_raw_os_error(ENOENT)),
+                        None => Err(io::Error::from_errno(ENOENT)),
                     };
                     // After a copy, only into a directory that was copied: one that came since,
                     // or that another stood in for meanwhile, still has the only copy.
                     let id = st.and_then(|m| m.identity());
                     let opened = match id {
                         Some(i) if steady && !self.copied_dirs.contains(&i) => {
-                            Err(io::Error::from_raw_os_error(ENOENT))
+                            Err(io::Error::from_errno(ENOENT))
                         }
                         _ => opened,
                     };
@@ -1344,7 +1344,7 @@ impl<'a> Mover<'a> {
                     let (entries, opendir) = match &h {
                         Some(h2) => {
                             let (v, e2) = h2.entries();
-                            (v, err.or(e2.and_then(|e3| e3.raw_os_error())))
+                            (v, err.or(e2.and_then(|e3| e3.errno())))
                         }
                         None => (Vec::new(), err),
                     };
@@ -1361,7 +1361,7 @@ impl<'a> Mover<'a> {
                 }
                 let removed = match &self.rms[top].handle {
                     Some(h) => h.remove_at(e.name.as_os_str(), false),
-                    None => Err(io::Error::from_raw_os_error(ENOENT)),
+                    None => Err(io::Error::from_errno(ENOENT)),
                 };
                 if !self.remove_entry(&disp, removed) {
                     // `mark_ancestor_dirs`: the directory this entry is in, and every
@@ -1390,7 +1390,7 @@ impl<'a> Mover<'a> {
                     Some(h) => h.remove_at(name.as_os_str(), true),
                     // Not reachable: the entry came out of that directory's own
                     // listing, which needs it open. `fts` would have no node here.
-                    None => Err(io::Error::from_raw_os_error(ENOENT)),
+                    None => Err(io::Error::from_errno(ENOENT)),
                 },
                 None => self.ctx.fs().remove_dir(&f.p),
             };
@@ -1404,14 +1404,14 @@ impl<'a> Mover<'a> {
                     // `src/remove.c:420-431`: an unreadable directory answers
                     // ENOTEMPTY/EISDIR/ENOTDIR/EEXIST, which says nothing; use the
                     // errno of the listing that failed instead.
-                    let code = match (f.opendir, e.raw_os_error()) {
+                    let code = match (f.opendir, e.errno()) {
                         (Some(o), n @ Some(ENOTEMPTY | EISDIR | ENOTDIR | EEXIST)) => {
                             let _ = n;
                             o
                         }
                         (_, n) => raw(n, EINVAL),
                     };
-                    let e = io::Error::from_raw_os_error(code);
+                    let e = io::Error::from_errno(code);
                     self.err(&f.p, &format!("cannot remove {}", q(f.p.as_os_str())), &e);
                     for a in &mut self.rms {
                         a.marked = true;
@@ -1449,10 +1449,10 @@ impl<'a> Mover<'a> {
     ) -> (Option<DirHandle>, Option<i32>) {
         let h = match opened {
             Ok(h) => h,
-            Err(e) => return (None, e.raw_os_error()),
+            Err(e) => return (None, e.errno()),
         };
         match (h.metadata(), want) {
-            (Err(e), _) => (None, e.raw_os_error()),
+            (Err(e), _) => (None, e.errno()),
             (Ok(m), Some(need)) if m.identity() != Some(need) => (None, Some(ENOENT)),
             (Ok(_), _) => (Some(h), None),
         }
@@ -1517,7 +1517,7 @@ impl<'a> Mover<'a> {
 
     fn stat2(&self, p: &Path, follow: bool) -> io::Result<FileMeta> {
         if p.as_os_str().as_encoded_bytes().is_empty() {
-            return Err(io::Error::from_raw_os_error(ENOENT));
+            return Err(io::Error::from_errno(ENOENT));
         }
         self.at(p).metadata(follow)
     }
@@ -1530,7 +1530,7 @@ impl<'a> Mover<'a> {
     fn as_dir(&mut self, p: &OsString) -> io::Result<()> {
         match self.stat2(&path(p), true) {
             Ok(m) if m.kind == FileKind::Dir => {}
-            Ok(_) => return Err(io::Error::from_raw_os_error(ENOTDIR)),
+            Ok(_) => return Err(io::Error::from_errno(ENOTDIR)),
             Err(e) => return Err(e),
         }
         match self.ctx.fs().enter_dir(&path(p), true) {
@@ -1557,20 +1557,20 @@ impl<'a> Mover<'a> {
             // `-n`, where the rest of the answer is decided without a `stat` (measured:
             // `mv -n missing /tmp/x` → `cannot stat 'missing': No such file or
             // directory`).
-            return raw(e.raw_os_error(), ENOENT);
+            return raw(e.errno(), ENOENT);
         }
         match self.lstat(dst) {
             Ok(_) => EEXIST,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 match self.ctx.fs().rename_to(src, self.at(dst)) {
                     Ok(()) => 0,
-                    Err(e) => raw(e.raw_os_error(), EINVAL),
+                    Err(e) => raw(e.errno(), EINVAL),
                 }
             }
             // `b/` with `b` a file, a name under a non-directory: the errno of the failed
             // lookup is the one GNU's rename would have reported (measured:
             // `mv -v a b/` → `cannot stat 'b/': Not a directory`).
-            Err(e) => raw(e.raw_os_error(), ENOTDIR),
+            Err(e) => raw(e.errno(), ENOTDIR),
         }
     }
 
@@ -1631,7 +1631,7 @@ impl<'a> Mover<'a> {
     /// copied: a name on the way may be another user's by now (the copy of an earlier
     /// operand is reached by path), and what it leads to is not left at `dst`.
     fn link_to_copy(&self, other: &Path, dst: &Path, sm: &FileMeta) -> io::Result<()> {
-        let invalid = || io::Error::from_raw_os_error(EINVAL);
+        let invalid = || io::Error::from_errno(EINVAL);
         let (name, to) = match (other.file_name(), dst.file_name()) {
             (Some(n), Some(t)) => (n, t),
             _ => return Err(invalid()),
@@ -1683,12 +1683,12 @@ impl<'a> Mover<'a> {
             .and_then(|(_, id)| *id);
         // asked before anything is changed, and again of the new name
         if copy.is_some() && dir.metadata_at(name, false)?.identity() != copy {
-            return Err(io::Error::from_raw_os_error(ENOENT));
+            return Err(io::Error::from_errno(ENOENT));
         }
         dir.hard_link_at(name, into, to)?;
         if copy.is_some() && into.metadata_at(to, false)?.identity() != copy {
             into.remove_at(to, false)?;
-            return Err(io::Error::from_raw_os_error(ENOENT));
+            return Err(io::Error::from_errno(ENOENT));
         }
         Ok(())
     }
@@ -1911,7 +1911,7 @@ impl<'a> Mover<'a> {
                 continue;
             }
             if let Err(e) = set(&name, &value) {
-                if matches!(e.raw_os_error(), Some(ENOTSUP | ENODATA)) {
+                if matches!(e.errno(), Some(ENOTSUP | ENODATA)) {
                     return;
                 }
                 let n = q(&os_from_bytes(&name));
@@ -1963,7 +1963,7 @@ impl<'a> Mover<'a> {
             Ok(()) => return true,
             Err(e) => e,
         };
-        if matches!(e.raw_os_error(), Some(EPERM) | Some(EINVAL)) {
+        if matches!(e.errno(), Some(EPERM) | Some(EINVAL)) {
             let _ = to.set_owner(None, Some(gid));
         }
         if !self.chown_failure_ok(&e) {
@@ -1994,7 +1994,7 @@ impl<'a> Mover<'a> {
     /// here]). GNU takes the thread's `errno`; here the error the chown returned is
     /// the parameter. Every chown this applet makes is judged here, once.
     fn chown_failure_ok(&self, e: &io::Error) -> bool {
-        matches!(e.raw_os_error(), Some(EPERM) | Some(EINVAL)) && !self.privileged
+        matches!(e.errno(), Some(EPERM) | Some(EINVAL)) && !self.privileged
     }
 
     // ---- output -------------------------------------------------------------------
@@ -2114,8 +2114,8 @@ fn strmode(mode: u32) -> String {
 /// `mv f X/nope/` across devices, case 16 of `mv-review/xerr.sh`).
 fn open_diagnosis(dst_name: &Path, e: io::Error) -> io::Error {
     let b = bytes(dst_name);
-    if e.raw_os_error() == Some(EISDIR) && !b.is_empty() && b.last() == Some(&b'/') {
-        return io::Error::from_raw_os_error(ENOTDIR);
+    if e.errno() == Some(EISDIR) && !b.is_empty() && b.last() == Some(&b'/') {
+        return io::Error::from_errno(ENOTDIR);
     }
     e
 }
@@ -3400,7 +3400,7 @@ mod tests {
         std::fs::rename(&copy, d.join("aside")).expect("rename");
         touch(&d, "copy", "theirs");
         let e = m.link_to_copy(&copy, &dst, &sm).expect_err("another file");
-        assert_eq!(e.raw_os_error(), Some(ENOENT));
+        assert_eq!(e.errno(), Some(ENOENT));
         assert!(!dst.exists() && copy.exists());
     }
 

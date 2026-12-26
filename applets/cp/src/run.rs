@@ -575,10 +575,10 @@ impl<'a> Copier<'a> {
 
     fn src_stat(&self, src: &Path, follow: bool) -> io::Result<FileMeta> {
         if src.as_os_str().len() >= PATH_MAX {
-            return Err(io::Error::from_raw_os_error(crate::platform::ENAMETOOLONG));
+            return Err(io::Error::from_errno(crate::platform::ENAMETOOLONG));
         }
         if self.stack.last().is_some_and(|f| f.links > MAX_LINKS) {
-            return Err(io::Error::from_raw_os_error(ELOOP));
+            return Err(io::Error::from_errno(ELOOP));
         }
         self.from(src).metadata(follow)
     }
@@ -588,7 +588,7 @@ impl<'a> Copier<'a> {
         let above = self.target.as_ref();
         let above = above.map_or(0, |(t, _)| t.as_os_str().len() + 1);
         if dst.as_os_str().len() >= PATH_MAX + above {
-            return Err(io::Error::from_raw_os_error(crate::platform::ENAMETOOLONG));
+            return Err(io::Error::from_errno(crate::platform::ENAMETOOLONG));
         }
         self.to(dst).metadata(follow)
     }
@@ -599,7 +599,7 @@ impl<'a> Copier<'a> {
         let at = self.from(src);
         match at.open_dir() {
             Ok(d) => Ok((d, false)),
-            Err(e) if follow && matches!(e.raw_os_error(), Some(ELOOP) | Some(ENOTDIR)) => {
+            Err(e) if follow && matches!(e.errno(), Some(ELOOP) | Some(ENOTDIR)) => {
                 Ok((at.open_dir_following()?, true))
             }
             Err(e) => Err(e),
@@ -730,7 +730,7 @@ impl<'a> Copier<'a> {
         let known_missing = !self.a.no_target_directory
             && matches!(
                 self.ctx.fs().metadata(dst, true),
-                Err(e) if e.raw_os_error() == Some(ENOENT)
+                Err(e) if e.errno() == Some(ENOENT)
             );
         let pair = Pair {
             src: src.to_path_buf(),
@@ -918,7 +918,7 @@ impl<'a> Copier<'a> {
             let src_st = match fs.metadata(&src_dir, true) {
                 Ok(st) if st.kind == FileKind::Dir => st,
                 Ok(_) => {
-                    let e = io::Error::from_raw_os_error(ENOTDIR);
+                    let e = io::Error::from_errno(ENOTDIR);
                     self.fail(
                         format!(
                             "failed to get attributes of {}",
@@ -971,7 +971,7 @@ impl<'a> Copier<'a> {
             let new = match at.create_dir_pinned(mkdir_mode) {
                 Ok(p) => p,
                 Err(e) => {
-                    if e.raw_os_error().is_none() {
+                    if e.errno().is_none() {
                         self.parents.insert(dst_dir.clone(), None); // made, and replaced
                     }
                     self.fail(
@@ -1206,9 +1206,9 @@ impl Copier<'_> {
                         dst_meta = Some(m);
                     }
                     Err(e) => {
-                        if e.raw_os_error() == Some(ELOOP) && a.unlink_dest_after_failed_open {
+                        if e.errno() == Some(ELOOP) && a.unlink_dest_after_failed_open {
                             // "leave new_dst=false so we unlink later" (copy.c:2322)
-                        } else if e.raw_os_error() != Some(ENOENT) {
+                        } else if e.errno() != Some(ENOENT) {
                             self.fail(format!("cannot stat {}", Self::q(dst.as_os_str())), dst, &e);
                             return false;
                         } else {
@@ -1322,7 +1322,7 @@ impl Copier<'_> {
                             return true;
                         }
                     }
-                    Err(e) if e.raw_os_error() == Some(ENOENT) => {}
+                    Err(e) if e.errno() == Some(ENOENT) => {}
                     Err(e) => {
                         self.fail(
                             format!("cannot remove {}", Self::q(dst.as_os_str())),
@@ -1451,7 +1451,7 @@ impl Copier<'_> {
             if let Ok((d, link)) = &opened {
                 let above = self.stack.last().map_or(0, |f| f.links);
                 if *link && above >= MAX_LINKS {
-                    let e = io::Error::from_raw_os_error(ELOOP);
+                    let e = io::Error::from_errno(ELOOP);
                     self.fail(format!("cannot stat {}", Self::q(src.as_os_str())), src, &e);
                     return self.un_backup(&src_meta);
                 }
@@ -1998,7 +1998,7 @@ impl Copier<'_> {
         match if dereference {
             self.ctx.fs().canonicalize(src, CanonMode::Existing)
         } else {
-            Err(io::Error::from_raw_os_error(EINVAL))
+            Err(io::Error::from_errno(EINVAL))
         } {
             Ok(p) => p,
             // `-P`, `-d`, `-a`: the link itself is what gets a second name, which is what
@@ -2033,7 +2033,7 @@ impl Copier<'_> {
         let mut existed = false;
         let mut err = link(self, dst).err();
         if let Some(e) = &err
-            && e.raw_os_error() == Some(EEXIST)
+            && e.errno() == Some(EEXIST)
             && replace
         {
             err = self.replace(dst, |beside| link(self, beside)).err();
@@ -2067,7 +2067,7 @@ impl Copier<'_> {
     /// that was copied, and it is that file which gets the name, whatever is at its own by then.
     /// `follow`: when it was written through a link, the file behind it, else the link.
     fn link_to_copy(&self, m: &FileMeta, to: &Path, follow: bool) -> io::Result<()> {
-        let gone = || io::Error::from_raw_os_error(ENOENT);
+        let gone = || io::Error::from_errno(ENOENT);
         let copy = m.identity().and_then(|t| self.copied.get(&t));
         let copy = copy.ok_or_else(gone)?;
         let from = self.ctx.fs().at(copy.dir.as_deref(), &copy.name);
@@ -2089,14 +2089,14 @@ impl Copier<'_> {
     /// what is there in one step, as force-link.c does: what is there stays when this fails.
     fn replace(&self, dst: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
         let Some(name) = dst.file_name() else {
-            return Err(io::Error::from_raw_os_error(EEXIST));
+            return Err(io::Error::from_errno(EEXIST));
         };
         for _ in 0..100 {
             let n = self.ctx.rng().next_u64();
             let beside = dst.with_file_name(format!("Cu{:08x}", n >> 32));
             match make(&beside) {
                 Ok(()) => {}
-                Err(e) if e.raw_os_error() == Some(EEXIST) => continue,
+                Err(e) if e.errno() == Some(EEXIST) => continue,
                 Err(e) => return Err(e),
             }
             let renamed = self.to(&beside).rename_in_place(name);
@@ -2104,7 +2104,7 @@ impl Copier<'_> {
             let _ = self.to(&beside).remove_file();
             return renamed;
         }
-        Err(io::Error::from_raw_os_error(EEXIST))
+        Err(io::Error::from_errno(EEXIST))
     }
 
     /// `-s`: a symbolic link whose target is the source name as it was given.
@@ -2163,7 +2163,7 @@ impl Copier<'_> {
         let mut existed = false;
         let mut made = make(self);
         if let Err(e) = &made
-            && e.raw_os_error() == Some(EEXIST)
+            && e.errno() == Some(EEXIST)
             && self.a.unlink_dest_after_failed_open
         {
             match self.to(dst).remove_file() {
@@ -2204,7 +2204,7 @@ impl Copier<'_> {
             return;
         };
         if let Err(e) = link.set_owner(Some(uid), Some(gid)) {
-            let eperm = matches!(e.raw_os_error(), Some(EPERM) | Some(EINVAL));
+            let eperm = matches!(e.errno(), Some(EPERM) | Some(EINVAL));
             if !eperm || self.chown_privileges {
                 self.fail(
                     format!(
@@ -2290,7 +2290,7 @@ impl Copier<'_> {
             match opened {
                 Ok(h) => dst_h = Some(h),
                 Err(e) => {
-                    let mut code = e.raw_os_error();
+                    let mut code = e.errno();
                     if code != Some(ENOENT) && self.a.unlink_dest_after_failed_open {
                         // `-f`: "if an existing destination file cannot be opened, remove
                         // it and try again" (copy.c:1310-1325).
@@ -2302,7 +2302,7 @@ impl Copier<'_> {
                                 }
                                 code = Some(ENOENT);
                             }
-                            Err(e2) if e2.raw_os_error() != Some(ENOENT) => {
+                            Err(e2) if e2.errno() != Some(ENOENT) => {
                                 self.fail(
                                     format!("cannot remove {}", Self::q(dst.as_os_str())),
                                     dst,
@@ -2350,7 +2350,7 @@ impl Copier<'_> {
             match opened {
                 Ok(h) => dst_h = Some(h),
                 Err(e) => {
-                    let dangling = e.raw_os_error() == Some(EEXIST)
+                    let dangling = e.errno() == Some(EEXIST)
                         && self
                             .dst_stat(dst, false)
                             .is_ok_and(|m| m.kind == FileKind::Symlink);
@@ -2368,13 +2368,13 @@ impl Copier<'_> {
         let mut w = match dst_h {
             Some(h) => h,
             None => {
-                let e = dest_err.unwrap_or_else(|| io::Error::from_raw_os_error(ENOENT));
+                let e = dest_err.unwrap_or_else(|| io::Error::from_errno(ENOENT));
                 // "Improve quality of diagnostic when a nonexistent dst_name ends in a
                 // slash and open fails with EISDIR" (copy.c:1492-1497).
-                let e = if e.raw_os_error() == Some(EISDIR)
+                let e = if e.errno() == Some(EISDIR)
                     && dst.as_os_str().as_encoded_bytes().last() == Some(&b'/')
                 {
-                    io::Error::from_raw_os_error(ENOTDIR)
+                    io::Error::from_errno(ENOTDIR)
                 } else {
                     e
                 };
@@ -2505,7 +2505,7 @@ impl Copier<'_> {
         // The C's calls that take `dst_name` and not `drelname (dst_name)` (see [`drelname`])
         // fail for an empty one, and so do these.
         let named = match dst.as_os_str().is_empty() {
-            true => Err(io::Error::from_raw_os_error(ENOENT)),
+            true => Err(io::Error::from_errno(ENOENT)),
             false => Ok(()),
         };
         // `src_mode` loses the special bits if setting the owner failed, before the mode is
@@ -2545,7 +2545,7 @@ impl Copier<'_> {
             match to.set_owner(Some(uid), Some(gid)) {
                 Ok(()) => {}
                 Err(e) => {
-                    let eperm = matches!(e.raw_os_error(), Some(EPERM) | Some(EINVAL));
+                    let eperm = matches!(e.errno(), Some(EPERM) | Some(EINVAL));
                     // `set_owner` (copy.c:944-963): try the group alone, then decide
                     // whether the failure is worth reporting.
                     let _ = to.set_owner(None, Some(gid));
@@ -2772,7 +2772,7 @@ impl Copier<'_> {
             }
             if let Err(e) = to.set_xattr(&name, &value) {
                 ok = false;
-                if matches!(e.raw_os_error(), Some(ENOTSUP) | Some(ENODATA)) {
+                if matches!(e.errno(), Some(ENOTSUP) | Some(ENODATA)) {
                     // No attributes here at all: the destination's name once, and the rest of
                     // the names are not tried. `copy_attr_error` filters this errno out, so
                     // only `--preserve=xattr` (a context of `copy_attr_allerror`) says it.
@@ -3999,12 +3999,12 @@ mod tests {
             let name = format!("user.fill.{filled:02}");
             match xattr_fs().set_xattr(&d.join("d.txt"), name.as_bytes(), &value, true) {
                 Ok(()) => filled += 1,
-                Err(e) if e.raw_os_error() == Some(ENOSPC) => break,
+                Err(e) if e.errno() == Some(ENOSPC) => break,
                 Err(e) => {
                     println!(
                         "skipped: this file system refused its {}th attribute with {}",
                         filled + 1,
-                        e.raw_os_error().unwrap_or(0)
+                        e.errno().unwrap_or(0)
                     );
                     return;
                 }
@@ -4201,11 +4201,11 @@ mod tests {
         fs::create_dir(&d).ok()?;
         fs::write(d.join("probe"), b"p\n").ok()?;
         match xattr_fs().set_xattr(&d.join("probe"), b"user.probe", b"x", true) {
-            Err(e) if e.raw_os_error() == Some(ENOTSUP) => Some(d),
+            Err(e) if e.errno() == Some(ENOTSUP) => Some(d),
             Err(e) => {
                 println!(
                     "skipped: /dev/shm refused user.probe with {}",
-                    e.raw_os_error().unwrap_or(0)
+                    e.errno().unwrap_or(0)
                 );
                 let _ = remove_tree(&d);
                 None

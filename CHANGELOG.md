@@ -33,6 +33,13 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
   one of them cannot be made. `cp` into a directory that can be entered but not listed works.
 - `mv` to another file system does not remove a source directory it could only list in part.
 
+### Windows (an experiment, no download yet)
+
+- Built from source, the everyday file commands work: `cp`, `mv` (also between drives), `rm`,
+  `du`, `chmod` for the read-only flag, `touch -d`, `ln`, `install`, `mktemp`, `whoami`,
+  `hostname`, `id`, `uname`. `docs/LIMITATIONS.md` §16 says what does not.
+  (`rm` 0.1.4, `rmdir` 0.1.2, `mktemp` 0.1.2)
+
 ### Documentation
 
 - A guide with check scripts to copy: [Wait for a build, a deployment or a

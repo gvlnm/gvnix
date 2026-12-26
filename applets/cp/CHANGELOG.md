@@ -14,6 +14,8 @@ Security, where another user can write to the trees while `cp` runs (GNU 9.4 los
 * A further hard link (`-a`, `--preserve=links`) is made to the file that was copied and to no
   other.
 
+On Windows (experimental) `cp`, `cp -R` and `cp -p` work; before, every copy failed.
+
 Fixed, all as GNU:
 
 * `--parents` gives the directories it made their mode back when it had to widen it.

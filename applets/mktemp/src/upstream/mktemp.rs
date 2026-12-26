@@ -60,7 +60,9 @@ const DEFAULT_TEMPLATE: &[u8] = b"tmp.XXXXXXXXXX";
 
 /// upstream: `FALLBACK_TMPDIR` (`src/uu/mktemp/src/mktemp.rs`); GNU names the same
 /// directory at `src/mktemp.c:270` and `:284`.
-const FALLBACK_TMPDIR: &[u8] = b"/tmp";
+fn fallback_tmpdir() -> Vec<u8> {
+    crate::platform::fallback_tmpdir() // gvnix: the user's folder on Windows
+}
 
 /// `$TMPDIR`, when it is set and not empty — GNU tests exactly that (`env && *env`,
 /// `src/mktemp.c:265`, `:284`).
@@ -78,7 +80,7 @@ fn tmpdir_env(c: &ParseCtx) -> Option<Vec<u8>> {
 ///
 /// upstream: `get_tmpdir_env_or_default` (same rule, reached through `env::temp_dir()`).
 fn tmpdir_env_or_default(c: &ParseCtx) -> Vec<u8> {
-    tmpdir_env(c).unwrap_or_else(|| FALLBACK_TMPDIR.to_vec())
+    tmpdir_env(c).unwrap_or_else(fallback_tmpdir)
 }
 
 /// `Options::from(&matches)`, with the operand list read the same way and the environment
@@ -114,11 +116,7 @@ pub fn options_from(m: &ArgMatches, c: &ParseCtx) -> Options {
     let tmpdir = if !implied {
         None
     } else if as_template {
-        Some(
-            tmpdir_env(c)
-                .or(opt_dir)
-                .unwrap_or_else(|| FALLBACK_TMPDIR.to_vec()),
-        )
+        Some(tmpdir_env(c).or(opt_dir).unwrap_or_else(fallback_tmpdir))
     } else {
         Some(opt_dir.unwrap_or_else(|| tmpdir_env_or_default(c)))
     };
@@ -159,7 +157,10 @@ mod tests {
     /// unset, and the two precedences.
     #[test]
     fn options_model() {
-        assert_eq!(o(&[], &[]).tmpdir.as_deref(), Some(FALLBACK_TMPDIR));
+        assert_eq!(
+            o(&[], &[]).tmpdir.as_deref(),
+            Some(fallback_tmpdir().as_slice())
+        );
         assert_eq!(o(&[], &[]).template, DEFAULT_TEMPLATE);
         assert_eq!(
             o(&["-p", "a"], &[("TMPDIR", "/t")]).tmpdir.as_deref(),
@@ -190,7 +191,7 @@ mod tests {
         assert_eq!(o(&["fXXX"], &[]).tmpdir, None, "no -p/-t: the cwd");
         assert_eq!(
             o(&["--tmpdir="], &[]).tmpdir.as_deref(),
-            Some(FALLBACK_TMPDIR)
+            Some(fallback_tmpdir().as_slice())
         );
         assert!(o(&["-dq", "-u", "fXXX"], &[]).directory);
     }

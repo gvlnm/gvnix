@@ -20,13 +20,14 @@ fn unsupported(what: &str) -> io::Error {
 }
 
 fn ns(t: io::Result<SystemTime>) -> Option<i64> {
-    t.ok()?
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+    match t.ok()?.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_nanos()).ok(),
+        // before 1970
+        Err(e) => i64::try_from(e.duration().as_nanos()).ok().map(|n| -n),
+    }
 }
 
-fn meta(m: &Metadata) -> FileMeta {
+pub(crate) fn meta(m: &Metadata) -> FileMeta {
     let t = m.file_type();
     let kind = if t.is_symlink() {
         FileKind::Symlink
@@ -56,18 +57,47 @@ fn meta(m: &Metadata) -> FileMeta {
     }
 }
 
+fn stat(p: &Path, follow: bool) -> io::Result<FileMeta> {
+    #[cfg(windows)]
+    return crate::windows::stat(p, follow);
+    #[cfg(not(windows))]
+    Ok(meta(&if follow {
+        std::fs::metadata(p)?
+    } else {
+        std::fs::symlink_metadata(p)?
+    }))
+}
+
 impl Sys for PlatformSys {
     fn metadata(&self, p: &Path, follow: bool) -> io::Result<FileMeta> {
-        let m = if follow {
-            std::fs::metadata(p)?
-        } else {
-            std::fs::symlink_metadata(p)?
-        };
-        Ok(meta(&m))
+        stat(p, follow)
     }
 
     fn file_metadata(&self, f: &File) -> io::Result<FileMeta> {
+        #[cfg(windows)]
+        return crate::windows::meta_of(f, None);
+        #[cfg(not(windows))]
         Ok(meta(&f.metadata()?))
+    }
+
+    #[cfg(windows)]
+    fn uname(&self) -> io::Result<crate::UtsName> {
+        crate::windows::uname()
+    }
+
+    #[cfg(windows)]
+    fn process_ids(&self) -> io::Result<crate::ProcessIds> {
+        crate::windows::process_ids()
+    }
+
+    #[cfg(windows)]
+    fn passwd_by_uid(&self, uid: u32) -> Option<crate::Passwd> {
+        crate::windows::passwd_by_uid(uid)
+    }
+
+    /// The entry must exist, and Write fails on a read-only one; access lists are not asked.
+    fn access(&self, p: &Path, a: crate::Access) -> io::Result<()> {
+        access(p, a, true)
     }
 
     fn user_name(&self, _uid: u32) -> Option<String> {
@@ -104,6 +134,19 @@ impl Sys for PlatformSys {
     }
 }
 
+fn access(p: &Path, a: crate::Access, follow: bool) -> io::Result<()> {
+    let m = if follow {
+        std::fs::metadata(p)?
+    } else {
+        std::fs::symlink_metadata(p)?
+    };
+    // the flag on a directory does not protect what is in it
+    if matches!(a, crate::Access::Write) && !m.is_dir() && m.permissions().readonly() {
+        return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+    }
+    Ok(())
+}
+
 pub fn errno_name(_n: i32) -> Option<&'static str> {
     None
 }
@@ -120,11 +163,19 @@ pub fn stop_signal() -> Option<i32> {
     None
 }
 
-pub fn symlink(_target: &Path, _link: &Path, _kind: LinkKind) -> io::Result<()> {
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn symlink(target: &Path, link: &Path, kind: LinkKind) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::windows::symlink(target, link, kind);
+    #[cfg(not(windows))]
     Err(unsupported("symlink"))
 }
 
-pub fn set_mode(_p: &Path, _mode: u32, _follow: bool) -> io::Result<()> {
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn set_mode(p: &Path, mode: u32, follow: bool) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::windows::set_mode(p, mode, follow);
+    #[cfg(not(windows))]
     Err(unsupported("chmod"))
 }
 
@@ -132,12 +183,11 @@ pub fn set_owner(_p: &Path, _u: Option<u32>, _g: Option<u32>, _follow: bool) -> 
     Err(unsupported("chown"))
 }
 
-pub fn set_times(
-    _p: &Path,
-    _a: crate::SetTime,
-    _m: crate::SetTime,
-    _follow: bool,
-) -> io::Result<()> {
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn set_times(p: &Path, a: crate::SetTime, m: crate::SetTime, follow: bool) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::windows::set_times(p, a, m, follow);
+    #[cfg(not(windows))]
     Err(unsupported("setting file times"))
 }
 
@@ -173,7 +223,11 @@ pub fn close_file(f: File) -> io::Result<()> {
     Ok(())
 }
 
-pub fn set_file_mode(_f: &File, _mode: u32) -> io::Result<()> {
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn set_file_mode(f: &File, mode: u32) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::windows::set_file_mode(f, mode);
+    #[cfg(not(windows))]
     Err(unsupported("chmod"))
 }
 
@@ -189,13 +243,17 @@ pub fn set_file_owner(_f: &File, _u: Option<u32>, _g: Option<u32>) -> io::Result
     Err(unsupported("chown"))
 }
 
-pub fn set_file_times(_f: &File, _a: crate::SetTime, _m: crate::SetTime) -> io::Result<()> {
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn set_file_times(f: &File, a: crate::SetTime, m: crate::SetTime) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::windows::set_file_times(f, a, m);
+    #[cfg(not(windows))]
     Err(unsupported("setting file times"))
 }
 
 pub fn sized_file(f: &File) -> Option<(u64, u64)> {
     let m = f.metadata().ok()?;
-    m.file_type().is_file().then(|| (m.len(), 512))
+    m.file_type().is_file().then_some((m.len(), 512))
 }
 
 pub fn page_size() -> u64 {
@@ -482,7 +540,7 @@ pub fn file_clock() -> Option<i64> {
 
 impl Pin {
     pub fn stat(&self) -> io::Result<FileMeta> {
-        Ok(meta(&std::fs::symlink_metadata(&self.0)?))
+        stat(&self.0, false)
     }
 
     pub fn set_owner(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
@@ -568,17 +626,11 @@ impl DirFd {
     }
 
     pub fn stat(&self) -> io::Result<FileMeta> {
-        Ok(meta(&std::fs::metadata(&self.0)?))
+        stat(&self.0, true)
     }
 
     pub fn stat_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<FileMeta> {
-        let p = self.0.join(one_name(name)?);
-        let m = if follow {
-            std::fs::metadata(p)?
-        } else {
-            std::fs::symlink_metadata(p)?
-        };
-        Ok(meta(&m))
+        stat(&self.0.join(one_name(name)?), follow)
     }
 
     pub fn open_dir_at(&self, name: &std::ffi::OsStr) -> io::Result<DirFd> {
@@ -622,11 +674,7 @@ impl DirFd {
 
     /// Without `faccessat`: the entry must exist, and Write fails on a read-only one.
     pub fn access_at(&self, name: &std::ffi::OsStr, a: crate::Access) -> io::Result<()> {
-        let m = std::fs::symlink_metadata(self.0.join(one_name(name)?))?;
-        if matches!(a, crate::Access::Write) && m.permissions().readonly() {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-        }
-        Ok(())
+        access(&self.0.join(one_name(name)?), a, false)
     }
 
     pub fn unlink_at(&self, name: &std::ffi::OsStr, dir: bool) -> io::Result<()> {

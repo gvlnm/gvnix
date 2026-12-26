@@ -7,3 +7,8 @@ pub fn path_from_bytes(b: &[u8]) -> PathBuf {
     // split and the bytes round-trip through `as_encoded_bytes`.
     Path::new(unsafe { OsStr::from_encoded_bytes_unchecked(b) }).to_path_buf()
 }
+
+/// Where a file goes when neither `$TMPDIR` nor `-p` says.
+pub fn fallback_tmpdir() -> Vec<u8> {
+    b"/tmp".to_vec()
+}

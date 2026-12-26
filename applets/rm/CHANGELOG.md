@@ -1,5 +1,10 @@
 # `rm` changelog
 
+## 0.1.4 — Windows (experimental)
+
+- On Windows, `-f` is silent about a path whose directory is missing, and `rm DIR` says "Is a directory".
+- No change on Linux and macOS.
+
 ## 0.1.3 — regression tests for the uutils CVEs (job 382, for 0.1.1)
 
 - Golden cases for the docs/etc/cve1.md rows, recorded from the pinned GNU reference;

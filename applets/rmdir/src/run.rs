@@ -113,7 +113,7 @@ impl Remover<'_> {
     /// can be read and is in fact not empty (so a permission error on a truly empty
     /// directory is still reported).
     fn dir_not_empty(&self, e: &io::Error, path: &Path) -> bool {
-        let Some(code) = e.raw_os_error() else {
+        let Some(code) = e.errno() else {
             return false;
         };
         if NOT_EMPTY_CODES.contains(&code) {
@@ -168,7 +168,7 @@ impl Remover<'_> {
     /// The target is never removed. (On Windows the core maps an in-use directory to a
     /// `Permission denied`-like error, spec card §6, and this case does not arise.)
     fn symlink_not_followed(&self, path: &Path, e: &io::Error) -> bool {
-        if e.raw_os_error() != Some(ENOTDIR) || !ends_with_sep(path) {
+        if e.errno() != Some(ENOTDIR) || !ends_with_sep(path) {
             return false;
         }
         // `symlink_metadata` on `lnk/` would follow the link, so the check is made on

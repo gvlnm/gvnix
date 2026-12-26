@@ -1,5 +1,10 @@
 # `rmdir` changelog
 
+## 0.1.2 — Windows (experimental)
+
+- On Windows, `--ignore-fail-on-non-empty` works.
+- No change on Linux and macOS.
+
 ## 0.1.1 — regression tests for the uutils CVEs
 
 - docs/etc/cve1.md (Zellic): a symlink to a directory with a run of trailing slashes —

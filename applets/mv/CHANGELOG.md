@@ -15,6 +15,7 @@
   swapped for a link after the first operand redirected the rest. GNU's does not have this.
 - A directory whose listing ends with an error is not removed from the source: what the listing
   left out had not been copied.
+- On Windows (experimental) a move to another drive works.
 - FIFOs, sockets and, with the privilege for it, devices are made anew on the other file system,
   as GNU's mv does. They were refused.
 - A tree deeper than about 2 000 directories can be moved to another file system.

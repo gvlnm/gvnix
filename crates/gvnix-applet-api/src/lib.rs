@@ -84,7 +84,7 @@ pub use text::{RowRef, TextFormatter, TextWriter, render_value};
 pub use version::{gvnix_version_line, version_text, version_text_with};
 
 /// Version of the contract. Bumped on every change; tagged `api-X.Y` in git.
-pub const API_VERSION: &str = "0.154";
+pub const API_VERSION: &str = "0.155";
 
 /// Flow control after an emit (04 §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +139,7 @@ pub mod prelude {
         Action, ActionClass, ActionDef, ErrRecord, FieldCost, FieldId, LogicalType, PlatformSet,
         Resource, Rng, Schema, Status, Value,
     };
-    pub use gvnix_sys::{WatchEvent, WatchId, WatchOn};
+    pub use gvnix_sys::{ErrnoExt, WatchEvent, WatchId, WatchOn};
     pub use std::ffi::{OsStr, OsString};
     pub use std::io::Write as _;
     pub use std::path::{Path, PathBuf};

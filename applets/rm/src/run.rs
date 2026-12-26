@@ -27,7 +27,7 @@ const DS_EMPTY: i32 = -1;
 const DS_NONEMPTY: i32 = 0;
 
 fn errno(code: i32) -> io::Error {
-    io::Error::from_raw_os_error(code)
+    io::Error::from_errno(code)
 }
 
 /// Remove the operands exactly as GNU's `rm` does: one `fts` walk per command-line
@@ -189,7 +189,7 @@ impl<'a> Remover<'a> {
                     Err(e) => {
                         // An unreadable directory is still attempted, and the reason the
                         // listing failed is kept for the message (src/remove.c:421-429).
-                        list_err = e.raw_os_error();
+                        list_err = e.errno();
                         true
                     }
                 },
@@ -469,7 +469,7 @@ impl<'a> Remover<'a> {
     /// `O_NOFOLLOW`, as it does here; it keeps it for a logical walk and for `..`.)
     fn enter(&mut self, loc: &Loc, st: Option<&FileMeta>, follow: bool) -> Result<(), RunError> {
         let (handle, list_err) = match self.open_dir(loc, follow) {
-            Err(e) => (None, e.raw_os_error()),
+            Err(e) => (None, e.errno()),
             Ok(h) => match (h.metadata(), st.and_then(|s| s.identity())) {
                 (Ok(m), Some(want)) if m.identity() != Some(want) => (None, Some(ENOENT)),
                 _ => (Some(h), None),
@@ -479,7 +479,7 @@ impl<'a> Remover<'a> {
             Some(h) => h.entries(),
             None => (Vec::new(), None),
         };
-        let list_err = list_err.or(err.and_then(|e| e.raw_os_error()));
+        let list_err = list_err.or(err.and_then(|e| e.errno()));
         self.stack.push(Frame {
             loc: loc.clone(),
             me: loc.link(),
@@ -631,7 +631,7 @@ impl<'a> Remover<'a> {
     /// name past `PATH_MAX` answers "no" where GNU asks the directory-descriptor form.
     fn write_protected(&mut self, l: &Loc, st: &mut Option<FileMeta>) -> (i32, i32) {
         match self.meta(l, false) {
-            Err(e) => (-1, e.raw_os_error().unwrap_or(0)),
+            Err(e) => (-1, e.errno().unwrap_or(0)),
             Ok(m) => {
                 if m.kind == FileKind::Symlink {
                     // lines 104-105: a link's own permissions are not the question.
@@ -660,7 +660,7 @@ impl<'a> Remover<'a> {
             // `directory_status` returns the errno of the `openat` or of the `readdir`
             // (src/system.h:302-327); `0` is reserved for "not empty", so a missing
             // number cannot happen here.
-            Err(e) => e.raw_os_error().unwrap_or(EACCES),
+            Err(e) => e.errno().unwrap_or(EACCES),
         };
         Ok(*ds)
     }
@@ -720,7 +720,7 @@ impl<'a> Remover<'a> {
                 Err(e) => {
                     // "This happens, e.g., with 'rm '''."
                     wp = -1;
-                    wp_errno = e.raw_os_error().unwrap_or(0);
+                    wp_errno = e.errno().unwrap_or(0);
                 }
             }
         }
@@ -838,8 +838,8 @@ impl<'a> Remover<'a> {
         // mounted read-only, `rm -f /corpus/gen/tree/x0` is silent with exit 0 and
         // `rm /corpus/gen/tree/x0` says `No such file or directory`, not `Read-only file
         // system`; on the host, `rm /sys/nope` says the same (sysfs), and so do we.
-        if e.raw_os_error() == Some(EROFS)
-            && self.meta(l, false).err().and_then(|e2| e2.raw_os_error()) == Some(ENOENT)
+        if e.errno() == Some(EROFS)
+            && self.meta(l, false).err().and_then(|e2| e2.errno()) == Some(ENOENT)
         {
             e = errno(ENOENT);
         }
@@ -853,7 +853,7 @@ impl<'a> Remover<'a> {
             // src/remove.c:421-429: after a failed listing, an `rmdir` errno of
             // `ENOTEMPTY`/`EISDIR`/`ENOTDIR`/`EEXIST` says nothing; the listing's does.
             && matches!(
-                e.raw_os_error(),
+                e.errno(),
                 Some(ENOTEMPTY) | Some(EISDIR) | Some(ENOTDIR) | Some(EEXIST)
             )
         {
@@ -1108,7 +1108,7 @@ fn joined(parent: &Path, name: &OsStr) -> PathBuf {
 /// them, as the C comment says.
 fn nonexistent_file_errno(e: &io::Error) -> bool {
     matches!(
-        e.raw_os_error(),
+        e.errno(),
         Some(EILSEQ) | Some(EINVAL) | Some(ENOENT) | Some(ENOTDIR)
     )
 }

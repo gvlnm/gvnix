@@ -113,7 +113,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`mkdir`](applets/mkdir/USAGE.md) | Makes directories | 0.1.1 |
 | [`mkfifo`](applets/mkfifo/USAGE.md) | Creates named pipes | 0.1.1 |
 | [`mknod`](applets/mknod/USAGE.md) | Creates special files | 0.1.0 |
-| [`mktemp`](applets/mktemp/USAGE.md) | Makes one temporary file or directory from a TEMPLATE and prints its name | 0.1.1 |
+| [`mktemp`](applets/mktemp/USAGE.md) | Makes one temporary file or directory from a TEMPLATE and prints its name | 0.1.2 |
 | [`mv`](applets/mv/USAGE.md) | Moves and renames files | 0.1.3 |
 | [`nl`](applets/nl/USAGE.md) | Numbers lines exactly | 0.1.3 |
 | [`nproc`](applets/nproc/USAGE.md) | Prints the number of processing units available to the current process | 0.1.0 |
@@ -127,8 +127,8 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`pwd`](applets/pwd/USAGE.md) | Prints the name of the current working directory | 0.1.0 |
 | [`readlink`](applets/readlink/USAGE.md) | Prints the value stored in a symbolic link — or | 0.1.0 |
 | [`realpath`](applets/realpath/USAGE.md) | Prints the resolved absolute file name of each operand | 0.1.1 |
-| [`rm`](applets/rm/USAGE.md) | Removes files and directories | 0.1.3 |
-| [`rmdir`](applets/rmdir/USAGE.md) | Removes empty directories | 0.1.1 |
+| [`rm`](applets/rm/USAGE.md) | Removes files and directories | 0.1.4 |
+| [`rmdir`](applets/rmdir/USAGE.md) | Removes empty directories | 0.1.2 |
 | [`seq`](applets/seq/USAGE.md) | Prints a sequence of numbers | 0.1.4 |
 | [`sha1sum`](applets/sha1sum/USAGE.md) | Computes and checks SHA-1 digests | 0.1.0 |
 | [`sha224sum`](applets/sha224sum/USAGE.md) | Computes and checks SHA-224 digests | 0.1.0 |

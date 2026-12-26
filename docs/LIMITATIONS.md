@@ -399,3 +399,23 @@ gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1
   protection on macOS.
 - **Known difference:** `printf` with an absurd width (`%999999999999999999999999d`) fails with
   "write error" and exit 1; GNU 9.4 says "xvsnprintf failed" and exits 2. Neither crashes.
+
+## 16. Windows is an experiment (0.1.2)
+
+There is no download for Windows. gvnix builds for it from source, and the everyday file and text
+commands work. Its tests do not run on Windows in CI, so do not use it on files you have no other
+copy of. For daily work on Windows, use the Linux binary in WSL (§14).
+
+- **Not there yet:** `df`, `ps` and the other process, system and network commands, `chown`,
+  extended attributes, watching files (`tail -f` looks again and again instead).
+- **Modes are made up.** Windows has access lists, which gvnix neither shows nor changes. A file
+  is shown as 644, or 444 with its read-only flag set; a directory, and a program (`.exe`, `.com`,
+  `.bat`, `.cmd`), as 755. `chmod` sets that flag. A mode that would hide a file from others, such
+  as 600, is refused with an error, because the flag cannot do that. `cp -p` keeps the
+  flag and the times, not the access list.
+- **Listings:** `ls -l` shows `?` for owner, group and the number of links, and `stat` shows 0
+  for them and for the file's number and blocks.
+- **Links:** `ln -s` needs Developer Mode or an administrator, as every symbolic link on Windows.
+- **Directories that change while a command runs:** paths are looked up by name at each step, so
+  the protection of §15 against another user who swaps a directory for a link does not exist here.
+- **`mv -T DIR EMPTY-DIR`** may say "Permission denied" where Linux replaces the empty directory.

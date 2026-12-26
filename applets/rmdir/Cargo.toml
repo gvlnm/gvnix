@@ -1,6 +1,6 @@
 [package]
 name = "applet-rmdir"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `rmdir` (spec card: docs/applets/rmdir.md)"
 edition.workspace = true
 rust-version.workspace = true

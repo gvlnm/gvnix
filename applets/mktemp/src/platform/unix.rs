@@ -6,3 +6,8 @@ use std::path::{Path, PathBuf};
 pub fn path_from_bytes(b: &[u8]) -> PathBuf {
     Path::new(OsStr::from_bytes(b)).to_path_buf()
 }
+
+/// Where a file goes when neither `$TMPDIR` nor `-p` says.
+pub fn fallback_tmpdir() -> Vec<u8> {
+    b"/tmp".to_vec()
+}
