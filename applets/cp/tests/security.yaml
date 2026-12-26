@@ -116,6 +116,14 @@ cases:
     swap: '[ -e o/t/x ] && [ ! -L o/t ] && mv o/t aside && ln -s $PWD/victim o/t'
     check: find victim; test "$(find victim | wc -l)" = 2
 
+  - id: parents-moved-before-two-dots
+    about: the file goes into the directory whose parent was asked for, wherever that is by then
+    setup: mkdir -p a/x t/a/x side; echo f >a/f
+    run: [cp, --parents, a/x/../f, t]
+    swap: '[ -d t/a/x ] && mv t/a/x side/x'
+    restore: mv side/x t/a/x
+    check: find side; test ! -e side/x/f && test ! -e t/a/x/f && test ! -e side/f
+
   - id: hard-links-from-a-swapped-directory
     about: with -l, another user's file gets a further name
     setup: mkdir -p d/sub victim; echo mine >d/sub/f; echo secret >victim/f

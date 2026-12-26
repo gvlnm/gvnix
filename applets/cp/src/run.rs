@@ -924,12 +924,23 @@ impl<'a> Copier<'a> {
                 return None;
             }
             let entered = entered.flatten();
-            let there = match (&named, &entered) {
-                (Some(d), _) => d.is_ok().then_some(FileKind::Dir),
-                (None, Some(d)) => d.metadata().ok().map(|m| m.kind),
-                (None, None) => at.metadata(true).ok().map(|m| m.kind),
+            let there = match (&mut named, &entered) {
+                (Some(Ok(_)), _) => Ok(FileKind::Dir),
+                (Some(Err(e)), _) => Err(std::mem::replace(e, io::Error::from_errno(ENOENT))),
+                (None, Some(d)) => d.metadata().map(|m| m.kind),
+                (None, None) => at.metadata(true).map(|m| m.kind),
             };
-            let missing = there.is_none();
+            let there = match there {
+                // all of the path was there: without this directory the next would be looked
+                // for, and the file put, in the one before it
+                Err(e) if whole => {
+                    let m = format!("cannot access {}", Self::q(dst_dir.as_os_str()));
+                    self.fail(m, &dst_dir, &e);
+                    return None;
+                }
+                t => t,
+            };
+            let missing = there.is_err();
             // `stat (src, &src_st)`, and its failure message (cp.c:455-465).
             let keep = &self.a.preserve;
             let asked = missing || keep.ownership || keep.mode || keep.timestamps;
@@ -948,7 +959,7 @@ impl<'a> Copier<'a> {
                     }
                 }
             }
-            if there.is_some_and(|k| k != FileKind::Dir) {
+            if there.as_ref().is_ok_and(|k| *k != FileKind::Dir) {
                 self.say(format!(
                     "{} exists but is not a directory",
                     Self::q(dst_dir.as_os_str())
@@ -1010,8 +1021,8 @@ impl<'a> Copier<'a> {
                 src_mode
             };
             let mkdir_mode = mkdir_mode & CHMOD_MODE_BITS & !omitted;
-            let new = match named {
-                Some(Err(e)) => Err(e), // `..` is not made
+            let new = match (named, there) {
+                (Some(_), Err(e)) => Err(e), // `..` is not made
                 _ => at.create_dir_pinned(mkdir_mode),
             };
             let new = match new {
