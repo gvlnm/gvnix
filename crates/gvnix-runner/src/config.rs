@@ -78,13 +78,9 @@ pub struct Config {
 
 /// The directories searched, in order.
 pub fn search_path(cwd: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
-    let home = env("GVNIX_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".gvnix")));
     let mut v = vec![cwd.join(".gvnix")];
-    v.extend(home);
-    v.push(PathBuf::from("/etc/gvnix"));
+    v.extend(gvnix_sys::gvnix_home(env));
+    v.extend(gvnix_sys::system_config_dir().map(Path::to_path_buf));
     v
 }
 

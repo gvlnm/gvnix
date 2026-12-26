@@ -11,17 +11,17 @@
 
 pub mod snippets;
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 mod catalog;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 pub mod crypto;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 mod http;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 pub mod log;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 mod run;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 mod server;
 
 pub use snippets::Applets;
@@ -182,11 +182,11 @@ pub fn main(args: &[String], env: &Env) -> u8 {
             return 2;
         }
     };
-    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
     {
         server::main(&a, env)
     }
-    #[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+    #[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "desktop"))))]
     {
         let _ = (a, env);
         eprintln!("gvnix: serve: not available on this system in 0.1 (Linux only)");

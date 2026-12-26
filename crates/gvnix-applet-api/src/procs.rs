@@ -11,17 +11,17 @@ crate::define_schema! {
     pub PROCESS = "proc.process" @ 1 {
         pid      : U64  [Free]   "process id",
         ppid     : U64  [Free]   "parent's process id",
-        pgid     : U64  [Free]   "process group id",
+        pgid     : U64  [Free]   "process group id" ; platforms = UNIX,
         sid      : U64  [Free]   "session id",
-        tty      : Str  [Free]   "controlling terminal (`pts/0`), null without one",
-        tpgid    : I64  [Free]   "the terminal's foreground process group, -1 without one",
+        tty      : Str  [Free]   "controlling terminal (`pts/0`), null without one" ; platforms = UNIX,
+        tpgid    : I64  [Free]   "the terminal's foreground process group, -1 without one" ; platforms = UNIX,
         uid      : U64  [Free]   "real user id",
         user     : Str  [Lookup] "real user's name, the number when it has none",
-        gid      : U64  [Free]   "real group id",
-        group    : Str  [Lookup] "real group's name, the number when it has none",
+        gid      : U64  [Free]   "real group id" ; platforms = UNIX,
+        group    : Str  [Lookup] "real group's name, the number when it has none" ; platforms = UNIX,
         euid     : U64  [Free]   "effective user id",
-        state    : Str  [Free]   "R running, S sleeping, D disk wait, Z zombie, T stopped, I idle, …",
-        nice     : I64  [Free]   "nice value",
+        state    : Str  [Free]   "R running, S sleeping, D disk wait, Z zombie, T stopped, I idle, …" ; platforms = UNIX,
+        nice     : I64  [Free]   "nice value" ; platforms = UNIX,
         priority : I64  [Free]   "kernel priority (`stat` field 18)",
         threads  : U64  [Free]   "number of threads",
         vsz      : U64  [Free]   "virtual size, bytes",
@@ -33,15 +33,15 @@ crate::define_schema! {
         comm     : Str  [Free]   "command name (at most 15 bytes, the kernel's)",
         args     : List [Free]   "command line; empty for kernel threads",
         exe      : Path [Stat]   "executable; null when it cannot be read (another user's)",
-        cwd      : Path [Stat]   "working directory; null when it cannot be read",
-        flags    : U64  [Free]   "kernel PF_* flags (`ps -l` F)",
-        psr      : U64  [Free]   "CPU it last ran on (`ps -F` PSR)",
-        wchan    : Str  [Stat]   "kernel function it waits in; empty when running, null when unreadable",
+        cwd      : Path [Stat]   "working directory; null when it cannot be read" ; platforms = UNIX,
+        flags    : U64  [Free]   "kernel PF_* flags (`ps -l` F)" ; platforms = UNIX,
+        psr      : U64  [Free]   "CPU it last ran on (`ps -F` PSR)" ; platforms = UNIX,
+        wchan    : Str  [Stat]   "kernel function it waits in; empty when running, null when unreadable" ; platforms = UNIX,
         euser    : Str  [Lookup] "effective user's name (procps `user`), the number when it has none",
-        egid     : U64  [Free]   "effective group id",
-        egroup   : Str  [Lookup] "effective group's name (procps `group`), the number when it has none",
-        policy   : U64  [Free]   "scheduling policy (0 normal, 1 FIFO, 2 RR, 3 batch, 5 idle), null when unknown",
-        locked   : U64  [Free]   "locked memory, bytes (`VmLck`)",
+        egid     : U64  [Free]   "effective group id" ; platforms = UNIX,
+        egroup   : Str  [Lookup] "effective group's name (procps `group`), the number when it has none" ; platforms = UNIX,
+        policy   : U64  [Free]   "scheduling policy (0 normal, 1 FIFO, 2 RR, 3 batch, 5 idle), null when unknown" ; platforms = UNIX,
+        locked   : U64  [Free]   "locked memory, bytes (`VmLck`)" ; platforms = UNIX,
     }
 }
 
@@ -90,8 +90,14 @@ pub fn process_values(s: &Snapshot, p: &ProcInfo, names: &Names) -> Vec<Value> {
     };
     let name = |n: &Option<Option<String>>, id: u32| match n {
         Some(Some(t)) => str_v(t),
+        Some(None) if id == u32::MAX => Value::Null,
         Some(None) => str_v(&id.to_string()),
         None => Value::Absent,
+    };
+    // Windows names no user to somebody who may not ask (`(uid_t)-1`)
+    let id = |n: u32| match n {
+        u32::MAX => Value::Null,
+        n => Value::U64(n.into()),
     };
     let (user, group) = (name(&names.user, p.uid), name(&names.group, p.gid));
     vec![
@@ -101,11 +107,11 @@ pub fn process_values(s: &Snapshot, p: &ProcInfo, names: &Names) -> Vec<Value> {
         Value::U64(p.sid.into()),
         p.tty.map_or(Value::Null, |(a, b)| str_v(&tty_name(a, b))),
         Value::I64(p.tpgid),
-        Value::U64(p.uid.into()),
+        id(p.uid),
         user,
-        Value::U64(p.gid.into()),
+        id(p.gid),
         group,
-        Value::U64(p.euid.into()),
+        id(p.euid),
         str_v(&p.state.to_string()),
         Value::I64(p.nice),
         Value::I64(p.priority),
@@ -124,7 +130,7 @@ pub fn process_values(s: &Snapshot, p: &ProcInfo, names: &Names) -> Vec<Value> {
         p.processor.map_or(Value::Null, |c| Value::U64(c.into())),
         p.wchan.as_deref().map_or(Value::Null, str_v),
         name(&names.euser, p.euid),
-        Value::U64(p.egid.into()),
+        id(p.egid),
         name(&names.egroup, p.egid),
         p.policy.map_or(Value::Null, |v| Value::U64(v.into())),
         Value::U64(p.locked),

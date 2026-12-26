@@ -16,14 +16,14 @@ httparse.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 
-# macOS (owner 2026-12-12: the ports and curl on the Mac): behind `mac`, built with cargo zigbuild
+# macOS (owner 2026-12-12: the ports and curl on the Mac): behind `desktop`, built with cargo zigbuild
 [target.'cfg(target_os = "macos")'.dependencies]
 rustls = { workspace = true, optional = true }
 
 [features]
 # the system's roots from /etc/ssl/cert.pem: rustls-native-certs needs the Security framework,
 # which zig cannot link
-mac = ["dep:rustls"]
+desktop = ["dep:rustls"]
 
 [lints]
 workspace = true

@@ -198,7 +198,7 @@ impl PsText {
     pub fn row_line(&self, r: &RowRef<'_>) -> String {
         let st = self.state.get();
         let v = View { row: r };
-        let cells: Vec<String> = self.cols.iter().map(|c| (c.fmt)(&v, &st)).collect();
+        let cells: Vec<String> = self.cols.iter().map(|c| c.cell(&v, &st)).collect();
         let ac = active_cols(self.screen_cols, &self.cols, &st);
         line(&self.cols, &cells, &st, ac, false)
     }

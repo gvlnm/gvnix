@@ -50,7 +50,7 @@ tempfile.workspace = true
 libc.workspace = true
 
 [features]
-mac = ["dep:zstd", "gvnix-store/mac"]
+desktop = ["dep:zstd", "gvnix-store/desktop"]
 
 [lints]
 workspace = true
@@ -58,6 +58,6 @@ workspace = true
 # zstd builds C (zstd-sys): Linux only, as in gvnix-store; elsewhere Compress::Zstd is refused
 [target.'cfg(target_os = "linux")'.dependencies]
 zstd.workspace = true
-# macOS: behind `mac` (cargo zigbuild), as gvnix-store
-[target.'cfg(target_os = "macos")'.dependencies]
+# macOS, Windows: behind `desktop` (cargo zigbuild), as gvnix-store
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 zstd = { workspace = true, optional = true }

@@ -3,6 +3,18 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
+## Unreleased
+
+Steps towards a Windows preview, for now only for people who build gvnix for Windows themselves
+(`cargo zigbuild --features desktop`).
+
+- `ps`, `df` and `uptime` work on Windows. What Windows does not have is shown as missing, not as 0.
+- `--snapshot`, `--diff` and `gvnix snapshot` work on Windows. gvnix's folder there is
+  `%LOCALAPPDATA%\gvnix`, and only you and the system can read what is in it.
+- Times on Windows are in the computer's time zone; they were in UTC.
+- On Windows gvnix no longer reads `\etc\gvnix`, a folder that any user could make there.
+- `ls`, `stat` and `find` know the number of links, the file's number and its blocks on Windows.
+
 ## 0.1.2 (2026-12-26)
 
 Fewer ways to lead `cp`, `mv` and `install` elsewhere while they run, and fixes to them. Please

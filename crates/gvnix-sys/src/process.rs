@@ -1,7 +1,8 @@
 //! Processes (M5.5, docs/03 §8.5): a snapshot of the system's processes and race-free
 //! signals, behind [`ProcessSource`] so each platform has its own implementation. Linux
 //! and Android read `/proc` with the `procfs` crate; macOS (preview, 0.1) libproc and sysctl
-//! (`process_mac.rs`); the other platforms are `Unsupported` for now.
+//! (`process_mac.rs`), Windows its process list (`process_win.rs`); the other platforms are
+//! `Unsupported` for now.
 //!
 //! A process that vanishes while it is read is skipped, as procps skips it. A file that
 //! cannot be read (another user's `exe` or `cwd`, `hidepid`) leaves its field `None`.
@@ -846,7 +847,16 @@ mod imp_proc {
 #[path = "process_mac.rs"]
 mod imp_proc;
 
-#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+#[cfg(windows)]
+#[path = "process_win.rs"]
+mod imp_proc;
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+)))]
 mod imp_proc {
     use super::*;
 

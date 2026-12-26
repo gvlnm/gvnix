@@ -1,5 +1,13 @@
 # `ps` changelog
 
+## 0.1.7 — Windows (api-0.157)
+
+- **`ps` runs on Windows**, from the system's process list. What Windows does not have (process
+  group, terminal, state, nice, flags, …) is `-`, the terminal `?`, never a 0; the fields are
+  `platforms = UNIX`, so a query on one says so. A user that may not be read is `-` too.
+- "System Idle Process" is not listed: its CPU time is the time nothing ran.
+- Nothing changes on Linux and macOS.
+
 ## 0.1.6 — `etime` and `etimes`
 
 - **`-o etime` and `-o etimes`** (owner 2026-12-21; they were refused as unknown columns):

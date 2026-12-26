@@ -1,6 +1,7 @@
 //! Time zones, read from `TZ`, `TZDIR` and `/etc/localtime` as glibc 2.39 reads them.
 //!
-//! * `TZ` unset: the zone file `/etc/localtime` (UTC if it is missing).
+//! * `TZ` unset: the zone file `/etc/localtime` (UTC if it is missing); on Windows the
+//!   system's own setting.
 //! * `TZ=""`: the zone file `Universal`; failing that, UTC named `Universal`.
 //! * Otherwise (a leading `:` dropped): a zone file, the value taken as a path (absolute, or
 //!   under `TZDIR`, default `/usr/share/zoneinfo`); failing that, a POSIX `TZ` string
@@ -171,8 +172,16 @@ impl Tz {
         tzdir: Option<&OsStr>,
         localtime: &Path,
     ) -> Tz {
+        // Windows keeps no such file: the system says the rule
+        let rule = if tz.is_none() && localtime == Path::new(TZDEFAULT) {
+            gvnix_sys::zone_rule()
+        } else {
+            None
+        };
         Tz::load(
-            tz.map(OsStr::as_encoded_bytes),
+            rule.as_deref()
+                .map(str::as_bytes)
+                .or(tz.map(OsStr::as_encoded_bytes)),
             tzdir.map(OsStr::as_encoded_bytes),
             localtime,
         )

@@ -1,6 +1,6 @@
 [package]
 name = "applet-ls"
-version = "0.1.12"
+version = "0.1.13"
 description = "gvnix applet `ls` (spec card: docs/applets/ls.md)"
 edition.workspace = true
 rust-version.workspace = true

@@ -1,5 +1,11 @@
 # `uptime` changelog
 
+## 0.1.2 — Windows (api-0.157)
+
+- **`uptime` runs on Windows**, with the people signed in. Windows measures no load average, so the
+  line ends before it and `load1`, `load5` and `load15` are `platforms = UNIX`.
+- Nothing changes on Linux and macOS.
+
 ## 0.1.1 — unreleased
 
 - **A partial `infinity` word in `/proc/loadavg` fails the conversion, as glibc's does**

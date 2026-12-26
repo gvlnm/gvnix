@@ -7,27 +7,40 @@
 //! takes the right to read from anybody is refused: it would hide nothing.
 
 use crate::{FileKind, FileMeta, LinkKind, Passwd, ProcessIds, SetTime, UtsName};
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs::{File, FileTimes, OpenOptions};
 use std::io;
+use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree, SYSTEMTIME};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+};
 use windows_sys::Win32::Security::{
-    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, PSID, TOKEN_PRIMARY_GROUP,
+    DACL_SECURITY_INFORMATION, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation,
+    LookupAccountSidW, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SECURITY_ATTRIBUTES, SetFileSecurityW, TOKEN_INFORMATION_CLASS, TOKEN_PRIMARY_GROUP,
     TOKEN_QUERY, TOKEN_USER, TokenPrimaryGroup, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_STANDARD_INFO, FILE_WRITE_ATTRIBUTES, FileStandardInfo, GetFileInformationByHandle,
-    GetFileInformationByHandleEx,
+    BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_STANDARD_INFO, FILE_WRITE_ATTRIBUTES, FileStandardInfo,
+    GetFileInformationByHandle, GetFileInformationByHandleEx,
+};
+use windows_sys::Win32::System::RemoteDesktop::{
+    WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
 };
 use windows_sys::Win32::System::SystemInformation::{
     ComputerNameDnsHostname, GetComputerNameExW, OSVERSIONINFOW,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 
 /// Opens what is at `p`, a directory too; `access` 0 asks for no right but to look at it.
@@ -255,7 +268,7 @@ pub fn symlink(target: &Path, link: &Path, kind: LinkKind) -> io::Result<()> {
 }
 
 /// The text a call wrote as UTF-16, up to its NUL.
-fn text(b: &[u16]) -> String {
+pub(crate) fn text(b: &[u16]) -> String {
     let n = b.iter().position(|c| *c == 0).unwrap_or(b.len());
     String::from_utf16_lossy(b.get(..n).unwrap_or(b)) // lint: allow(lossy) names of the system
 }
@@ -268,50 +281,297 @@ fn user() -> Option<String> {
     (ok != 0).then(|| text(&b)).filter(|s| !s.is_empty())
 }
 
-/// The last number of a security ID, which names the account within its computer or domain.
+/// The number of a security ID. An account of this computer or its domain is the last number
+/// of its ID, the system's own accounts 18 to 20; others are made as Cygwin makes them, so that
+/// "window manager 1" is not "font driver 1".
 ///
 /// # Safety
 /// `sid` points to a valid security ID.
-unsafe fn last_number(sid: PSID) -> Option<u32> {
-    // SAFETY: the caller's; the index is below the count.
+unsafe fn number(sid: PSID) -> Option<u32> {
+    // SAFETY: the caller's; each index is below the count.
     unsafe {
-        let n = (*GetSidSubAuthorityCount(sid)).checked_sub(1)?;
-        Some(*GetSidSubAuthority(sid, u32::from(n)))
+        let n = u32::from(*GetSidSubAuthorityCount(sid));
+        let rid = *GetSidSubAuthority(sid, n.checked_sub(1)?);
+        let first = *GetSidSubAuthority(sid, 0);
+        Some(if n == 1 || first == 21 {
+            rid
+        } else {
+            first.wrapping_mul(0x1000).wrapping_add(rid)
+        })
     }
+}
+
+/// No such number, where a process's user cannot be read (POSIX's `(uid_t)-1`).
+pub(crate) const NO_ID: u32 = u32::MAX;
+
+/// A handle that is closed when it goes.
+pub(crate) struct Owned(HANDLE);
+
+impl Owned {
+    /// `None` for the null handle of a refused call.
+    pub(crate) fn new(h: HANDLE) -> Option<Owned> {
+        (!h.is_null()).then_some(Owned(h))
+    }
+    pub(crate) fn get(&self) -> HANDLE {
+        self.0
+    }
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        // SAFETY: an open handle that nobody else closes.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub(crate) fn last() -> io::Error {
+    io::Error::last_os_error()
+}
+
+/// UTF-16 with a NUL at its end.
+pub(crate) fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+    s.as_ref().encode_wide().chain([0]).collect()
+}
+
+fn token(process: HANDLE) -> io::Result<Owned> {
+    let mut h: HANDLE = std::ptr::null_mut();
+    // SAFETY: the process's handle is open, and `h` is a place for the token's.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut h) } == 0 {
+        return Err(last());
+    }
+    Owned::new(h).ok_or_else(last)
+}
+
+/// A token's answer: aligned for the structures; an ID is at most 68 bytes. In a box, because
+/// the answer points into itself and must stay where it was written.
+fn ask(t: &Owned, class: TOKEN_INFORMATION_CLASS) -> io::Result<Box<[u64; 32]>> {
+    let mut b = Box::new([0u64; 32]);
+    let mut n = 0;
+    // SAFETY: the token is open and `b` has the size given.
+    let ok = unsafe { GetTokenInformation(t.get(), class, b.as_mut_ptr().cast(), 256, &mut n) };
+    if ok == 0 { Err(last()) } else { Ok(b) }
+}
+
+/// The names of the users seen so far, by number. `None`: two users have this number, or it has
+/// no name, so the number is shown.
+static NAMES: Mutex<BTreeMap<u32, (String, Option<String>)>> = Mutex::new(BTreeMap::new());
+
+/// The user a process runs as; the name is kept for [`user_name`].
+pub(crate) fn process_user(process: HANDLE) -> Option<u32> {
+    let u = ask(&token(process).ok()?, TokenUser).ok()?;
+    // SAFETY: the call wrote this structure to `u`, whose ID is in `u` too.
+    let sid = unsafe { (*u.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+    // SAFETY: a valid ID, from the token.
+    let (id, full) = unsafe { (number(sid)?, sid_text(sid)?) };
+    let mut names = NAMES.lock().unwrap_or_else(|p| p.into_inner());
+    match names.get_mut(&id) {
+        Some((known, name)) if *known != full => *name = None,
+        Some(_) => {}
+        None => {
+            // SAFETY: as above.
+            let name = unsafe { account(sid) };
+            names.insert(id, (full, name));
+        }
+    }
+    Some(id)
+}
+
+/// `S-1-5-…`.
+///
+/// # Safety
+/// `sid` points to a valid security ID.
+unsafe fn sid_text(sid: PSID) -> Option<String> {
+    let mut p = std::ptr::null_mut();
+    // SAFETY: the caller's; `p` is a place for the text, which ends with a NUL and is ours to
+    // free.
+    unsafe {
+        if ConvertSidToStringSidW(sid, &mut p) == 0 {
+            return None;
+        }
+        let n = (0..).take_while(|i| *p.add(*i) != 0).count();
+        let s = text(std::slice::from_raw_parts(p, n));
+        LocalFree(p.cast());
+        Some(s)
+    }
+}
+
+/// # Safety
+/// `sid` points to a valid security ID.
+unsafe fn account(sid: PSID) -> Option<String> {
+    let (mut name, mut domain) = ([0u16; 257], [0u16; 257]);
+    let (mut n, mut d, mut kind) = (257, 257, 0);
+    // SAFETY: the caller's; both texts have the sizes given.
+    let ok = unsafe {
+        LookupAccountSidW(
+            std::ptr::null(),
+            sid,
+            name.as_mut_ptr(),
+            &mut n,
+            domain.as_mut_ptr(),
+            &mut d,
+            &mut kind,
+        )
+    };
+    (ok != 0).then(|| text(&name)).filter(|s| !s.is_empty())
+}
+
+/// This process's user, or one that [`process_user`] has seen.
+pub fn user_name(uid: u32) -> Option<String> {
+    if process_ids().is_ok_and(|i| i.uid == uid) {
+        return user();
+    }
+    let names = NAMES.lock().unwrap_or_else(|p| p.into_inner());
+    names.get(&uid)?.1.clone()
+}
+
+/// How many people are signed in, at the screen or over the network.
+pub fn signed_in() -> io::Result<u64> {
+    let (mut p, mut n) = (std::ptr::null_mut(), 0);
+    // SAFETY: this computer (null), and places for the list and its length.
+    if unsafe { WTSEnumerateSessionsW(std::ptr::null_mut(), 0, 1, &mut p, &mut n) } == 0 {
+        return Err(last());
+    }
+    let mut users = 0;
+    for i in 0..n as usize {
+        let (mut name, mut size) = (std::ptr::null_mut(), 0);
+        // SAFETY: `i` is below the count of the list; the name ends with a NUL and is freed once.
+        unsafe {
+            let id = (*p.add(i)).SessionId;
+            if WTSQuerySessionInformationW(
+                std::ptr::null_mut(),
+                id,
+                WTSUserName,
+                &mut name,
+                &mut size,
+            ) != 0
+            {
+                users += u64::from(*name != 0);
+                WTSFreeMemory(name.cast());
+            }
+        }
+    }
+    // SAFETY: the list of the call above, not used again.
+    unsafe { WTSFreeMemory(p.cast()) };
+    Ok(users)
+}
+
+/// An access list for this user and the system only, in Windows's own words. `P`: nothing comes
+/// from the folder above; `OICI`: what is made inside gets the same.
+fn private_list() -> io::Result<Vec<u16>> {
+    // SAFETY: the pseudo-handle of this process.
+    let u = ask(&token(unsafe { GetCurrentProcess() })?, TokenUser)?;
+    // SAFETY: the call wrote this structure to `u`, whose ID is in `u` too.
+    let sid = unsafe { sid_text((*u.as_ptr().cast::<TOKEN_USER>()).User.Sid) };
+    let sid = sid.ok_or_else(last)?;
+    Ok(wide(format!("D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)")))
+}
+
+/// Calls `f` with that access list in the form the system takes.
+fn with_private_list<T>(f: impl FnOnce(PSECURITY_DESCRIPTOR) -> io::Result<T>) -> io::Result<T> {
+    let words = private_list()?;
+    let mut d = std::ptr::null_mut();
+    // SAFETY: `words` ends with a NUL; `d` is a place for the answer, ours to free.
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            words.as_ptr(),
+            1,
+            &mut d,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(last());
+    }
+    let r = f(d);
+    // SAFETY: from the call above, not used again.
+    unsafe { LocalFree(d.cast()) };
+    r
+}
+
+/// Makes `p` for this user only (0700); `AlreadyExists` when there is something.
+pub fn create_private_dir(p: &Path) -> io::Result<()> {
+    let w = wide(std::path::absolute(p)?);
+    with_private_list(|d| {
+        let a = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: d,
+            bInheritHandle: 0,
+        };
+        // SAFETY: `w` ends with a NUL, and `a` and its descriptor live through the call.
+        if unsafe { CreateDirectoryW(w.as_ptr(), &a) } == 0 {
+            return Err(last());
+        }
+        Ok(())
+    })
+}
+
+/// Takes everybody else's rights to the file or folder at `p` (0600).
+pub fn make_private(p: &Path) -> io::Result<()> {
+    let w = wide(std::path::absolute(p)?);
+    with_private_list(|d| {
+        let what = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+        // SAFETY: `w` ends with a NUL, and `d` lives through the call.
+        if unsafe { SetFileSecurityW(w.as_ptr(), what, d) } == 0 {
+            return Err(last());
+        }
+        Ok(())
+    })
+}
+
+/// The local time zone as a POSIX `TZ` value (`<-08>8<-07>7,M3.2.0/2,M11.1.0/2`): this year's
+/// rule, used for every year. The abbreviations are the offsets, as the zone files write them
+/// for a zone without letters; Windows has only long, translated names.
+pub fn zone_rule() -> Option<String> {
+    // SAFETY: plain numbers and text, for which all zeros is a value.
+    let mut z: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: `z` is what the call writes to.
+    let now = unsafe { GetTimeZoneInformation(&mut z) };
+    (now != u32::MAX).then(|| rule_of(&z, now))
+}
+
+fn rule_of(z: &TIME_ZONE_INFORMATION, now: u32) -> String {
+    // minutes to add to local time: west is positive, as in POSIX
+    let zone = |west: i32| {
+        let (s, m) = (if west > 0 { '-' } else { '+' }, west.unsigned_abs());
+        let (h, m) = (m / 60, m % 60);
+        let p = if west < 0 { "-" } else { "" };
+        if m == 0 {
+            format!("<{s}{h:02}>{p}{h}")
+        } else {
+            format!("<{s}{h:02}{m:02}>{p}{h}:{m:02}")
+        }
+    };
+    let (std, dst) = (z.Bias + z.StandardBias, z.Bias + z.DaylightBias);
+    let (from, to) = (&z.DaylightDate, &z.StandardDate);
+    if from.wMonth == 0 || to.wMonth == 0 {
+        return zone(std); // no summer time
+    }
+    if from.wYear != 0 || to.wYear != 0 {
+        // dates of one year only, which POSIX cannot say: what holds today
+        return zone(if now == 2 { dst } else { std });
+    }
+    let at = |d: &SYSTEMTIME| {
+        let m = if d.wMinute == 0 && d.wSecond == 0 {
+            String::new()
+        } else {
+            format!(":{:02}:{:02}", d.wMinute, d.wSecond)
+        };
+        format!("M{}.{}.{}/{}{m}", d.wMonth, d.wDay, d.wDayOfWeek, d.wHour)
+    };
+    format!("{}{},{},{}", zone(std), zone(dst), at(from), at(to))
 }
 
 /// The user's and the primary group's numbers, from the process's token.
 pub fn process_ids() -> io::Result<ProcessIds> {
-    struct Token(HANDLE);
-    impl Drop for Token {
-        fn drop(&mut self) {
-            // SAFETY: opened below, closed once.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-    let mut h: HANDLE = std::ptr::null_mut();
-    // SAFETY: the pseudo-handle of this process, and a place for the token's.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut h) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let t = Token(h);
-    let ask = |class| {
-        let mut b = [0u64; 32]; // aligned for the structures; an ID is at most 68 bytes
-        let mut n = 0;
-        // SAFETY: the token is open and `b` has the size given.
-        let ok = unsafe { GetTokenInformation(t.0, class, b.as_mut_ptr().cast(), 256, &mut n) };
-        if ok == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(b)
-    };
+    // SAFETY: the pseudo-handle of this process.
+    let t = token(unsafe { GetCurrentProcess() })?;
     let none = || io::Error::from(io::ErrorKind::Unsupported);
-    let u = ask(TokenUser)?;
+    let u = ask(&t, TokenUser)?;
     // SAFETY: the call wrote this structure to `u`, whose ID is in `u` too.
-    let uid = unsafe { last_number((*u.as_ptr().cast::<TOKEN_USER>()).User.Sid) };
-    let g = ask(TokenPrimaryGroup)?;
+    let uid = unsafe { number((*u.as_ptr().cast::<TOKEN_USER>()).User.Sid) };
+    let g = ask(&t, TokenPrimaryGroup)?;
     // SAFETY: as above.
-    let gid = unsafe { last_number((*g.as_ptr().cast::<TOKEN_PRIMARY_GROUP>()).PrimaryGroup) };
+    let gid = unsafe { number((*g.as_ptr().cast::<TOKEN_PRIMARY_GROUP>()).PrimaryGroup) };
     let (uid, gid) = (uid.ok_or_else(none)?, gid.ok_or_else(none)?);
     Ok(ProcessIds {
         uid,
@@ -322,17 +582,20 @@ pub fn process_ids() -> io::Result<ProcessIds> {
     })
 }
 
-/// Only the user who runs this: other numbers cannot be told apart without their domain.
+/// The user who runs this, or one whose process was looked at: other numbers cannot be told
+/// apart without their domain. Only this user's home is known.
 pub fn passwd_by_uid(uid: u32) -> Option<Passwd> {
     let ids = process_ids().ok()?;
-    (ids.euid == uid).then_some(())?;
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let me = ids.euid == uid;
     Some(Passwd {
-        name: user()?,
+        name: user_name(uid)?,
         uid,
-        gid: ids.egid,
+        gid: if me { ids.egid } else { NO_ID },
         gecos: String::new(),
-        home,
+        home: me
+            .then(|| std::env::var("USERPROFILE").ok())
+            .flatten()
+            .unwrap_or_default(),
         shell: String::new(),
     })
 }
@@ -362,6 +625,8 @@ pub fn uname() -> io::Result<UtsName> {
 mod tests {
     use super::*;
     use crate::{ErrnoExt as _, errno_name, sys};
+    use windows_sys::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
+    use windows_sys::Win32::Security::GetFileSecurityW;
 
     struct Dir(std::path::PathBuf);
     impl Dir {
@@ -475,12 +740,89 @@ mod tests {
         assert!(set_times(&f, SetTime::Keep, at(i64::MAX), true).is_err());
     }
 
+    /// The access list of `p` in Windows's words.
+    fn list_of(p: &Path) -> String {
+        let w = wide(p);
+        let mut d = vec![0u64; 512];
+        let (mut n, mut s) = (0, std::ptr::null_mut());
+        // SAFETY: `w` ends with a NUL, `d` has the size given and then holds a descriptor; the
+        // text ends with a NUL (it is not freed: a test).
+        unsafe {
+            let p = d.as_mut_ptr().cast();
+            let ok = GetFileSecurityW(w.as_ptr(), DACL_SECURITY_INFORMATION, p, 4096, &mut n);
+            assert_ne!(ok, 0, "{}", last());
+            let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                p,
+                1,
+                DACL_SECURITY_INFORMATION,
+                &mut s,
+                std::ptr::null_mut(),
+            );
+            assert_ne!(ok, 0, "{}", last());
+            let n = (0..).take_while(|i| *s.add(*i) != 0).count();
+            text(std::slice::from_raw_parts(s, n))
+        }
+    }
+
+    #[test]
+    fn a_private_folder_is_the_users_and_the_systems() {
+        let d = Dir::new("private");
+        let p = d.0.join("p");
+        create_private_dir(&p).unwrap();
+        assert_eq!(create_private_dir(&p).unwrap_err().errno(), Some(17));
+        let f = p.join("inside");
+        std::fs::write(&f, b"x").unwrap();
+        let g = d.file("g");
+        make_private(&g).unwrap();
+        assert_eq!(std::fs::read(&g).unwrap(), b"text");
+        for x in [&p, &f, &g] {
+            // one entry each for this user and the system, nobody else
+            let t = list_of(x);
+            assert_eq!(t.matches("(A;").count(), 2, "{t}");
+            assert_eq!(t.matches('(').count(), 2, "{t}");
+            assert!(t.contains(";FA;;;SY)"), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_zone_is_written_as_posix_does() {
+        // SAFETY: plain numbers and text.
+        let mut z: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+        z.Bias = -330;
+        assert_eq!(rule_of(&z, 0), "<+0530>-5:30");
+        z.Bias = 0;
+        assert_eq!(rule_of(&z, 0), "<+00>0");
+        z.Bias = 480;
+        z.DaylightBias = -60;
+        let day = |month, week, hour| SYSTEMTIME {
+            wMonth: month,
+            wDay: week,
+            wHour: hour,
+            ..Default::default()
+        };
+        z.DaylightDate = day(3, 2, 2);
+        z.StandardDate = day(11, 1, 2);
+        assert_eq!(rule_of(&z, 1), "<-08>8<-07>7,M3.2.0/2,M11.1.0/2");
+        z.StandardDate.wYear = 2026;
+        assert_eq!(
+            (rule_of(&z, 1), rule_of(&z, 2)),
+            ("<-08>8".into(), "<-07>7".into())
+        );
+        assert!(zone_rule().is_some());
+    }
+
+    #[test]
+    fn somebody_is_signed_in_or_nobody() {
+        assert!(signed_in().unwrap() < 100);
+    }
+
     #[test]
     fn the_user_and_the_computer_have_names() {
         let ids = process_ids().unwrap();
         assert_eq!((ids.uid, ids.gid), (ids.euid, ids.egid));
         assert!(!passwd_by_uid(ids.uid).unwrap().name.is_empty());
         assert!(passwd_by_uid(ids.uid ^ 1).is_none());
+        assert_eq!(user_name(ids.uid), user());
         assert!(!uname().unwrap().nodename.is_empty());
     }
 }

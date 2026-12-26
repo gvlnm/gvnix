@@ -1301,6 +1301,12 @@ impl RunCtx {
         }
     }
 
+    /// How many people are signed in, where a system call says so (api-0.157; Windows). `None`
+    /// elsewhere: `uptime` counts the entries of the system's files there.
+    pub fn signed_in_users(&self) -> Option<u64> {
+        gvnix_sys::signed_in_users()
+    }
+
     /// The audit login uid (api-0.122, `logname`; [`gvnix_sys::Sys::login_uid`]): `Ok(None)`
     /// when unset, and (api-0.124) when the kernel has no audit file. The name is
     /// [`RunCtx::passwd_by_uid`] of it, as glibc's `getlogin`.

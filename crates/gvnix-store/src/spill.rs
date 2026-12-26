@@ -57,7 +57,10 @@ impl ExtSort {
 
     /// Records that a sqlite store moved its entries here (a key it could not encode).
     #[cfg_attr(
-        not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))),
+        not(any(
+            target_os = "linux",
+            all(any(target_os = "macos", windows), feature = "desktop")
+        )),
         allow(dead_code)
     )]
     pub(crate) fn mark_fell_back(&mut self) {

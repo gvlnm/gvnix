@@ -303,7 +303,10 @@ pub fn run(a: &UptimeArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status,
 
     // The uptime line: one row, its fields the six of §4.1.
     let (up, _idle) = read_uptime(ctx)?;
-    let users = crate::utmp::count(ctx);
+    let users = match ctx.signed_in_users() {
+        Some(n) => n,
+        None => crate::utmp::count(ctx),
+    };
     let [l1, l5, l15] = read_loadavg(ctx);
     let now_ns = ctx.now();
     let s = crate::schema::UPTIME::schema();
@@ -316,7 +319,11 @@ pub fn run(a: &UptimeArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status,
         ("load5", Value::F64(l5)),
         ("load15", Value::F64(l15)),
     ] {
-        if let Some(id) = s.field_id(name) {
+        if let Some(id) = s.field_id(name)
+            && s.fields
+                .get(id as usize)
+                .is_some_and(|f| f.platforms.contains(PlatformSet::current()))
+        {
             row = row.set(id, v);
         }
     }

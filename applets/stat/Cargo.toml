@@ -1,6 +1,6 @@
 [package]
 name = "applet-stat"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `stat` (spec card: docs/applets/stat.md)"
 edition.workspace = true
 rust-version.workspace = true

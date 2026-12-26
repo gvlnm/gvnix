@@ -84,9 +84,11 @@ impl Session {
         let uid = gvnix_sys::euid();
         // the system's policy files, root's, on every run whatever config.yml was found;
         // then the user's own (they can only add refusals)
-        let mut loaded = match gvnix_auth::load_dir(Path::new(SYSTEM_POLICY_DIR), Some(0)) {
-            Ok(l) => l,
-            Err(e) => return Hooks::refuse_all(e),
+        let system = gvnix_sys::system_config_dir().map(|d| d.join("policies"));
+        let mut loaded = match system.map(|d| gvnix_auth::load_dir(&d, Some(0))) {
+            Some(Ok(l)) => l,
+            Some(Err(e)) => return Hooks::refuse_all(e),
+            None => gvnix_auth::Loaded::default(),
         };
         let system_audit = loaded.audit_files.clone();
         // the system's refusals are enforced whatever a user's config.yml says (`auth: {mode:
@@ -178,15 +180,9 @@ impl Session {
 
     /// `$GVNIX_HOME`, else `~/.gvnix` (02 §10.1).
     fn gvnix_home(&self) -> Option<PathBuf> {
-        self.env("GVNIX_HOME")
-            .filter(|h| !h.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| self.env("HOME").map(|h| PathBuf::from(h).join(".gvnix")))
+        gvnix_sys::gvnix_home(&|k| self.env(k).map(OsString::from))
     }
 }
-
-/// The system's policy files (02 §9.4a): always read, root's only.
-pub const SYSTEM_POLICY_DIR: &str = "/etc/gvnix/policies";
 
 /// The environment variable holding a restrict-only policy (JSON, the policy-file format).
 pub const RESTRICT_POLICY_ENV: &str = "GVNIX_RESTRICT_POLICY";
@@ -1956,14 +1952,7 @@ pub fn read_secret(
         )
         .map_err(|m| format!("secret {}: {m}", r.resource()))?;
     let home = sess
-        .env
-        .get(&OsString::from("GVNIX_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| {
-            sess.env
-                .get(&OsString::from("HOME"))
-                .map(|h| PathBuf::from(h).join(".gvnix"))
-        })
+        .gvnix_home()
         .ok_or_else(|| "secrets: no home directory (set GVNIX_HOME or HOME)".to_string())?;
     gvnix_secrets::resolve(&gvnix_secrets::default_chain(&home), r)
 }

@@ -30,7 +30,7 @@ bytes.workspace = true
 
 [features]
 # TLS on macOS for the ports (S3, MQTT, NATS)
-mac = ["gvnix-s3/mac"]
+desktop = ["gvnix-s3/desktop"]
 
 [lints]
 workspace = true

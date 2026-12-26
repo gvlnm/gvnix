@@ -1,5 +1,10 @@
 # `stat` changelog
 
+## 0.1.2 — more fields on Windows
+
+- `blocks`, `dev`, `inode`, `nlink` and `mode` (`%b %d %i %h %a`) are shown on Windows too, which has
+  had their values since 0.1.2 of gvnix; they were 0.
+
 ## 0.1.1 — the run's zone (`ctx.tz()`, api-0.92)
 
 `TZ=America/New_York gvnix stat -c '%y'` printed a UTC time, and so did every machine whose

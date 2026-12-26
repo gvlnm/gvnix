@@ -20,9 +20,15 @@
 pub mod encode;
 pub mod snapshot;
 mod spill;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod sqlite;
-#[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+)))]
 #[path = "sqlite_unsupported.rs"]
 mod sqlite;
 
@@ -376,7 +382,10 @@ mod tests {
         (out, st)
     }
 
-    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+    #[cfg(any(
+        target_os = "linux",
+        all(any(target_os = "macos", windows), feature = "desktop")
+    ))]
     #[test]
     fn every_backend_gives_the_same_entries_in_the_same_order() {
         let data = input(20_000);
@@ -398,7 +407,10 @@ mod tests {
         }
     }
 
-    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+    #[cfg(any(
+        target_os = "linux",
+        all(any(target_os = "macos", windows), feature = "desktop")
+    ))]
     #[test]
     fn a_key_sqlite_cannot_encode_moves_the_sort_to_spill() {
         let mut data = input(9000);

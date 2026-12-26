@@ -87,7 +87,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`csplit`](applets/csplit/USAGE.md) | Cuts a file into pieces at line numbers and regular-expression matches | 0.1.2 |
 | [`cut`](applets/cut/USAGE.md) | Removes sections from each line | 0.1.2 |
 | [`date`](applets/date/USAGE.md) | Prints (and can describe) an instant | 0.1.1 |
-| [`df`](applets/df/USAGE.md) | Reports the space and inode usage of file systems | 0.1.1 |
+| [`df`](applets/df/USAGE.md) | Reports the space and inode usage of file systems | 0.1.2 |
 | [`dircolors`](applets/dircolors/USAGE.md) | Prints the shell commands that set `LS_COLORS` | 0.1.0 |
 | [`dirname`](applets/dirname/USAGE.md) | Strips the last component from file names | 0.1.1 |
 | [`du`](applets/du/USAGE.md) | Estimates file space usage | 0.1.3 |
@@ -108,7 +108,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`link`](applets/link/USAGE.md) | Makes a hard link | 0.1.0 |
 | [`ln`](applets/ln/USAGE.md) | Makes links between files | 0.1.1 |
 | [`logname`](applets/logname/USAGE.md) | Prints the user's *login* name | 0.1.0 |
-| [`ls`](applets/ls/USAGE.md) | Lists directory contents | 0.1.12 |
+| [`ls`](applets/ls/USAGE.md) | Lists directory contents | 0.1.13 |
 | [`md5sum`](applets/md5sum/USAGE.md) | Computes and checks MD5 digests | 0.1.0 |
 | [`mkdir`](applets/mkdir/USAGE.md) | Makes directories | 0.1.1 |
 | [`mkfifo`](applets/mkfifo/USAGE.md) | Creates named pipes | 0.1.1 |
@@ -140,7 +140,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`sleep`](applets/sleep/USAGE.md) | Waits for a given time | 0.1.0 |
 | [`sort`](applets/sort/USAGE.md) | Sorts lines exactly | 0.1.11 |
 | [`split`](applets/split/USAGE.md) | Cuts a file into pieces | 0.1.2 |
-| [`stat`](applets/stat/USAGE.md) | Reports a file — or the file system a file lives on — | 0.1.1 |
+| [`stat`](applets/stat/USAGE.md) | Reports a file — or the file system a file lives on — | 0.1.2 |
 | [`stty`](applets/stty/USAGE.md) | Prints and changes terminal line characteristics | 0.1.0 |
 | [`sum`](applets/sum/USAGE.md) | Prints the BSD (16-bit, 1 KiB blocks) or System V | 0.1.0 |
 | [`sync`](applets/sync/USAGE.md) | Flushes cached writes to storage | 0.1.0 |
@@ -166,7 +166,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`find`](applets/find/USAGE.md) | Searches a directory tree | 0.2.5 |
+| [`find`](applets/find/USAGE.md) | Searches a directory tree | 0.2.6 |
 
 ### GNU grep
 
@@ -189,10 +189,10 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`pgrep`](applets/pgrep/USAGE.md) | Lists processes by name and other attributes | 0.1.1 |
 | [`pkill`](applets/pkill/USAGE.md) | Signals processes by name and other attributes | 0.1.0 |
 | [`pmap`](applets/pmap/USAGE.md) | Reports a process's memory map | 0.1.0 |
-| [`ps`](applets/ps/USAGE.md) | Reports a snapshot of the current processes | 0.1.6 |
+| [`ps`](applets/ps/USAGE.md) | Reports a snapshot of the current processes | 0.1.7 |
 | [`pwdx`](applets/pwdx/USAGE.md) | Prints the current working directory of each named process | 0.1.0 |
 | [`sysctl`](applets/sysctl/USAGE.md) | Reads kernel parameters from `/proc/sys` | 0.1.1 |
-| [`uptime`](applets/uptime/USAGE.md) | Tells how long the system has run, how many users, the load | 0.1.1 |
+| [`uptime`](applets/uptime/USAGE.md) | Tells how long the system has run, how many users, the load | 0.1.2 |
 | [`vmstat`](applets/vmstat/USAGE.md) | Is procps-ng 4.0.4's `vmstat` — same options, same order, same bytes of output, same exit … | 0.1.0 |
 
 ### iproute2

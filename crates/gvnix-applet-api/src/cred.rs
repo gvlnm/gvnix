@@ -16,18 +16,13 @@ pub fn lookup(
     host: Option<&str>,
 ) -> Result<Secret, crate::RunError> {
     use crate::RunError;
-    use std::path::PathBuf;
     let r = gvnix_secrets::SecretRef::parse(reference, profile).map_err(RunError::Other)?;
     authz
         .check_secret(command, &r.resource())
         .map_err(|m| RunError::Denied(format!("secret {}: {m}", r.resource())))?;
-    let home = env("GVNIX_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".gvnix")))
-        .ok_or_else(|| {
-            RunError::Other("secrets: no home directory (set GVNIX_HOME or HOME)".into())
-        })?;
+    let home = gvnix_sys::gvnix_home(&|k| env(k)).ok_or_else(|| {
+        RunError::Other("secrets: no home directory (set GVNIX_HOME or HOME)".into())
+    })?;
     let s = gvnix_secrets::resolve(&gvnix_secrets::default_chain(&home), &r)
         .map_err(RunError::Other)?
         .ok_or_else(|| {

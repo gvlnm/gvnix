@@ -60,7 +60,7 @@ impl Endpoint {
     }
 }
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 fn tls_config() -> io::Result<Arc<rustls::ClientConfig>> {
     use std::sync::OnceLock;
     static CFG: OnceLock<Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
@@ -97,7 +97,7 @@ fn system_roots() -> Vec<rustls::pki_types::CertificateDer<'static>> {
 /// a Mac, macOS 27) and updates with the system. Not the Keychain: rustls-native-certs reads it
 /// through the Security framework, which the zig cross-build cannot link; a CA added only to
 /// the Keychain is not trusted (LIMITATIONS §13; an endpoint's `ca=` still works).
-#[cfg(all(target_os = "macos", feature = "mac"))]
+#[cfg(all(target_os = "macos", feature = "desktop"))]
 fn system_roots() -> Vec<rustls::pki_types::CertificateDer<'static>> {
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     let file = std::env::var_os("SSL_CERT_FILE").unwrap_or_else(|| "/etc/ssl/cert.pem".into());
@@ -128,7 +128,7 @@ pub fn open(
 }
 
 /// A client configuration trusting only the certificates in `pem` (api-0.125+, `ca=`).
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 pub fn tls_config_for(pem: &[u8]) -> io::Result<Arc<rustls::ClientConfig>> {
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     let mut roots = rustls::RootCertStore::empty();
@@ -171,7 +171,7 @@ pub enum Trust<'a> {
 
 /// TLS over a connected stream, `server` used for SNI and (unless [`Trust::Insecure`]) the
 /// certificate's name. The handshake happens on the first read or write.
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 pub fn tls_over(tcp: TcpStream, server: &str, trust: Trust) -> io::Result<Box<dyn Stream>> {
     let name = rustls::pki_types::ServerName::try_from(
         server
@@ -189,7 +189,7 @@ pub fn tls_over(tcp: TcpStream, server: &str, trust: Trust) -> io::Result<Box<dy
     Ok(Box::new(rustls::StreamOwned::new(conn, tcp)))
 }
 
-#[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+#[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "desktop"))))]
 pub fn tls_over(_tcp: TcpStream, server: &str, _trust: Trust) -> io::Result<Box<dyn Stream>> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -199,7 +199,7 @@ pub fn tls_over(_tcp: TcpStream, server: &str, _trust: Trust) -> io::Result<Box<
 
 /// `curl -k`: a verifier that accepts every certificate, but still checks the handshake's
 /// signatures with the provider's algorithms (so the peer holds the key it presented).
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
 mod insecure {
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};

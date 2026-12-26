@@ -1647,6 +1647,32 @@ pub fn create_private(p: &std::path::Path, contents: &[u8]) -> io::Result<()> {
     f.write_all(contents)
 }
 
+/// Only its owner may use it: 0600, a directory 0700.
+pub fn make_private(p: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = if std::fs::symlink_metadata(p)?.is_dir() {
+        0o700
+    } else {
+        0o600
+    };
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode))
+}
+
+pub fn create_private_dir(p: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    std::fs::DirBuilder::new().mode(0o700).create(p)
+}
+
+/// The zone is a file here (`/etc/localtime`).
+pub fn zone_rule() -> Option<String> {
+    None
+}
+
+/// `uptime` counts them in the system's own files here.
+pub fn signed_in_users() -> Option<u64> {
+    None
+}
+
 pub fn euid() -> Option<u32> {
     // SAFETY: geteuid cannot fail and touches no memory.
     Some(unsafe { libc::geteuid() })

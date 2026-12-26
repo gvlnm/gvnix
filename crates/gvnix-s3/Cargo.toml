@@ -24,7 +24,7 @@ rustls-native-certs.workspace = true
 # the in-process fake S3 (tests of the runner and the CLI)
 fake = []
 # TLS on macOS (gvnix-http's)
-mac = ["gvnix-http/mac"]
+desktop = ["gvnix-http/desktop"]
 
 [dev-dependencies]
 

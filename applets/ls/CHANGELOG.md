@@ -1,5 +1,10 @@
 # `ls` changelog
 
+## 0.1.13 — more columns on Windows
+
+- `blocks`, `mode`, `nlink` and `inode` are shown on Windows too, which has had their values since
+  0.1.2 of gvnix. Owner and group stay `?` there.
+
 ## 0.1.12 (jobs 355, 360): the `listings` test no longer depends on the filesystem's atime policy
 
 - `tests/listing.rs` pinned every atime to a fixed past date (2025-12-25). A relatime

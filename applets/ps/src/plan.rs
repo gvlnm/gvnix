@@ -62,6 +62,7 @@ pub fn present_fields(a: &PsArgs, req: &Requirements) -> Vec<String> {
     let asked: Vec<String> = req.fields.iter().flatten().cloned().collect();
     s.fields
         .iter()
+        .filter(|f| f.platforms.contains(PlatformSet::current()))
         .map(|f| f.path.to_string())
         .filter(|n| want.contains(&n.as_str()) || asked.iter().any(|q| q == n))
         .collect()

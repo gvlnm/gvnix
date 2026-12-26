@@ -20,12 +20,12 @@ define_schema! {
         path     : Path  [Free]   "the operand as given",
         kind     : Str   [Stat]   "file/dir/symlink/fifo/socket/block/char/other",
         size     : U64   [Stat]   "size in bytes",
-        blocks   : U64   [Stat]   "allocated blocks, in 512-byte units (st_blocks)" ; platforms = UNIX,
+        blocks   : U64   [Stat]   "allocated blocks, in 512-byte units (st_blocks)",
         io_block : U64   [Stat]   "optimal I/O transfer size (st_blksize)" ; platforms = UNIX,
-        dev      : U64   [Stat]   "device number (st_dev)" ; platforms = UNIX,
-        inode    : U64   [Stat]   "inode number" ; platforms = UNIX,
-        nlink    : U64   [Stat]   "number of hard links" ; platforms = UNIX,
-        mode     : Mode  [Stat]   "permission bits" ; platforms = UNIX,
+        dev      : U64   [Stat]   "device number (st_dev)",
+        inode    : U64   [Stat]   "inode number",
+        nlink    : U64   [Stat]   "number of hard links",
+        mode     : Mode  [Stat]   "permission bits",
         mode_str : Str   [Stat]   "`-rw-r--r--` rendering: the file type letter and the bits",
         uid      : U64   [Stat]   "owner user id" ; platforms = UNIX,
         gid      : U64   [Stat]   "owner group id" ; platforms = UNIX,
@@ -126,10 +126,7 @@ mod tests {
 
     #[test]
     fn the_unix_only_fields() {
-        for f in [
-            "blocks", "io_block", "dev", "inode", "nlink", "mode", "uid", "gid", "group", "ctime",
-            "rdev",
-        ] {
+        for f in ["io_block", "uid", "gid", "group", "ctime", "rdev"] {
             let i = STAT.field_id(f).unwrap_or_else(|| panic!("{f}"));
             assert!(
                 !STAT.fields[i as usize]

@@ -19,17 +19,24 @@ define_schema! {
         time    : Time [Free] "the clock the run printed, in local terms (nanoseconds since the epoch)",
         up_secs : F64  [Free] "seconds the system has been up, as procps keeps them (fractional)",
         users   : U64  [Free] "logged-in users (utmp USER_PROCESS entries with a name)",
-        load1   : F64  [Free] "load average, 1 minute",
-        load5   : F64  [Free] "load average, 5 minutes",
-        load15  : F64  [Free] "load average, 15 minutes",
+        load1   : F64  [Free] "load average, 1 minute" ; platforms = UNIX,
+        load5   : F64  [Free] "load average, 5 minutes" ; platforms = UNIX,
+        load15  : F64  [Free] "load average, 15 minutes" ; platforms = UNIX,
     }
 }
 
 /// The rows are `proc.uptime@1`, all six fields present (spec card §4.1: the six are what
-/// "rows requested" names, and the text line is rendered from them, so none is ever absent).
+/// "rows requested" names, and the text line is rendered from them, so none is ever absent), but for the load on Windows,
+/// which does not measure it.
 pub fn schema() -> Result<Arc<Schema>, PlanError> {
     let s = UPTIME::schema();
-    let names: Vec<&str> = s.fields.iter().map(|f| f.path.as_ref()).collect();
+    let here = PlatformSet::current();
+    let names: Vec<&str> = s
+        .fields
+        .iter()
+        .filter(|f| f.platforms.contains(here))
+        .map(|f| f.path.as_ref())
+        .collect();
     Ok(Arc::new(s.with_present(&names).map_err(PlanError::new)?))
 }
 

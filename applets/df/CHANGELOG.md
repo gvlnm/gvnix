@@ -1,5 +1,12 @@
 # `df` changelog
 
+## 0.1.2 — Windows (api-0.157)
+
+- **`df` runs on Windows**: a line per drive letter (`C:` on `C:\`), or for the drive a path is on.
+  A network drive's source is its share, and `-l` leaves it out without asking the server.
+- A drive letter's colon does not make it a server's name there (`platform::remote`).
+- Nothing changes on Linux and macOS.
+
 ## 0.1.1 — option values checked in GNU's order (api-0.80)
 
 - `AppletImpl::OPTIONS_IN_ORDER` is set and `parse()` answers glibc's option loop

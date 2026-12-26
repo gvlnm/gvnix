@@ -33,9 +33,9 @@ pub(crate) fn ca_path(
     p: &str,
 ) -> std::path::PathBuf {
     if let Some(rest) = p.strip_prefix("~/")
-        && let Some(h) = env.get(&OsString::from("HOME")).filter(|h| !h.is_empty())
+        && let Some(h) = gvnix_sys::user_home(&|k| env.get(&OsString::from(k)).cloned())
     {
-        return std::path::Path::new(h).join(rest);
+        return std::path::PathBuf::from(h).join(rest);
     }
     gvnix_sys::absolutize(cwd, std::path::Path::new(p))
 }

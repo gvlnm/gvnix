@@ -1,6 +1,6 @@
 [package]
 name = "applet-uptime"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `uptime` (spec card: docs/applets/uptime.md)"
 edition.workspace = true
 rust-version.workspace = true

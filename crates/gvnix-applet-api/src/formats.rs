@@ -58,10 +58,16 @@ impl<W: Write> FinishWrite for Plain<W> {
     }
 }
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 struct Zstd<'a, W: Write>(zstd::stream::write::Encoder<'a, W>);
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 impl<W: Write> Write for Zstd<'_, W> {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         self.0.write(b)
@@ -71,7 +77,10 @@ impl<W: Write> Write for Zstd<'_, W> {
     }
 }
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 impl<W: Write> FinishWrite for Zstd<'_, W> {
     fn finish(self: Box<Self>) -> io::Result<()> {
         self.0.finish()?.flush()
@@ -104,10 +113,16 @@ pub fn compress_writer<'a, W: Write + 'a>(
 ) -> io::Result<Box<dyn FinishWrite + 'a>> {
     Ok(match c {
         Compress::None => Box::new(Plain(w)),
-        #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+        #[cfg(any(
+            target_os = "linux",
+            all(any(target_os = "macos", windows), feature = "desktop")
+        ))]
         Compress::Zstd => Box::new(Zstd(zstd::stream::write::Encoder::new(w, 3)?)),
         // zstd is Linux-only for now (it builds C), as the snapshots' compression
-        #[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+        #[cfg(not(any(
+            target_os = "linux",
+            all(any(target_os = "macos", windows), feature = "desktop")
+        )))]
         Compress::Zstd => {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -136,14 +151,20 @@ mod tests {
         let mut back = Vec::new();
         match c {
             Compress::None => back = out,
-            #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+            #[cfg(any(
+                target_os = "linux",
+                all(any(target_os = "macos", windows), feature = "desktop")
+            ))]
             Compress::Zstd => {
                 zstd::stream::read::Decoder::new(&out[..])
                     .unwrap()
                     .read_to_end(&mut back)
                     .unwrap();
             }
-            #[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+            #[cfg(not(any(
+                target_os = "linux",
+                all(any(target_os = "macos", windows), feature = "desktop")
+            )))]
             Compress::Zstd => unreachable!(),
             Compress::Gzip => {
                 flate2::read::GzDecoder::new(&out[..])
@@ -156,9 +177,15 @@ mod tests {
 
     #[test]
     fn every_compression_round_trips() {
-        #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+        #[cfg(any(
+            target_os = "linux",
+            all(any(target_os = "macos", windows), feature = "desktop")
+        ))]
         let all = [Compress::None, Compress::Zstd, Compress::Gzip];
-        #[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+        #[cfg(not(any(
+            target_os = "linux",
+            all(any(target_os = "macos", windows), feature = "desktop")
+        )))]
         let all = [Compress::None, Compress::Gzip];
         for c in all {
             assert_eq!(round(c), b"a,b\n1,2\n", "{c:?}");

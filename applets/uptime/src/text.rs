@@ -131,15 +131,19 @@ impl TextFormatter for UpText {
             // glibc's `%.2f` wordings, measured on the reference (review nit, log-load.txt):
             // `inf`/`-inf` lowercase, and NaN as `nan`/`-nan` by its sign bit — Rust's
             // `{:.2}` prints `NaN`, so NaN goes through [`c_float`].
-            out.extend_from_slice(
-                format!(
-                    ",  load average: {}, {}, {}\n",
-                    c_float(f("load1")),
-                    c_float(f("load5")),
-                    c_float(f("load15"))
-                )
-                .as_bytes(),
-            );
+            // Windows has no load average: the line ends at the users.
+            if matches!(r.get_named("load1"), Some(Value::F64(_))) {
+                out.extend_from_slice(
+                    format!(
+                        ",  load average: {}, {}, {}",
+                        c_float(f("load1")),
+                        c_float(f("load5")),
+                        c_float(f("load15"))
+                    )
+                    .as_bytes(),
+                );
+            }
+            out.push(b'\n');
         }
         w.write_all(&out)
     }

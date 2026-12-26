@@ -1,6 +1,6 @@
 [package]
 name = "applet-df"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `df` (spec card: docs/applets/df.md)"
 edition.workspace = true
 rust-version.workspace = true

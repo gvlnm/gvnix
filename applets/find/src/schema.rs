@@ -9,7 +9,7 @@ define_schema! {
         depth  : U64  [Free]   "levels below the start point (0 for the start point)",
         kind   : Str  [Stat]   "file/dir/symlink/fifo/socket/block/char/other",
         size   : U64  [Stat]   "size in bytes",
-        mode   : Mode [Stat]   "permission bits" ; platforms = UNIX,
+        mode   : Mode [Stat]   "permission bits",
         uid    : U64  [Stat]   "owner id" ; platforms = UNIX,
         gid    : U64  [Stat]   "group id" ; platforms = UNIX,
         owner  : Str  [Lookup] "owner name (Null when the id has none)",
@@ -18,8 +18,8 @@ define_schema! {
         atime  : Time [Stat]   "access time",
         ctime  : Time [Stat]   "status change time" ; platforms = UNIX,
         btime  : Time [Stat]   "birth time if the file system provides it, else Null",
-        inode  : U64  [Stat]   "inode" ; platforms = UNIX,
-        nlink  : U64  [Stat]   "hard links" ; platforms = UNIX,
+        inode  : U64  [Stat]   "inode",
+        nlink  : U64  [Stat]   "hard links",
         target : Path [Stat]   "symlink target (Null for non-links)",
     }
 }

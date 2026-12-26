@@ -406,15 +406,24 @@ There is no download for Windows. gvnix builds for it from source, and the every
 commands work. Its tests do not run on Windows in CI, so do not use it on files you have no other
 copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 
-- **Not there yet:** `df`, `ps` and the other process, system and network commands, `chown`,
-  extended attributes, watching files (`tail -f` looks again and again instead).
+- **Not there yet:** the network commands, `kill` and the other process and system commands than
+  `ps`, `df` and `uptime`, `chown`, extended attributes, watching files (`tail -f` looks again and
+  again instead), `gvnix serve`, `updatedb` and `locate`.
+- **`ps`, `df`, `uptime`:** Windows has no process groups, terminals, process states, nice values
+  or load averages; they are shown as missing. Without administrator rights, the users of other
+  people's processes are missing too. A disk mounted in a folder is not in `df`'s list, only in
+  the answer for a path on it.
+- **Snapshots need the build with `--features desktop`.** They are in `%LOCALAPPDATA%\gvnix`.
+  There is no system-wide configuration, policy or snapshot folder on Windows.
+- **Time zone:** the computer's rule for this year is used for all years, so an old time can be an
+  hour off where the dates of summer time have changed.
 - **Modes are made up.** Windows has access lists, which gvnix neither shows nor changes. A file
   is shown as 644, or 444 with its read-only flag set; a directory, and a program (`.exe`, `.com`,
   `.bat`, `.cmd`), as 755. `chmod` sets that flag. A mode that would hide a file from others, such
   as 600, is refused with an error, because the flag cannot do that. `cp -p` keeps the
   flag and the times, not the access list.
-- **Listings:** `ls -l` shows `?` for owner, group and the number of links, and `stat` shows 0
-  for them and for the mode as a number (`%a`), the file's number and its blocks.
+- **Listings:** `ls -l` shows `?` for owner and group, and `stat` shows 0 for them. `stat -f` has no
+  numbers; use `df`.
 - **Links:** `ln -s` needs Developer Mode or an administrator, as every symbolic link on Windows.
 - **Directories that change while a command runs:** paths are looked up by name at each step, so
   the protection of §15 against another user who swaps a directory for a link does not exist here.

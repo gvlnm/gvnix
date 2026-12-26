@@ -1,5 +1,9 @@
 # `find` changelog
 
+## 0.2.6 — more tests on Windows
+
+- `mode`, `inode` and `nlink` (`-perm`, `-inum`, `-links`, `--sql`) have values on Windows too.
+
 ## 0.2.5 — a batch command that cannot start fails `find`
 
 - **`-exec … +` / `-execdir … +` whose command cannot start (not found, not executable)

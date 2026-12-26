@@ -23,9 +23,9 @@ rustls.workspace = true
 nix = { workspace = true, features = ["hostname"] }
 libc.workspace = true
 
-# macOS preview (owner 2026-12-12): the same crates, behind the `mac` feature, because ring
+# macOS preview (owner 2026-12-12): the same crates, behind the `desktop` feature, because ring
 # needs a C compiler for the Mac. The release builds it with `cargo zigbuild --features
-# gvnix-cli/mac-serve`; the plain `cargo check --target aarch64-apple-darwin` leaves it off.
+# gvnix-cli/desktop`; the plain `cargo check --target aarch64-apple-darwin` leaves it off.
 [target.'cfg(target_os = "macos")'.dependencies]
 ring = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
@@ -33,7 +33,7 @@ nix = { workspace = true, optional = true, features = ["hostname"] }
 libc = { workspace = true, optional = true }
 
 [features]
-mac = ["dep:ring", "dep:rustls", "dep:nix", "dep:libc"]
+desktop = ["dep:ring", "dep:rustls", "dep:nix", "dep:libc"]
 
 [dev-dependencies]
 tempfile.workspace = true

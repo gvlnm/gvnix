@@ -101,7 +101,15 @@ impl Sys for PlatformSys {
     }
 
     fn user_name(&self, _uid: u32) -> Option<String> {
+        #[cfg(windows)]
+        return crate::windows::user_name(_uid);
+        #[cfg(not(windows))]
         None
+    }
+
+    #[cfg(windows)]
+    fn mounts(&self) -> io::Result<Vec<crate::MountEntry>> {
+        crate::disks_win::mounts()
     }
 
     fn group_name(&self, _gid: u32) -> Option<String> {
@@ -274,19 +282,24 @@ pub fn secure_random(buf: &mut [u8]) -> io::Result<()> {
 }
 
 pub fn statfs(_p: &Path) -> io::Result<FsStats> {
+    #[cfg(windows)]
+    return crate::disks_win::statfs(_p);
+    #[cfg(not(windows))]
     Err(unsupported("statfs"))
 }
 
-pub fn dev_major(_dev: u64) -> Option<u64> {
-    None
+/// On Windows, whose volumes have one number: that is the minor one.
+pub fn dev_major(dev: u64) -> Option<u64> {
+    cfg!(windows).then_some(dev >> 32)
 }
 
-pub fn dev_minor(_dev: u64) -> Option<u64> {
-    None
+pub fn dev_minor(dev: u64) -> Option<u64> {
+    cfg!(windows).then_some(dev & 0xFFFF_FFFF)
 }
 
-pub fn makedev(_major: u64, _minor: u64) -> Option<u64> {
-    None
+pub fn makedev(major: u64, minor: u64) -> Option<u64> {
+    let fits = major >> 32 == 0 && minor >> 32 == 0;
+    (cfg!(windows) && fits).then_some(major << 32 | minor)
 }
 
 pub fn sync_all_filesystems() {}
@@ -317,7 +330,36 @@ pub fn create_private(p: &std::path::Path, contents: &[u8]) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .open(p)?;
+    make_private(p)?;
     f.write_all(contents)
+}
+
+pub fn make_private(_p: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::windows::make_private(_p);
+    #[cfg(not(windows))]
+    Err(unsupported("a private file"))
+}
+
+pub fn create_private_dir(p: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    return crate::windows::create_private_dir(p);
+    #[cfg(not(windows))]
+    std::fs::create_dir(p)
+}
+
+pub fn zone_rule() -> Option<String> {
+    #[cfg(windows)]
+    return crate::windows::zone_rule();
+    #[cfg(not(windows))]
+    None
+}
+
+pub fn signed_in_users() -> Option<u64> {
+    #[cfg(windows)]
+    return crate::windows::signed_in().ok();
+    #[cfg(not(windows))]
+    None
 }
 
 pub fn euid() -> Option<u32> {

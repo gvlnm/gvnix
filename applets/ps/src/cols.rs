@@ -4,6 +4,7 @@
 use crate::text::RunState;
 use gvnix_applet_api::gnu::{Tz, format_gnu_time};
 use gvnix_applet_api::prelude::*;
+use gvnix_applet_api::procs::PROCESS;
 
 /// The `PID` cell of the row in hand: the group pid on a thread row, its own pid else
 /// (`RunState::tgid`, set by `run()` beside every row).
@@ -39,6 +40,26 @@ pub struct Col {
     /// The fields of `proc.process@1` it reads (the presence mask, card §4.1).
     pub fields: &'static [&'static str],
     pub fmt: fn(&View<'_>, &RunState) -> String,
+}
+
+impl Col {
+    /// The cell's text. What this system does not have is `?` for the terminal and `-` for the
+    /// rest, never a 0 that would be read as a value; so is a user that may not be asked for.
+    pub fn cell(&self, v: &View<'_>, st: &RunState) -> String {
+        let here = PlatformSet::current();
+        let s = PROCESS::schema();
+        let known = |n: &str| {
+            s.field_id(n)
+                .and_then(|i| s.fields.get(i as usize))
+                .is_none_or(|f| f.platforms.contains(here))
+        };
+        match self.fields.first() {
+            Some(&"tty") if !known("tty") => "?".into(),
+            Some(f) if !known(f) => "-".into(),
+            Some(f @ (&"uid" | &"user" | &"euid" | &"euser")) if v.is_null(f) => "-".into(),
+            _ => (self.fmt)(v, st),
+        }
+    }
 }
 
 impl std::fmt::Debug for Col {

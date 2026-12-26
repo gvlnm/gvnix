@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 gvnix-core.workspace = true
 gvnix-sql.workspace = true
+gvnix-sys.workspace = true
 tempfile.workspace = true
 
 # The sqlite backend is built on Linux only for now: the bundled SQLite is C, and the cross
@@ -20,14 +21,14 @@ rusqlite.workspace = true
 # old weekly locate databases (01 M5.7), compressed when configured
 zstd.workspace = true
 
-# macOS (owner 2026-12-12: updatedb/locate/snapshots on the Mac): the same C crates behind
-# the `mac` feature, built with cargo zigbuild (the plain cross check has no Mac C compiler).
-[target.'cfg(target_os = "macos")'.dependencies]
+# macOS and Windows (updatedb, locate, snapshots): the same C crates behind
+# the `desktop` feature, built with cargo zigbuild (the plain cross check has no C compiler for them).
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 rusqlite = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
 
 [features]
-mac = ["dep:rusqlite", "dep:zstd"]
+desktop = ["dep:rusqlite", "dep:zstd"]
 
 [lints]
 workspace = true

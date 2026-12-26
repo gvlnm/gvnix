@@ -95,15 +95,11 @@ pub fn parse_ref(s: &str) -> Result<SnapRef, String> {
 /// `None` for the user's when neither `GVNIX_HOME` nor `HOME` is set.
 pub fn root(place: Place, env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     match place {
-        Place::System => Some(
-            env("GVNIX_SYSTEM_DIR")
-                .filter(|d| !d.is_empty())
-                .map_or_else(|| PathBuf::from("/var/lib/gvnix"), PathBuf::from),
-        ),
-        Place::User => env("GVNIX_HOME")
-            .filter(|h| !h.is_empty())
+        Place::System => env("GVNIX_SYSTEM_DIR")
+            .filter(|d| !d.is_empty())
             .map(PathBuf::from)
-            .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".gvnix"))),
+            .or_else(|| gvnix_sys::system_data_dir().map(Path::to_path_buf)),
+        Place::User => gvnix_sys::gvnix_home(env),
     }
 }
 
@@ -757,7 +753,10 @@ impl Differ {
     }
 }
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod store {
     use super::*;
     use rusqlite::types::{Value as Sv, ValueRef};
@@ -1198,9 +1197,11 @@ mod store {
                 return Err(format!("{}: {}", self.path.display(), e(x)));
             }
             let fin = (|| -> std::io::Result<()> {
-                std::fs::File::open(&self.tmp)?.sync_all()?;
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&self.tmp, std::fs::Permissions::from_mode(0o600))?;
+                // for writing: Windows syncs no other file
+                let f = std::fs::OpenOptions::new().write(true).open(&self.tmp)?;
+                f.sync_all()?;
+                drop(f);
+                gvnix_sys::make_private(&self.tmp)?;
                 std::fs::rename(&self.tmp, &self.path)
             })();
             if let Err(x) = fin {
@@ -1229,11 +1230,7 @@ mod store {
     }
 
     fn mkdirs(dir: &Path) -> std::io::Result<()> {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
+        gvnix_sys::create_private_dirs(dir)
     }
 
     fn open_ro(path: &Path) -> Result<Connection, String> {
@@ -1280,8 +1277,7 @@ mod store {
         let r = (|| -> std::io::Result<()> {
             let src = std::fs::File::open(path)?;
             let dst = std::fs::File::create(&tmp)?;
-            use std::os::unix::fs::PermissionsExt;
-            dst.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            gvnix_sys::make_private(&tmp)?;
             let mut enc = zstd::stream::Encoder::new(dst, 19)?;
             std::io::copy(&mut std::io::BufReader::new(src), &mut enc)?;
             enc.finish()?.sync_all()?;
@@ -1497,11 +1493,17 @@ mod store {
     }
 }
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 pub use store::{Writer, compress, read, read_each, read_meta_only, read_where};
 
 /// Elsewhere: snapshots need the bundled sqlite, built on Linux only for now.
-#[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+)))]
 mod store_unsupported {
     use super::*;
     const WHY: &str = "snapshots are not supported on this platform yet";
@@ -1550,7 +1552,10 @@ mod store_unsupported {
     }
 }
 
-#[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "mac"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+)))]
 pub use store_unsupported::{Writer, compress, read, read_each, read_meta_only, read_where};
 
 /// One snapshot on disk, for `gvnix snapshot list`.
@@ -1679,9 +1684,10 @@ mod tests {
             PathBuf::from("/sys/snapshots/du/a.sqlite")
         );
         let none = |_: &str| None;
+        // on Windows any user could make that folder, so there is none
         assert_eq!(
-            base(Place::System, &none).unwrap(),
-            PathBuf::from("/var/lib/gvnix/snapshots")
+            base(Place::System, &none),
+            (!cfg!(windows)).then(|| PathBuf::from("/var/lib/gvnix/snapshots"))
         );
         assert!(base(Place::User, &none).is_none());
     }
@@ -1837,7 +1843,10 @@ mod tests {
         );
     }
 
-    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+    #[cfg(any(
+        target_os = "linux",
+        all(any(target_os = "macos", windows), feature = "desktop")
+    ))]
     #[test]
     fn write_then_read() {
         let t = tempfile::tempdir().unwrap();
@@ -1874,11 +1883,13 @@ mod tests {
             ]
         );
         assert_eq!(back.rows[1][0], Cell::Blob(vec![0xff]));
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        #[cfg(unix)]
+        let mode = |p: &Path| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+        };
+        #[cfg(unix)] // on Windows an access list: gvnix-sys tests it
+        assert_eq!(mode(&p), 0o600);
         assert_eq!(
             std::fs::read_dir(t.path().join("du")).unwrap().count(),
             1,
@@ -1888,10 +1899,8 @@ mod tests {
         let z = compress(&p).unwrap();
         assert!(!p.exists());
         assert_eq!(z.file_name().unwrap(), "a.sqlite.zst");
-        assert_eq!(
-            std::fs::metadata(&z).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        #[cfg(unix)] // on Windows an access list: gvnix-sys tests it
+        assert_eq!(mode(&z), 0o600);
         assert_eq!(read(&z).unwrap(), back);
         assert_eq!(read_meta_only(&z).unwrap().rows, 2);
     }
@@ -2059,7 +2068,10 @@ mod tests {
     }
 
     /// `GVNIX_SNAPSHOT_INDEXES=off|0|no` turns the indexes off; anything else keeps them.
-    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "mac")))]
+    #[cfg(any(
+        target_os = "linux",
+        all(any(target_os = "macos", windows), feature = "desktop")
+    ))]
     #[test]
     fn the_index_switch() {
         use super::store::indexes_wanted;

@@ -22,12 +22,12 @@ impl AppletImpl for Uptime {
 
     const META: AppletMeta = AppletMeta {
         name: "uptime",
-        version: "0.1.1",
+        version: "0.1.2",
         gnu_ref: "procps-ng 4.0.4 (`uptime`)",
         upstream: "uutils/coreutils@dc1efd89948a9ca4c78c3a4b9a6ac891019a8c69",
         kind: AppletKind::Source,
         input: InputKind::None,
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 2 | 4),
         bounded_memory: true,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

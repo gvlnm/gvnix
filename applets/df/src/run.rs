@@ -212,6 +212,9 @@ pub fn is_dummy(fstype: &str) -> bool {
 
 /// `ME_REMOTE` (`lib/mountlist.c:238-254`).
 pub fn is_remote(devname: &[u8], fstype: &str) -> bool {
+    if let Some(r) = crate::platform::remote(devname) {
+        return r;
+    }
     devname.contains(&b':')
         || (devname.starts_with(b"//") && matches!(fstype, "smbfs" | "smb3" | "cifs"))
         || matches!(
@@ -462,7 +465,7 @@ impl<'a> Sess<'a> {
         // `df.c:1028-1031`: a relative mount point (what a network namespace's
         // `/proc/mounts` holds) names no place to measure, so the whole entry is
         // skipped — unless an operand forced the counters from a path we stat'd.
-        if force.is_none() && mount_point.is_some_and(|p| p.first() != Some(&b'/')) {
+        if force.is_none() && mount_point.is_some_and(|p| !crate::platform::is_rooted(p)) {
             return;
         }
         let point = mount_point;

@@ -365,15 +365,12 @@ fn serve_main(args: &[OsString]) -> u8 {
     let get = |k: &str| sess.env.get(&OsString::from(k)).cloned();
     let dirs = gvnix_runner::config::search_path(&sess.cwd, &get);
     let config_file = gvnix_runner::config::load(&dirs).ok().and_then(|(_, p)| p);
-    let gvnix_home = get("GVNIX_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| get("HOME").map(|h| PathBuf::from(h).join(".gvnix")));
+    let gvnix_home = gvnix_sys::gvnix_home(&get);
     let env = gvnix_serve::Env {
         config: &sess.config.serve,
         config_file,
         gvnix_home,
-        home: get("HOME").and_then(|h| h.into_string().ok()),
+        home: gvnix_sys::user_home(&get).and_then(|h| h.into_string().ok()),
         restrict: get("GVNIX_RESTRICT_POLICY").and_then(|h| h.into_string().ok()),
         applets: &ServeApplets,
     };
@@ -657,15 +654,7 @@ fn secret_cmd(args: &[OsString]) -> ExitCode {
         .map(|a| a.to_string_lossy().into_owned()) // lint: allow(lossy) names, checked below
         .collect();
     let sess = session();
-    let home = sess
-        .env
-        .get(&OsString::from("GVNIX_HOME"))
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            sess.env
-                .get(&OsString::from("HOME"))
-                .map(|h| std::path::PathBuf::from(h).join(".gvnix"))
-        });
+    let home = gvnix_sys::gvnix_home(&|k| sess.env.get(&OsString::from(k)).cloned());
     match words
         .iter()
         .map(String::as_str)

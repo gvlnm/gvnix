@@ -36,6 +36,8 @@ cfg_if::cfg_if! {
     } else {
         mod unsupported;
         #[cfg(windows)]
+        mod disks_win;
+        #[cfg(windows)]
         mod windows;
         use unsupported as imp;
     }
@@ -126,9 +128,10 @@ pub struct FsStats {
     /// The file-system type's magic number (`f_type`, GNU `%t`); Linux and Android only.
     /// [`fs_type_name`] gives GNU's name for it.
     pub fs_type: Option<u64>,
-    /// macOS only (api-0.147): where the file system is mounted (`f_mntonname`). On macOS `/` is
+    /// macOS (api-0.147) and Windows: where the file system is mounted (`f_mntonname`). On macOS `/` is
     /// firmlinked to the Data volume, so a home folder stats with `/`'s device and a walk up the
-    /// path stops at `/`; `df` asks this first. `None` elsewhere.
+    /// path stops at `/`; `df` asks this first. On Windows the volume's root (`C:\`). `None`
+    /// elsewhere.
     pub mount_point: Option<Vec<u8>>,
 }
 
@@ -249,8 +252,8 @@ pub trait Sys: Send + Sync {
     fn login_uid(&self) -> io::Result<Option<u32>> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
-    /// The mount table (`/proc/self/mountinfo` on Linux), in kernel order. `Unsupported`
-    /// elsewhere. Applets call `RunCtx::mounts()`.
+    /// The mount table (`/proc/self/mountinfo` on Linux), in kernel order; on Windows its drive
+    /// letters. `Unsupported` where there is none. Applets call `RunCtx::mounts()`.
     fn mounts(&self) -> io::Result<Vec<MountEntry>> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
@@ -891,6 +894,68 @@ pub fn stream_file(s: Stream) -> Option<File> {
 /// fails if it exists (`gvnix ports new`: a template may hold secrets later).
 pub fn create_private(p: &Path, contents: &[u8]) -> io::Result<()> {
     imp::create_private(p, contents)
+}
+
+/// Makes the folders of `p` that do not exist, each for this user only (0700; on Windows an
+/// access list with this user and the system). Those that exist stay as they are.
+pub fn create_private_dirs(p: &Path) -> io::Result<()> {
+    if p.as_os_str().is_empty() || p.is_dir() {
+        return Ok(());
+    }
+    if let Some(up) = p.parent() {
+        create_private_dirs(up)?;
+    }
+    match imp::create_private_dir(p) {
+        // made by another process meanwhile
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && p.is_dir() => Ok(()),
+        r => r,
+    }
+}
+
+/// Takes everybody else's rights to the file at `p` (0600, or that access list).
+pub fn make_private(p: &Path) -> io::Result<()> {
+    imp::make_private(p)
+}
+
+/// The user's home folder by `$HOME`; on Windows `%USERPROFILE%` when that is not set.
+pub fn user_home(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    let set = |k| env(k).filter(|h| !h.is_empty());
+    set("HOME").or_else(|| cfg!(windows).then(|| set("USERPROFILE")).flatten())
+}
+
+/// gvnix's own folder: `$GVNIX_HOME`, else `~/.gvnix`, on Windows `%LOCALAPPDATA%\gvnix`.
+pub fn gvnix_home(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let set = |k| env(k).filter(|h| !h.is_empty());
+    if let Some(h) = set("GVNIX_HOME") {
+        return Some(h.into());
+    }
+    if cfg!(windows)
+        && let Some(d) = set("LOCALAPPDATA")
+    {
+        return Some(PathBuf::from(d).join("gvnix"));
+    }
+    user_home(env).map(|h| PathBuf::from(h).join(".gvnix"))
+}
+
+/// Where the computer's administrator configures gvnix. None on Windows: `\etc\gvnix` there is
+/// a folder that any user may make.
+pub fn system_config_dir() -> Option<&'static Path> {
+    (!cfg!(windows)).then(|| Path::new("/etc/gvnix"))
+}
+
+/// Where gvnix keeps what belongs to the whole computer; none on Windows, for the same reason.
+pub fn system_data_dir() -> Option<&'static Path> {
+    (!cfg!(windows)).then(|| Path::new("/var/lib/gvnix"))
+}
+
+/// The local time zone as a POSIX `TZ` value where the system has no zone file (Windows).
+pub fn zone_rule() -> Option<String> {
+    imp::zone_rule()
+}
+
+/// How many people are signed in, where a system call says so (Windows).
+pub fn signed_in_users() -> Option<u64> {
+    imp::signed_in_users()
 }
 
 /// The effective user id (the owner a 0600 secrets file must have); `None` where there is
