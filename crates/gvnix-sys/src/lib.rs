@@ -933,10 +933,14 @@ pub fn gvnix_home(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<Pa
     if let Some(h) = set("GVNIX_HOME") {
         return Some(h.into());
     }
-    if cfg!(windows)
-        && let Some(d) = set("LOCALAPPDATA")
-    {
-        return Some(PathBuf::from(d).join("gvnix"));
+    if cfg!(windows) {
+        // unset in some sessions of another user (`runas`), where the folder is the same
+        let local = set("LOCALAPPDATA").map(PathBuf::from);
+        let local =
+            local.or_else(|| Some(PathBuf::from(set("USERPROFILE")?).join("AppData\\Local")));
+        if let Some(d) = local {
+            return Some(d.join("gvnix"));
+        }
     }
     user_home(env).map(|h| PathBuf::from(h).join(".gvnix"))
 }

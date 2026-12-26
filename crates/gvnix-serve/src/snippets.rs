@@ -88,6 +88,9 @@ pub struct Snippet {
     /// One command line, sh quoting (`grep -rIn -- {pattern} {path}`); a leading `gvnix` is
     /// allowed and dropped.
     pub command: String,
+    /// Another command on some systems, as [`Param::default_on`].
+    #[serde(default, skip_serializing)]
+    pub command_on: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub params: Vec<Param>,
     #[serde(default)]
@@ -228,6 +231,16 @@ impl Snippet {
 
     /// Splits `command` into [`Snippet::argv`].
     pub fn prepare(&mut self) -> Result<(), String> {
+        let mut on = std::mem::take(&mut self.command_on);
+        if let Some(bad) = on.keys().find(|k| !PLATFORMS.contains(&k.as_str())) {
+            return Err(format!(
+                "command_on: {bad:?} (one of {})",
+                PLATFORMS.join(", ")
+            ));
+        }
+        if let Some(c) = on.remove(std::env::consts::OS) {
+            self.command = c;
+        }
         self.argv = split_command(&self.command).map_err(|e| format!("command: {e}"))?;
         self.set_defaults(std::env::consts::OS)
     }
@@ -746,6 +759,11 @@ mod tests {
         let here = snip(&text.replace("OS", std::env::consts::OS));
         assert_eq!(here.params[0].default, Some("me".into()));
         assert!(!here.to_yaml().contains("default_on"), "saved with one");
+        let two = r#"{"version":1,"id":"x","title":"t","category":"disk","command":"du",
+            "command_on":{"OS":"df -h"}}"#;
+        let here = snip(&two.replace("OS", std::env::consts::OS));
+        assert_eq!(here.argv, ["df", "-h"]);
+        assert!(Snippet::parse(&two.replace("OS", "bsd")).is_err());
         let other = PLATFORMS.iter().find(|p| **p != std::env::consts::OS);
         let there = snip(&text.replace("OS", other.unwrap()));
         assert_eq!(there.params[0].default, Some("root".into()));

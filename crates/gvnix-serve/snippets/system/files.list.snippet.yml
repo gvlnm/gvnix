@@ -4,6 +4,8 @@ title: Folder contents
 category: files
 help: What a folder holds, with sizes and dates.
 command: ls -la {path} --select name,kind,size,mtime,owner,mode_str
+command_on:
+  windows: ls -la {path} --select name,kind,size,mtime,mode_str
 params:
   - name: path
     label: Folder

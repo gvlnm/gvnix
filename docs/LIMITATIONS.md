@@ -414,7 +414,9 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another
   program has locked cannot be read; the page shows the message and the other results.
 - **`gvnix install-links`** writes hard links (`ls.exe`), for the commands that work on Windows. They
-  must be on the same drive as `gvnix.exe`. A new `gvnix.exe` does not change them: run the command
+  must be on the same drive as `gvnix.exe`. Windows does not delete a program that runs, so
+  `--remove` moves them to your temporary folder (`gvnix-removed-…`), where they take no space of
+  their own. A new `gvnix.exe` does not change them: run the command
   again. `find`, `sort`, `expand`, `hostname` and `whoami` stay Windows' own programs, which come
   first on `PATH`; `gvnix find` or `gv-find` is ours.
 - **`ps`, `df`, `uptime`:** Windows has no process groups, terminals, process states, nice values

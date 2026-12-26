@@ -129,7 +129,7 @@ mod imp {
         NotOurs,
     }
 
-    use system::{found, make_link};
+    use system::{found, make_link, remove_link, replace};
 
     #[cfg(unix)]
     mod system {
@@ -163,6 +163,14 @@ mod imp {
 
         pub fn make_link(exe: &Path, at: &Path) -> std::io::Result<()> {
             std::os::unix::fs::symlink(exe, at)
+        }
+
+        pub fn remove_link(p: &Path) -> std::io::Result<()> {
+            std::fs::remove_file(p)
+        }
+
+        pub fn replace(new: &Path, at: &Path) -> std::io::Result<()> {
+            std::fs::rename(new, at)
         }
     }
 
@@ -235,6 +243,33 @@ mod imp {
                 _ => e,
             })
         }
+
+        /// Windows does not delete the file of a program that runs, by any of its names, and
+        /// the links are the very file that runs now. It lets them be moved: out of the way, to
+        /// the user's temporary folder. They take no space of their own.
+        pub fn remove_link(p: &Path) -> std::io::Result<()> {
+            let Err(e) = std::fs::remove_file(p) else {
+                return Ok(());
+            };
+            let name = p.file_name().unwrap_or_default().to_string_lossy(); // lint: allow(lossy) a new name
+            for n in 0..100 {
+                let to = std::env::temp_dir()
+                    .join(format!("gvnix-removed-{}-{n}-{name}", std::process::id()));
+                if std::fs::symlink_metadata(&to).is_err() {
+                    // the first error says more than "another drive"
+                    return std::fs::rename(p, to).map_err(|_| e);
+                }
+            }
+            Err(e)
+        }
+
+        /// The old link may be of a gvnix that runs, as the page's server.
+        pub fn replace(new: &Path, at: &Path) -> std::io::Result<()> {
+            std::fs::rename(new, at).or_else(|_| {
+                remove_link(at)?;
+                std::fs::rename(new, at)
+            })
+        }
     }
 
     /// `ls.exe` on Windows, where a command's file needs the ending.
@@ -255,7 +290,7 @@ mod imp {
         let tmp = path.with_file_name(tmp_name);
         let _ = std::fs::remove_file(&tmp);
         make_link(exe, &tmp)?;
-        std::fs::rename(&tmp, path).inspect_err(|_| {
+        replace(&tmp, path).inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })
     }
@@ -344,7 +379,7 @@ mod imp {
                 }
                 let _ = writeln!(out, "remove {}", p.display());
                 if !a.dry_run
-                    && let Err(e) = std::fs::remove_file(&p)
+                    && let Err(e) = remove_link(&p)
                 {
                     eprintln!("gvnix: install-links: {}: {e}", p.display());
                     failed += 1;
@@ -531,6 +566,23 @@ mod imp {
             assert_eq!(found(d.path(), &exe), Found::NotOurs);
             link(&at("old.exe"), &exe).unwrap();
             assert_eq!(found(&at("old.exe"), &exe), Found::Current);
+        }
+
+        /// This test program is the one that runs.
+        #[test]
+        fn a_link_to_the_running_program_can_be_removed_and_replaced() {
+            let me = std::env::current_exe().unwrap();
+            let d = tempfile::tempdir_in(me.parent().unwrap()).unwrap();
+            let (a, b) = (d.path().join("a.exe"), d.path().join("b.exe"));
+            let other = d.path().join("other.exe");
+            std::fs::write(&other, b"other").unwrap();
+            link(&a, &me).unwrap();
+            link(&b, &me).unwrap();
+            assert!(std::fs::remove_file(&a).is_err(), "the reason for all this");
+            remove_link(&a).unwrap();
+            assert_eq!(found(&a, &me), Found::Nothing);
+            link(&b, &other).unwrap();
+            assert_eq!(found(&b, &other), Found::Current);
         }
     }
 

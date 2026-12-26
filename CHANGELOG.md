@@ -23,7 +23,7 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
   The page's list of a command's fields says `(not on Windows)` or `(not on macOS)`.
 - `ps` on macOS: `--select psr` and `--select wchan` are errors now; they were always empty there.
 - A parameter of a `gvnix serve` snippet can have another default on some systems
-  (`default_on: {windows: SYSTEM}`).
+  (`default_on: {windows: SYSTEM}`), and a snippet another command (`command_on`).
 
 ## 0.1.2 (2026-12-26)
 
