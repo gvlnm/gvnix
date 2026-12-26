@@ -11,17 +11,35 @@
 
 pub mod snippets;
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod catalog;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 pub mod crypto;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod http;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 pub mod log;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod run;
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod server;
 
 pub use snippets::Applets;
@@ -38,7 +56,8 @@ The playground page: snippets of read-only commands with a form, results as a ta
   --logs LEVEL           what the server does, on stderr: error, warn (the default),
                          info (every run's start and end, cancels), debug (every request)
   --open                 open the page in your browser (xdg-open or wslview on Linux,
-                         open on macOS); the address is printed as well
+                         open on macOS, the default browser on Windows); the address is
+                         printed as well
   --https                HTTPS on loopback too (off this computer it always is, with
                          serve.tls or a self-signed certificate made in
                          $GVNIX_HOME/serve/tls)
@@ -182,14 +201,22 @@ pub fn main(args: &[String], env: &Env) -> u8 {
             return 2;
         }
     };
-    #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+    #[cfg(any(
+        target_os = "linux",
+        all(any(target_os = "macos", windows), feature = "desktop")
+    ))]
     {
         server::main(&a, env)
     }
-    #[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "desktop"))))]
+    #[cfg(not(any(
+        target_os = "linux",
+        all(any(target_os = "macos", windows), feature = "desktop")
+    )))]
     {
         let _ = (a, env);
-        eprintln!("gvnix: serve: not available on this system in 0.1 (Linux only)");
+        eprintln!(
+            "gvnix: serve: not in this build (Linux has it; for macOS and Windows build gvnix with --features desktop)"
+        );
         1
     }
 }

@@ -60,6 +60,10 @@ pub struct Param {
     pub ty: ParamType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<serde_json::Value>,
+    /// Another default on some systems (`{windows: SYSTEM}`): there it takes the place of
+    /// `default` as the snippet is read, so the page only ever sees one.
+    #[serde(default, skip_serializing)]
+    pub default_on: std::collections::BTreeMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub required: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,7 +96,7 @@ pub struct Snippet {
     /// 2026-12-12); empty: the command's own applet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub help_for: Vec<String>,
-    /// The systems the command works on (`linux`, `macos`); empty: every system gvnix serve
+    /// The systems the command works on (`linux`, `macos`, `windows`); empty: every system gvnix serve
     /// runs on. The page does not show a snippet for another system (`free` on a Mac).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub platforms: Vec<String>,
@@ -102,7 +106,7 @@ pub struct Snippet {
 }
 
 /// The systems a snippet's `platforms` may name: those `gvnix serve` runs on.
-pub const PLATFORMS: &[&str] = &["linux", "macos"];
+pub const PLATFORMS: &[&str] = &["linux", "macos", "windows"];
 
 impl Snippet {
     /// Whether the snippet is for the system this gvnix runs on.
@@ -225,6 +229,23 @@ impl Snippet {
     /// Splits `command` into [`Snippet::argv`].
     pub fn prepare(&mut self) -> Result<(), String> {
         self.argv = split_command(&self.command).map_err(|e| format!("command: {e}"))?;
+        self.set_defaults(std::env::consts::OS)
+    }
+
+    fn set_defaults(&mut self, os: &str) -> Result<(), String> {
+        for p in &mut self.params {
+            let mut on = std::mem::take(&mut p.default_on);
+            if let Some(bad) = on.keys().find(|k| !PLATFORMS.contains(&k.as_str())) {
+                return Err(format!(
+                    "{}: default_on: {bad:?} (one of {})",
+                    p.label,
+                    PLATFORMS.join(", ")
+                ));
+            }
+            if let Some(v) = on.remove(os) {
+                p.default = Some(v);
+            }
+        }
         Ok(())
     }
 
@@ -580,11 +601,15 @@ fn fill_value(p: &Param, v: &serde_json::Value) -> Result<String, String> {
 /// A path as an argument: `~` is the home directory, and a path that could read as an
 /// option or an expression (`-delete`, `(`, `!`) gets `./` in front.
 fn path_value(s: &str, home: Option<&str>) -> Result<String, String> {
-    if s == "~" || s.starts_with("~/") {
+    if s == "~" || s.starts_with("~/") || (cfg!(windows) && s.starts_with("~\\")) {
         let h = home.ok_or("'~' but no home directory is known")?;
         return Ok(format!("{h}{}", &s[1..]));
     }
     if s.starts_with('/') || s.starts_with("./") || s.starts_with("../") || s == "." || s == ".." {
+        return Ok(s.to_string());
+    }
+    // `C:`, `C:\x`, `\x`, `.\x`: none of them can read as an option
+    if cfg!(windows) && (s.starts_with(['\\', '.']) || s.as_bytes().get(1) == Some(&b':')) {
         return Ok(s.to_string());
     }
     Ok(format!("./{s}"))
@@ -711,6 +736,21 @@ mod tests {
         }
         let s = snip(r#"{"version":1,"id":"x","title":"t","category":"nope","command":"du"}"#);
         assert!(s.check(&A).unwrap_err().contains("category"));
+    }
+
+    #[test]
+    fn a_default_of_this_system_takes_the_place_of_the_general_one() {
+        let text = r#"{"version":1,"id":"x","title":"t","category":"processes","command":"ps {u}",
+            "params":[{"name":"u","label":"User","type":"text","default":"root",
+                       "default_on":{"OS":"me"}}]}"#;
+        let here = snip(&text.replace("OS", std::env::consts::OS));
+        assert_eq!(here.params[0].default, Some("me".into()));
+        assert!(!here.to_yaml().contains("default_on"), "saved with one");
+        let other = PLATFORMS.iter().find(|p| **p != std::env::consts::OS);
+        let there = snip(&text.replace("OS", other.unwrap()));
+        assert_eq!(there.params[0].default, Some("root".into()));
+        let bad = Snippet::parse(&text.replace("OS", "bsd")).unwrap_err();
+        assert!(bad.contains("default_on"), "{bad}");
     }
 
     #[test]

@@ -28,7 +28,7 @@ pub struct RunCtl {
     /// ended, before the page hears of the end: it may start the next one at once.
     pub slot: Option<Slot>,
     pub id: String,
-    pub peer_fd: Option<std::os::fd::RawFd>,
+    pub peer_fd: Option<PeerFd>,
     pub cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -93,7 +93,22 @@ pub struct Outcome {
     pub how: &'static str,
 }
 
-/// Runs `argv` (an applet and its arguments) with `exe` (gvnix itself) and streams it to `out`.
+/// The page's socket, to ask whether it is still there.
+#[cfg(unix)]
+pub type PeerFd = std::os::fd::RawFd;
+#[cfg(windows)]
+pub type PeerFd = std::os::windows::io::RawSocket;
+
+pub fn peer_fd(s: &std::net::TcpStream) -> PeerFd {
+    #[cfg(unix)]
+    return std::os::fd::AsRawFd::as_raw_fd(s);
+    #[cfg(windows)]
+    return std::os::windows::io::AsRawSocket::as_raw_socket(s);
+}
+
+#[cfg(windows)]
+use gvnix_sys::peer_hung_up;
+
 /// Whether the other end of the connection has closed it (the page cancelled, the tab
 /// closed): `poll` with no wait for a hang-up on the socket.
 #[cfg(target_os = "linux")]
@@ -160,6 +175,7 @@ impl Drop for Slot {
     }
 }
 
+/// Runs `argv` (an applet and its arguments) with `exe` (gvnix itself) and streams it to `out`.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     exe: &Path,
@@ -196,6 +212,9 @@ pub fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // no console window of its own when the server has none (started by an icon)
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {

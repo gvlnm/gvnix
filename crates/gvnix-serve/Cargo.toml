@@ -32,6 +32,11 @@ rustls = { workspace = true, optional = true }
 nix = { workspace = true, optional = true, features = ["hostname"] }
 libc = { workspace = true, optional = true }
 
+# Windows preview: the same, without the Unix crates (gvnix-sys has the system calls).
+[target.'cfg(windows)'.dependencies]
+ring = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+
 [features]
 desktop = ["dep:ring", "dep:rustls", "dep:nix", "dep:libc"]
 

@@ -14,6 +14,12 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - Times on Windows are in the computer's time zone; they were in UTC.
 - On Windows gvnix no longer reads `\etc\gvnix`, a folder that any user could make there.
 - `ls`, `stat` and `find` know the number of links, the file's number and its blocks on Windows.
+- `gvnix serve` works on Windows, for your own computer only (`127.0.0.1`). It refuses to start as
+  administrator.
+- `gvnix install-links` works on Windows: `ls`, `grep`, `sed` and the rest under their own names, or
+  as `gv-ls`, …, without WSL and without administrator rights.
+- A parameter of a `gvnix serve` snippet can have another default on some systems
+  (`default_on: {windows: SYSTEM}`).
 
 ## 0.1.2 (2026-12-26)
 

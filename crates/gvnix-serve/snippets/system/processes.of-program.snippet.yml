@@ -9,4 +9,5 @@ params:
     label: Program name
     type: pattern
     default: systemd
+    default_on: {windows: svchost}
     required: true

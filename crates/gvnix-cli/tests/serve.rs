@@ -1,12 +1,28 @@
 //! `gvnix serve` (docs/ideas/web-local.md, "The 0.1 playground"): the server started for real
 //! on an ephemeral loopback port, spoken to over plain TCP.
-#![cfg(target_os = "linux")]
+//!
+//! On Windows these are built with `--features desktop` and run on another computer, so the
+//! program is the one in `GVNIX_TEST_EXE`.
+#![cfg(any(target_os = "linux", all(windows, feature = "desktop")))]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
-const GVNIX: &str = env!("CARGO_BIN_EXE_gvnix");
+fn gvnix() -> Command {
+    let exe = std::env::var_os("GVNIX_TEST_EXE");
+    Command::new(exe.unwrap_or_else(|| env!("CARGO_BIN_EXE_gvnix").into()))
+}
+
+/// The server; the test's user may be an administrator on the Windows test computer.
+fn serve(args: &[&str]) -> Command {
+    let mut c = gvnix();
+    c.arg("serve").args(args);
+    if cfg!(windows) {
+        c.arg("--allow-root");
+    }
+    c
+}
 
 struct Server {
     child: Child,
@@ -27,8 +43,7 @@ fn start() -> Server {
     std::fs::create_dir_all(d.path().join("home/docs")).unwrap();
     std::fs::write(d.path().join("home/docs/a.txt"), "hello TODO\n").unwrap();
     std::fs::write(d.path().join("home/keep"), "keep\n").unwrap();
-    let mut child = Command::new(GVNIX)
-        .args(["serve", "--address", "127.0.0.1:0"])
+    let mut child = serve(&["--address", "127.0.0.1:0"])
         .env("HOME", d.path().join("home"))
         .env("GVNIX_HOME", d.path().join("gv"))
         .env_remove("GVNIX_RESTRICT_POLICY")
@@ -178,7 +193,7 @@ fn every_built_in_snippet_loads_and_runs() {
     // only: since 2026-12-13 a run that ends 1 with no rows and a message fails the check
     std::fs::write(d.path().join("home/.bashrc"), "export EDITOR=vi\n").unwrap();
     std::fs::write(d.path().join("home/docs/report-2026.txt"), "Q4\n").unwrap();
-    let st = Command::new(GVNIX)
+    let st = gvnix()
         .arg("updatedb")
         .arg("-U")
         .arg(d.path().join("home"))
@@ -187,7 +202,7 @@ fn every_built_in_snippet_loads_and_runs() {
         .status()
         .unwrap();
     assert!(st.success());
-    let o = Command::new(GVNIX)
+    let o = gvnix()
         .args(["serve", "--check", "--run"])
         .env("HOME", d.path().join("home"))
         .env("GVNIX_HOME", d.path().join("gv"))
@@ -204,7 +219,7 @@ fn every_built_in_snippet_loads_and_runs() {
 fn a_password_gives_a_session_token_and_wrong_ones_are_limited() {
     let d = tempfile::tempdir().unwrap();
     let gv = d.path().join("gv");
-    let mut set = Command::new(GVNIX)
+    let mut set = gvnix()
         .args(["serve", "--set-password"])
         .env("GVNIX_HOME", &gv)
         .env("HOME", d.path())
@@ -224,8 +239,7 @@ fn a_password_gives_a_session_token_and_wrong_ones_are_limited() {
         "{cfg}"
     );
 
-    let mut child = Command::new(GVNIX)
-        .args(["serve", "--address", "127.0.0.1:0", "--require-password"])
+    let mut child = serve(&["--address", "127.0.0.1:0", "--require-password"])
         .env("GVNIX_HOME", &gv)
         .env("HOME", d.path())
         .stdout(Stdio::piped())
@@ -302,8 +316,7 @@ fn https_with_a_self_signed_certificate() {
     let d = tempfile::tempdir().unwrap();
     let gv = d.path().join("gv");
     let start = || {
-        let mut child = Command::new(GVNIX)
-            .args(["serve", "--address", "127.0.0.1:0", "--https"])
+        let mut child = serve(&["--address", "127.0.0.1:0", "--https"])
             .env("GVNIX_HOME", &gv)
             .env("HOME", d.path())
             .stdout(Stdio::piped())
@@ -328,12 +341,15 @@ fn https_with_a_self_signed_certificate() {
     let (mut child, port, first) = start();
     assert!(first.contains("made a self-signed certificate"), "{first}");
     let cert_pem = gv.join("serve/tls/cert.pem");
-    let key_mode = std::os::unix::fs::PermissionsExt::mode(
-        &std::fs::metadata(gv.join("serve/tls/key.pem"))
-            .unwrap()
-            .permissions(),
-    );
-    assert_eq!(key_mode & 0o777, 0o600);
+    let key = gv.join("serve/tls/key.pem");
+    #[cfg(unix)]
+    {
+        let md = std::fs::metadata(&key).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::mode(&md.permissions());
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    // Windows: the access list is gvnix-sys's test
+    assert!(key.is_file());
     let cert = CertificateDer::from_pem_file(&cert_pem).unwrap();
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert).unwrap();
@@ -464,8 +480,7 @@ fn a_closed_stdout_does_not_stop_the_server() {
         .local_addr()
         .unwrap()
         .port();
-    let mut child = Command::new(GVNIX)
-        .args(["serve", "--address", &format!("127.0.0.1:{port}")])
+    let mut child = serve(&["--address", &format!("127.0.0.1:{port}")])
         .env("HOME", d.path())
         .env("GVNIX_HOME", d.path().join("gv"))
         .stdout(Stdio::piped())
@@ -495,7 +510,18 @@ fn a_closed_stdout_does_not_stop_the_server() {
     assert!(alive && answered, "alive {alive}, answered {answered}");
 }
 
+/// The children of a process (its gvnix commands), by gvnix's own `ps`.
+#[cfg(windows)]
+fn children(pid: u32) -> Vec<u32> {
+    let sql = format!("SELECT pid WHERE ppid = {pid}");
+    let o = gvnix().args(["ps", "-e", "--sql", &sql]).output().unwrap();
+    assert!(o.status.success(), "{o:?}");
+    let t = String::from_utf8_lossy(&o.stdout);
+    t.split_whitespace().map(|p| p.parse().unwrap()).collect()
+}
+
 /// The children of a process (its gvnix commands), from /proc.
+#[cfg(not(windows))]
 fn children(pid: u32) -> Vec<u32> {
     let mut v = Vec::new();
     if let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) {
@@ -546,8 +572,25 @@ fn a_silent_command_stops_when_the_page_goes_and_four_run_at_most() {
         }
         false
     };
+    // a connection that was open when the command started ends when its answer does
+    let mut early = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
     let first = open();
     assert!(wait_children(1), "one command: {:?}", children(server));
+    write!(
+        early,
+        "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+        s.port
+    )
+    .unwrap();
+    early
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let mut answer = String::new();
+    early
+        .read_to_string(&mut answer)
+        .expect("the connection ends");
+    assert!(answer.contains("token"), "{answer}");
     drop(first);
     assert!(
         wait_children(0),

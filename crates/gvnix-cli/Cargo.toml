@@ -20,6 +20,7 @@ gvnix-applet-api.workspace = true
 gvnix-runner.workspace = true
 gvnix-sql.workspace = true
 gvnix-sys.workspace = true
+memchr.workspace = true
 gvnix-ports.workspace = true
 gvnix-shell.workspace = true
 gvnix-secrets.workspace = true
@@ -169,5 +170,5 @@ gvnix-nats = { workspace = true, features = ["fake"] }
 libc.workspace = true
 
 # tests/serve.rs: HTTPS with the self-signed certificate
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", windows))'.dev-dependencies]
 rustls.workspace = true

@@ -333,7 +333,7 @@ pub(crate) fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 
-fn token(process: HANDLE) -> io::Result<Owned> {
+pub(crate) fn token(process: HANDLE) -> io::Result<Owned> {
     let mut h: HANDLE = std::ptr::null_mut();
     // SAFETY: the process's handle is open, and `h` is a place for the token's.
     if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut h) } == 0 {
@@ -344,7 +344,7 @@ fn token(process: HANDLE) -> io::Result<Owned> {
 
 /// A token's answer: aligned for the structures; an ID is at most 68 bytes. In a box, because
 /// the answer points into itself and must stay where it was written.
-fn ask(t: &Owned, class: TOKEN_INFORMATION_CLASS) -> io::Result<Box<[u64; 32]>> {
+pub(crate) fn ask(t: &Owned, class: TOKEN_INFORMATION_CLASS) -> io::Result<Box<[u64; 32]>> {
     let mut b = Box::new([0u64; 32]);
     let mut n = 0;
     // SAFETY: the token is open and `b` has the size given.

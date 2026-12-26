@@ -12,6 +12,10 @@ use std::sync::atomic::AtomicBool;
 
 mod accounts;
 pub mod children;
+#[cfg(windows)]
+mod desktop_win;
+#[cfg(windows)]
+pub use desktop_win::{NoEcho, host_name, keep_from_children, open_for_user, peer_hung_up};
 mod fstype;
 pub mod net;
 mod process;
@@ -962,6 +966,15 @@ pub fn signed_in_users() -> Option<u64> {
 /// no such notion.
 pub fn euid() -> Option<u32> {
     imp::euid()
+}
+
+/// Whether this process may change what belongs to the whole computer: root, or an elevated
+/// administrator on Windows.
+pub fn elevated() -> bool {
+    #[cfg(windows)]
+    return desktop_win::elevated();
+    #[cfg(not(windows))]
+    return euid() == Some(0);
 }
 
 /// Hold this around starting a child (fork + exec) in a process that called

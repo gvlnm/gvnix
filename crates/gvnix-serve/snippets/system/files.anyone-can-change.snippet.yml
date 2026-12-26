@@ -2,6 +2,7 @@ version: 1
 id: files.anyone-can-change
 title: Files anyone can change
 category: files
+platforms: [linux, macos]
 help: "Files every user of this computer may write to: usually a mistake."
 command: find {path} -type f -perm -o+w --sql 'ORDER BY path LIMIT {limit}' --select path,owner,mode,mtime
 params:

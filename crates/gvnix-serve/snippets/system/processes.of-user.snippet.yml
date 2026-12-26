@@ -9,6 +9,7 @@ params:
     label: User name
     type: text
     default: root
+    default_on: {windows: SYSTEM}
     required: true
   - name: limit
     label: How many

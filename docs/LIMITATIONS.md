@@ -408,7 +408,15 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 
 - **Not there yet:** the network commands, `kill` and the other process and system commands than
   `ps`, `df` and `uptime`, `chown`, extended attributes, watching files (`tail -f` looks again and
-  again instead), `gvnix serve`, `updatedb` and `locate`.
+  again instead), and pipes inside `gvnix sh`. `updatedb` and `locate` run, but have hardly been
+  tested.
+- **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only
+  (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another
+  program has locked cannot be read; the page shows the message and the other results.
+- **`gvnix install-links`** writes hard links (`ls.exe`), for the commands that work on Windows. They
+  must be on the same drive as `gvnix.exe`. A new `gvnix.exe` does not change them: run the command
+  again. `find`, `sort`, `expand`, `hostname` and `whoami` stay Windows' own programs, which come
+  first on `PATH`; `gvnix find` or `gv-find` is ours.
 - **`ps`, `df`, `uptime`:** Windows has no process groups, terminals, process states, nice values
   or load averages; they are shown as missing. Without administrator rights, the users of other
   people's processes are missing too. A disk mounted in a folder is not in `df`'s list, only in

@@ -9,6 +9,7 @@ params:
     label: File
     type: path
     default: "~/.bashrc"
+    default_on: {windows: "C:/Windows/win.ini"}
   - name: lines
     label: How many lines
     type: int

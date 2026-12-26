@@ -2201,6 +2201,7 @@ dependencies = [
  "gvnix-sql",
  "gvnix-sys",
  "libc",
+ "memchr",
  "rustls",
  "serde_json",
  "tempfile",

@@ -9,4 +9,5 @@ params:
     label: Name contains
     type: text
     default: ssh
+    default_on: {windows: svchost}
     required: true

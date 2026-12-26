@@ -90,7 +90,14 @@ pub fn main(a: &Args, env: &Env) -> u8 {
 }
 
 fn serve(a: &Args, env: &Env) -> Result<(), String> {
-    if gvnix_sys::euid() == Some(0) && !a.allow_root {
+    if gvnix_sys::elevated() && !a.allow_root {
+        #[cfg(windows)]
+        return Err(
+            "refusing to run as administrator: the page would act with an administrator's \
+                    rights; start it from an ordinary window, or give --allow-root"
+                .into(),
+        );
+        #[cfg(not(windows))]
         return Err(
             "refusing to run as root: the page would act with root's rights; \
                     run it as your own user, or give --allow-root"
@@ -104,6 +111,11 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         .next()
         .ok_or_else(|| format!("{}: no address", a.address))?;
     let loopback = addr.ip().is_loopback();
+    if cfg!(windows) && !loopback {
+        return Err(format!(
+            "{addr}: on Windows the page is only for this computer for now (127.0.0.1)"
+        ));
+    }
     let access = if loopback && !a.require_password {
         Access::Token(crate::crypto::token())
     } else {
@@ -129,6 +141,9 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
     };
     let exe = std::env::current_exe().map_err(|e| format!("cannot find gvnix itself: {e}"))?;
     let listener = TcpListener::bind(addr).map_err(|e| format!("{addr}: {e}"))?;
+    #[cfg(windows)]
+    gvnix_sys::keep_from_children(std::os::windows::io::AsRawSocket::as_raw_socket(&listener))
+        .map_err(|e| format!("{addr}: {e}"))?;
     let bound = listener.local_addr().unwrap_or(addr);
     let port = bound.port();
     let hosts = loopback.then(|| {
@@ -194,6 +209,11 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
     std::thread::scope(|scope| {
         for conn in listener.incoming() {
             let Ok(tcp) = conn else { continue };
+            // or a command started for one page would keep the other pages' connections open
+            #[cfg(windows)]
+            if gvnix_sys::keep_from_children(run::peer_fd(&tcp)).is_err() {
+                continue;
+            }
             if active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
                 let mut tcp = tcp;
                 let _ = http::error(&mut tcp, 503, "too many connections");
@@ -213,30 +233,23 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
 /// `--open`: starts the system's opener on the page. A token is a secret, and another user of
 /// this computer can read an opener's arguments (`ps`), so the token goes into a redirect file
 /// only its owner can read, `$GVNIX_HOME/serve/open.html` (0600), and the opener gets the file.
+/// Not on Windows: other users cannot read arguments there, and `.html` files may belong to an
+/// editor, so the browser gets the address.
 fn open_page(env: &Env, url: &str, token: Option<&str>) -> Result<(), String> {
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
     let target = match token {
         None => url.to_string(),
+        Some(t) if cfg!(windows) => format!("{url}#token={t}"),
         Some(t) => {
             let home = env
                 .gvnix_home
                 .as_ref()
                 .ok_or("no $GVNIX_HOME or $HOME for the page's redirect file")?;
             let dir = home.join("serve");
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&dir)
-                .map_err(|e| format!("{}: {e}", dir.display()))?;
+            gvnix_sys::create_private_dirs(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             let file = dir.join("open.html");
             let _ = std::fs::remove_file(&file);
             let full = format!("{url}#token={t}");
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&file)
-                .map_err(|e| format!("{}: {e}", file.display()))?;
+            let mut f = new_file(&file, 0o600).map_err(|e| format!("{}: {e}", file.display()))?;
             writeln!(
                 f,
                 "<!doctype html><meta charset=utf-8><title>gvnix serve</title>\
@@ -247,6 +260,28 @@ fn open_page(env: &Env, url: &str, token: Option<&str>) -> Result<(), String> {
             file.to_string_lossy().into_owned()
         }
     };
+    #[cfg(windows)]
+    return gvnix_sys::open_for_user(&target).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    start_opener(&target)
+}
+
+/// A new file; without a bit for others (`0o600`) only its owner can read it, from the start.
+fn new_file(p: &Path, mode: u32) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, mode);
+    let f = o.open(p)?;
+    // Windows has no mode to create with; the file is still empty here
+    if cfg!(windows) && mode & 0o077 == 0 {
+        gvnix_sys::make_private(p)?;
+    }
+    Ok(f)
+}
+
+#[cfg(not(windows))]
+fn start_opener(target: &str) -> Result<(), String> {
     let openers: &[&str] = if cfg!(target_os = "macos") {
         &["/usr/bin/open"]
     } else {
@@ -254,7 +289,7 @@ fn open_page(env: &Env, url: &str, token: Option<&str>) -> Result<(), String> {
     };
     for o in openers {
         match std::process::Command::new(o)
-            .arg(&target)
+            .arg(target)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -275,7 +310,6 @@ fn open_page(env: &Env, url: &str, token: Option<&str>) -> Result<(), String> {
 /// again when it has expired (a year). Prints where it is and its fingerprint, which the
 /// browser's warning page lets the user compare before accepting it.
 fn self_signed_tls(env: &Env, ip: std::net::IpAddr) -> Result<Arc<rustls::ServerConfig>, String> {
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
     let home = env
         .gvnix_home
         .as_ref()
@@ -294,11 +328,7 @@ fn self_signed_tls(env: &Env, ip: std::net::IpAddr) -> Result<Arc<rustls::Server
         && cert_p.exists()
         && key_p.exists();
     if !valid {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&dir)
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        gvnix_sys::create_private_dirs(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let host = hostname();
         let mut dns = vec!["localhost".to_string()];
         if !host.is_empty() && host != "localhost" {
@@ -322,12 +352,7 @@ fn self_signed_tls(env: &Env, ip: std::net::IpAddr) -> Result<Arc<rustls::Server
         let write = |p: &Path, text: &str, mode: u32| -> Result<(), String> {
             let tmp = p.with_extension("tmp");
             let _ = std::fs::remove_file(&tmp);
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(mode)
-                .open(&tmp)
-                .map_err(|e| format!("{}: {e}", tmp.display()))?;
+            let mut f = new_file(&tmp, mode).map_err(|e| format!("{}: {e}", tmp.display()))?;
             f.write_all(text.as_bytes())
                 .and_then(|()| f.sync_all())
                 .map_err(|e| format!("{}: {e}", tmp.display()))?;
@@ -380,7 +405,7 @@ fn tls_config(cert: &Path, key: &Path) -> Result<Arc<rustls::ServerConfig>, Stri
 
 fn handle(state: &State, tcp: TcpStream, tls: Option<Arc<rustls::ServerConfig>>) {
     let peer = tcp.peer_addr().map(|a| a.ip()).ok();
-    let fd = std::os::fd::AsRawFd::as_raw_fd(&tcp);
+    let fd = run::peer_fd(&tcp);
     let _ = tcp.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = tcp.set_write_timeout(Some(Duration::from_secs(60)));
     let mut stream: Box<dyn Stream> = match tls {
@@ -407,7 +432,7 @@ fn route(
     s: &mut dyn Stream,
     req: &Request,
     peer: Option<IpAddr>,
-    fd: std::os::fd::RawFd,
+    fd: run::PeerFd,
 ) -> std::io::Result<()> {
     crate::log!(
         Debug,
@@ -473,6 +498,7 @@ fn route(
                     200,
                     &serde_json::json!({
                         "user": gvnix_sys::euid()
+                            .or_else(|| gvnix_sys::sys().process_ids().ok().map(|p| p.euid))
                             .and_then(|u| gvnix_sys::sys().passwd_by_uid(u))
                             .map(|p| p.name),
                         "host": hostname(),
@@ -730,7 +756,7 @@ fn run_route(
     state: &State,
     s: &mut dyn Stream,
     req: &Request,
-    fd: std::os::fd::RawFd,
+    fd: run::PeerFd,
     peer: Option<IpAddr>,
 ) -> std::io::Result<()> {
     let who = peer.map_or("?".to_string(), |p| p.to_string());
@@ -867,7 +893,7 @@ fn run_route(
     if let Some(h) = &state.history {
         let _g = state.history_lock.lock();
         if let Some(d) = h.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = gvnix_sys::create_private_dirs(d);
         }
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
@@ -988,9 +1014,12 @@ fn pct(s: &str) -> String {
 }
 
 fn hostname() -> String {
-    nix::unistd::gethostname()
+    #[cfg(unix)]
+    return nix::unistd::gethostname()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    #[cfg(windows)]
+    return gvnix_sys::host_name().unwrap_or_default();
 }
 
 /// `--set-password`: asks twice (no echo on a terminal), writes the hash to
@@ -1020,16 +1049,10 @@ fn set_password(env: &Env) -> Result<String, String> {
     let new = with_password_hash(&old, &hash)?;
     // the result must still be a valid config.yml
     let tmp = home.join(".config.yml.serve-tmp");
-    std::fs::create_dir_all(&home).map_err(|e| format!("{}: {e}", home.display()))?;
+    gvnix_sys::create_private_dirs(&home).map_err(|e| format!("{}: {e}", home.display()))?;
     {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let _ = std::fs::remove_file(&tmp);
+        let mut f = new_file(&tmp, 0o600).map_err(|e| format!("{}: {e}", tmp.display()))?;
         f.write_all(new.as_bytes())
             .map_err(|e| format!("{}: {e}", tmp.display()))?;
     }
@@ -1109,19 +1132,43 @@ fn read_password(prompt: &str) -> Result<String, String> {
         stdin.lock().read_line(&mut l).map_err(|e| e.to_string())?;
         return Ok(l.trim_end_matches(['\n', '\r']).to_string());
     }
-    use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
-    let fd = std::io::stdin();
-    let old = tcgetattr(&fd).map_err(|e| e.to_string())?;
-    let mut quiet = old.clone();
-    quiet.local_flags.remove(LocalFlags::ECHO);
-    eprint!("{prompt}");
-    tcsetattr(&fd, SetArg::TCSANOW, &quiet).map_err(|e| e.to_string())?;
     let mut l = String::new();
-    let r = stdin.lock().read_line(&mut l);
-    let _ = tcsetattr(&fd, SetArg::TCSANOW, &old);
+    let r = {
+        let _quiet = Quiet::start().map_err(|e| e.to_string())?;
+        eprint!("{prompt}");
+        stdin.lock().read_line(&mut l)
+    };
     warn!();
     r.map_err(|e| e.to_string())?;
     Ok(l.trim_end_matches(['\n', '\r']).to_string())
+}
+
+#[cfg(windows)]
+use gvnix_sys::NoEcho as Quiet;
+
+/// The terminal shows nothing of what is typed while this lives.
+#[cfg(unix)]
+struct Quiet(nix::sys::termios::Termios);
+
+#[cfg(unix)]
+impl Quiet {
+    fn start() -> std::io::Result<Self> {
+        use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
+        let fd = std::io::stdin();
+        let old = tcgetattr(&fd)?;
+        let mut quiet = old.clone();
+        quiet.local_flags.remove(LocalFlags::ECHO);
+        tcsetattr(&fd, SetArg::TCSANOW, &quiet)?;
+        Ok(Quiet(old))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        use nix::sys::termios::{SetArg, tcsetattr};
+        let _ = tcsetattr(std::io::stdin(), SetArg::TCSANOW, &self.0);
+    }
 }
 
 /// `--check [--run]`: every snippet loaded and checked; with `--run`, each run once with its

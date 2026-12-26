@@ -287,6 +287,12 @@ gvnix install-links --remove DIR [--dry-run]            # only links that point 
   (mode 0755); the target of every link is the absolute, canonical path of the running binary
   (`current_exe()`), so moving the binary means running it again.
 - Symbolic links, one per applet of **this build** (the registry: a minimal build links fewer).
+- On Windows (API 0.157) the links are hard ones named `NAME.exe`, because a symbolic link needs an
+  administrator there, and only for the applets that declare Windows. They must be on the binary's
+  drive. A hard link does not say where it leads: it is ours when it is the running binary's file
+  or when the file holds gvnix's own usage text. The advice on `PATH` is a PowerShell line for the
+  user's own `PATH`, which comes after the computer's; the names of Windows' own programs that are
+  found first are listed.
 - **Never replaces anything that is not ours.** A name that already exists in `DIR` and is
   not a link to a gvnix binary is skipped and listed (`skip /abs/DIR/ls (exists, not gvnix)`, the path made absolute),
   and the run exits 1 at the end. A link to a gvnix binary (an older install, another path)

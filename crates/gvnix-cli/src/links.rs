@@ -7,6 +7,9 @@
 //!
 //! Every link points to the canonical path of the running binary. A name in `DIR` that is
 //! not a link to a gvnix binary is never touched: it is listed as skipped, and the run exits 1.
+//!
+//! On Windows the links are `NAME.exe` and hard: those need no administrator. A hard link does
+//! not say where it leads, so an older gvnix is known by what its file holds.
 
 use gvnix_runner::Session;
 use std::ffi::OsString;
@@ -79,7 +82,6 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
 }
 
 /// The names one mode writes, given the applets of this build (sorted).
-#[cfg_attr(not(unix), allow(dead_code))] // only the unix writer and the tests call it
 fn names(mode: Mode, with_sh: bool, applets: &[&str]) -> Vec<String> {
     let mut v: Vec<String> = match mode {
         Mode::Prefixed => applets
@@ -110,20 +112,9 @@ pub fn main(sess: &Session, args: &[OsString]) -> u8 {
     imp::run(sess, args, a)
 }
 
-#[cfg(not(unix))]
-mod imp {
-    use super::*;
-    pub fn run(_sess: &Session, _args: &[OsString], _a: Args) -> u8 {
-        eprintln!("gvnix: install-links: symbolic links are only written on Unix for now");
-        1
-    }
-}
-
-#[cfg(unix)]
 mod imp {
     use super::*;
     use std::io::Write;
-    use std::os::unix::fs::DirBuilderExt;
     use std::path::{Path, PathBuf};
 
     /// What is at `DIR/NAME` now.
@@ -138,30 +129,117 @@ mod imp {
         NotOurs,
     }
 
-    fn is_gvnix_name(p: &Path) -> bool {
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n == "gvnix" || n == "gvnix-dev")
+    use system::{found, make_link};
+
+    #[cfg(unix)]
+    mod system {
+        use super::*;
+
+        fn is_gvnix_name(p: &Path) -> bool {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "gvnix" || n == "gvnix-dev")
+        }
+
+        pub fn found(path: &Path, exe: &Path) -> Found {
+            let Ok(md) = std::fs::symlink_metadata(path) else {
+                return Found::Nothing;
+            };
+            if !md.file_type().is_symlink() {
+                return Found::NotOurs;
+            }
+            let Ok(target) = std::fs::read_link(path) else {
+                return Found::NotOurs;
+            };
+            let canon = std::fs::canonicalize(path).ok();
+            if canon.as_deref() == Some(exe) {
+                Found::Current
+            } else if is_gvnix_name(&target) || canon.as_deref().is_some_and(is_gvnix_name) {
+                Found::OtherGvnix
+            } else {
+                Found::NotOurs
+            }
+        }
+
+        pub fn make_link(exe: &Path, at: &Path) -> std::io::Result<()> {
+            std::os::unix::fs::symlink(exe, at)
+        }
     }
 
-    fn found(path: &Path, exe: &Path) -> Found {
-        let Ok(md) = std::fs::symlink_metadata(path) else {
-            return Found::Nothing;
-        };
-        if !md.file_type().is_symlink() {
-            return Found::NotOurs;
+    #[cfg(not(unix))]
+    mod system {
+        use super::*;
+        use std::collections::HashMap;
+        use std::io::Read as _;
+        use std::sync::Mutex;
+
+        type Id = (u64, u64);
+
+        fn id(p: &Path) -> Option<Id> {
+            let m = gvnix_sys::sys().metadata(p, false).ok()?;
+            Some((m.dev?, m.inode?))
         }
-        let Ok(target) = std::fs::read_link(path) else {
-            return Found::NotOurs;
-        };
-        let canon = std::fs::canonicalize(path).ok();
-        if canon.as_deref() == Some(exe) {
-            Found::Current
-        } else if is_gvnix_name(&target) || canon.as_deref().is_some_and(is_gvnix_name) {
-            Found::OtherGvnix
-        } else {
-            Found::NotOurs
+
+        /// Whether the file holds this program's own words, as every gvnix does.
+        fn holds_gvnix(p: &Path) -> std::io::Result<bool> {
+            let words = USAGE.as_bytes();
+            let mut f = std::fs::File::open(p)?;
+            let mut buf = vec![0u8; 1 << 20];
+            let mut kept = 0;
+            loop {
+                let n = f.read(&mut buf[kept..])?;
+                if n == 0 {
+                    return Ok(false);
+                }
+                let have = kept + n;
+                if memchr::memmem::find(&buf[..have], words).is_some() {
+                    return Ok(true);
+                }
+                // the words may lie across two reads
+                kept = have.min(words.len() - 1);
+                buf.copy_within(have - kept..have, 0);
+            }
         }
+
+        /// All links of an older install are one file: it is read once.
+        static KNOWN: Mutex<Option<HashMap<Id, bool>>> = Mutex::new(None);
+
+        pub fn found(path: &Path, exe: &Path) -> Found {
+            let Ok(md) = std::fs::symlink_metadata(path) else {
+                return Found::Nothing;
+            };
+            let Some(me) = id(path).filter(|_| md.is_file()) else {
+                return Found::NotOurs;
+            };
+            if id(exe) == Some(me) {
+                return Found::Current;
+            }
+            let mut known = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+            let ours = *known
+                .get_or_insert_default()
+                .entry(me)
+                .or_insert_with(|| holds_gvnix(path).unwrap_or(false));
+            if ours {
+                Found::OtherGvnix
+            } else {
+                Found::NotOurs
+            }
+        }
+
+        pub fn make_link(exe: &Path, at: &Path) -> std::io::Result<()> {
+            use gvnix_sys::ErrnoExt as _;
+            std::fs::hard_link(exe, at).map_err(|e| match e.errno() {
+                Some(18) => std::io::Error::other(
+                    "gvnix is on another drive; copy gvnix.exe to this drive and run that one",
+                ),
+                _ => e,
+            })
+        }
+    }
+
+    /// `ls.exe` on Windows, where a command's file needs the ending.
+    fn file_name(n: &str) -> String {
+        format!("{n}{}", std::env::consts::EXE_SUFFIX)
     }
 
     /// Writes `path` -> `exe` through a temporary name and a rename, so a replaced link is
@@ -176,10 +254,18 @@ mod imp {
         tmp_name.push(".gvnix-tmp");
         let tmp = path.with_file_name(tmp_name);
         let _ = std::fs::remove_file(&tmp);
-        std::os::unix::fs::symlink(exe, &tmp)?;
+        make_link(exe, &tmp)?;
         std::fs::rename(&tmp, path).inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })
+    }
+
+    /// 0755 whatever the umask leaves of it.
+    fn make_dirs(dir: &Path) -> std::io::Result<()> {
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o755);
+        b.recursive(true).create(dir)
     }
 
     pub fn run(sess: &Session, args: &[OsString], a: Args) -> u8 {
@@ -197,7 +283,14 @@ mod imp {
                 return 1;
             }
         };
-        let exe = match std::env::current_exe().and_then(std::fs::canonicalize) {
+        // Windows's canonical form (`\\?\C:\…`) is not one to show, and no link is followed there
+        let exe = match std::env::current_exe().and_then(|e| {
+            if cfg!(windows) {
+                Ok(e)
+            } else {
+                std::fs::canonicalize(e)
+            }
+        }) {
             Ok(e) => e,
             Err(e) => {
                 eprintln!("gvnix: install-links: cannot find this binary's path: {e}");
@@ -215,6 +308,13 @@ mod imp {
         }
         let applets: Vec<&str> = gvnix_applet_api::registered()
             .iter()
+            // `--remove` takes every name; no link to what this system has no command for
+            .filter(|x| {
+                a.mode == Mode::Remove
+                    || x.meta()
+                        .platforms
+                        .contains(gvnix_core::PlatformSet::current())
+            })
             .map(|x| x.meta().name)
             .collect();
         let (mut done, mut same, mut skipped, mut failed) = (0usize, 0usize, 0usize, 0usize);
@@ -230,7 +330,11 @@ mod imp {
                 entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
             paths.sort();
             for p in paths {
-                let Some(n) = p.file_name().and_then(|n| n.to_str()) else {
+                let Some(n) = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(|n| n.strip_suffix(std::env::consts::EXE_SUFFIX))
+                else {
                     continue;
                 };
                 let ours_name =
@@ -267,17 +371,14 @@ mod imp {
         }
         if !a.dry_run
             && !dir.is_dir()
-            && let Err(e) = std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o755)
-                .create(&dir)
+            && let Err(e) = make_dirs(&dir)
         {
             eprintln!("gvnix: install-links: {}: {e}", dir.display());
             return 1;
         }
         let want = names(a.mode, a.with_sh, &applets);
         for n in &want {
-            let p = dir.join(n);
+            let p = dir.join(file_name(n));
             let action = match found(&p, &exe) {
                 Found::Current => {
                     same += 1;
@@ -325,7 +426,11 @@ mod imp {
         let entries: Vec<PathBuf> = std::env::split_paths(&path)
             .map(|p| std::path::absolute(&p).unwrap_or(p))
             .collect();
-        let Some(at) = entries.iter().position(|e| e == dir) else {
+        let at = entries.iter().position(|e| e == dir);
+        if cfg!(windows) {
+            return windows_advice(out, sess, dir, names, mode, &entries, at);
+        }
+        let Some(at) = at else {
             let _ = writeln!(
                 out,
                 "{} is not on PATH; add to your shell's profile{}:\n  export PATH=\"{}:$PATH\"",
@@ -356,7 +461,80 @@ mod imp {
         }
     }
 
-    #[cfg(test)]
+    /// A user's own `PATH` comes after the computer's there, so Windows's own `sort` and `find`
+    /// are found first whatever the user does: `gv-sort` is the way to ours.
+    fn windows_advice(
+        out: &mut dyn Write,
+        sess: &Session,
+        dir: &Path,
+        names: &[String],
+        mode: Mode,
+        entries: &[PathBuf],
+        at: Option<usize>,
+    ) {
+        let d = dir.display();
+        if at.is_none() {
+            let _ = writeln!(
+                out,
+                "{d} is not on PATH; to add it for yourself, run this in PowerShell and open a new window:\n  \
+                 [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';{d}', 'User')"
+            );
+        }
+        let system = sess
+            .env
+            .get(&OsString::from("SystemRoot"))
+            .map(|r| PathBuf::from(r).join("System32"));
+        let before: Vec<&PathBuf> = match at {
+            Some(i) => entries[..i].iter().collect(),
+            None => system.iter().chain(entries).collect(),
+        };
+        let theirs: Vec<&str> = names
+            .iter()
+            .filter(|n| before.iter().any(|e| e.join(file_name(n)).exists()))
+            .map(String::as_str)
+            .collect();
+        if !theirs.is_empty() {
+            let _ = writeln!(
+                out,
+                "found earlier on PATH, so these stay the other program's: {}",
+                theirs.join(", ")
+            );
+            if mode == Mode::Plain {
+                let _ = writeln!(
+                    out,
+                    "  for gvnix's, write `gvnix NAME`, or gv-NAME after `gvnix install-links --prefixed`"
+                );
+            }
+        }
+    }
+
+    #[cfg(all(test, not(unix)))]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn found_tells_ours_from_theirs() {
+            let d = tempfile::tempdir().unwrap();
+            let at = |n: &str| d.path().join(n);
+            let exe = at("gvnix.exe");
+            std::fs::write(&exe, b"new").unwrap();
+            link(&at("cur.exe"), &exe).unwrap();
+            // an older one, its words across the end of the first read
+            let mut old = vec![0u8; (1 << 20) - 10];
+            old.extend_from_slice(USAGE.as_bytes());
+            std::fs::write(at("old.exe"), &old).unwrap();
+            std::fs::write(at("theirs.exe"), vec![0u8; 3 << 20]).unwrap();
+            assert_eq!(found(&at("none.exe"), &exe), Found::Nothing);
+            assert_eq!(found(&at("cur.exe"), &exe), Found::Current);
+            assert_eq!(found(&at("old.exe"), &exe), Found::OtherGvnix);
+            assert_eq!(found(&at("theirs.exe"), &exe), Found::NotOurs);
+            assert_eq!(found(d.path(), &exe), Found::NotOurs);
+            link(&at("old.exe"), &exe).unwrap();
+            assert_eq!(found(&at("old.exe"), &exe), Found::Current);
+        }
+    }
+
+    #[cfg(all(test, unix))]
     mod tests {
         use super::*;
 
