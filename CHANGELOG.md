@@ -33,6 +33,8 @@ something else at a name while it runs. GNU coreutils 9.4 has most of these race
   one of them cannot be made. `cp` into a directory that can be entered but not listed works.
 - `mv` to another file system does not remove a source directory it could only list in part.
 
+- The downloads and the image no longer contain the names of folders on the machine that built them.
+
 ### Windows (an experiment, no download yet)
 
 - Built from source, the everyday file commands work: `cp`, `mv` (also between drives), `rm`,

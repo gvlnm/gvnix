@@ -56,12 +56,16 @@ esac
 BIN="$(realpath -m "$BIN")"; [ -z "$LISTBIN" ] || LISTBIN="$(realpath -e "$LISTBIN")"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 cd "$ROOT"
+flags="$ROOT/tools/image/release-flags.sh"
+[ "$build" = 0 ] || export CFLAGS="$("$flags" cflags)"
 if [ "$build" = 1 ] && [ "$ARCH" = amd64 ]; then
   cargo build -q --release -p gvnix-cli --bin gvnix --target "$T" --config \
-    "target.$T.rustflags=[\"-C\", \"relocation-model=static\", \"-C\", \"target-feature=+crt-static\", \"-C\", \"link-arg=-Wl,--wrap=__register_frame_info\", \"-C\", \"link-arg=-Wl,--wrap=__deregister_frame_info\"]"
+    "target.$T.rustflags=[\"-C\", \"relocation-model=static\", \"-C\", \"target-feature=+crt-static\", \"-C\", \"link-arg=-Wl,--wrap=__register_frame_info\", \"-C\", \"link-arg=-Wl,--wrap=__deregister_frame_info\"]" \
+    --config "$("$flags" config "$T")"
 elif [ "$build" = 1 ]; then
-  PATH="$HOME/.local/bin:$PATH" cargo zigbuild -q --release -p gvnix-cli --bin gvnix --target "$T"
+  PATH="$HOME/.local/bin:$PATH" cargo zigbuild -q --release -p gvnix-cli --bin gvnix --target "$T" --config "$("$flags" config "$T")"
 fi
+[ "$build" = 0 ] || "$flags" check "$BIN"
 file "$BIN" | grep -qE 'statically linked|static-pie linked' || { echo "build-distro: $BIN is not static" >&2; exit 1; }
 file "$BIN" | grep -q "$elf" || { echo "build-distro: $BIN is not an $ARCH binary" >&2; exit 1; }
 if [ -z "$LISTBIN" ]; then
