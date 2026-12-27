@@ -52,7 +52,8 @@ pub struct Query<'a> {
 
 /// Whether the operand names a program by its path: from `/`, or on Windows with any separator.
 pub fn is_path(prog: &[u8]) -> bool {
-    prog.first() == Some(&b'/') || cfg!(windows) && prog.iter().any(|c| matches!(c, b'/' | b'\\'))
+    prog.first() == Some(&b'/')
+        || crate::platform::WINDOWS_NAMES && prog.iter().any(|c| matches!(c, b'/' | b'\\'))
 }
 
 /// The last component, as killall5's `strrchr(prog, '/') + 1` and its `basename` give it.
@@ -126,7 +127,7 @@ pub fn scanned<'a>(procs: &'a [ProcInfo], env: &Env) -> Vec<&'a ProcInfo> {
 /// killall5's `pidof(prog)`: the processes it would add to its queue, in queue order, which
 /// is the order it prints them in.
 pub fn search<'a>(plist: &[&'a ProcInfo], q: &Query<'_>, env: &Env) -> Vec<&'a ProcInfo> {
-    if cfg!(windows) {
+    if crate::platform::WINDOWS_NAMES {
         let hit = |p: &&&ProcInfo| windows_hit(p, q.prog);
         return plist.iter().filter(hit).copied().collect();
     }
