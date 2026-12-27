@@ -18,11 +18,13 @@ use windows_sys::Wdk::System::Threading::{
     NtQueryInformationProcess, ProcessCommandLineInformation,
 };
 use windows_sys::Win32::Foundation::{HANDLE, LocalFree, UNICODE_STRING};
+use windows_sys::Win32::Storage::FileSystem::READ_CONTROL;
 use windows_sys::Win32::System::SystemInformation::{
     GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
@@ -86,6 +88,7 @@ fn not_yet(what: &str) -> io::Error {
 
 /// The process list in the system's own form; `u64`s, for the alignment of [`Entry`].
 fn list() -> io::Result<Vec<u64>> {
+    crate::windows::may_look_at_all_processes();
     let mut size = 512 << 10;
     loop {
         let mut b = vec![0u64; size / 8];
@@ -138,9 +141,9 @@ unsafe fn unicode(s: &UNICODE_STRING) -> String {
     String::from_utf16_lossy(units)
 }
 
-fn open(pid: u32) -> Option<Owned> {
+fn open(pid: u32, more: PROCESS_ACCESS_RIGHTS) -> Option<Owned> {
     // SAFETY: no pointers; a refused process gives a null handle, which `Owned` does not take.
-    Owned::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })
+    Owned::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | more, 0, pid) })
 }
 
 fn exe(h: HANDLE) -> Option<PathBuf> {
@@ -214,12 +217,13 @@ fn boot() -> (i64, f64) {
 
 fn info(e: &Entry, name: String, want: Want, boot: i64) -> ProcInfo {
     let pid = e.pid as u32;
-    let h = open(pid);
+    let h = open(pid, 0);
     let h = h.as_ref();
     let uid = if want.lean {
         0
     } else {
         h.and_then(|h| crate::windows::process_user(h.get()))
+            .or_else(|| crate::windows::process_owner(open(pid, READ_CONTROL)?.get()))
             // what Windows itself runs as, though nobody may ask it
             .or((pid == 4).then_some(18))
             .unwrap_or(NO_ID)
@@ -379,6 +383,18 @@ mod tests {
         assert!(s.procs.is_sorted_by_key(|p| p.pid));
         assert!(Windows.one(0, Want::ALL).unwrap().is_none());
         assert!(Windows.one(3, Want::ALL).unwrap().is_none());
+    }
+
+    /// The way for processes whose user is refused, tried on one whose user is known.
+    #[test]
+    fn the_owner_is_the_user_or_nobody() {
+        crate::windows::may_look_at_all_processes();
+        let me = open(std::process::id(), READ_CONTROL).unwrap();
+        let user = crate::windows::process_user(me.get());
+        assert!(user.is_some());
+        // an administrator's programs belong to the group
+        let owner = crate::windows::process_owner(me.get());
+        assert!(owner.is_none() || owner == user, "{owner:?} {user:?}");
     }
 
     #[test]

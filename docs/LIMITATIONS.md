@@ -424,7 +424,8 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   first on `PATH`; `gvnix find` or `gv-find` is ours.
 - **`ps`, `df`, `uptime`:** Windows has no process groups, terminals, process states, nice values
   or load averages; they are shown as missing. Without administrator rights, the users of other
-  people's processes are missing too. A disk mounted in a folder is not in `df`'s list, only in
+  people's processes are missing too, and with them some stay unknown (`-`) where Windows
+  names only the administrators' group. A disk mounted in a folder is not in `df`'s list, only in
   the answer for a path on it.
 - **Columns without values** stay in the tables (`TTY`, `STAT`, owner and group), so that a table looks
   the same everywhere. On a terminal a note after the table names them; `GVNIX_NOTES=off` turns

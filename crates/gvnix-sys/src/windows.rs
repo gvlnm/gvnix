@@ -20,13 +20,16 @@ use std::time::{Duration, SystemTime};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree, SYSTEMTIME};
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
+    SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    DACL_SECURITY_INFORMATION, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation,
-    LookupAccountSidW, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, SetFileSecurityW, TOKEN_INFORMATION_CLASS, TOKEN_PRIMARY_GROUP,
-    TOKEN_QUERY, TOKEN_USER, TokenPrimaryGroup, TokenUser,
+    AdjustTokenPrivileges, DACL_SECURITY_INFORMATION, GetSidSubAuthority, GetSidSubAuthorityCount,
+    GetTokenInformation, IsWellKnownSid, LookupAccountSidW, LookupPrivilegeValueW,
+    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SE_PRIVILEGE_ENABLED, SECURITY_ATTRIBUTES, SetFileSecurityW, TOKEN_ADJUST_PRIVILEGES,
+    TOKEN_INFORMATION_CLASS, TOKEN_PRIMARY_GROUP, TOKEN_PRIVILEGES, TOKEN_QUERY, TOKEN_USER,
+    TokenPrimaryGroup, TokenUser, WinBuiltinAdministratorsSid,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, FILE_FLAG_BACKUP_SEMANTICS,
@@ -365,8 +368,70 @@ static NAMES: Mutex<BTreeMap<u32, (String, Option<String>)>> = Mutex::new(BTreeM
 pub(crate) fn process_user(process: HANDLE) -> Option<u32> {
     let u = ask(&token(process).ok()?, TokenUser).ok()?;
     // SAFETY: the call wrote this structure to `u`, whose ID is in `u` too.
-    let sid = unsafe { (*u.as_ptr().cast::<TOKEN_USER>()).User.Sid };
-    // SAFETY: a valid ID, from the token.
+    unsafe { remember((*u.as_ptr().cast::<TOKEN_USER>()).User.Sid) }
+}
+
+/// The user a process was started for, by who owns it: for a process whose token is closed to
+/// an administrator too, as those of other users and of the services are. `None` when that is
+/// the administrators' group, which owns what any of them starts. The handle needs
+/// `READ_CONTROL`.
+pub(crate) fn process_owner(process: HANDLE) -> Option<u32> {
+    let (mut sid, mut all) = (std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: the handle is open; `sid` is set to point into `all`, which is ours to free.
+    unsafe {
+        let r = GetSecurityInfo(
+            process,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut sid,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut all,
+        );
+        if r != 0 {
+            return None;
+        }
+        let known = !sid.is_null() && IsWellKnownSid(sid, WinBuiltinAdministratorsSid) == 0;
+        let id = known.then(|| remember(sid)).flatten();
+        LocalFree(all);
+        id
+    }
+}
+
+/// An administrator may look at every process, but only after asking for it. For others nothing
+/// changes. It is asked for once, by what lists processes, and gvnix only reads with it.
+pub(crate) fn may_look_at_all_processes() {
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(|| {
+        let mut h: HANDLE = std::ptr::null_mut();
+        // SAFETY: a structure of numbers, all of which may be 0.
+        let mut p: TOKEN_PRIVILEGES = unsafe { std::mem::zeroed() };
+        p.PrivilegeCount = 1;
+        p.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        let name = wide("SeDebugPrivilege");
+        // SAFETY: this process's own token; the name ends with a NUL; no old state is asked for.
+        unsafe {
+            let how = TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY;
+            if OpenProcessToken(GetCurrentProcess(), how, &mut h) == 0 {
+                return;
+            }
+            let Some(t) = Owned::new(h) else { return };
+            let luid = &mut p.Privileges[0].Luid;
+            if LookupPrivilegeValueW(std::ptr::null(), name.as_ptr(), luid) != 0 {
+                let none = std::ptr::null_mut();
+                AdjustTokenPrivileges(t.get(), 0, &p, 0, none, std::ptr::null_mut());
+            }
+        }
+    });
+}
+
+/// A user's number; the name is kept for [`user_name`].
+///
+/// # Safety
+/// `sid` points to a valid security ID.
+unsafe fn remember(sid: PSID) -> Option<u32> {
+    // SAFETY: the caller's.
     let (id, full) = unsafe { (number(sid)?, sid_text(sid)?) };
     let mut names = NAMES.lock().unwrap_or_else(|p| p.into_inner());
     match names.get_mut(&id) {
@@ -826,7 +891,8 @@ mod tests {
         let ids = process_ids().unwrap();
         assert_eq!((ids.uid, ids.gid), (ids.euid, ids.egid));
         assert!(!passwd_by_uid(ids.uid).unwrap().name.is_empty());
-        assert!(passwd_by_uid(ids.uid ^ 1).is_none());
+        // not the next number: that is the next account, which another test may have met
+        assert!(passwd_by_uid(ids.uid ^ 0x4000_0000).is_none());
         assert_eq!(user_name(ids.uid), user());
         assert!(!uname().unwrap().nodename.is_empty());
     }
