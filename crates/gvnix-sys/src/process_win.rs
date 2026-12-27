@@ -158,6 +158,12 @@ fn open(pid: u32, more: PROCESS_ACCESS_RIGHTS) -> Option<Owned> {
     Owned::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | more, 0, pid) })
 }
 
+/// Whether `pid` has ended, though Windows still lists it: for a moment after its end, and as
+/// long as another program keeps it open.
+fn still_listed(pid: u32) -> bool {
+    open(pid, PROCESS_SYNCHRONIZE).is_some_and(|h| ended(h.get()))
+}
+
 fn exe(h: HANDLE) -> Option<PathBuf> {
     let mut b = vec![0u16; 32_768];
     let mut n = b.len() as u32;
@@ -270,7 +276,11 @@ impl ProcessSource for Windows {
         let (boot, uptime) = boot();
         let mut procs: Vec<ProcInfo> = entries(&b)
             .into_iter()
-            .filter(|(e, _)| e.pid != 0)
+            // nothing open or no threads: it has ended, or is one of the system's own
+            .filter(|(e, _)| {
+                let empty = e.handles == 0 || e.threads == 0;
+                e.pid != 0 && !(empty && still_listed(e.pid as u32))
+            })
             .map(|(e, n)| info(&e, n, want, boot))
             .collect();
         procs.sort_by_key(|p| p.pid);
@@ -297,7 +307,8 @@ impl ProcessSource for Windows {
         let b = list()?;
         let found = entries(&b)
             .into_iter()
-            .find(|(e, _)| e.pid != 0 && e.pid == pid as usize);
+            .find(|(e, _)| e.pid != 0 && e.pid == pid as usize)
+            .filter(|_| !still_listed(pid));
         Ok(found.map(|(e, n)| info(&e, n, want, boot().0)))
     }
 
@@ -559,6 +570,21 @@ mod tests {
         assert!(s.open(0, Want::default()).unwrap().is_none());
     }
 
+    /// Only asked: nothing here may end a process.
+    #[test]
+    fn windows_names_its_critical_processes() {
+        crate::windows::may_look_at_all_processes();
+        let me = open(std::process::id(), 0).unwrap();
+        assert_ne!(critical(me.get()), Some(true));
+        for p in Windows.snapshot(Want::default()).unwrap().procs {
+            if ["csrss.exe", "wininit.exe", "smss.exe"].contains(&&*p.comm.to_ascii_lowercase()) {
+                let c = open(p.pid, 0).and_then(|h| critical(h.get()));
+                assert_ne!(c, Some(false), "{}", p.comm);
+                assert!(holds_windows_up(&p, c), "{}: {c:?}", p.comm);
+            }
+        }
+    }
+
     /// Never tried on a real one: where the refusal fails, the computer stops.
     #[test]
     fn what_holds_windows_up_is_known() {
@@ -647,6 +673,12 @@ mod tests {
                 .one(c.id(), Want::ALL)
                 .unwrap()
                 .is_none_or(|q| q.start_ticks != p.start_ticks)
+        );
+        // `c` still holds it
+        let all = Windows.snapshot(Want::default()).unwrap().procs;
+        assert!(
+            !all.iter()
+                .any(|q| q.pid == c.id() && q.start_ticks == p.start_ticks)
         );
     }
 

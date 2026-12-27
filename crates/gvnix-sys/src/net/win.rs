@@ -310,7 +310,9 @@ fn neighbour(r: &MIB_IPNET_ROW2) -> Option<NeighInfo> {
             0
         },
         dst: Some(a),
-        lladdr: hardware(&r.PhysicalAddress, r.PhysicalAddressLength),
+        // nobody answered: Windows gives zeros, Linux nothing
+        lladdr: hardware(&r.PhysicalAddress, r.PhysicalAddressLength)
+            .filter(|a| !matches!(r.State, 0 | 1) || a.iter().any(|&b| b != 0)),
         ..NeighInfo::default()
     })
 }
