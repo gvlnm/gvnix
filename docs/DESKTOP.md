@@ -8,6 +8,11 @@ typing: which folders are biggest, which programs use the most memory, what chan
 yesterday. The page works only on your own computer. It only reads: nothing is changed, deleted or
 sent anywhere.
 
+![The page after a click on "Biggest folders" and Run](img/desktop-page.png)
+
+Pick a question on the left, change its form if you like, and press **Run**.
+[PLAYGROUND.md](PLAYGROUND.md) says more about the page.
+
 ## Start
 
 | | Windows | macOS (13 or later) |
@@ -17,6 +22,8 @@ sent anywhere.
 | 3 | The page opens; a blue `>_` icon is near the clock, perhaps behind the arrow `^` | The page opens; a `>_` icon is in the menu bar |
 
 The icon's menu (on Windows a right click):
+
+![The icon's menu on Windows](img/desktop-menu-windows.png)
 
 | Entry | What it does |
 |---|---|
@@ -50,5 +57,6 @@ history are in `%LOCALAPPDATA%\gvnix` on Windows and in `~/.gvnix` on macOS.
 
 - **Windows**, on Linux with zig, cargo-zigbuild, llvm-rc and zip: `make windows` makes the `.zip` in
   `dist/`.
-- **macOS**, on a Mac with Xcode's command line tools, from a `gvnix` built with `--features desktop`:
+- **macOS**, on a Mac with Xcode's command line tools, from a `gvnix` built with `--features desktop`
+  (for Intel Macs too when that `gvnix` holds both programs, joined with `lipo`):
   `crates/gvnix-tray/macos/build.sh GVNIX VERSION OUTDIR`, then `dmg.sh APP FILE.dmg` there.
