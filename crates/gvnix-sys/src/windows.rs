@@ -24,12 +24,13 @@ use windows_sys::Win32::Security::Authorization::{
     SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    AdjustTokenPrivileges, DACL_SECURITY_INFORMATION, GetSidSubAuthority, GetSidSubAuthorityCount,
-    GetTokenInformation, IsWellKnownSid, LookupAccountSidW, LookupPrivilegeValueW,
-    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    SE_PRIVILEGE_ENABLED, SECURITY_ATTRIBUTES, SetFileSecurityW, TOKEN_ADJUST_PRIVILEGES,
-    TOKEN_INFORMATION_CLASS, TOKEN_PRIMARY_GROUP, TOKEN_PRIVILEGES, TOKEN_QUERY, TOKEN_USER,
-    TokenPrimaryGroup, TokenUser, WinBuiltinAdministratorsSid,
+    AdjustTokenPrivileges, CreateWellKnownSid, DACL_SECURITY_INFORMATION, GetSidSubAuthority,
+    GetSidSubAuthorityCount, GetTokenInformation, IsWellKnownSid, LookupAccountSidW,
+    LookupPrivilegeValueW, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, SE_PRIVILEGE_ENABLED, SECURITY_ATTRIBUTES, SetFileSecurityW,
+    TOKEN_ADJUST_PRIVILEGES, TOKEN_INFORMATION_CLASS, TOKEN_PRIMARY_GROUP, TOKEN_PRIVILEGES,
+    TOKEN_QUERY, TOKEN_USER, TokenPrimaryGroup, TokenUser, WinBuiltinAdministratorsSid,
+    WinLocalSystemSid,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, FILE_FLAG_BACKUP_SEMANTICS,
@@ -444,6 +445,20 @@ unsafe fn remember(sid: PSID) -> Option<u32> {
         }
     }
     Some(id)
+}
+
+/// The number of the system's own account, whose name is kept for [`user_name`] as well: an
+/// ordinary user may ask no process that runs as it.
+pub(crate) fn system_user() -> Option<u32> {
+    let mut sid = [0u64; 9];
+    let mut n = size_of_val(&sid) as u32;
+    let p: PSID = sid.as_mut_ptr().cast();
+    // SAFETY: `sid` has the size given, aligned and enough for any security ID; it is valid when
+    // the call says so.
+    unsafe {
+        let ok = CreateWellKnownSid(WinLocalSystemSid, std::ptr::null_mut(), p, &mut n);
+        (ok != 0).then(|| remember(p)).flatten()
+    }
 }
 
 /// `S-1-5-…`.

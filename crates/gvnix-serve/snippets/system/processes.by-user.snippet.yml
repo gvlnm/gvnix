@@ -2,8 +2,8 @@ version: 1
 id: processes.by-user
 title: Memory use per user
 category: processes
-help: How many programs each user runs and how much memory they use together.
-command: ps -e --sql 'SELECT user, COUNT(*) AS programs, SUM(rss)/1M AS memory_mib GROUP BY user ORDER BY memory_mib DESC LIMIT {limit}'
+help: How many programs each user runs and how much memory they use together. On Windows, only an administrator is told whose the programs of others are.
+command: ps -e --sql "SELECT coalesce(user, '(others)') AS user, COUNT(*) AS programs, SUM(rss)/1M AS memory_mib GROUP BY user ORDER BY memory_mib DESC LIMIT {limit}"
 params:
   - name: limit
     label: How many

@@ -243,7 +243,7 @@ fn info(e: &Entry, name: String, want: Want, boot: i64) -> ProcInfo {
         h.and_then(|h| crate::windows::process_user(h.get()))
             .or_else(|| crate::windows::process_owner(open(pid, READ_CONTROL)?.get()))
             // what Windows itself runs as, though nobody may ask it
-            .or((pid == 4).then_some(18))
+            .or_else(|| (pid == 4).then(crate::windows::system_user).flatten())
             .unwrap_or(NO_ID)
     };
     ProcInfo {
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!((sys.comm.as_str(), sys.uid), ("System", 18));
         // an administrator sees who the services are; anybody sees no wrong name
         let name = crate::sys().user_name(18);
-        assert!(name.as_deref().is_none_or(|n| n == "SYSTEM"), "{name:?}");
+        assert_eq!(name.as_deref(), Some("SYSTEM"));
         assert!(s.procs.is_sorted_by_key(|p| p.pid));
         assert!(Windows.one(0, Want::ALL).unwrap().is_none());
         assert!(Windows.one(3, Want::ALL).unwrap().is_none());
