@@ -9,6 +9,8 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 (`cargo zigbuild --features desktop`).
 
 - `ps`, `df` and `uptime` work on Windows. What Windows does not have is shown as missing, not as 0.
+- As administrator, `ps` on Windows shows the user, program and arguments of other people's
+  processes and of the services.
 - `--snapshot`, `--diff` and `gvnix snapshot` work on Windows. gvnix's folder there is
   `%LOCALAPPDATA%\gvnix`, and only you and the system can read what is in it.
 - Times on Windows are in the computer's time zone; they were in UTC.
@@ -19,7 +21,7 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - An icon in the Windows taskbar, `gvnix-tray.exe`, for people who use no terminal. Its menu opens
   the page, stops and starts it, and starts it when you log in. Quit ends everything it started.
 - The same icon for the macOS menu bar: `gvnix.app`, made on a Mac with
-  `crates/gvnix-tray/macos/build.sh`. There is no download of it yet.
+  `crates/gvnix-tray/macos/build.sh`. `docs/DESKTOP.md` tells about both. No download yet.
 - On Windows the commands of the page end with `gvnix serve`, also when it is killed, and each may
   use 2 GiB of memory at most.
 - `gvnix install-links` works on Windows: `ls`, `grep`, `sed` and the rest under their own names, or

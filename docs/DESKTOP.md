@@ -1,0 +1,54 @@
+# gvnix without a terminal: Windows and macOS
+
+**A preview, not released yet.** There is no download so far; this page says how it will work and how
+to build it.
+
+gvnix is a set of Unix commands, and a page in your browser from which you can use them without
+typing: which folders are biggest, which programs use the most memory, what changed since
+yesterday. The page works only on your own computer. It only reads: nothing is changed, deleted or
+sent anywhere.
+
+## Start
+
+| | Windows | macOS (13 or later) |
+|---|---|---|
+| 1 | Unpack the whole `.zip` into a folder that you keep | Open the `.dmg` and drag gvnix to Applications |
+| 2 | Double-click `gvnix-tray.exe` | Open gvnix |
+| 3 | The page opens; a blue `>_` icon is near the clock, perhaps behind the arrow `^` | The page opens; a `>_` icon is in the menu bar |
+
+The icon's menu (on Windows a right click):
+
+| Entry | What it does |
+|---|---|
+| Open gvnix | opens the page, and starts gvnix first when it is stopped |
+| Stop, Start | the icon is grey while gvnix is stopped |
+| Start when I log in | off until you tick it |
+| About gvnix | the version, and where to find releases |
+| Quit | stops everything that gvnix has started |
+
+When gvnix stops by itself, the first line of the menu says why.
+
+## Questions from your system
+
+- **Windows: "Windows protected your PC".** The preview is not signed. Compare the file's checksum
+  with the one on the releases page, then choose "More info" and "Run anyway". Where Smart App
+  Control is on, Windows does not start it at all.
+- **macOS: "gvnix would like to access files in your Documents folder".** You ran a command that looks
+  there. If you say no, that folder is missing from the results; everything else works.
+- **It does not run as administrator** on Windows: the page would then have an administrator's rights.
+
+## Remove it
+
+Untick "Start when I log in", choose Quit, and delete the folder or the app. Snapshots and the page's
+history are in `%LOCALAPPDATA%\gvnix` on Windows and in `~/.gvnix` on macOS.
+
+## What does not work yet
+
+[LIMITATIONS.md](LIMITATIONS.md): §16 for Windows, §13 for macOS.
+
+## Build it
+
+- **Windows**, on Linux with zig, cargo-zigbuild, llvm-rc and zip: `make windows` makes the `.zip` in
+  `dist/`.
+- **macOS**, on a Mac with Xcode's command line tools, from a `gvnix` built with `--features desktop`:
+  `crates/gvnix-tray/macos/build.sh GVNIX VERSION OUTDIR`, then `dmg.sh APP FILE.dmg` there.

@@ -2,7 +2,7 @@
 # Makes gvnix.app on a Mac with Xcode or its command line tools:
 #   crates/gvnix-tray/macos/build.sh GVNIX VERSION OUTDIR
 # GVNIX is the program built with `--features desktop`. The app is signed for this Mac only
-# (ad hoc); a release signs it again.
+# (ad hoc) unless SIGN_IDENTITY names a "Developer ID Application" certificate.
 set -eu
 [ $# = 3 ] || { sed -n '2,5p' "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +21,16 @@ cp "$1" "$app/Contents/MacOS/gvnix"
 chmod 755 "$app/Contents/MacOS/gvnix"
 sed "s/@VERSION@/$2/" "$here/Info.plist" > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"
-codesign --force --sign - "$app/Contents/MacOS/gvnix"
-codesign --force --sign - "$app"
+mkdir -p "$app/Contents/Resources"
+swiftc -swift-version 5 -o "$work/icon" "$here/icon.swift"
+"$work/icon" "$work/gvnix.iconset"
+iconutil -c icns -o "$app/Contents/Resources/gvnix.icns" "$work/gvnix.iconset"
+# the hardened runtime and a time stamp are what Apple's check (notarization) asks for
+sign=${SIGN_IDENTITY:--}
+if [ "$sign" = - ]; then more=; else more="--options runtime --timestamp"; fi
+for part in "$app/Contents/MacOS/gvnix" "$app"; do
+  # shellcheck disable=SC2086 # several words or none
+  codesign --force $more --sign "$sign" "$part"
+done
 codesign --verify --strict "$app"
 echo "$app"

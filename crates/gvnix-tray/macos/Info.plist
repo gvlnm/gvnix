@@ -5,6 +5,7 @@
   <key>CFBundleIdentifier</key><string>io.github.gvlnm.gvnix</string>
   <key>CFBundleName</key><string>gvnix</string>
   <key>CFBundleExecutable</key><string>gvnix-tray</string>
+  <key>CFBundleIconFile</key><string>gvnix</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>
