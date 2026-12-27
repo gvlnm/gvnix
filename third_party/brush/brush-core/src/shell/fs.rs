@@ -33,7 +33,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         }
 
         // Normalize the path (but don't canonicalize it).
-        let cleaned_path = abs_path.normalize();
+        let cleaned_path = crate::sys::fs::shell_path(abs_path.normalize());
 
         let pwd = cleaned_path.to_string_lossy().to_string();
 
@@ -76,7 +76,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
     /// Returns the shell's current home directory, if available.
     pub(crate) fn home_dir(&self) -> Option<PathBuf> {
         if let Some(home) = self.env.get_str("HOME", self) {
-            Some(PathBuf::from(home.to_string()))
+            Some(crate::sys::fs::shell_path(PathBuf::from(home.to_string())))
         } else {
             // HOME isn't set, so let's sort it out ourselves.
             users::get_current_user_home_dir()

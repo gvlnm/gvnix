@@ -1,5 +1,11 @@
 # `install` changelog
 
+## 0.1.3 — paths with `\` on Windows
+
+- On Windows, `-d` and `-D` make every directory of a path that is written with `\`; they failed.
+- There, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.2 — `-D` keeps the directories it makes open
 
 * `install -D` and `install -d` make each directory, and put the file, relative to the open

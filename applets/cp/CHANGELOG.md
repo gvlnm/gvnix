@@ -1,5 +1,10 @@
 # `cp` changelog
 
+## 0.1.6 — one separator in a path on Windows
+
+- On Windows, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.5 — a tree is copied through open directories
 
 Security, where another user can write to the trees while `cp` runs (GNU 9.4 loses these races):

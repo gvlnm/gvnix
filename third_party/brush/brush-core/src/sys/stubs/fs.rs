@@ -114,6 +114,11 @@ pub fn push_path_for_pattern(path: &mut std::path::PathBuf, component: &str) {
     path.push(component);
 }
 
+/// A directory as the shell shows it: here, as it is.
+pub const fn shell_path(p: std::path::PathBuf) -> std::path::PathBuf {
+    p
+}
+
 /// Normalizes path separators for shell output.
 ///
 /// In the stub implementation, this is a no-op.

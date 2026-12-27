@@ -2114,7 +2114,7 @@ fn strmode(mode: u32) -> String {
 /// `mv f X/nope/` across devices, case 16 of `mv-review/xerr.sh`).
 fn open_diagnosis(dst_name: &Path, e: io::Error) -> io::Error {
     let b = bytes(dst_name);
-    if e.errno() == Some(EISDIR) && !b.is_empty() && b.last() == Some(&b'/') {
+    if e.errno() == Some(EISDIR) && !b.is_empty() && b.last().is_some_and(|&b| is_slash(b)) {
         return io::Error::from_errno(ENOTDIR);
     }
     e
@@ -2206,24 +2206,29 @@ fn same_identity(a: &FileMeta, b: &FileMeta) -> bool {
 fn same_name(a: &OsStr, b: &OsStr) -> bool {
     fn parts(s: &OsStr) -> Vec<&[u8]> {
         s.as_encoded_bytes()
-            .split(|&c| c == b'/')
+            .split(|&c| is_slash(c))
             .filter(|p| !p.is_empty() && *p != b".")
             .collect()
     }
     parts(a) == parts(b)
 }
 
+/// `ISSLASH`: `/`, and `\` on Windows.
+fn is_slash(b: u8) -> bool {
+    std::path::is_separator(b.into())
+}
+
 /// `last_component` (lib/basename-lgpl.c:29-50): the start of the last name, *with* its
 /// trailing slashes.
 fn last_component(b: &[u8]) -> Vec<u8> {
     let mut start = 0;
-    while start < b.len() && b[start] == b'/' {
+    while start < b.len() && is_slash(b[start]) {
         start += 1;
     }
     let mut base = start;
     let mut last_was_slash = false;
     for (i, &c) in b.iter().enumerate().skip(start) {
-        if c == b'/' {
+        if is_slash(c) {
             last_was_slash = true;
         } else if last_was_slash {
             base = i;
@@ -2237,7 +2242,7 @@ fn last_component(b: &[u8]) -> Vec<u8> {
 /// slashes; a run of slashes is the root, length 1.
 fn base_len(b: &[u8]) -> usize {
     let mut len = b.len();
-    while 1 < len && b[len - 1] == b'/' {
+    while 1 < len && is_slash(b[len - 1]) {
         len -= 1;
     }
     len
@@ -2269,9 +2274,9 @@ fn file_name_concat(dir: &OsString, base: &[u8]) -> (OsString, Vec<u8>) {
     let dirlen = (d.len() - last.len()) + base_len(&last);
     let mut out = Vec::with_capacity(dirlen + 1 + base.len());
     out.extend_from_slice(&d[..dirlen]);
-    let base_slash = base.first() == Some(&b'/');
-    if 0 < base_len(&last) && out.last() != Some(&b'/') && !base_slash {
-        out.push(b'/');
+    let base_slash = base.first().is_some_and(|&b| is_slash(b));
+    if 0 < base_len(&last) && !out.last().is_some_and(|&b| is_slash(b)) && !base_slash {
+        out.extend_from_slice(gvnix_applet_api::joint(&out).as_bytes());
     } else if base_len(&last) == 0 && base_slash {
         // `DIR` is a file system root and `BASE` starts with a slash: a `.` between them
         // (lib/filenamecat-lgpl.c:61-69).
@@ -2286,8 +2291,8 @@ fn file_name_concat(dir: &OsString, base: &[u8]) -> (OsString, Vec<u8>) {
 /// DIR/NAME, for the recursive walk.
 fn join(dir: &Path, name: &OsStr) -> PathBuf {
     let mut b = bytes(dir);
-    if !b.is_empty() && b.last() != Some(&b'/') {
-        b.push(b'/');
+    if !b.is_empty() {
+        b.extend_from_slice(gvnix_applet_api::joint(&b).as_bytes());
     }
     b.extend_from_slice(name.as_encoded_bytes());
     path_of_bytes(&b)

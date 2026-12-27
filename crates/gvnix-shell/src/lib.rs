@@ -218,6 +218,37 @@ pub fn main(
     runtime.block_on(run(args))
 }
 
+/// The line editor's terminal: brush has one for Unix; the Windows console is ours.
+#[cfg(not(windows))]
+use brush_interactive::vt::StdTerminal as Terminal;
+
+#[cfg(windows)]
+#[derive(Default)]
+struct Terminal(gvnix_sys::RawConsole);
+
+#[cfg(windows)]
+impl brush_interactive::vt::Terminal for Terminal {
+    fn enable_raw_mode(&mut self) -> std::io::Result<()> {
+        self.0.start()
+    }
+
+    fn disable_raw_mode(&mut self) -> std::io::Result<()> {
+        self.0.stop()
+    }
+
+    fn columns(&self) -> Option<usize> {
+        self.0.columns()
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+
+    fn wait_for_input(&mut self, timeout: std::time::Duration) -> std::io::Result<bool> {
+        self.0.wait(timeout)
+    }
+}
+
 fn stdin_is_terminal() -> bool {
     use std::io::IsTerminal;
     std::io::stdin().is_terminal()
@@ -300,7 +331,10 @@ async fn run(a: Args) -> u8 {
                 &brush_interactive::UIOptions::default(),
             );
             if stdin_is_terminal() {
-                let mut backend = brush_interactive::VtInputBackend::default().with_basic_style();
+                #[cfg(windows)]
+                gvnix_sys::survive_ctrl_c().map_err(|e| e.to_string())?;
+                let mut backend =
+                    brush_interactive::VtInputBackend::new(Terminal::default()).with_basic_style();
                 {
                     let mut s = shell.lock().await;
                     backend.install_key_bindings(&mut s);

@@ -1,5 +1,10 @@
 # `mktemp` changelog
 
+## 0.1.3 — one separator in a path on Windows
+
+- On Windows, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.2 — Windows (experimental)
 
 - On Windows, without `$TMPDIR` and `-p`, the file goes to the user's own folder for

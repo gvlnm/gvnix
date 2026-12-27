@@ -118,6 +118,10 @@ impl From<ExecutionWaitResult> for ExecutionResult {
 impl From<std::process::Output> for ExecutionResult {
     fn from(output: std::process::Output) -> Self {
         if let Some(code) = output.status.code() {
+            // Windows ends a program with this code (STATUS_CONTROL_C_EXIT) on Ctrl-C
+            if u32::from_ne_bytes(code.to_ne_bytes()) == 0xC000_013A {
+                return Self::new(130);
+            }
             #[expect(clippy::cast_sign_loss)]
             return Self::new((code & 0xFF) as u8);
         }

@@ -1,5 +1,11 @@
 # `mv` changelog
 
+## 0.1.4 — paths with `\` on Windows
+
+- On Windows, `mv C:\a\f.txt C:\b` works. It took `\` for a part of the name and failed.
+- There, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.3 — a move to another file system keeps its directories open
 
 - Security: while a directory is copied to another file system, every file, link, hard link,

@@ -38,6 +38,64 @@ fn the_shell_runs_commands_and_pipelines() {
     }
 }
 
+/// A path has one kind of separator: the one it was typed with, and `/` in the shell, in which
+/// `\` is an escape.
+#[test]
+fn separators_are_not_mixed() {
+    let d = std::env::temp_dir().join(format!("gvnix-sep-{}", std::process::id()));
+    std::fs::create_dir_all(d.join("s")).unwrap();
+    std::fs::write(d.join("s").join("f.txt"), "x\n").unwrap();
+    let back = d.to_str().unwrap().replace('/', "\\");
+    let slash = back.replace('\\', "/");
+    for (dir, sep, other) in [(&back, '\\', '/'), (&slash, '/', '\\')] {
+        let to = format!("{dir}{sep}t");
+        let file = format!("{dir}{sep}s{sep}f.txt");
+        for args in [
+            &["find", dir.as_str(), "-name", "f.txt"] as &[&str],
+            &["find", dir, "-path", "*/s/f*"],
+            &["find", dir, "-regex", ".*/s/f.txt"],
+            &["du", "-a", dir],
+            &["grep", "-r", "x", dir],
+            &["ls", "-R", dir],
+            &["mktemp", "-u", "-p", dir],
+            &["cp", "-rv", &format!("{dir}{sep}s"), &to],
+            &["mv", "-v", &format!("{to}{sep}f.txt"), dir],
+            &["rm", "-v", &format!("{dir}{sep}s{sep}f.txt")],
+            &["mv", "-v", &format!("{dir}{sep}f.txt"), &to],
+            &[
+                "ln",
+                "-v",
+                &format!("{to}{sep}f.txt"),
+                &format!("{dir}{sep}s"),
+            ],
+            &["install", "-v", &format!("{to}{sep}f.txt"), dir],
+            &["install", "-dv", &format!("{dir}{sep}m{sep}n")],
+            &[
+                "install",
+                "-Dv",
+                &format!("{dir}{sep}f.txt"),
+                &format!("{dir}{sep}m{sep}o{sep}g"),
+            ],
+            &["rm", "-v", &format!("{dir}{sep}f.txt")],
+            &["rm", "-rv", &format!("{dir}{sep}m"), &to],
+        ] {
+            let (out, err, code) = gvnix(args);
+            assert_eq!(code, Some(0), "{args:?}: {err}");
+            assert!(out.contains(dir.as_str()), "{args:?}: {out}");
+            assert!(!out.contains(other), "{args:?}: {out}");
+        }
+        assert_eq!(gvnix(&["find", dir, "-name", "f.txt"]).0.trim(), file);
+    }
+    let script = format!(
+        "cd '{back}'; pwd; pwd -P; echo $PWD ~+; cd s; echo $OLDPWD; ls ../s/*; cd -; \
+         HOME='{back}'; echo ~ ~/s; echo ~/s/*; cmd /c 'echo ran'"
+    );
+    let (out, err, code) = gvnix(&["sh", "-c", &script]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!out.contains('\\') && out.contains("ran"), "{out}{err}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 #[test]
 fn kill_ends_a_process() {
     let mut c = Command::new("cmd")

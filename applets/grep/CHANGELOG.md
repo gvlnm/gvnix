@@ -1,5 +1,10 @@
 # `grep` changelog
 
+## 0.1.5 — one separator in a path on Windows
+
+- On Windows, with `-r`, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.4 — job 317: one path rule (trailing slashes in `-r`/`-R` operands)
 
 Review (Claude, 2026-12-09): fts_open trims only a name longer than two bytes

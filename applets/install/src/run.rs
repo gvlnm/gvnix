@@ -2,7 +2,7 @@ use gvnix_applet_api::WriteHandle;
 use gvnix_applet_api::fs::{At, DirHandle, Pinned};
 use gvnix_applet_api::prelude::*;
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::args::{BackupMethod, InstallArgs};
 use crate::schema::{INSTALL, action};
@@ -469,8 +469,7 @@ struct DirStep {
 ///
 /// The scan works on the operand's raw bytes (04 §6: the byte plumbing lives in
 /// `platform/`; `as_encoded_bytes` is the platform's own encoding, so the walk is the
-/// same everywhere — on a platform whose separators are not `/` the operand is one step,
-/// the degraded path the card's platform note allows).
+/// same everywhere).
 fn dir_steps(operand: &Path) -> Vec<DirStep> {
     let bytes = operand.as_os_str().as_encoded_bytes();
     if bytes.is_empty() {
@@ -478,14 +477,15 @@ fn dir_steps(operand: &Path) -> Vec<DirStep> {
     }
     let mut steps: Vec<DirStep> = Vec::new();
     let mut fs = PathBuf::new();
-    if bytes.first() == Some(&b'/') {
+    let rooted = usize::from(bytes.first().is_some_and(|&b| is_slash(b)));
+    if rooted > 0 {
         fs.push("/");
     }
     // The mkancesdirs scan: boundaries only at interior slashes.
-    let mut start = usize::from(bytes.first() == Some(&b'/'));
+    let mut start = rooted;
     let mut i = start;
     while i < bytes.len() {
-        if bytes[i] == b'/' && i + 1 < bytes.len() {
+        if is_slash(bytes[i]) && i + 1 < bytes.len() {
             push_step(&mut steps, &mut fs, &bytes[start..i], &bytes[..i]);
             start = i + 1;
         }
@@ -503,6 +503,11 @@ fn dir_steps(operand: &Path) -> Vec<DirStep> {
 fn push_step(steps: &mut Vec<DirStep>, fs: &mut PathBuf, token: &[u8], msg: &[u8]) {
     if !token.is_empty() && token != b"." {
         fs.push(crate::platform::path_from_bytes(token));
+        // `C:` alone is the current directory of that drive, not its root
+        let drive = matches!(fs.components().next(), Some(Component::Prefix(_)));
+        if drive && !fs.has_root() {
+            fs.push("/");
+        }
     }
     // An all-dot operand (`.`, `./`) still has to act on something: `.` is the operand.
     if fs.as_os_str().is_empty() {
@@ -516,7 +521,7 @@ fn push_step(steps: &mut Vec<DirStep>, fs: &mut PathBuf, token: &[u8], msg: &[u8
 
 fn trim_end_slashes(b: &[u8]) -> &[u8] {
     let mut n = b.len();
-    while n > 0 && b[n - 1] == b'/' {
+    while n > 0 && is_slash(b[n - 1]) {
         n -= 1;
     }
     &b[..n]
@@ -525,7 +530,15 @@ fn trim_end_slashes(b: &[u8]) -> &[u8] {
 /// Whether the path text ends in a slash — a raw-text test: `Path::ends_with` compares
 /// components, and a trailing slash is not one.
 fn ends_with_slash(p: &Path) -> bool {
-    p.as_os_str().as_encoded_bytes().last() == Some(&b'/')
+    p.as_os_str()
+        .as_encoded_bytes()
+        .last()
+        .is_some_and(|&b| is_slash(b))
+}
+
+/// `ISSLASH`: `/`, and `\` on Windows.
+fn is_slash(b: u8) -> bool {
+    std::path::is_separator(b.into())
 }
 
 /// GNU's copy.c reads an empty destination name as `.` (`drelname = *dst_relname ?
@@ -679,7 +692,12 @@ impl Runner<'_, '_, '_> {
                     dest.to_path_buf()
                 } else {
                     match src.file_name() {
-                        Some(name) => dest.join(name),
+                        Some(name) => {
+                            let mut to = dest.as_os_str().to_os_string();
+                            to.push(gvnix_applet_api::joint(to.as_encoded_bytes()));
+                            to.push(name);
+                            to.into()
+                        }
                         None => dest.join(src),
                     }
                 }

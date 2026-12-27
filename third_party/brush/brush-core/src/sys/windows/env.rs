@@ -56,6 +56,11 @@ where
         }
     }
 
+    // `~` and `$HOME` are written with `/`, as the shell's other paths.
+    if let Some(home) = vars.get_mut("HOME") {
+        *home = super::fs::normalize_path_separators(home).into_owned();
+    }
+
     // Copy TEMP/TMP to TMPDIR if TMPDIR doesn't already exist.
     if !vars.contains_key("TMPDIR")
         && let Some(tmp) = vars.get("TEMP").or_else(|| vars.get("TMP")).cloned()
@@ -134,7 +139,7 @@ mod tests {
         let vars = run(&[("UserProfile", r"C:\Users\reuben")]);
         assert_eq!(
             vars.get("HOME").map(String::as_str),
-            Some(r"C:\Users\reuben")
+            Some("C:/Users/reuben")
         );
         assert_eq!(
             vars.get("USERPROFILE").map(String::as_str),
@@ -147,7 +152,7 @@ mod tests {
         let vars = run(&[("HomeDrive", "C:"), ("HomePath", r"\Users\reuben")]);
         assert_eq!(
             vars.get("HOME").map(String::as_str),
-            Some(r"C:\Users\reuben")
+            Some("C:/Users/reuben")
         );
     }
 

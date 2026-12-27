@@ -308,12 +308,25 @@ pub fn push_path_for_pattern(path: &mut PathBuf, component: &str) {
 
 /// Normalizes path separators for shell output.
 ///
-/// On Windows, replaces `\` with `/` since backslash is the shell escape character.
+/// On Windows, replaces `\` with `/` since backslash is the shell escape character,
+/// and drops the `\\?\` that canonical paths start with.
 pub fn normalize_path_separators(s: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return std::borrow::Cow::Owned(format!("//{}", rest.replace('\\', "/")));
+    }
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s);
     if s.contains('\\') {
         std::borrow::Cow::Owned(s.replace('\\', "/"))
     } else {
         std::borrow::Cow::Borrowed(s)
+    }
+}
+
+/// A directory as the shell shows it: with `/`, as [`normalize_path_separators`] does.
+pub fn shell_path(p: PathBuf) -> PathBuf {
+    match p.to_str().map(normalize_path_separators) {
+        Some(std::borrow::Cow::Owned(s)) => s.into(),
+        _ => p,
     }
 }
 

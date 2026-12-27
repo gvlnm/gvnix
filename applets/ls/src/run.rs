@@ -167,9 +167,7 @@ fn attach(dir: &Path, name: &OsStr) -> PathBuf {
     // `ls -R ///` prints `///bin:`).
     let n = d.iter().rposition(|&b| b != b'/').map_or(0, |i| i + 1);
     let mut v = if n == 0 { d.to_vec() } else { d[..n].to_vec() };
-    if !v.ends_with(b"/") {
-        v.push(b'/');
-    }
+    v.extend_from_slice(gvnix_applet_api::joint(&v).as_bytes());
     v.extend_from_slice(name.as_encoded_bytes());
     PathBuf::from(crate::platform::os_from_bytes(v))
 }

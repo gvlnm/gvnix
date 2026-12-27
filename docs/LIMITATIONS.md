@@ -412,7 +412,10 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 - **`kill` and `pkill`:** Windows has no signals. `TERM`, `INT`, `HUP` and `KILL` all end the program at once,
   so it cannot save anything first. Processes that Windows cannot run without are refused.
 - **`gvnix sh`** starts one process for each command of a pipeline, so a long one starts more slowly
-  than on Linux.
+  than on Linux. `\` is its escape character, so paths have `/` there (`pwd`, `~`, `*`); put a path with
+  `\` in quotes: `cd 'C:\Users'`. Its prompt needs Windows 10 (1809) or later.
+- **Paths** go on with the separator they were typed with: `find C:\a` shows `C:\a\b`, `find C:/a` and
+  `find a` show `/`.
 - **`curl`** has only `http:`; a build for Windows has no TLS yet.
 - **`ping`** takes an error message of a router on the way for no answer, and shows no `ttl` for IPv6.
 - **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only

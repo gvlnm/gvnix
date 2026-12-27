@@ -970,11 +970,7 @@ impl Loc {
     fn disp(&self) -> PathBuf {
         match self {
             Loc::Arg { disp } => disp.clone(),
-            Loc::Entry { name, up, .. } => {
-                let mut p = up.path();
-                p.push(name);
-                p
-            }
+            Loc::Entry { name, up, .. } => joined(&up.path(), name),
         }
     }
 
@@ -994,7 +990,7 @@ impl Loc {
 }
 
 /// `fts_path` as a chain (0.1.1): the argument, then one name per level. `path()` is
-/// the same `PathBuf::push` sequence the walk used to store in every frame.
+/// what the walk used to store in every frame.
 #[derive(Debug)]
 struct Disp {
     up: Option<Rc<Disp>>,
@@ -1009,11 +1005,11 @@ impl Disp {
             parts.push(&x.part);
             d = x.up.as_deref();
         }
-        let mut p = PathBuf::with_capacity(parts.iter().map(|x| x.len() + 1).sum());
+        let mut p = OsString::with_capacity(parts.iter().map(|x| x.len() + 1).sum());
         for x in parts.iter().rev() {
-            p.push(x);
+            append(&mut p, x);
         }
-        p
+        p.into()
     }
 }
 
@@ -1036,7 +1032,7 @@ fn ends_with_slash(p: &Path) -> bool {
     p.as_os_str()
         .as_encoded_bytes()
         .last()
-        .is_some_and(|c| *c == b'/')
+        .is_some_and(|c| std::path::is_separator((*c).into()))
 }
 
 /// `enum Prompt_action` (`src/remove.c:38-42`): the prompt for a directory is asked
@@ -1096,11 +1092,18 @@ fn file_type(m: &FileMeta) -> &'static str {
 
 /// The path of an entry under `parent`, spelled the way `fts` spells it: `d/` + `f` is
 /// `d/f`, never `d//f` (`lib/fts.c:1009-1011` drops the parent's trailing separators
-/// before appending the name); `PathBuf::push` is that same rule.
+/// before appending the name).
 fn joined(parent: &Path, name: &OsStr) -> PathBuf {
-    let mut p = parent.to_path_buf();
+    let mut p = parent.as_os_str().to_os_string();
+    append(&mut p, name);
+    p.into()
+}
+
+fn append(p: &mut OsString, name: &OsStr) {
+    if !p.is_empty() {
+        p.push(gvnix_applet_api::joint(p.as_encoded_bytes()));
+    }
     p.push(name);
-    p
 }
 
 /// `nonexistent_file_errno` (src/remove.c:329-354): the errnos that prove a name is not

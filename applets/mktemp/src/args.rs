@@ -379,7 +379,7 @@ fn file_name_concat(dir: &[u8], base: &[u8]) -> Vec<u8> {
     let sep = if dirbaselen > 0 {
         // DIR is not a file system root, so separate with `/` if needed.
         if !is_slash(dir[dirlen - 1]) && !base_slash {
-            Some(b'/')
+            gvnix_applet_api::joint(&dir[..dirlen]).bytes().next()
         } else {
             None
         }

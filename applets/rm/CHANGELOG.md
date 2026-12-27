@@ -1,5 +1,11 @@
 # `rm` changelog
 
+## 0.1.5 — one separator in a path on Windows
+
+- On Windows, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`). The other way too: `rm -rv C:/a`
+  shows `C:/a/b`.
+- No change on Linux and macOS.
+
 ## 0.1.4 — Windows (experimental)
 
 - On Windows, `-f` is silent about a path whose directory is missing, and `rm DIR` says "Is a directory".

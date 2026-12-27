@@ -296,6 +296,11 @@ pub fn push_path_for_pattern(path: &mut std::path::PathBuf, component: &str) {
     path.push(component);
 }
 
+/// A directory as the shell shows it: here, as it is.
+pub const fn shell_path(p: PathBuf) -> PathBuf {
+    p
+}
+
 /// Normalizes path separators for shell output.
 ///
 /// On Unix, this is a no-op since paths already use `/`.

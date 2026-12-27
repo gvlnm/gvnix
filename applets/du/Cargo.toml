@@ -1,6 +1,6 @@
 [package]
 name = "applet-du"
-version = "0.1.3"
+version = "0.1.4"
 description = "gvnix applet `du` (spec card: docs/applets/du.md)"
 edition.workspace = true
 rust-version.workspace = true

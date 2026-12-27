@@ -14,9 +14,9 @@
 //! `dir_name` is the exception: it is upstream's, copied verbatim in
 //! src/upstream/dirname.rs, and `dir_name` below is that function.
 
-/// `ISSLASH (c)`: the only separator on these platforms (lib/filename.h).
+/// `ISSLASH (c)` (lib/filename.h): `/`, and `\` on Windows.
 fn is_slash(b: u8) -> bool {
-    b == b'/'
+    std::path::is_separator(b.into())
 }
 
 /// `last_component` (coreutils-9.4 lib/basename-lgpl.c:29-50) as a subslice: the last
@@ -77,7 +77,7 @@ pub fn file_name_concat(dir: &[u8], base: &[u8]) -> (Vec<u8>, usize) {
     let sep: Option<u8> = if dirbaselen > 0 {
         // `DIR is not a file system root, so separate with / if needed.`
         if !is_slash(dir[dirlen - 1]) && !base.first().is_some_and(|b| is_slash(*b)) {
-            Some(b'/')
+            gvnix_applet_api::joint(&dir[..dirlen]).bytes().next()
         } else {
             None
         }

@@ -13,7 +13,11 @@ use std::sync::atomic::AtomicBool;
 mod accounts;
 pub mod children;
 #[cfg(windows)]
+mod console_win;
+#[cfg(windows)]
 mod desktop_win;
+#[cfg(windows)]
+pub use console_win::{RawConsole, survive_ctrl_c};
 #[cfg(windows)]
 pub use desktop_win::{
     Leash, NoEcho, end_with_us, host_name, keep_from_children, open_for_user, peer_hung_up,
@@ -618,6 +622,27 @@ pub fn set_times_to(p: &Path, atime: SetTime, mtime: SetTime, follow: bool) -> i
     imp::set_times(p, atime, mtime, follow)
 }
 
+/// What to put between a directory, as it is written, and a name in it: nothing when it ends with
+/// a separator, else `/`. On Windows, a directory written with `\` goes on with `\`: the last
+/// separator in it counts (api-0.160).
+pub fn joint(dir: &[u8]) -> &'static str {
+    match dir.iter().rposition(|&b| std::path::is_separator(b.into())) {
+        Some(i) if i + 1 == dir.len() => "",
+        Some(i) if dir[i] == b'\\' => "\\",
+        _ => "/",
+    }
+}
+
+/// `path` with `/` alone between its parts, to compare with a pattern, in which `\` is an escape
+/// (api-0.160). Only Windows has another separator.
+pub fn slashes(path: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if std::path::MAIN_SEPARATOR == '/' || !path.contains(&b'\\') {
+        return path.into();
+    }
+    let one = |&b: &u8| if b == b'\\' { b'/' } else { b };
+    path.iter().map(one).collect::<Vec<u8>>().into()
+}
+
 /// The size of the terminal a standard stream is, `(columns, rows)` (`TIOCGWINSZ`;
 /// api-0.129): `None` when it is not a terminal or the platform cannot tell. Either value may
 /// be 0 (a terminal whose size was never set); callers apply their tool's rule (GNU `ls`
@@ -1119,6 +1144,27 @@ fn is_executable_file(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Elsewhere `\` is a character of a name.
+    #[test]
+    fn a_path_goes_on_with_its_own_separator() {
+        let win = cfg!(windows);
+        let back = if win { "\\" } else { "/" };
+        for (dir, want) in [
+            ("a", "/"),
+            ("a/", ""),
+            ("a/b", "/"),
+            ("C:/a", "/"),
+            (r"C:\a", back),
+            (r"C:/a\b", back),
+            (r"C:\a/b", "/"),
+            (r"a\", if win { "" } else { "/" }),
+        ] {
+            assert_eq!(joint(dir.as_bytes()), want, "{dir}");
+        }
+        let want: &[u8] = if win { b"C:/a/b" } else { br"C:\a/b" };
+        assert_eq!(&*slashes(br"C:\a/b"), want);
+    }
 
     /// On a glibc build the table is the C library's own text, number for number (so the
     /// x86-64 binary prints what it printed before); on musl it is the table, not musl's.

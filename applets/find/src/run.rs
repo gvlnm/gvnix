@@ -44,14 +44,19 @@ pub fn qpath(p: &OsStr) -> String {
 /// ignored (`d/` → `d`, `/` → `/`).
 fn base_of(p: &[u8]) -> &[u8] {
     let mut end = p.len();
-    while end > 1 && p[end - 1] == b'/' {
+    while end > 1 && is_slash(p[end - 1]) {
         end -= 1;
     }
     let s = &p[..end];
-    match s.iter().rposition(|&c| c == b'/') {
+    match s.iter().rposition(|&c| is_slash(c)) {
         Some(i) if i + 1 < s.len() => &s[i + 1..],
         _ => s,
     }
+}
+
+/// `/`, and `\` on Windows.
+fn is_slash(b: u8) -> bool {
+    std::path::is_separator(b.into())
 }
 
 /// A failed `stat`, kept so the message has the OS's own wording.
@@ -408,8 +413,8 @@ impl<'a> Walker<'a> {
             Test::True => true,
             Test::False => false,
             Test::Name(g) => g.matches(e.name()),
-            Test::Path(g) => g.matches(e.bytes()),
-            Test::Regex(r) => r.full_match(e.bytes()),
+            Test::Path(g) => g.matches(&gvnix_applet_api::slashes(e.bytes())),
+            Test::Regex(r) => r.full_match(&gvnix_applet_api::slashes(e.bytes())),
             Test::LName(g) => self.link_target(e).is_some_and(|t| g.matches(&t)),
             Test::Type(set) => match self.kind(e) {
                 Some(k) => set[kind_index(k)],
@@ -665,7 +670,7 @@ impl<'a> Walker<'a> {
     fn dir_and_arg(e: &Entry) -> (OsString, OsString) {
         let p = e.bytes();
         let mut end = p.len();
-        while end > 1 && p[end - 1] == b'/' {
+        while end > 1 && is_slash(p[end - 1]) {
             end -= 1;
         }
         let s = &p[..end];
@@ -673,7 +678,7 @@ impl<'a> Walker<'a> {
             return (OsString::from("/"), OsString::from("/"));
         }
         // GNU's `base_name` keeps trailing slashes (`d/` → `./d/`)
-        let (dir, base) = match s.iter().rposition(|&c| c == b'/') {
+        let (dir, base) = match s.iter().rposition(|&c| is_slash(c)) {
             Some(0) => (OsString::from("/"), &p[1..]),
             Some(i) => (os(&s[..i]), &p[i + 1..]),
             None => (OsString::from("."), p),
@@ -1016,9 +1021,7 @@ impl<'a> Walker<'a> {
         let pb = parent.bytes();
         let mut path = OsString::with_capacity(pb.len() + name.len() + 1);
         path.push(&parent.path);
-        if pb.last() != Some(&b'/') {
-            path.push("/");
-        }
+        path.push(gvnix_applet_api::joint(pb));
         let name_at = path.len();
         path.push(&name);
         Entry {

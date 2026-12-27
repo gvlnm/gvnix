@@ -102,7 +102,7 @@ pub fn file_name_concat(dir: &[u8], base: &[u8]) -> (Vec<u8>, usize) {
     let mut sep: Option<u8> = None;
     if dirbaselen > 0 {
         if !is_slash(dir[dirlen - 1]) && !base_slash {
-            sep = Some(b'/');
+            sep = gvnix_applet_api::joint(&dir[..dirlen]).bytes().next();
         }
     } else if base_slash {
         sep = Some(b'.');

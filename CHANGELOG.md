@@ -30,6 +30,11 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
   use 2 GiB of memory at most.
 - `gvnix sh` works on Windows: a command lost its name there (`cat x` ran `gvnix x`), and no pipeline
   started.
+- `gvnix sh` without a script gives a prompt on Windows, with editing, history, Tab and Ctrl-C. It
+  said "the terminal can't be switched to raw mode on this platform".
+- On Windows a path has one kind of separator: the one it was typed with, and `/` in `gvnix sh`. It was
+  a mix: `C:\Users\me/file`.
+- `mv`, `ln` and `install` work with paths such as `C:\a\f.txt` on Windows; `mv C:\a\f.txt C:\b` failed.
 - `kill`, `pkill`, `free`, `ip` and `ping` work on Windows. `kill` ends a process at once, whatever the signal,
   and refuses those that Windows cannot run without.
 - A command that is not made for the system, such as `vmstat` on Windows, says so in a note when it fails.

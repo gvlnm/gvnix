@@ -194,7 +194,7 @@ impl<'w> Entry<'w> {
         self.data.depth
     }
 
-    /// The operand as typed, then each name, joined with `/` (no `/` added after one that
+    /// The operand as typed, then each name, joined with [`gvnix_sys::joint`] (no `/` added after one that
     /// already ends the operand: `dir/` + `a` is `dir/a`, `//` + `bin` is `//bin`).
     pub fn path(&self) -> PathBuf {
         if self.data.depth == 0 {
@@ -202,9 +202,7 @@ impl<'w> Entry<'w> {
         }
         let mut p = self.root.as_os_str().to_os_string();
         for n in self.names.iter().chain(std::iter::once(&self.data.name)) {
-            if !p.as_encoded_bytes().ends_with(b"/") {
-                p.push("/");
-            }
+            p.push(gvnix_sys::joint(p.as_encoded_bytes()));
             p.push(n);
         }
         PathBuf::from(p)
@@ -448,9 +446,7 @@ impl Walk<'_, '_> {
                 // the ancestor's names are a prefix of the current ones
                 let mut p = a.root.as_os_str().to_os_string();
                 for n in &self.names[..k] {
-                    if !p.as_encoded_bytes().ends_with(b"/") {
-                        p.push("/");
-                    }
+                    p.push(gvnix_sys::joint(p.as_encoded_bytes()));
                     p.push(n);
                 }
                 PathBuf::from(p)

@@ -769,9 +769,7 @@ impl Searcher<'_> {
         let mut s = OsString::new();
         if !(self.omit_dot_slash && display == OsStr::new(".")) {
             s.push(display);
-            if !display.as_encoded_bytes().ends_with(b"/") {
-                s.push("/");
-            }
+            s.push(gvnix_applet_api::joint(display.as_encoded_bytes()));
         }
         s.push(name);
         s

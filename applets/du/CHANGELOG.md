@@ -1,5 +1,10 @@
 # `du` changelog
 
+## 0.1.4 — one separator in a path on Windows
+
+- On Windows, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.3 — M5: `TZ` names a zone (api-0.92, `ParseCtx::tz`)
 
 - **`du --time` shows the run's zone.** `args.rs:728` reads the zone with

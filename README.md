@@ -84,14 +84,14 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`chown`](applets/chown/USAGE.md) | Changes file owner and group | 0.1.0 |
 | [`cksum`](applets/cksum/USAGE.md) | Prints and checks checksums | 0.1.0 |
 | [`comm`](applets/comm/USAGE.md) | Compares two sorted inputs line by line | 0.1.2 |
-| [`cp`](applets/cp/USAGE.md) | Copies files and trees | 0.1.5 |
+| [`cp`](applets/cp/USAGE.md) | Copies files and trees | 0.1.6 |
 | [`csplit`](applets/csplit/USAGE.md) | Cuts a file into pieces at line numbers and regular-expression matches | 0.1.2 |
 | [`cut`](applets/cut/USAGE.md) | Removes sections from each line | 0.1.2 |
 | [`date`](applets/date/USAGE.md) | Prints (and can describe) an instant | 0.1.1 |
 | [`df`](applets/df/USAGE.md) | Reports the space and inode usage of file systems | 0.1.2 |
 | [`dircolors`](applets/dircolors/USAGE.md) | Prints the shell commands that set `LS_COLORS` | 0.1.0 |
 | [`dirname`](applets/dirname/USAGE.md) | Strips the last component from file names | 0.1.1 |
-| [`du`](applets/du/USAGE.md) | Estimates file space usage | 0.1.3 |
+| [`du`](applets/du/USAGE.md) | Estimates file space usage | 0.1.4 |
 | [`echo`](applets/echo/USAGE.md) | Prints its arguments | 0.1.0 |
 | [`env`](applets/env/USAGE.md) | Prints the environment, or runs a command in a modified one | 0.1.1 |
 | [`expand`](applets/expand/USAGE.md) | Turns tabs into spaces | 0.1.0 |
@@ -104,18 +104,18 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`head`](applets/head/USAGE.md) | Prints the first part of files | 0.1.2 |
 | [`hostid`](applets/hostid/USAGE.md) | Prints the host's numeric identifier as eight lower-case hexadecimal digits | 0.1.0 |
 | [`id`](applets/id/USAGE.md) | Prints user and group identity | 0.1.0 |
-| [`install`](applets/install/USAGE.md) | Copies files and makes directories | 0.1.2 |
+| [`install`](applets/install/USAGE.md) | Copies files and makes directories | 0.1.3 |
 | [`join`](applets/join/USAGE.md) | Joins two sorted files on a common field | 0.1.1 |
 | [`link`](applets/link/USAGE.md) | Makes a hard link | 0.1.0 |
-| [`ln`](applets/ln/USAGE.md) | Makes links between files | 0.1.1 |
+| [`ln`](applets/ln/USAGE.md) | Makes links between files | 0.1.2 |
 | [`logname`](applets/logname/USAGE.md) | Prints the user's *login* name | 0.1.0 |
-| [`ls`](applets/ls/USAGE.md) | Lists directory contents | 0.1.13 |
+| [`ls`](applets/ls/USAGE.md) | Lists directory contents | 0.1.14 |
 | [`md5sum`](applets/md5sum/USAGE.md) | Computes and checks MD5 digests | 0.1.0 |
 | [`mkdir`](applets/mkdir/USAGE.md) | Makes directories | 0.1.1 |
 | [`mkfifo`](applets/mkfifo/USAGE.md) | Creates named pipes | 0.1.1 |
 | [`mknod`](applets/mknod/USAGE.md) | Creates special files | 0.1.0 |
-| [`mktemp`](applets/mktemp/USAGE.md) | Makes one temporary file or directory from a TEMPLATE and prints its name | 0.1.2 |
-| [`mv`](applets/mv/USAGE.md) | Moves and renames files | 0.1.3 |
+| [`mktemp`](applets/mktemp/USAGE.md) | Makes one temporary file or directory from a TEMPLATE and prints its name | 0.1.3 |
+| [`mv`](applets/mv/USAGE.md) | Moves and renames files | 0.1.4 |
 | [`nl`](applets/nl/USAGE.md) | Numbers lines exactly | 0.1.3 |
 | [`nproc`](applets/nproc/USAGE.md) | Prints the number of processing units available to the current process | 0.1.0 |
 | [`numfmt`](applets/numfmt/USAGE.md) | Converts numbers to human-readable form | 0.1.0 |
@@ -128,7 +128,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`pwd`](applets/pwd/USAGE.md) | Prints the name of the current working directory | 0.1.0 |
 | [`readlink`](applets/readlink/USAGE.md) | Prints the value stored in a symbolic link — or | 0.1.0 |
 | [`realpath`](applets/realpath/USAGE.md) | Prints the resolved absolute file name of each operand | 0.1.1 |
-| [`rm`](applets/rm/USAGE.md) | Removes files and directories | 0.1.4 |
+| [`rm`](applets/rm/USAGE.md) | Removes files and directories | 0.1.5 |
 | [`rmdir`](applets/rmdir/USAGE.md) | Removes empty directories | 0.1.2 |
 | [`seq`](applets/seq/USAGE.md) | Prints a sequence of numbers | 0.1.4 |
 | [`sha1sum`](applets/sha1sum/USAGE.md) | Computes and checks SHA-1 digests | 0.1.0 |
@@ -167,13 +167,13 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`find`](applets/find/USAGE.md) | Searches a directory tree | 0.2.6 |
+| [`find`](applets/find/USAGE.md) | Searches a directory tree | 0.2.7 |
 
 ### GNU grep
 
 | Command | What it does | Version |
 |---|---|---|
-| [`grep`](applets/grep/USAGE.md) | Prints the lines of its operands | 0.1.4 |
+| [`grep`](applets/grep/USAGE.md) | Prints the lines of its operands | 0.1.5 |
 
 ### GNU sed
 

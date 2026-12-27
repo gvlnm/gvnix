@@ -1,5 +1,12 @@
 # `find` changelog
 
+## 0.2.7 — one separator in a path on Windows
+
+- On Windows, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- `-path` and `-regex` see `/` alone between the parts of a path there, as before; `-name` and
+  `-execdir` know both.
+- No change on Linux and macOS.
+
 ## 0.2.6 — more tests on Windows
 
 - `mode`, `inode` and `nlink` (`-perm`, `-inum`, `-links`, `--sql`) have values on Windows too.

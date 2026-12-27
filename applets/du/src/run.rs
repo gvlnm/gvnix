@@ -148,9 +148,7 @@ struct Frame {
 /// (`du d/` lists `d/x`), and `fts.c:471-477`'s one remaining slash keeps working two
 /// levels down (`du t//` lists `t/s`).
 fn join(dir: &mut Vec<u8>, name: &[u8]) {
-    if !dir.ends_with(b"/") {
-        dir.push(b'/');
-    }
+    dir.extend_from_slice(gvnix_applet_api::joint(dir).as_bytes());
     dir.extend_from_slice(name);
 }
 

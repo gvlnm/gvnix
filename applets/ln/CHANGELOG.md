@@ -1,5 +1,12 @@
 # `ln` changelog
 
+## 0.1.2 — paths with `\` on Windows
+
+- On Windows, `ln C:\a\f.txt C:\b` puts the link in the directory `C:\b`; it took `\` for a part of
+  the name.
+- There, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.1 — regression tests for the uutils CVEs (job 382, for 0.1.1)
 
 - Golden case for the CVE-2026-35372 row of docs/etc/cve1.md (`ln -n` honoured only

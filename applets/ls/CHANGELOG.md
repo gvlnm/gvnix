@@ -1,5 +1,10 @@
 # `ls` changelog
 
+## 0.1.14 — one separator in a path on Windows
+
+- On Windows, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).
+- No change on Linux and macOS.
+
 ## 0.1.13 — more columns on Windows
 
 - `blocks`, `mode`, `nlink` and `inode` are shown on Windows too, which has had their values since
