@@ -56,7 +56,7 @@ history are in `%LOCALAPPDATA%\gvnix` on Windows and in `~/.gvnix` on macOS.
 ## Build it
 
 - **Windows**, on Linux with zig, cargo-zigbuild, llvm-rc and zip: `make windows` makes the `.zip` in
-  `dist/`.
+  `dist/`. `make windows-store` packs the same programs for the Microsoft Store (`.msix`).
 - **macOS**, on a Mac with Xcode's command line tools, from a `gvnix` built with `--features desktop`
   (for Intel Macs too when that `gvnix` holds both programs, joined with `lipo`):
   `crates/gvnix-tray/macos/build.sh GVNIX VERSION OUTDIR`, then `dmg.sh APP FILE.dmg` there.

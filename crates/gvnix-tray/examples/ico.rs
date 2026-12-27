@@ -1,13 +1,19 @@
-//! Writes the icon as a Windows `.ico` file: `cargo run -p gvnix-tray --example ico FILE`.
+//! Writes the icon as a Windows `.ico` file: `cargo run -p gvnix-tray --example ico FILE [SIZE]..`
 #[path = "../src/picture.rs"]
 mod picture;
 
 fn main() -> std::io::Result<()> {
     let Some(file) = std::env::args_os().nth(1) else {
-        eprintln!("usage: ico FILE");
+        eprintln!("usage: ico FILE [SIZE].. (1 to 256 pixels)");
         std::process::exit(2);
     };
-    let sizes = [16u32, 20, 24, 32, 40, 48, 64, 256];
+    let mut sizes: Vec<u32> = std::env::args()
+        .skip(2)
+        .filter_map(|s| s.parse().ok())
+        .collect();
+    if sizes.is_empty() {
+        sizes = vec![16, 20, 24, 32, 40, 48, 64, 256];
+    }
     let images: Vec<Vec<u8>> = sizes.iter().map(|&s| bitmap(s)).collect();
     let mut out = Vec::new();
     // the list: its kind (1, an icon) and length, then 16 bytes for each picture

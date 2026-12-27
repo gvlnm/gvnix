@@ -11,7 +11,7 @@ win_build = PATH="$(HOME)/.local/bin:$(PATH)" CARGO_TARGET_DIR=$(WIN_DIR) CFLAGS
 	--config "$$(tools/image/release-flags.sh config $(WIN_TARGET))" \
 	--config 'target.$(WIN_TARGET).rustflags=["-Clink-arg=$(WIN_RES)/$(2).res"]'
 
-.PHONY: windows
+.PHONY: windows windows-store
 windows: ## the Windows programs (x86_64, unsigned) and their .zip in dist/
 	rustup target add $(WIN_TARGET)
 	CARGO=$(CARGO) $(WIN_SRC)/resources.sh $(VERSION) $(WIN_RES)
@@ -25,3 +25,14 @@ windows: ## the Windows programs (x86_64, unsigned) and their .zip in dist/
 	sed 's/$$/\r/' COPYING > dist/$(WIN_NAME)/LICENSE.txt
 	cd dist && zip -q -X -r $(WIN_NAME).zip $(WIN_NAME)
 	ls -l dist/$(WIN_NAME).zip
+
+# The three names are in Partner Center under "Product identity"; without them the package is good
+# for tests only.
+STORE_IDENTITY ?= gvnix.test
+STORE_PUBLISHER ?= CN=00000000-0000-0000-0000-000000000000
+STORE_PUBLISHER_NAME ?= gvnix test
+windows-store: windows ## the Microsoft Store package (.msix, unsigned: the Store signs it) in dist/
+	$(CARGO) run -q -p gvnix-tray --example ico $(WIN_RES)/store.ico 44 50 150
+	python3 $(WIN_SRC)/store/package.py $(VERSION) dist/$(WIN_NAME) $(WIN_RES)/store.ico dist/$(WIN_NAME).msix \
+	  --identity "$(STORE_IDENTITY)" --publisher "$(STORE_PUBLISHER)" --publisher-name "$(STORE_PUBLISHER_NAME)"
+	ls -l dist/$(WIN_NAME).msix

@@ -6,9 +6,11 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt as _;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GetLastError, HWND, LPARAM, LRESULT, POINT,
+    WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
+use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
@@ -283,8 +285,12 @@ fn menu(w: HWND) {
         SetMenuDefaultItem(m, OPEN as u32, 0);
         add(0, TOGGLE, if running { "&Stop" } else { "&Start" });
         add(MF_SEPARATOR, 0, "");
-        let tick = if starts_at_login() { MF_CHECKED } else { 0 };
-        add(tick, AT_LOGIN, "Start when I &log in");
+        if from_store() {
+            add(0, AT_LOGIN, "Start when I &log in…");
+        } else {
+            let tick = if starts_at_login() { MF_CHECKED } else { 0 };
+            add(tick, AT_LOGIN, "Start when I &log in");
+        }
         add(0, ABOUT, "&About gvnix");
         add(MF_SEPARATOR, 0, "");
         add(0, QUIT, "&Quit");
@@ -309,6 +315,15 @@ fn menu(w: HWND) {
         // SAFETY: a message to our own window.
         unsafe { PostMessageW(w, WM_COMMAND, chosen, 0) };
     }
+}
+
+/// Installed by the Microsoft Store. Windows then keeps what we write to the registry to
+/// ourselves, so a start at login is set in Windows' own list (the package's `startupTask`).
+fn from_store() -> bool {
+    let mut n = 0;
+    // SAFETY: with no buffer the call only writes the length needed.
+    let r = unsafe { GetCurrentPackageFullName(&mut n, null_mut()) };
+    r == ERROR_INSUFFICIENT_BUFFER
 }
 
 fn at_login_command() -> Option<Vec<u16>> {
@@ -419,6 +434,9 @@ unsafe extern "system" fn on_message(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 stopped(w, None);
             }
             TOGGLE => start(w, false),
+            AT_LOGIN if from_store() => {
+                let _ = gvnix_sys::open_for_user("ms-settings:startupapps");
+            }
             AT_LOGIN => {
                 if !set_at_login(!starts_at_login()) {
                     ask("Windows did not accept the change.", MB_ICONWARNING);
