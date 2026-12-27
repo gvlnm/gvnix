@@ -499,7 +499,11 @@ pub fn signed_in() -> io::Result<u64> {
     let (mut p, mut n) = (std::ptr::null_mut(), 0);
     // SAFETY: this computer (null), and places for the list and its length.
     if unsafe { WTSEnumerateSessionsW(std::ptr::null_mut(), 0, 1, &mut p, &mut n) } == 0 {
-        return Err(last());
+        return match last() {
+            // ERROR_NO_MORE_ITEMS: none that this user may see, as over SSH
+            e if e.raw_os_error() == Some(259) => Ok(0),
+            e => Err(e),
+        };
     }
     let mut users = 0;
     for i in 0..n as usize {
