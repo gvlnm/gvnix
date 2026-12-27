@@ -1,7 +1,7 @@
 //! What a program with a page needs on Windows: is it an administrator, is the browser still
 //! connected, opening the page, the computer's name, a password that does not show.
 
-use crate::windows::{Owned, ask, last, token, wide};
+use crate::windows::{Owned, last, token, wide};
 use std::io;
 use std::os::windows::io::{AsRawHandle as _, RawSocket};
 use std::sync::OnceLock;
@@ -9,7 +9,7 @@ use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInfor
 use windows_sys::Win32::Networking::WinSock::{
     POLLERR, POLLHUP, POLLNVAL, POLLRDNORM, WSAPOLLFD, WSAPoll,
 };
-use windows_sys::Win32::Security::{TOKEN_ELEVATION, TokenElevation};
+use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TokenElevation};
 use windows_sys::Win32::System::Console::{
     ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
 };
@@ -27,12 +27,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 /// "Run as administrator", or an account without that question. `true` when it cannot be told.
 pub(crate) fn elevated() -> bool {
     // SAFETY: the pseudo-handle of this process.
-    let t = token(unsafe { GetCurrentProcess() });
-    match t.and_then(|t| ask(&t, TokenElevation)) {
-        // SAFETY: the call wrote this structure to `e`.
-        Ok(e) => unsafe { (*e.as_ptr().cast::<TOKEN_ELEVATION>()).TokenIsElevated != 0 },
-        Err(_) => true,
-    }
+    let Ok(t) = token(unsafe { GetCurrentProcess() }) else {
+        return true;
+    };
+    let mut e = TOKEN_ELEVATION { TokenIsElevated: 1 };
+    let (size, mut n) = (size_of::<TOKEN_ELEVATION>() as u32, 0);
+    // SAFETY: the token is open and `e` has the size given. Windows takes no larger size for this
+    // question (ERROR_BAD_LENGTH), unlike for the others.
+    let ok =
+        unsafe { GetTokenInformation(t.get(), TokenElevation, (&raw mut e).cast(), size, &mut n) };
+    ok == 0 || e.TokenIsElevated != 0
 }
 
 /// Whether the other end of the connection has closed it. The socket must be open; one that is

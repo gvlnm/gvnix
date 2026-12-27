@@ -14,11 +14,22 @@ fn gvnix() -> Command {
     Command::new(exe.unwrap_or_else(|| env!("CARGO_BIN_EXE_gvnix").into()))
 }
 
-/// The server; the test's user may be an administrator on the Windows test computer.
+/// Whether the test runs as administrator, in the words of Windows' own `whoami`.
+fn administrator() -> bool {
+    static A: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(windows)
+        && *A.get_or_init(|| {
+            let o = Command::new("whoami").arg("/groups").output().unwrap();
+            let o = String::from_utf8_lossy(&o.stdout).into_owned();
+            o.contains("S-1-16-12288") || o.contains("S-1-16-16384")
+        })
+}
+
+/// The server; an ordinary user must need no permission.
 fn serve(args: &[&str]) -> Command {
     let mut c = gvnix();
     c.arg("serve").args(args);
-    if cfg!(windows) {
+    if administrator() {
         c.arg("--allow-root");
     }
     c

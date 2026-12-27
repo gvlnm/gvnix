@@ -885,6 +885,16 @@ mod tests {
         assert!(zone_rule().is_some());
     }
 
+    /// The level of the process, as Windows' own program tells it: high or the system's.
+    #[test]
+    fn an_administrator_is_told_from_an_ordinary_user() {
+        let o = std::process::Command::new("whoami").arg("/groups").output();
+        let o = String::from_utf8_lossy(&o.unwrap().stdout).into_owned();
+        assert!(o.contains("S-1-16-"), "{o}");
+        let high = o.contains("S-1-16-12288") || o.contains("S-1-16-16384");
+        assert_eq!(crate::elevated(), high, "{o}");
+    }
+
     #[test]
     fn somebody_is_signed_in_or_nobody() {
         assert!(signed_in().unwrap() < 100);
