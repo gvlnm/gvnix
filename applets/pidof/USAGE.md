@@ -338,5 +338,3 @@ them. `applets/retry/USAGE.md` shows the options in full.
 - A `--sql`-visible `state` field, so `pidof -z` and `WHERE state = 'Z'` are one idea rather than
   two. `proc.pidof@1` deliberately has no `state` column: `pidof`'s answer never prints one, and
   `TaskState` has no Linux `I` for the `-z` half.
-- macOS and Windows process sources: `ctx.processes()` is `Unsupported` off Linux and Android
-  today, and the card asks for `pidof: <the message>` with status 1.

@@ -1,6 +1,6 @@
 [package]
 name = "applet-pgrep"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `pgrep` (spec card: docs/applets/pgrep.md)"
 edition.workspace = true
 rust-version.workspace = true

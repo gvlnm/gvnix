@@ -29,7 +29,7 @@ impl AppletImpl for Ip {
         upstream: "fresh",
         kind: AppletKind::Source,
         input: InputKind::None,
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 4),
         bounded_memory: false,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

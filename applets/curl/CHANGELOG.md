@@ -1,5 +1,10 @@
 # `curl` changelog
 
+## 0.1.1 — Windows (api-0.159)
+
+- `curl` is declared for macOS and Windows too, where it already worked (on Windows `http:` only).
+- Nothing changes on Linux.
+
 ## 0.1.0 — unreleased
 
 - The 0.1 preview (docs/13-curl.md §8 step 1a): HTTP/1.1 and HTTPS through

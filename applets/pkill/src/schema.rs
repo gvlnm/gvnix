@@ -8,12 +8,12 @@ use gvnix_applet_api::prelude::*;
 
 define_schema! {
     pub PKILL = "proc.pkill" @ 1 {
-        // The process table, and so the whole of pkill, is Linux's (§6); `platforms` is what
+        // The systems whose process table the core reads (§6); `platforms` is what
         // the routing gate (G7) and `--describe` report.
-        pid:    U64 [Free] "the target" ; platforms = LINUX,
-        comm:   Str [Free] "its name" ; platforms = LINUX,
-        signal: Str [Free] "signal name, `0` for the check" ; platforms = LINUX,
-        result: Str [Free] "sent, gone (exited or its pid reused), denied (policy or EPERM)" ; platforms = LINUX,
+        pid:    U64 [Free] "the target" ; platforms = LINUX | MACOS | WINDOWS,
+        comm:   Str [Free] "its name" ; platforms = LINUX | MACOS | WINDOWS,
+        signal: Str [Free] "signal name, `0` for the check" ; platforms = LINUX | MACOS | WINDOWS,
+        result: Str [Free] "sent, gone (exited or its pid reused), denied (policy or EPERM)" ; platforms = LINUX | MACOS | WINDOWS,
     }
 }
 
@@ -47,8 +47,8 @@ mod tests {
             assert_eq!(f.cost, FieldCost::Free, "{name}");
             assert_eq!(
                 f.platforms,
-                PlatformSet::LINUX,
-                "{name} exists on Linux only"
+                PlatformSet(1 | 2 | 4),
+                "{name}: Linux, macOS and Windows"
             );
             assert!(!f.doc.is_empty(), "{name} needs a doc string (G11)");
         }

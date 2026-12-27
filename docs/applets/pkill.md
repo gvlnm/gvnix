@@ -9,7 +9,7 @@
 | Output | Rows |
 | Compatible with (`gnu_ref`) | procps-ng 4.0.4 |
 | Upstream (`upstream`) | uutils/procps `src/uu/pkill` @ `7d9faf8e9d47f3bcedfed857d14cc4d63dc5b61c` (main; `vendor/uutils-procps/src/uu/pkill`) |
-| Platforms | Linux and Android in the pilot (others build; `Unsupported` at run time) |
+| Platforms | Linux and Android, macOS, Windows (elsewhere `Unsupported` at run time) |
 | `bounded_memory` | true |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |
@@ -53,10 +53,10 @@ and:
 
 | # | Field | Type | Cost | Platforms | Doc |
 |---|---|---|---|---|---|
-| 1 | `pid` | U64 | Free | LINUX | the target |
-| 2 | `comm` | Str | Free | LINUX | its name |
-| 3 | `signal` | Str | Free | LINUX | signal name, `0` for the check |
-| 4 | `result` | Str | Free | LINUX | `sent`, `gone` (exited or its pid reused), `denied` (policy or EPERM) |
+| 1 | `pid` | U64 | Free | LINUX, MACOS, WINDOWS | the target |
+| 2 | `comm` | Str | Free | LINUX, MACOS, WINDOWS | its name |
+| 3 | `signal` | Str | Free | LINUX, MACOS, WINDOWS | signal name, `0` for the check |
+| 4 | `result` | Str | Free | LINUX, MACOS, WINDOWS | `sent`, `gone` (exited or its pid reused), `denied` (policy or EPERM) |
 
 ### 4.1 Field activation (`present` mask)
 
@@ -84,8 +84,9 @@ pipeline either, so neither does pkill (NOTES.md says so).
 
 ## 6. Platform notes
 
-`ctx.processes()` (api-0.82). Off Linux and Android it returns `Unsupported`: print
-`pkill: <the message>` and exit 3. The five `src/platform/` files are mandatory (04 §6).
+`ctx.processes()` (api-0.82), on Linux, Android, macOS and Windows; elsewhere `Unsupported`: print
+`pkill: <the message>` and exit 3. On Windows (api-0.159)
+every signal but 0 ends the process at once, and a process Windows cannot run without is refused. The five `src/platform/` files are mandatory (04 §6).
 
 ## 7. Pitfalls (procps behaviours to match)
 

@@ -11,10 +11,10 @@ use gvnix_applet_api::prelude::*;
 
 define_schema! {
     pub KILL = "proc.kill" @ 1 {
-        pid    : U64 [Free] "the target (docs/applets/kill.md §4)" ; platforms = LINUX,
-        comm   : Str [Free] "its name; `kill` names no field it did not read, so this one stays unlisted" ; platforms = LINUX,
-        signal : Str [Free] "signal name, `0` for the check" ; platforms = LINUX,
-        result : Str [Free] "`sent`, `gone` (no such process), `denied` (policy or EPERM), `failed` (the signal number is not one)" ; platforms = LINUX,
+        pid    : U64 [Free] "the target (docs/applets/kill.md §4)" ; platforms = LINUX | MACOS | WINDOWS,
+        comm   : Str [Free] "its name; `kill` names no field it did not read, so this one stays unlisted" ; platforms = LINUX | MACOS | WINDOWS,
+        signal : Str [Free] "signal name, `0` for the check" ; platforms = LINUX | MACOS | WINDOWS,
+        result : Str [Free] "`sent`, `gone` (no such process), `denied` (policy or EPERM), `failed` (the signal number is not one)" ; platforms = LINUX | MACOS | WINDOWS,
     }
 }
 

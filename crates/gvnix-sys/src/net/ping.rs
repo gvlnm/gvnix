@@ -9,7 +9,8 @@
 //! is ours when its identifier is, and an IPv4 one comes after its IP header. Replies carry
 //! the hop limit in a control message (v4 raw: the header's TTL as well).
 //!
-//! Elsewhere every call is `Unsupported` for now.
+//! Windows has a call of its own for an echo (`IcmpSendEcho2Ex`), which every user may make; it
+//! waits for the answer, so each probe has a thread. Elsewhere every call is `Unsupported`.
 
 use std::io;
 use std::net::IpAddr;
@@ -41,7 +42,7 @@ pub struct Pinger {
 }
 
 enum Inner {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     Sock(imp::Sock),
     Fake(Fake),
 }
@@ -396,7 +397,192 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(windows)]
+mod imp {
+    use super::{Echo, Inner, Pinger};
+    use std::io;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Instant;
+    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        ICMP_ECHO_REPLY, ICMPV6_ECHO_REPLY_LH, IP_OPTION_INFORMATION, Icmp6CreateFile,
+        Icmp6SendEcho2, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho2Ex,
+    };
+    use windows_sys::Win32::Networking::WinSock::{AF_INET6, SOCKADDR_IN6};
+
+    /// How long an answer is waited for; `ping` itself gives up earlier.
+    const WAIT_MS: u32 = 10_000;
+
+    struct Icmp(HANDLE);
+    // SAFETY: the handle belongs to the process, and the calls on it may overlap.
+    unsafe impl Send for Icmp {}
+    // SAFETY: as above.
+    unsafe impl Sync for Icmp {}
+    impl Drop for Icmp {
+        fn drop(&mut self) {
+            // SAFETY: open, and closed only here, after the last probe's thread.
+            unsafe { IcmpCloseHandle(self.0) };
+        }
+    }
+
+    pub(super) struct Sock {
+        icmp: Arc<Icmp>,
+        ttl: Option<u8>,
+        tx: mpsc::Sender<Echo>,
+        rx: Mutex<mpsc::Receiver<Echo>>,
+    }
+
+    pub(super) fn open(v6: bool, ttl: Option<u8>) -> io::Result<Pinger> {
+        // SAFETY: calls without arguments.
+        let h = unsafe {
+            if v6 {
+                Icmp6CreateFile()
+            } else {
+                IcmpCreateFile()
+            }
+        };
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let (tx, rx) = mpsc::channel();
+        let icmp = Arc::new(Icmp(h));
+        let rx = Mutex::new(rx);
+        let inner = Inner::Sock(Sock { icmp, ttl, tx, rx });
+        Ok(Pinger { inner, v6 })
+    }
+
+    pub(super) fn send(s: &Sock, _v6: bool, to: IpAddr, seq: u16, data: usize) -> io::Result<()> {
+        let (icmp, ttl, tx) = (s.icmp.clone(), s.ttl, s.tx.clone());
+        std::thread::Builder::new()
+            .name("ping".into())
+            // most of it would be for nothing: there may be many of them
+            .stack_size(128 << 10)
+            .spawn(move || {
+                if let Some((from, ttl)) = echo(&icmp, ttl, to, data) {
+                    // nobody listens any more: the program ends
+                    let _ = tx.send(Echo {
+                        seq,
+                        from,
+                        bytes: 8 + data,
+                        ttl,
+                    });
+                }
+            })
+            .map(drop)
+    }
+
+    /// One probe: who answered, and the answer's TTL (IPv4). An error message of a router on the
+    /// way counts as no answer.
+    fn echo(icmp: &Icmp, ttl: Option<u8>, to: IpAddr, data: usize) -> Option<(IpAddr, Option<u8>)> {
+        // the pattern that other pings send too
+        let payload: Vec<u8> = (0..data).map(|i| i as u8).collect();
+        let options = ttl.map(|t| IP_OPTION_INFORMATION {
+            Ttl: t,
+            Tos: 0,
+            Flags: 0,
+            OptionsSize: 0,
+            OptionsData: std::ptr::null_mut(),
+        });
+        let options = options
+            .as_ref()
+            .map_or(std::ptr::null(), std::ptr::from_ref);
+        // a reply with its data, an ICMP error (8) and a status block (16), aligned for the reply
+        let mut buf = vec![0u64; (64 + data + 8 + 16).div_ceil(8)];
+        let (out, room) = (buf.as_mut_ptr(), (buf.len() * 8) as u32);
+        // SAFETY: every buffer lives through the call, which waits (no event, no callback), and
+        // is as long as said; one reply is in `buf` when it returns a count.
+        unsafe {
+            match to {
+                IpAddr::V4(a) => {
+                    let n = IcmpSendEcho2Ex(
+                        icmp.0,
+                        std::ptr::null_mut(),
+                        None,
+                        std::ptr::null(),
+                        0,
+                        u32::from_ne_bytes(a.octets()),
+                        payload.as_ptr().cast(),
+                        data as u16,
+                        options,
+                        out.cast(),
+                        room,
+                        WAIT_MS,
+                    );
+                    let r = out.cast::<ICMP_ECHO_REPLY>().read();
+                    (n > 0 && r.Status == 0).then(|| {
+                        let from = Ipv4Addr::from(r.Address.to_ne_bytes());
+                        (from.into(), Some(r.Options.Ttl))
+                    })
+                }
+                IpAddr::V6(a) => {
+                    let (from, to) = (sockaddr(Ipv6Addr::UNSPECIFIED), sockaddr(a));
+                    let n = Icmp6SendEcho2(
+                        icmp.0,
+                        std::ptr::null_mut(),
+                        None,
+                        std::ptr::null(),
+                        &from,
+                        &to,
+                        payload.as_ptr().cast(),
+                        data as u16,
+                        options,
+                        out.cast(),
+                        room,
+                        WAIT_MS,
+                    );
+                    let r = out.cast::<ICMPV6_ECHO_REPLY_LH>().read_unaligned();
+                    let words = r.Address.sin6_addr;
+                    (n > 0 && r.Status == 0)
+                        .then(|| (Ipv6Addr::from(words.map(u16::from_be)).into(), None))
+                }
+            }
+        }
+    }
+
+    fn sockaddr(a: Ipv6Addr) -> SOCKADDR_IN6 {
+        // SAFETY: plain numbers, for which all zeros is a value.
+        let mut s: SOCKADDR_IN6 = unsafe { std::mem::zeroed() };
+        s.sin6_family = AF_INET6;
+        s.sin6_addr.u.Byte = a.octets();
+        s
+    }
+
+    pub(super) fn recv(s: &Sock, _v6: bool, deadline: Instant) -> io::Result<Option<Echo>> {
+        let rx = s.rx.lock().map_err(|_| io::Error::other("poisoned"))?;
+        let wait = deadline.saturating_duration_since(Instant::now());
+        Ok(rx.recv_timeout(wait).ok())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::time::Duration;
+
+        #[test]
+        fn this_computer_answers() {
+            for to in [
+                IpAddr::from(Ipv4Addr::LOCALHOST),
+                Ipv6Addr::LOCALHOST.into(),
+            ] {
+                let Ok(p) = Pinger::open(to.is_ipv6(), None) else {
+                    assert!(to.is_ipv6(), "no IPv4");
+                    continue;
+                };
+                for data in [0, 56, 1000] {
+                    let e = p.echo(to, 7, data, Duration::from_secs(5)).unwrap();
+                    let Some((e, _)) = e else {
+                        assert!(to.is_ipv6(), "no answer over IPv4");
+                        continue;
+                    };
+                    assert_eq!((e.seq, e.from, e.bytes), (7, to, 8 + data));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 mod imp {
     use super::Pinger;
     use std::io;
@@ -444,7 +630,7 @@ impl Pinger {
             return Err(io::Error::from_raw_os_error(EMSGSIZE));
         }
         match &self.inner {
-            #[cfg(any(target_os = "linux", target_os = "android"))]
+            #[cfg(any(target_os = "linux", target_os = "android", windows))]
             Inner::Sock(s) => imp::send(s, self.v6, to, seq, data),
             Inner::Fake(f) => {
                 let n = match f.mode {
@@ -465,7 +651,7 @@ impl Pinger {
     /// The next echo reply, waiting at most until `deadline`.
     pub fn recv(&self, deadline: Instant) -> io::Result<Option<Echo>> {
         match &self.inner {
-            #[cfg(any(target_os = "linux", target_os = "android"))]
+            #[cfg(any(target_os = "linux", target_os = "android", windows))]
             Inner::Sock(s) => imp::recv(s, self.v6, deadline),
             Inner::Fake(f) => {
                 let next = f

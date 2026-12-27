@@ -1,5 +1,12 @@
 # Changelog — `ip`
 
+## 0.1.2 — Windows (api-0.159)
+
+- **`ip addr`, `ip link`, `ip route` and `ip neigh` run on Windows**, with the names Windows shows for the
+  interfaces (`Ethernet 2`). The routes to the computer's own, broadcast and multicast addresses are in
+  the table `local`, as on Linux.
+- Nothing changes on Linux.
+
 ## 0.1.1 (2026-11-30)
 
 - Routes print their metrics (`mtu lock 1300 rtt 80ms initcwnd 10 congctl cubic`,

@@ -2259,6 +2259,7 @@ fn run_job(job: NativeJob, panic_test: Option<&str>) -> Status {
                 // `--gvnix-startup-only`: everything but the applet's own work (05 §G10)
                 return Status::OK;
             }
+            io.set_platforms(applet.meta().platforms);
             let r = applet.run(&parsed, &mut ctx, &mut io);
             finish_run(prog, applet.failure_exit(), r, &mut io)
         }

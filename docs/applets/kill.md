@@ -9,7 +9,7 @@
 | Output | Rows |
 | Compatible with (`gnu_ref`) | procps-ng 4.0.4 |
 | Upstream (`upstream`) | fresh |
-| Platforms | Linux and Android in the pilot (others build; `Unsupported` at run time) |
+| Platforms | Linux and Android, macOS, Windows (elsewhere `Unsupported` at run time) |
 | `bounded_memory` | true |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |
@@ -75,7 +75,8 @@ None.
 ## 6. Platform notes
 
 `ctx.open_process`, `ctx.signal`, `gvnix_sys::signal_number`/`signal_name`/`signals`
-(api-0.82). Off Linux and Android: `kill: <the message>`, exit 1. The five `src/platform/`
+(api-0.82), on Linux, Android, macOS and Windows; elsewhere `kill: <the message>`, exit 1. On Windows (api-0.159)
+every signal but 0 ends the process at once, and a process Windows cannot run without is refused. The five `src/platform/`
 files are mandatory (04 §6).
 
 ## 7. Pitfalls (procps behaviours to match; measured in the reference image)

@@ -9,7 +9,7 @@
 | Output | Rows |
 | Compatible with (`gnu_ref`) | iproute2 6.1.0 |
 | Upstream (`upstream`) | fresh |
-| Platforms | Linux and Android in the pilot (others build; `Unsupported` at run time) |
+| Platforms | Linux and Android, Windows (elsewhere `Unsupported` at run time) |
 | `bounded_memory` | false |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |
@@ -93,7 +93,8 @@ None: each object is one dump.
 
 ## 6. Platform notes
 
-`ctx.links()` and the other network calls (api-0.100). Off Linux and Android they are
+`ctx.links()` and the other network calls (api-0.100) answer on Linux and Android, and
+on Windows (api-0.159) in Linux's numbers; elsewhere they are
 `Unsupported`: print `ip: <the message>` and exit 1. The five `src/platform/` files are
 mandatory (04 §6).
 

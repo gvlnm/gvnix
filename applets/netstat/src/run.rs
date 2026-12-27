@@ -575,7 +575,7 @@ pub(crate) fn io_err(e: std::io::Error) -> RunError {
     if e.kind() == std::io::ErrorKind::Unsupported {
         RunError::Unsupported {
             feature: e.to_string(),
-            os: "linux",
+            os: std::env::consts::OS,
         }
     } else {
         RunError::Io(e)

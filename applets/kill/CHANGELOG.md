@@ -1,5 +1,12 @@
 # `kill` changelog
 
+## 0.1.2 — Windows (api-0.159)
+
+- **`kill` runs on Windows.** It has no signals: `HUP`, `INT`, `QUIT`, `ABRT`, `KILL`, `ALRM` and `TERM` all end the
+  process at once, with the status 128 + the signal; `-0` only asks. Processes that Windows cannot run
+  without are refused.
+- Nothing changes on Linux.
+
 ## 0.1.1 — unreleased
 
 - `--select pid,comm` filled an empty column: `comm` was declared in `proc.kill@1` but

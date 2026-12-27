@@ -1,6 +1,6 @@
 [package]
 name = "applet-kill"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `kill` (spec card: docs/applets/kill.md)"
 edition.workspace = true
 rust-version.workspace = true

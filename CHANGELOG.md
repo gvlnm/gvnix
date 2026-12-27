@@ -28,6 +28,11 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
   `crates/gvnix-tray/macos/build.sh`. `docs/DESKTOP.md` tells about both. No download yet.
 - On Windows the commands of the page end with `gvnix serve`, also when it is killed, and each may
   use 2 GiB of memory at most.
+- `gvnix sh` works on Windows: a command lost its name there (`cat x` ran `gvnix x`), and no pipeline
+  started.
+- `kill`, `pkill`, `free`, `ip` and `ping` work on Windows. `kill` ends a process at once, whatever the signal,
+  and refuses those that Windows cannot run without.
+- A command that is not made for the system, such as `vmstat` on Windows, says so in a note when it fails.
 - `gvnix install-links` works on Windows: `ls`, `grep`, `sed` and the rest under their own names, or
   as `gv-ls`, …, without WSL and without administrator rights.
 - On Windows and macOS a command that shows a column the system has no values for says so after its

@@ -5,7 +5,10 @@
 //! Times are in Windows's 100 ns units since boot ([`TICKS`] per second). Process 0, "System
 //! Idle Process", is left out: its CPU time is the time nothing ran.
 //! What Windows does not have (process group, terminal, state, nice, …) is `platforms = UNIX` in
-//! the row's schema. Signals, threads and sockets are not there yet.
+//! the row's schema. Threads and sockets are not there yet.
+//!
+//! Windows has no signals between processes: each that ends a Unix process unless it is handled
+//! ends this one at once ([`TerminateProcess`]), so `TERM` gives it no time to save anything.
 
 use super::*;
 use crate::windows::{NO_ID, Owned, last};
@@ -15,16 +18,19 @@ use windows_sys::Wdk::System::SystemInformation::{
     NtQuerySystemInformation, SystemProcessInformation,
 };
 use windows_sys::Wdk::System::Threading::{
-    NtQueryInformationProcess, ProcessCommandLineInformation,
+    NtQueryInformationProcess, ProcessBreakOnTermination, ProcessCommandLineInformation,
 };
-use windows_sys::Win32::Foundation::{HANDLE, LocalFree, UNICODE_STRING};
+use windows_sys::Win32::Foundation::{HANDLE, LocalFree, UNICODE_STRING, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::READ_CONTROL;
+use windows_sys::Win32::System::ProcessStatus::{
+    ENUM_PAGE_FILE_INFORMATION, K32EnumPageFilesW, K32GetPerformanceInfo, PERFORMANCE_INFORMATION,
+};
 use windows_sys::Win32::System::SystemInformation::{
     GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
@@ -46,8 +52,8 @@ pub(super) const SIGNALS: &[(&str, i32)] = &[
     ("TERM", 15),
 ];
 
-/// Nothing is ever pinned here.
-pub(crate) enum Pin {}
+/// The open process: its number is not given to another while this is held.
+pub(crate) type Pin = Owned;
 
 struct Windows;
 
@@ -116,10 +122,16 @@ fn list() -> io::Result<Vec<u64>> {
 fn entries(b: &[u64]) -> Vec<(Entry, String)> {
     let mut out = Vec::new();
     let (bytes, mut at) = (size_of_val(b), 0usize);
-    while at.is_multiple_of(8) && at + size_of::<Entry>() <= bytes {
-        // SAFETY: the entry lies inside `b` and is aligned (both just checked); every field is
-        // plain data, for which any bits are a value.
-        let e = unsafe { *b.as_ptr().cast::<u8>().add(at).cast::<Entry>() };
+    while at + size_of::<Entry>() <= bytes {
+        // SAFETY: the entry lies inside `b` (just checked), aligned or not (Wine's are not); every
+        // field is plain data, for which any bits are a value.
+        let e: Entry = unsafe {
+            b.as_ptr()
+                .cast::<u8>()
+                .add(at)
+                .cast::<Entry>()
+                .read_unaligned()
+        };
         // SAFETY: the system put the name inside `b` too; `unicode` takes a null one as empty.
         out.push((e, unsafe { unicode(&e.name) }));
         if e.next == 0 {
@@ -297,12 +309,69 @@ impl ProcessSource for Windows {
         Some(std::process::id())
     }
 
-    fn open(&self, _: u32, _: Want) -> io::Result<Option<ProcHandle>> {
-        Err(not_yet("signals"))
+    fn open(&self, pid: u32, want: Want) -> io::Result<Option<ProcHandle>> {
+        // process 0 is no process; `OpenProcess` takes 5 for 4
+        if pid == 0 || pid % 4 != 0 {
+            return Ok(None);
+        }
+        let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+        // SAFETY: plain calls; the handle is closed by `Owned`.
+        let h = unsafe {
+            // the right to end the system itself (4) is never asked for
+            let may_end = if pid > 4 {
+                OpenProcess(rights | PROCESS_TERMINATE, 0, pid)
+            } else {
+                std::ptr::null_mut()
+            };
+            if may_end.is_null() {
+                // still good for `kill -0` and for telling who it is
+                OpenProcess(rights, 0, pid)
+            } else {
+                may_end
+            }
+        };
+        let why = last();
+        let Some(pin) = Owned::new(h) else {
+            return match self.one(pid, want)? {
+                Some(_) => Err(why),
+                None => Ok(None),
+            };
+        };
+        // read after the opening, so it is this process and not one before it
+        Ok(match self.one(pid, want)? {
+            Some(info) if !ended(pin.get()) => Some(ProcHandle { info, pin }),
+            _ => None,
+        })
     }
 
-    fn signal(&self, _: &ProcHandle, _: i32) -> io::Result<Signalled> {
-        Err(not_yet("signals"))
+    fn signal(&self, p: &ProcHandle, sig: i32) -> io::Result<Signalled> {
+        let h = p.pin.get();
+        if ended(h) {
+            return Ok(Signalled::Gone);
+        }
+        if sig == 0 {
+            return Ok(Signalled::Sent);
+        }
+        if signal_name(sig).is_none() {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        if holds_windows_up(&p.info, critical(h)) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Windows needs this process and would stop with it",
+            ));
+        }
+        // the status a shell on Unix shows for it
+        // SAFETY: an open process.
+        if unsafe { TerminateProcess(h, 128 + sig as u32) } == 0 {
+            let e = last();
+            return if ended(h) {
+                Ok(Signalled::Gone)
+            } else {
+                Err(e)
+            };
+        }
+        Ok(Signalled::Sent)
     }
 
     fn socket_owners(&self) -> io::Result<Vec<crate::net::SockOwner>> {
@@ -313,11 +382,12 @@ impl ProcessSource for Windows {
         Err(not_yet("sockets"))
     }
 
-    /// `uptime` in `/proc`'s format. The idle time is not known here and is written as 0; no
+    /// `uptime` and `meminfo` in `/proc`'s format. The idle time is not known here and is written as 0; no
     /// `loadavg`, which Windows does not measure.
     fn read_file(&self, rel: &Path) -> io::Result<Vec<u8>> {
         match rel.to_str() {
             Some("uptime") => Ok(format!("{:.2} 0.00\n", boot().1).into_bytes()),
+            Some("meminfo") => meminfo().map(String::into_bytes),
             _ => Err(io::Error::from(io::ErrorKind::NotFound)),
         }
     }
@@ -325,6 +395,102 @@ impl ProcessSource for Windows {
     fn list_dir(&self, _: &Path) -> io::Result<Vec<(OsString, bool)>> {
         Err(not_yet("the files of /proc"))
     }
+}
+
+/// Whether Windows stops when this process ends, in its own words; `None` where it cannot say
+/// (Wine, which has no `IsProcessCritical` either: hence the call below it).
+fn critical(h: HANDLE) -> Option<bool> {
+    /// "No such question", "not made yet".
+    const UNKNOWN: [i32; 2] = [0xC000_0003_u32 as i32, 0xC000_0002_u32 as i32];
+    let mut yes = 0u32;
+    // SAFETY: an open process, and a place of the size given for the answer.
+    let r = unsafe {
+        NtQueryInformationProcess(
+            h,
+            ProcessBreakOnTermination,
+            (&raw mut yes).cast(),
+            size_of::<u32>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    match r {
+        0.. => Some(yes != 0),
+        r if UNKNOWN.contains(&r) => None,
+        // asked and refused: better not
+        _ => Some(true),
+    }
+}
+
+/// A process that takes Windows down with it: by Windows' answer (`critical`), its number or its
+/// name. All three, because a mistake here stops the computer.
+fn holds_windows_up(p: &ProcInfo, critical: Option<bool>) -> bool {
+    const NAMES: [&str; 8] = [
+        "system",
+        "registry",
+        "smss.exe",
+        "csrss.exe",
+        "wininit.exe",
+        "winlogon.exe",
+        "services.exe",
+        "lsass.exe",
+    ];
+    // a user's own program may have such a name; those of the system are not the user's, or are
+    // not told
+    let the_systems = critical.is_none() || matches!(p.uid, 18 | NO_ID);
+    p.pid <= 4
+        || critical == Some(true)
+        || the_systems && NAMES.contains(&&*p.comm.to_ascii_lowercase())
+}
+
+/// Whether the process has ended (its handle outlives it).
+fn ended(h: HANDLE) -> bool {
+    // SAFETY: an open process; no waiting.
+    unsafe { WaitForSingleObject(h, 0) == WAIT_OBJECT_0 }
+}
+
+/// Memory in `/proc/meminfo`'s format. What Windows can give at once is "available"; the part of
+/// it that still holds files is `Cached`. Swap is the page files.
+fn meminfo() -> io::Result<String> {
+    // SAFETY: plain numbers, for which all zeros is a value.
+    let mut m: PERFORMANCE_INFORMATION = unsafe { std::mem::zeroed() };
+    m.cb = size_of::<PERFORMANCE_INFORMATION>() as u32;
+    // SAFETY: `m` says its size and is what the call writes to.
+    if unsafe { K32GetPerformanceInfo(&mut m, m.cb) } == 0 {
+        return Err(last());
+    }
+    let page = m.PageSize as u64;
+    let kib = |pages: u64| pages * page / 1024;
+    let (all, available) = (m.PhysicalTotal as u64, m.PhysicalAvailable as u64);
+    let cached = (m.SystemCache as u64).min(available);
+    let mut swap = [0u64; 2];
+    // SAFETY: `page_file` gets the address of `swap`, which outlives the call. With no page file
+    // the call may fail, and swap is 0 then.
+    unsafe { K32EnumPageFilesW(Some(page_file), (&raw mut swap).cast()) };
+    Ok(format!(
+        "MemTotal: {} kB\nMemFree: {} kB\nMemAvailable: {} kB\nBuffers: 0 kB\nCached: {} kB\n\
+         SwapTotal: {} kB\nSwapFree: {} kB\n",
+        kib(all),
+        kib(available - cached),
+        kib(available),
+        kib(cached),
+        kib(swap[0]),
+        kib(swap[0].saturating_sub(swap[1])),
+    ))
+}
+
+/// Adds one page file's size and used part to the two sums at `sums`.
+unsafe extern "system" fn page_file(
+    sums: *mut c_void,
+    f: *mut ENUM_PAGE_FILE_INFORMATION,
+    _: *const u16,
+) -> i32 {
+    // SAFETY: `meminfo` passed the sums; Windows passes one page file.
+    unsafe {
+        let sums = &mut *sums.cast::<[u64; 2]>();
+        sums[0] += (*f).TotalSize as u64;
+        sums[1] += (*f).TotalInUse as u64;
+    }
+    1
 }
 
 pub(super) fn system() -> &'static dyn ProcessSource {
@@ -369,6 +535,69 @@ mod tests {
             Windows.one(me.pid, Want::ALL).unwrap().unwrap().start_ticks,
             me.start_ticks
         );
+    }
+
+    #[test]
+    fn a_process_is_ended() {
+        let mut c = std::process::Command::new("cmd")
+            .args(["/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let s = system();
+        let h = s.open(c.id(), Want::default()).unwrap().expect("it runs");
+        assert_eq!(h.info().pid, c.id());
+        assert!(matches!(s.signal(&h, 0), Ok(Signalled::Sent)));
+        assert!(c.try_wait().unwrap().is_none(), "0 only asks");
+        assert!(s.signal(&h, 12).is_err(), "no such signal here");
+        assert!(matches!(s.signal(&h, 15), Ok(Signalled::Sent)));
+        assert_eq!(c.wait().unwrap().code(), Some(128 + 15));
+        assert!(matches!(s.signal(&h, 15), Ok(Signalled::Gone)));
+        // held open, the ended process is still not taken for a live one
+        assert!(s.open(c.id(), Want::default()).unwrap().is_none());
+        assert!(s.open(0, Want::default()).unwrap().is_none());
+    }
+
+    /// Never tried on a real one: where the refusal fails, the computer stops.
+    #[test]
+    fn what_holds_windows_up_is_known() {
+        let p = |pid, comm: &str, uid| ProcInfo {
+            pid,
+            comm: comm.into(),
+            uid,
+            ..ProcInfo::default()
+        };
+        let holds_windows_up = |p: &ProcInfo| super::holds_windows_up(p, Some(false));
+        assert!(holds_windows_up(&p(4, "System", 18)));
+        assert!(holds_windows_up(&p(4, "", 1000)));
+        assert!(holds_windows_up(&p(220, "csrss.exe", 18)));
+        assert!(holds_windows_up(&p(220, "CSRSS.exe", NO_ID)));
+        assert!(!holds_windows_up(&p(900, "csrss.exe", 1000)));
+        assert!(!holds_windows_up(&p(900, "notepad.exe", NO_ID)));
+        let up = |c, comm| super::holds_windows_up(&p(900, comm, 1000), c);
+        assert!(up(Some(true), "notepad.exe"), "Windows' word");
+        assert!(up(None, "csrss.exe"), "no word: the name alone");
+        assert!(!up(None, "notepad.exe"));
+    }
+
+    #[test]
+    fn memory_adds_up() {
+        let t = String::from_utf8(system().read_file(Path::new("meminfo")).unwrap()).unwrap();
+        let get = |k: &str| -> u64 {
+            let l = t.lines().find(|l| l.starts_with(k)).expect(k);
+            l.split_whitespace().nth(1).unwrap().parse().unwrap()
+        };
+        assert!(
+            get("MemAvailable:") > 0 && get("MemAvailable:") <= get("MemTotal:"),
+            "{t}"
+        );
+        assert_eq!(
+            get("MemFree:") + get("Cached:"),
+            get("MemAvailable:"),
+            "{t}"
+        );
+        assert!(get("SwapFree:") <= get("SwapTotal:"), "{t}");
     }
 
     #[test]

@@ -288,7 +288,8 @@ pub fn main() -> ExitCode {
                 .iter()
                 .map(std::ffi::OsString::from)
                 .collect::<Vec<_>>(),
-            |n| find(gvnix_runner::applet_word(n)).is_some(),
+            // Unix has an `sh` of its own; Windows none, so a script's `sh -c` is this one
+            |n| find(gvnix_runner::applet_word(n)).is_some() || (!cfg!(unix) && n == "sh"),
             {
                 let sess = session();
                 Box::new(move |prog, files, command| {

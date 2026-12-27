@@ -1,5 +1,10 @@
 # `uname` changelog
 
+## 0.1.2 — Windows (api-0.159)
+
+- `uname` is declared for macOS and Windows too, where it already worked.
+- Nothing changes on Linux.
+
 ## 0.1.1 — a field a query names is computed without its flag (spec card §4.3)
 
 - Projection pushdown, the §4.3 the spec card gained on 2026-11-14 (applets/USAGE.md §1):

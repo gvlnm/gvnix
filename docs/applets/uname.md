@@ -11,7 +11,7 @@
 | Output | Rows |
 | Compatible with (`gnu_ref`) | GNU coreutils 9.4 |
 | Upstream (`upstream`) | uutils/coreutils `src/uu/uname` @ `dc1efd89948a9ca4c78c3a4b9a6ac891019a8c69` (tag 0.12.0; `vendor/uutils-coreutils/src/uu/uname`) |
-| Platforms | Linux (others: unsupported.rs in pilot) |
+| Platforms | Linux and Android, macOS, Windows |
 | `bounded_memory` | true |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |

@@ -1,5 +1,10 @@
 # `netstat` changelog
 
+## 0.1.2 — Windows (api-0.159)
+
+- Where sockets cannot be read, the message names the system it runs on; it always said "linux".
+- Nothing changes on Linux.
+
 ## 0.1.1 — unreleased
 
 - The long-option table and usage text are the reference build's (net-tools 2.10 of Ubuntu

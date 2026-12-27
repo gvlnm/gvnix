@@ -9,7 +9,7 @@
 | Output | Rows |
 | Compatible with (`gnu_ref`) | sysvinit-utils 3.08 |
 | Upstream (`upstream`) | fresh |
-| Platforms | Linux and Android in the pilot (others build; `Unsupported` at run time) |
+| Platforms | Linux and Android, macOS, Windows (elsewhere `Unsupported` at run time) |
 | `bounded_memory` | true |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |
@@ -77,8 +77,8 @@ None.
 
 ## 6. Platform notes
 
-`ctx.processes()` (api-0.82; `Want { exe: true, .. }` for path operands). Off Linux and
-Android it is `Unsupported`: print `pidof: <the message>` and exit 1. The five
+`ctx.processes()` (api-0.82; `Want { exe: true, .. }` for path operands). It answers on
+Linux, Android, macOS and Windows; elsewhere it is `Unsupported`: print `pidof: <the message>` and exit 1. The five
 `src/platform/` files are mandatory (04 §6).
 
 ## 7. Pitfalls (killall5 behaviours to match; measured in the reference image)

@@ -9,7 +9,7 @@
 | Output | Rows |
 | Compatible with (`gnu_ref`) | iputils 20240117 |
 | Upstream (`upstream`) | fresh |
-| Platforms | Linux and Android in the pilot (others build; `Unsupported` at run time) |
+| Platforms | Linux and Android, Windows (elsewhere `Unsupported` at run time) |
 | `bounded_memory` | true |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |
@@ -109,7 +109,7 @@ None.
 
 ## 6. Platform notes
 
-`ctx.pinger` is Linux/Android (api-0.113); elsewhere `ping: <the message>`, exit 2. On a
+`ctx.pinger` is Linux/Android (api-0.113) and Windows (api-0.159, every user); elsewhere `ping: <the message>`, exit 2. On a
 host whose `net.ipv4.ping_group_range` excludes the user (the CI host's is `1 0`), the socket is
 refused: print `ping: ` + `net::ping_open_error_text(&e)` and exit 2. The five
 `src/platform/` files are mandatory (04 §6).

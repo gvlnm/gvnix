@@ -31,7 +31,7 @@ impl AppletImpl for Kill {
         upstream: "fresh",
         kind: AppletKind::Effect,
         input: InputKind::None,
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 2 | 4),
         bounded_memory: true,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

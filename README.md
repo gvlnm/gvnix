@@ -155,7 +155,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`truncate`](applets/truncate/USAGE.md) | Shrinks or extends each FILE to a size | 0.1.0 |
 | [`tsort`](applets/tsort/USAGE.md) | Sorts names topologically from pairs, or reports a loop | 0.1.0 |
 | [`tty`](applets/tty/USAGE.md) | Prints the name of the terminal its standard input is connected to | 0.1.1 |
-| [`uname`](applets/uname/USAGE.md) | Prints system information | 0.1.1 |
+| [`uname`](applets/uname/USAGE.md) | Prints system information | 0.1.2 |
 | [`unexpand`](applets/unexpand/USAGE.md) | Turns blanks into tabs | 0.1.0 |
 | [`uniq`](applets/uniq/USAGE.md) | Reports or omits **adjacent** repeated lines | 0.1.1 |
 | [`unlink`](applets/unlink/USAGE.md) | Removes one file | 0.1.1 |
@@ -185,10 +185,10 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`free`](applets/free/USAGE.md) | Shows the amount of free and used memory in the system | 0.1.1 |
-| [`kill`](applets/kill/USAGE.md) | Sends a signal to processes by pid | 0.1.1 |
-| [`pgrep`](applets/pgrep/USAGE.md) | Lists processes by name and other attributes | 0.1.1 |
-| [`pkill`](applets/pkill/USAGE.md) | Signals processes by name and other attributes | 0.1.0 |
+| [`free`](applets/free/USAGE.md) | Shows the amount of free and used memory in the system | 0.1.2 |
+| [`kill`](applets/kill/USAGE.md) | Sends a signal to processes by pid | 0.1.2 |
+| [`pgrep`](applets/pgrep/USAGE.md) | Lists processes by name and other attributes | 0.1.2 |
+| [`pkill`](applets/pkill/USAGE.md) | Signals processes by name and other attributes | 0.1.1 |
 | [`pmap`](applets/pmap/USAGE.md) | Reports a process's memory map | 0.1.0 |
 | [`ps`](applets/ps/USAGE.md) | Reports a snapshot of the current processes | 0.1.7 |
 | [`pwdx`](applets/pwdx/USAGE.md) | Prints the current working directory of each named process | 0.1.0 |
@@ -200,14 +200,14 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`ip`](applets/ip/USAGE.md) | Shows interfaces, addresses, routes and neighbours (read-only) | 0.1.1 |
+| [`ip`](applets/ip/USAGE.md) | Shows interfaces, addresses, routes and neighbours (read-only) | 0.1.2 |
 | [`ss`](applets/ss/USAGE.md) | Lists the sockets of the running kernel (read-only) | 0.1.1 |
 
 ### net-tools
 
 | Command | What it does | Version |
 |---|---|---|
-| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.1 |
+| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.2 |
 
 ### util-linux
 
@@ -219,7 +219,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`ping`](applets/ping/USAGE.md) | Sends ICMP ECHO_REQUEST packets to a host | 0.1.3 |
+| [`ping`](applets/ping/USAGE.md) | Sends ICMP ECHO_REQUEST packets to a host | 0.1.4 |
 
 ### plocate / mlocate
 
@@ -232,7 +232,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`curl`](applets/curl/USAGE.md) | Transfers a URL over HTTP/1.1 or HTTPS | 0.1.0 |
+| [`curl`](applets/curl/USAGE.md) | Transfers a URL over HTTP/1.1 or HTTPS | 0.1.1 |
 
 ### gvnix's own
 
@@ -240,7 +240,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 |---|---|---|
 | [`from`](applets/from/USAGE.md) | Reads records in a structured format | 0.1.1 |
 | [`hostname`](applets/hostname/USAGE.md) | Prints the host name and its parts | 0.1.0 |
-| [`pidof`](applets/pidof/USAGE.md) | Finds the process IDs of running programs | 0.1.0 |
+| [`pidof`](applets/pidof/USAGE.md) | Finds the process IDs of running programs | 0.1.1 |
 | [`retry`](applets/retry/USAGE.md) | Runs a command again and again | 0.3.0 |
 | [`to`](applets/to/USAGE.md) | Writes rows as a file or byte stream: JSON lines, CSV, msgpack, … | 0.1.0 |
 | [`triage`](applets/triage/USAGE.md) | Passes rows through and routes them to ports by condition | 0.1.0 |

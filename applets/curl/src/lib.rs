@@ -28,7 +28,7 @@ impl AppletImpl for Curl {
         upstream: "fresh",
         kind: AppletKind::Source,
         input: InputKind::Bytes,
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 2 | 4),
         bounded_memory: true,
         inputs: &[PortDef::IN],
         outputs: &[PortDef::OUT, PortDef::ERR],

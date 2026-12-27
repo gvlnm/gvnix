@@ -32,7 +32,7 @@ impl AppletImpl for Pgrep {
         upstream: "uutils/procps@7d9faf8e9d47f3bcedfed857d14cc4d63dc5b61c",
         kind: AppletKind::Source,
         input: InputKind::None,
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 2 | 4),
         bounded_memory: true,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

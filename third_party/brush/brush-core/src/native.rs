@@ -64,6 +64,15 @@ pub fn set_host(exe: PathBuf, implements: fn(&str) -> bool) {
     let _ = IS_HOST_COMMAND.set(implements);
 }
 
+/// `argv[0]` as the argument that names the command to the host's binary, where a process
+/// cannot be given another `argv[0]` than its program's path (Windows).
+pub(crate) fn name_as_argument(program: &Path, argv0: &str) -> Option<String> {
+    let host = !cfg!(unix)
+        && EXE.get().is_some_and(|e| e == program)
+        && Path::new(argv0).file_stem() != program.file_stem();
+    host.then(|| argv0.to_string())
+}
+
 /// The program implementing `name`, if the host has one.
 pub fn resolve(name: &str) -> Option<PathBuf> {
     let implements = IS_HOST_COMMAND.get()?;
@@ -201,7 +210,9 @@ impl Batch {
         let n = reqs.len();
         let launcher = shell.process_launcher().clone();
         let done = self.done.clone();
-        if n > 1 && reqs.iter().all(Option::is_some) {
+        // gvnix patch 6: the worker's status pipe is fd 3, which only Unix can hand on; elsewhere
+        // every stage is a process of its own.
+        if cfg!(unix) && n > 1 && reqs.iter().all(Option::is_some) {
             let mut reqs: Vec<LaunchRequest> = reqs.into_iter().flatten().collect();
             let stages: Vec<Vec<String>> = reqs
                 .iter()

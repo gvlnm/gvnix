@@ -556,7 +556,11 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(windows)]
+#[path = "win.rs"]
+mod imp;
+
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 mod imp {
     use super::*;
 

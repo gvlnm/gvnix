@@ -1,6 +1,6 @@
 [package]
 name = "applet-pkill"
-version = "0.1.0"
+version = "0.1.1"
 description = "gvnix applet `pkill` (spec card: docs/applets/pkill.md)"
 edition.workspace = true
 rust-version.workspace = true

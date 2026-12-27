@@ -26,7 +26,7 @@ impl AppletImpl for Uname {
         upstream: "uutils/coreutils@dc1efd89948a9ca4c78c3a4b9a6ac891019a8c69",
         kind: AppletKind::Source,
         input: InputKind::None,
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 2 | 4),
         bounded_memory: true,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

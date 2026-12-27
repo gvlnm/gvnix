@@ -3,6 +3,7 @@ use crate::{
     AppletImpl, AppletMeta, Described, ParseCtx, PlanCtx, PlanError, Requirements, RunCtx,
     RunError, StageIo, TextFormatter,
 };
+use gvnix_core::PlatformSet;
 use gvnix_core::{Action, ActionDef, Schema, Status};
 use std::any::Any;
 use std::ffi::OsString;
@@ -572,6 +573,7 @@ impl<A: AppletImpl> DynApplet for Adapter<A> {
     fn main(&self, argv: Vec<OsString>, ctx: &mut RunCtx, io: &mut StageIo) -> u8 {
         let prog = A::META.name;
         io.set_applet(prog);
+        io.set_platforms(A::META.platforms);
         let pctx = ParseCtx {
             prog: prog.into(),
             localtime: Some(ctx.localtime().to_path_buf()),
@@ -626,6 +628,14 @@ impl<A: AppletImpl> DynApplet for Adapter<A> {
     }
 }
 
+/// Why a command that failed may have: it does not declare the system it runs on.
+fn not_for(here: PlatformSet, declared: PlatformSet) -> Option<String> {
+    (!declared.contains(here)).then(|| {
+        let (here, there) = (here.names().join(", "), declared.names().join(", "));
+        format!("this command is not made for {here}, only for {there}")
+    })
+}
+
 /// Notes are for a person: on a terminal, never in a script's or a log's stderr.
 /// `GVNIX_NOTES=on` or `off` decides instead.
 fn notes_wanted() -> bool {
@@ -678,6 +688,12 @@ pub fn finish_run(
                 .line(format!("{prog}: write error: {}", gvnix_sys::error_text(&e)).as_bytes());
             st = Status::worst(st, Status::code(failure));
         }
+    }
+    if st.as_u8() != 0
+        && let Some(n) = not_for(PlatformSet::current(), io.platforms())
+        && notes_wanted()
+    {
+        let _ = io.err().line(format!("{prog}: note: {n}").as_bytes());
     }
     io.finish_err(st);
     st
@@ -756,6 +772,13 @@ mod usage_tests {
     }
 
     /// procps `sysctl` (api-0.146): the message on stderr, the usage tail on stdout.
+    #[test]
+    fn a_command_that_is_not_for_this_system_says_so() {
+        assert_eq!(not_for(PlatformSet::LINUX, PlatformSet::LINUX), None);
+        let n = not_for(PlatformSet::WINDOWS, PlatformSet::LINUX).unwrap();
+        assert_eq!(n, "this command is not made for windows, only for linux");
+    }
+
     #[test]
     fn usage_tail_on_stdout() {
         let f = ParseFailure::Usage {

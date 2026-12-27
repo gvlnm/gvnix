@@ -1,5 +1,10 @@
 # `pgrep` changelog
 
+## 0.1.2 — Windows (api-0.159)
+
+- `pgrep` is declared for macOS and Windows too, where it already worked.
+- Nothing changes on Linux.
+
 ## 0.1.1 — unreleased
 
 Review round 1 (REVIEW.md). Four fixes and one that is not this branch's to land:

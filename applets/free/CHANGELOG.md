@@ -1,5 +1,11 @@
 # `free` changelog
 
+## 0.1.2 — Windows (api-0.159)
+
+- **`free` runs on Windows.** "available" is what Windows can give at once, "buff/cache" the part of it that
+  still holds files, and swap the page files.
+- Nothing changes on Linux.
+
 ## 0.1.1 — the parse stops at a NUL and ERANGE is not negated
 
 Review round 3's two fixture-only findings (never produced by the kernel's

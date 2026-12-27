@@ -11,7 +11,7 @@
 | Output | text rows |
 | Compatible with (`gnu_ref`) | procps-ng 4.0.4 (`free`) |
 | Upstream (`upstream`) | uutils/procps `src/uu/free` @ `7d9faf8e9d47f3bcedfed857d14cc4d63dc5b61c` (`vendor/uutils-procps/src/uu/free`, vendored 2026-12-07) |
-| Platforms | Linux |
+| Platforms | Linux, Windows |
 | `bounded_memory` | true |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |
@@ -76,7 +76,8 @@ None.
 
 ## 6. Platform notes
 
-Linux only; elsewhere `Unsupported`, exit 1.
+Linux and Windows (api-0.159: `proc_read("meminfo")` answers there in the Linux format);
+elsewhere `Unsupported`, exit 1.
 
 The five `src/platform/` files are mandatory even if empty (04 §6).
 

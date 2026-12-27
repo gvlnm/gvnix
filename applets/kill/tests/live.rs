@@ -4,6 +4,8 @@
 //! its own child, which it then reaps itself. Nothing else on the machine is a target, and
 //! the pid never comes from a name or a pattern (08 §2).
 
+#![cfg(unix)]
+
 use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
 use std::time::{Duration, Instant};

@@ -5,7 +5,7 @@ use crate::input::{Input, Src};
 use crate::output::{LineMode, Output, Sink};
 use crate::quote::{error_text, quote_path};
 use crate::{Flow, RunCtx};
-use gvnix_core::{ErrRecord, Schema, Status};
+use gvnix_core::{ErrRecord, PlatformSet, Schema, Status};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,8 @@ use std::sync::Arc;
 /// The ports of one stage. Built by the runner (or the test harness), never by applets.
 pub struct StageIo {
     applet: &'static str,
+    /// The systems the applet declares; every one until the runner says.
+    platforms: PlatformSet,
     early: Option<gvnix_plan::EarlyFilter>,
     inputs: Vec<Input>,
     input_names: Vec<String>,
@@ -150,6 +152,7 @@ impl StageIo {
         }
         StageIo {
             applet,
+            platforms: PlatformSet::ALL,
             early: None,
             inputs: ins,
             input_names: names,
@@ -192,6 +195,15 @@ impl StageIo {
     #[doc(hidden)]
     pub fn set_applet(&mut self, name: &'static str) {
         self.applet = name;
+    }
+
+    #[doc(hidden)]
+    pub fn set_platforms(&mut self, p: PlatformSet) {
+        self.platforms = p;
+    }
+
+    pub(crate) fn platforms(&self) -> PlatformSet {
+        self.platforms
     }
 
     /// The row schema and text formatter chosen at plan time.

@@ -1,6 +1,6 @@
 [package]
 name = "applet-ip"
-version = "0.1.1"
+version = "0.1.2"
 description = "gvnix applet `ip` (spec card: docs/applets/ip.md)"
 edition.workspace = true
 rust-version.workspace = true

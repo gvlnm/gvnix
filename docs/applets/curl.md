@@ -11,7 +11,7 @@
 | Output | bytes (the response body) |
 | Compatible with (`gnu_ref`) | n/a in the reference image: curl 8.5.0 (Ubuntu 24.04, the host's), compared by hand |
 | Upstream (`upstream`) | fresh |
-| Platforms | Linux (https needs the Linux TLS stack in 0.1; http everywhere) |
+| Platforms | Linux and Android, macOS, Windows (`http:` only) |
 | `bounded_memory` | true (streamed) |
 | Input ports (`AppletMeta.inputs`) | `in` (only `-d @-` reads it) |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |

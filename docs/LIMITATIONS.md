@@ -406,10 +406,15 @@ There is no download for Windows. gvnix builds for it from source, and the every
 commands work. Its tests do not run on Windows in CI, so do not use it on files you have no other
 copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 
-- **Not there yet:** the network commands, `kill` and the other process and system commands than
-  `ps`, `df` and `uptime`, `chown`, extended attributes, watching files (`tail -f` looks again and
-  again instead), and pipes inside `gvnix sh`. `updatedb` and `locate` run, but have hardly been
-  tested.
+- **Not there yet:** `ss`, `netstat`, `vmstat`, `pmap`, `chown`, extended attributes, and watching files
+  (`tail -f` looks again and again instead). `updatedb` and `locate` run, but have hardly been
+  tested. `stty`, `sysctl`, `pwdx`, `logname`, `mknod` and `mkfifo` have nothing alike on Windows.
+- **`kill` and `pkill`:** Windows has no signals. `TERM`, `INT`, `HUP` and `KILL` all end the program at once,
+  so it cannot save anything first. Processes that Windows cannot run without are refused.
+- **`gvnix sh`** starts one process for each command of a pipeline, so a long one starts more slowly
+  than on Linux.
+- **`curl`** has only `http:`; a build for Windows has no TLS yet.
+- **`ping`** takes an error message of a router on the way for no answer, and shows no `ttl` for IPv6.
 - **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only
   (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another
   program has locked cannot be read; the page shows the message and the other results.
@@ -420,7 +425,7 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   must be on the same drive as `gvnix.exe`. Windows does not delete a program that runs, so
   `--remove` moves them to your temporary folder (`gvnix-removed-…`), where they take no space of
   their own. A new `gvnix.exe` does not change them: run the command
-  again. `find`, `sort`, `expand`, `hostname` and `whoami` stay Windows' own programs, which come
+  again. `find`, `sort`, `expand`, `hostname`, `whoami`, `ping` and `curl` stay Windows' own programs, which come
   first on `PATH`; `gvnix find` or `gv-find` is ours.
 - **`ps`, `df`, `uptime`:** Windows has no process groups, terminals, process states, nice values
   or load averages; they are shown as missing. Without administrator rights, the users of other

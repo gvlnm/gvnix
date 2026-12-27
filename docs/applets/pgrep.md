@@ -9,7 +9,7 @@
 | Output | Rows |
 | Compatible with (`gnu_ref`) | procps-ng 4.0.4 |
 | Upstream (`upstream`) | uutils/procps `src/uu/pgrep` @ `7d9faf8e9d47f3bcedfed857d14cc4d63dc5b61c` (main; `vendor/uutils-procps/src/uu/pgrep`) |
-| Platforms | Linux and Android in the pilot (others build; `Unsupported` at run time) |
+| Platforms | Linux and Android, macOS, Windows (elsewhere `Unsupported` at run time) |
 | `bounded_memory` | true |
 | Input ports (`AppletMeta.inputs`) | none |
 | Output ports (`AppletMeta.outputs`) | `out`, `err` |
@@ -91,7 +91,7 @@ looked up only when `user`/`group` are present).
 
 ## 6. Platform notes
 
-`ctx.processes()` (api-0.82). Off Linux and Android it returns `Unsupported`: print
+`ctx.processes()` (api-0.82), on Linux, Android, macOS and Windows; elsewhere it returns `Unsupported`: print
 `pgrep: <the message>` and exit 3. The five `src/platform/` files are mandatory (04 §6).
 
 ## 7. Pitfalls (procps behaviours to match)

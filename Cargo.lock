@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "applet-curl"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "cfg-if",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "applet-free"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "applet-ip"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "applet-kill"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "applet-netstat"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -652,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "applet-pgrep"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "applet-pidof"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "applet-ping"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "applet-pkill"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "applet-pgrep",
  "cfg-if",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "applet-uname"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",

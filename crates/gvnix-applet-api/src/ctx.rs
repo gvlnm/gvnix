@@ -894,7 +894,8 @@ impl RunCtx {
 
     /// Sends signal `sig` (0: only check) to the pinned process, after
     /// [`RunCtx::authorize_pid`] with `Admin` (api-0.82). One that has exited is
-    /// [`gvnix_sys::Signalled::Gone`]; no other process is ever reached. Under
+    /// [`gvnix_sys::Signalled::Gone`]; no other process is ever reached. On Windows every signal
+    /// but 0 ends the process at once (api-0.159). Under
     /// `GVNIX_TEST_PROC` the signal is written to `DIR/signals` instead.
     pub fn signal(
         &self,
@@ -910,8 +911,8 @@ impl RunCtx {
     /// only with `CAP_NET_RAW` the process already has (root). IPv6 with `v6`; `ttl` sets the outgoing TTL / hop limit. The
     /// applet declares `ping.probe` on each host in `actions()`, so the policy has decided
     /// before `run`. Where the host forbids unprivileged ICMP, the error's text
-    /// ([`crate::net::ping_open_error_text`]) names the sysctl and `CAP_NET_RAW`. `Unsupported` off Linux and
-    /// Android for now.
+    /// ([`crate::net::ping_open_error_text`]) names the sysctl and `CAP_NET_RAW`. Windows
+    /// lets every user (api-0.159); `Unsupported` elsewhere for now.
     ///
     /// Test hook (api-0.117, owner 2026-12-05: the fake lives in the core):
     /// `GVNIX_TEST_PING=answer|silent|dup|lossy` in the stage env gives

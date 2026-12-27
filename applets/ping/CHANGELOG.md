@@ -1,5 +1,11 @@
 # `ping` changelog
 
+## 0.1.4 — Windows (api-0.159)
+
+- **`ping` runs on Windows**, without administrator rights. An ICMP error from a router on the way counts
+  as no answer there, and IPv6 answers have no `ttl`.
+- Nothing changes on Linux.
+
 ## 0.1.3 — unreleased
 
 - The unit tests no longer touch DNS (job 350, 2026-12-11): under `GVNIX_TEST_PING`, a name

@@ -60,10 +60,15 @@ pub(crate) fn exec(command: LaunchRequest) -> std::io::Error {
 
 /// Composes the `std::process::Command` that starts a process.
 fn compose_std_command(command: LaunchRequest) -> std::io::Result<std::process::Command> {
-    let mut cmd = std::process::Command::new(command.program);
+    let mut cmd = std::process::Command::new(&command.program);
 
     // Override argv[0].
     // NOTE: Not supported on all platforms.
+    // gvnix patch 6 (PATCHES.md): where a program cannot be given another name, the host is
+    // told the command as its first argument.
+    if let Some(name) = crate::native::name_as_argument(&command.program, &command.argv0) {
+        cmd.arg(name);
+    }
     cmd.arg0(command.argv0);
     cmd.args(command.args);
     cmd.current_dir(command.working_dir);

@@ -35,7 +35,7 @@ impl AppletImpl for Pidof {
         input: InputKind::None,
         // The card's "Linux and Android in the pilot"; `PlatformSet` has no Android bit, and
         // this is how `ps` and `pgrep` spell the same row of their cards.
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 2 | 4),
         bounded_memory: true,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

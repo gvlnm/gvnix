@@ -1,5 +1,10 @@
 # `pidof` changelog
 
+## 0.1.1 — Windows (api-0.159)
+
+- `pidof` is declared for macOS and Windows too, where it already worked.
+- Nothing changes on Linux.
+
 ## 0.1.0 — unreleased
 
 Initial implementation: sysvinit-utils 3.08's `main_pidof` (`src/killall5.c`), the code Ubuntu
