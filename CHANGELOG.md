@@ -5,6 +5,10 @@ What changed for users of gvnix. Each command has its own version and a detailed
 
 ## Unreleased
 
+- `gvnix serve` in a container stops at once on `docker stop`, `podman stop` and Ctrl-C. It ignored
+  them, and was killed after 10 seconds. The commands of the page now end with it, also when it is
+  stopped by `kill` or Ctrl-C.
+
 Steps towards a Windows preview, for now only for people who build gvnix for Windows themselves
 (`cargo zigbuild --features desktop`).
 

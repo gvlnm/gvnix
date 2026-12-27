@@ -3085,6 +3085,56 @@ fn ignored_now(sig: libc::c_int) -> bool {
     }
 }
 
+/// SIGTERM, SIGINT and SIGHUP for a server that has something to end first (`gvnix serve`).
+/// Without a handler the kernel drops them for process 1, so a container would not stop. One
+/// that was ignored at the start (`nohup`, a script's `&`) stays ignored.
+pub struct EndSignals(std::os::unix::net::UnixStream);
+
+impl EndSignals {
+    /// From now on these signals wait for [`EndSignals::wait`].
+    pub fn catch() -> io::Result<EndSignals> {
+        use std::os::fd::AsRawFd as _;
+        let (rx, tx) = std::os::unix::net::UnixStream::pair()?;
+        // a handler must not block, however many signals come
+        tx.set_nonblocking(true)?;
+        let fd = tx.as_raw_fd();
+        std::mem::forget(tx); // the handlers write to it for the life of the process
+        for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            if ignored_now(sig) {
+                continue;
+            }
+            let action = move || {
+                let b = [sig as u8];
+                // SAFETY: write(2) to a socket this process keeps open; async-signal-safe.
+                unsafe { libc::write(fd, b.as_ptr().cast(), 1) };
+            };
+            // SAFETY: the action only calls write(2), which is async-signal-safe; the registry
+            // keeps errno.
+            unsafe { signal_hook_registry::register(sig, action) }?;
+        }
+        Ok(EndSignals(rx))
+    }
+
+    /// Waits for the first one.
+    pub fn wait(&mut self) -> io::Result<i32> {
+        use std::io::Read as _;
+        let mut b = [0u8];
+        self.0.read_exact(&mut b)?;
+        Ok(i32::from(b[0]))
+    }
+}
+
+/// Ends the process by the signal, as without a handler; process 1, which that does not end,
+/// exits with 128 + the signal.
+pub fn end_by_signal(sig: i32) -> ! {
+    // SAFETY: signal(2) and raise(3) with a signal number; no memory is involved.
+    unsafe {
+        libc::signal(sig, libc::SIG_DFL);
+        libc::raise(sig);
+    }
+    std::process::exit(128 + sig)
+}
+
 /// Held by the shell around each launch (fork + exec): a signal that ends the shell takes
 /// it exclusively, so no child starts after the shell has listed its children.
 static LAUNCH: std::sync::RwLock<()> = std::sync::RwLock::new(());

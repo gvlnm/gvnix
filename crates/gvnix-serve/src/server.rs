@@ -180,6 +180,8 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         running: Arc::new(AtomicUsize::new(0)),
         runs: Mutex::new(HashMap::new()),
     };
+    #[cfg(unix)]
+    let mut signals = gvnix_sys::EndSignals::catch().map_err(|e| format!("signals: {e}"))?;
     let scheme = if tls.is_some() { "https" } else { "http" };
     match &state.access {
         // the token stays out of what the icon reads
@@ -233,9 +235,17 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
                         open();
                     }
                 }
-                end(&state)
+                stop_commands(&state);
+                std::process::exit(0)
             });
         }
+        #[cfg(unix)]
+        scope.spawn(|| {
+            if let Ok(sig) = signals.wait() {
+                stop_commands(&state);
+                gvnix_sys::end_by_signal(sig)
+            }
+        });
         for conn in listener.incoming() {
             let Ok(tcp) = conn else { continue };
             // or a command started for one page would keep the other pages' connections open
@@ -259,8 +269,8 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
     Ok(())
 }
 
-/// The icon is gone: stops the commands that run, then the server.
-fn end(state: &State) -> ! {
+/// The server is about to end: stops the commands that run, for 2 seconds at most.
+fn stop_commands(state: &State) {
     let t = Instant::now();
     // again and again: a page may start one more command meanwhile
     while state.running.load(Ordering::SeqCst) > 0 && t.elapsed() < Duration::from_secs(2) {
@@ -274,7 +284,6 @@ fn end(state: &State) -> ! {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::process::exit(0)
 }
 
 /// `--open`: starts the system's opener on the page. A token is a secret, and another user of

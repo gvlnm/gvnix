@@ -709,6 +709,50 @@ fn ends(c: &mut Child) -> Option<std::process::ExitStatus> {
     None
 }
 
+/// `kill` and `docker stop`: a handler must be there, because process 1 of a container gets no
+/// signal without one; and no command outlives the server.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stop_signal_ends_the_server_and_its_commands() {
+    use std::os::unix::process::ExitStatusExt as _;
+    for (sig, name) in [(15, "TERM"), (2, "INT"), (1, "HUP")] {
+        let mut s = start();
+        let pid = s.child.id();
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        let caught = status.split_once("SigCgt:").unwrap().1;
+        let caught = u64::from_str_radix(caught.lines().next().unwrap().trim(), 16).unwrap();
+        assert!(caught >> (sig - 1) & 1 == 1, "SIG{name}: no handler");
+        // prints nothing and never ends
+        let body = r#"{"argv":["tail","-n","0","-f","keep"],"output":"text"}"#;
+        let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+        write!(
+            c,
+            "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+            s.port,
+            s.token,
+            body.len()
+        )
+        .unwrap();
+        let command = (0..100)
+            .find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                children(pid).pop()
+            })
+            .expect("the command runs");
+        let k = gvnix()
+            .args(["kill", "-s", name, &pid.to_string()])
+            .status();
+        assert!(k.unwrap().success());
+        let end = ends(&mut s.child).expect("the server goes on");
+        assert_eq!(end.signal(), Some(sig), "{end:?}");
+        let left = std::fs::read_to_string(format!("/proc/{command}/cmdline"));
+        assert!(
+            !left.is_ok_and(|l| l.contains("tail")),
+            "SIG{name}: the command still runs"
+        );
+    }
+}
+
 /// `--tray`, for the icon: the address without the token, and the end of stdin is the end of
 /// the server.
 #[test]

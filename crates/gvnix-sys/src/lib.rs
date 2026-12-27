@@ -18,6 +18,8 @@ mod desktop_win;
 pub use desktop_win::{
     Leash, NoEcho, end_with_us, host_name, keep_from_children, open_for_user, peer_hung_up,
 };
+#[cfg(unix)]
+pub use unix::{EndSignals, end_by_signal};
 mod fstype;
 pub mod net;
 mod process;
