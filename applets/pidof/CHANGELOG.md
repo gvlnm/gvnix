@@ -2,7 +2,9 @@
 
 ## 0.1.1 — Windows (api-0.159)
 
-- `pidof` is declared for macOS and Windows too, where it already worked.
+- **`pidof` works on Windows**: it goes by the program's name, with or without `.exe` and whatever
+  the case, or by its whole path. It found only programs started without a path.
+- It is declared for macOS too, where it already worked.
 - Nothing changes on Linux.
 
 ## 0.1.0 — unreleased

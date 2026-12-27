@@ -1,7 +1,7 @@
 //! The Actions table (spec card §5) and killall5's output loop (killall5.c:1033-1080): what
 //! the matches on `plist` become, once the omits and `-s` have had their say.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 
 use gvnix_applet_api::prelude::*;
 
@@ -22,7 +22,7 @@ pub fn actions(a: &PidofArgs, _: &PlanCtx) -> Vec<Action> {
     let paths: Vec<OsString> = a
         .programs
         .iter()
-        .filter(|p| OsStr::as_encoded_bytes(p.as_os_str()).first() == Some(&b'/'))
+        .filter(|p| crate::matcher::is_path(p.as_os_str().as_encoded_bytes()))
         .cloned()
         .collect();
     // `files`, not `paths`: an operand named `-` is still a path to resolve, not stdin.

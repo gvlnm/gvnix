@@ -137,7 +137,7 @@ impl PidofArgs {
     pub fn wants_exe(&self) -> bool {
         self.programs
             .iter()
-            .any(|p| OsStr::as_encoded_bytes(p).first() == Some(&b'/'))
+            .any(|p| crate::matcher::is_path(p.as_encoded_bytes()))
     }
 }
 

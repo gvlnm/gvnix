@@ -50,6 +50,11 @@ pub struct Query<'a> {
     pub real: Option<&'a [u8]>,
 }
 
+/// Whether the operand names a program by its path: from `/`, or on Windows with any separator.
+pub fn is_path(prog: &[u8]) -> bool {
+    prog.first() == Some(&b'/') || cfg!(windows) && prog.iter().any(|c| matches!(c, b'/' | b'\\'))
+}
+
 /// The last component, as killall5's `strrchr(prog, '/') + 1` and its `basename` give it.
 pub fn basename(b: &[u8]) -> &[u8] {
     match b.iter().rposition(|c| *c == b'/') {
@@ -121,6 +126,10 @@ pub fn scanned<'a>(procs: &'a [ProcInfo], env: &Env) -> Vec<&'a ProcInfo> {
 /// killall5's `pidof(prog)`: the processes it would add to its queue, in queue order, which
 /// is the order it prints them in.
 pub fn search<'a>(plist: &[&'a ProcInfo], q: &Query<'_>, env: &Env) -> Vec<&'a ProcInfo> {
+    if cfg!(windows) {
+        let hit = |p: &&&ProcInfo| windows_hit(p, q.prog);
+        return plist.iter().filter(hit).copied().collect();
+    }
     // killall5.c:749-753: the last component of the operand, and nothing at all when the
     // operand ends in `/` or is empty.
     let s = basename(q.prog);
@@ -160,6 +169,26 @@ pub fn search<'a>(plist: &[&'a ProcInfo], q: &Query<'_>, env: &Env) -> Vec<&'a P
         }
     }
     hits
+}
+
+/// Windows, where killall5's rules find little: a command line starts with whatever the caller
+/// wrote, paths have `\`, and case does not count. A name is the program's, with or without
+/// `.exe`; an operand with a separator is its whole path.
+fn windows_hit(p: &ProcInfo, prog: &[u8]) -> bool {
+    let is_sep = |c: &u8| matches!(c, b'/' | b'\\');
+    if prog.iter().any(is_sep) {
+        let same = |a: &u8, b: &u8| a.eq_ignore_ascii_case(b) || is_sep(a) && is_sep(b);
+        return pathname(p)
+            .is_some_and(|e| e.len() == prog.len() && e.iter().zip(prog).all(|(a, b)| same(a, b)));
+    }
+    let comm = p.comm.as_bytes();
+    let stem = comm
+        .len()
+        .checked_sub(4)
+        .filter(|&n| comm[n..].eq_ignore_ascii_case(b".exe"));
+    !prog.is_empty()
+        && (comm.eq_ignore_ascii_case(prog)
+            || stem.is_some_and(|n| comm[..n].eq_ignore_ascii_case(prog)))
 }
 
 /// What a path operand decides about one process, before the name rules (killall5.c:792-818).
@@ -281,6 +310,40 @@ mod tests {
         .into_iter()
         .map(|p| p.pid)
         .collect()
+    }
+
+    #[test]
+    fn on_windows_the_programs_name_or_path_counts() {
+        let exe = r"C:\Windows\explorer.exe";
+        let e = p(
+            8,
+            'S',
+            "explorer.exe",
+            &[r"C:\WINDOWS\Explorer.EXE"],
+            Some(exe),
+        );
+        for y in [
+            "explorer.exe",
+            "Explorer",
+            "EXPLORER.EXE",
+            exe,
+            "c:/windows/Explorer.exe",
+        ] {
+            assert!(windows_hit(&e, y.as_bytes()), "{y}");
+        }
+        for n in [
+            "",
+            "explore",
+            "explorer.",
+            ".exe",
+            r"C:\explorer.exe",
+            "/explorer.exe",
+        ] {
+            assert!(!windows_hit(&e, n.as_bytes()), "{n}");
+        }
+        let system = p(4, 'S', "System", &[], None);
+        assert!(windows_hit(&system, b"system"));
+        assert!(!windows_hit(&system, b"\\system"));
     }
 
     const NONE: Env = Env {

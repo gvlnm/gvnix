@@ -81,6 +81,9 @@ None.
 Linux, Android, macOS and Windows; elsewhere it is `Unsupported`: print `pidof: <the message>` and exit 1. The five
 `src/platform/` files are mandatory (04 §6).
 
+On Windows killall5's rules are replaced: a name is the program's (any case, with or without `.exe`), an
+operand with `/` or `\` its whole path; `-x` adds nothing.
+
 ## 7. Pitfalls (killall5 behaviours to match; measured in the reference image)
 
 1. Exit status 0 when at least one pid is printed (or with `-q`, found), 1 otherwise; no
