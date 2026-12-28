@@ -143,6 +143,8 @@ pub struct Output {
     lineno: u64,
     closed: bool,
     error: Option<io::Error>,
+    /// [`OutSink::note`]
+    notes: Vec<String>,
 }
 
 impl std::fmt::Debug for Output {
@@ -196,6 +198,7 @@ impl Output {
             lineno: 0,
             closed: false,
             error: None,
+            notes: Vec::new(),
         }
     }
 
@@ -602,6 +605,17 @@ impl Output {
                 self.sent(r)
             }
         }
+    }
+
+    /// Something a person should know about this output, which is right but not what they may expect.
+    /// The core writes `<prog>: note: TEXT` to stderr after the output, when that is a terminal or
+    /// `GVNIX_NOTES` is `on`, and the applet succeeds (api-0.162).
+    pub fn note(&mut self, text: impl Into<String>) {
+        self.notes.push(text.into());
+    }
+
+    pub(crate) fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
     }
 
     /// `not known on windows: tty, state`: the fields that the table just written has a column

@@ -190,7 +190,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`pgrep`](applets/pgrep/USAGE.md) | Lists processes by name and other attributes | 0.1.2 |
 | [`pkill`](applets/pkill/USAGE.md) | Signals processes by name and other attributes | 0.1.1 |
 | [`pmap`](applets/pmap/USAGE.md) | Reports a process's memory map | 0.1.0 |
-| [`ps`](applets/ps/USAGE.md) | Reports a snapshot of the current processes | 0.1.7 |
+| [`ps`](applets/ps/USAGE.md) | Reports a snapshot of the current processes | 0.1.8 |
 | [`pwdx`](applets/pwdx/USAGE.md) | Prints the current working directory of each named process | 0.1.0 |
 | [`sysctl`](applets/sysctl/USAGE.md) | Reads kernel parameters from `/proc/sys` | 0.1.1 |
 | [`uptime`](applets/uptime/USAGE.md) | Tells how long the system has run, how many users, the load | 0.1.2 |
@@ -201,13 +201,13 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | Command | What it does | Version |
 |---|---|---|
 | [`ip`](applets/ip/USAGE.md) | Shows interfaces, addresses, routes and neighbours (read-only) | 0.1.2 |
-| [`ss`](applets/ss/USAGE.md) | Lists the sockets of the running kernel (read-only) | 0.1.2 |
+| [`ss`](applets/ss/USAGE.md) | Lists the sockets of the running kernel (read-only) | 0.1.3 |
 
 ### net-tools
 
 | Command | What it does | Version |
 |---|---|---|
-| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.3 |
+| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.4 |
 
 ### util-linux
 

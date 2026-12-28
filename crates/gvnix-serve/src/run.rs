@@ -208,6 +208,8 @@ pub fn run(
     cmd.args(&argv[1..])
         .current_dir(cwd)
         .env("GVNIX_RESTRICT_POLICY", restrict)
+        // the page shows them with the result
+        .env("GVNIX_NOTES", "on")
         .env_remove("GVNIX_PIPE")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

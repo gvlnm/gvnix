@@ -20,7 +20,7 @@ items pass their tests. Ideas and priorities are welcome in
 | NATS | Read and watch keys of the key-value store | designed |
 | Shell | Completion for bash, zsh and fish, and in `gvnix sh` | designed |
 | Commands | `basenc --num` and `--alphabet` | designed |
-| macOS | `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ss`, `netstat`, `ip`, and threads in `ps`, as far as macOS lets a normal user read them | planned |
+| macOS | `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ip`, and threads in `ps`, as far as macOS lets a normal user read them | planned |
 | `gvnix serve` | A certificate per user when the page is opened from another computer | to be designed |
 | Measurements | One command that repeats the comparison with GNU, BusyBox and uutils | planned |
 

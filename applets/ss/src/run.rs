@@ -6,7 +6,8 @@ use std::net::IpAddr;
 
 use gvnix_applet_api::net::{SockAddr, SockInfo, SockKind, TcpInfo};
 use gvnix_applet_api::net::{
-    SockLookups, SockOwner, group_owners, ifnames, socket_values, timer_name,
+    SockLookups, SockOwner, group_owners, ifnames, interface_name, note_hidden_sockets,
+    socket_values, timer_name,
 };
 use gvnix_applet_api::prelude::*;
 
@@ -109,6 +110,7 @@ pub fn run(a: &SsArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, Run
     if !a.summary || a.kinds.any() || !a.operands.is_empty() {
         let want = a.want();
         socks = ctx.sockets(want).map_err(io_err)?;
+        note_hidden_sockets(io.out());
         let netids = a.netids();
         socks.retain(|s| {
             (netids.is_empty() || netids.contains(&gvnix_applet_api::net::netid(s.kind)))
@@ -159,8 +161,17 @@ pub fn run(a: &SsArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, Run
     };
     let links: Option<HashMap<u32, String>> =
         if a.show_details > 0 || has("iface") || socks.iter().any(|s| s.ifindex != 0) {
-            let l = ctx.links().map_err(io_err)?;
-            Some(ifnames(&l))
+            match ctx.links() {
+                Ok(l) => Some(ifnames(&l)),
+                // macOS: only the names
+                Err(e) if e.kind() == std::io::ErrorKind::Unsupported => Some(
+                    socks
+                        .iter()
+                        .filter_map(|s| Some((s.ifindex, interface_name(s.ifindex)?)))
+                        .collect(),
+                ),
+                Err(e) => return Err(io_err(e)),
+            }
         } else {
             None
         };
@@ -195,6 +206,9 @@ pub fn run(a: &SsArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, Run
     // the summary goes straight to the stream here, ahead of every row.
     if a.summary {
         let sm = summary(a, ctx, &socks)?;
+        if socks.is_empty() {
+            note_hidden_sockets(io.out());
+        }
         if io.out().bytes(&sm) == Flow::Stop {
             return Ok(Status::OK);
         }

@@ -534,44 +534,13 @@ pub(crate) fn held_sockets() -> io::Result<Vec<(u64, u32)>> {
         .collect())
 }
 
-/// What Linux counts in `/proc/net/sockstat`, counted from the tables, and the connections
-/// (`estab`), which Linux counts in `/proc/net/snmp`.
+/// What Linux counts in `/proc/net/sockstat`, counted from the tables.
 pub(crate) fn socket_counts() -> io::Result<SockStat> {
-    let all = with_pids(&TCP_AND_UDP)?;
-    let count = |kind, family, waiting: bool| {
-        all.iter()
-            .filter(|(s, _)| {
-                s.kind == kind && s.family == family && (s.state == TIME_WAIT) == waiting
-            })
-            .count() as u64
-    };
-    let (tcp4, tcp6) = (
-        count(SockKind::Tcp, INET, false),
-        count(SockKind::Tcp, INET6, false),
-    );
-    let waiting = count(SockKind::Tcp, INET, true) + count(SockKind::Tcp, INET6, true);
-    let estab = all.iter().filter(|(s, _)| s.state == 1).count() as u64;
-    let line = |name: &str, v: &[(&str, u64)]| {
-        (
-            name.to_string(),
-            v.iter().map(|(k, n)| (k.to_string(), *n)).collect(),
-        )
-    };
-    Ok(vec![
-        line("sockets", &[("used", all.len() as u64)]),
-        line(
-            "TCP",
-            &[
-                ("inuse", tcp4),
-                ("tw", waiting),
-                ("alloc", tcp4 + tcp6),
-                ("estab", estab),
-            ],
-        ),
-        line("UDP", &[("inuse", count(SockKind::Udp, INET, false))]),
-        line("TCP6", &[("inuse", tcp6)]),
-        line("UDP6", &[("inuse", count(SockKind::Udp, INET6, false))]),
-    ])
+    let all: Vec<SockInfo> = with_pids(&TCP_AND_UDP)?
+        .into_iter()
+        .map(|(s, _)| s)
+        .collect();
+    Ok(count(&all))
 }
 
 impl NetSource for Windows {

@@ -1,7 +1,7 @@
 //! Network state (M5.6, docs/03 §8.6): sockets (`sock_diag`) and, in `route`, links,
 //! addresses, routes and neighbours (rtnetlink), behind [`NetSource`] so each platform has
-//! its own implementation. Linux and Android ask the kernel over netlink; the other
-//! platforms are `Unsupported` for now.
+//! its own implementation. Linux and Android ask the kernel over netlink, Windows and macOS (sockets
+//! only) in their own way; the others are `Unsupported` for now.
 //!
 //! Every reading goes through one door, [`Dump`]: a request kind and its netlink replies
 //! (`(message type, payload)`). The live source sends the request on a netlink socket;
@@ -560,13 +560,89 @@ mod imp {
     }
 }
 
+/// What Linux counts in `/proc/net/sockstat`, counted from a list of sockets, and the connections
+/// (`estab`), which Linux counts in `/proc/net/snmp`.
+#[cfg(any(windows, target_os = "macos"))]
+fn count(all: &[SockInfo]) -> SockStat {
+    let n = |kind, family, waiting: bool| {
+        all.iter()
+            .filter(|s| s.kind == kind && s.family == family && (s.state == 6) == waiting)
+            .count() as u64
+    };
+    let (tcp4, tcp6) = (n(SockKind::Tcp, 2, false), n(SockKind::Tcp, 10, false));
+    let waiting = n(SockKind::Tcp, 2, true) + n(SockKind::Tcp, 10, true);
+    let estab = all
+        .iter()
+        .filter(|s| s.kind == SockKind::Tcp && s.state == 1)
+        .count() as u64;
+    let line = |name: &str, v: &[(&str, u64)]| {
+        (
+            name.to_string(),
+            v.iter().map(|(k, c)| (k.to_string(), *c)).collect(),
+        )
+    };
+    vec![
+        line("sockets", &[("used", all.len() as u64)]),
+        line(
+            "TCP",
+            &[
+                ("inuse", tcp4),
+                ("tw", waiting),
+                ("alloc", tcp4 + tcp6),
+                ("estab", estab),
+            ],
+        ),
+        line("UDP", &[("inuse", n(SockKind::Udp, 2, false))]),
+        line("TCP6", &[("inuse", tcp6)]),
+        line("UDP6", &[("inuse", n(SockKind::Udp, 10, false))]),
+    ]
+}
+
+/// Whether the system left TCP or UDP sockets of others out of the last listing, without saying so:
+/// macOS does, except for root.
+pub fn sockets_hidden() -> bool {
+    #[cfg(target_os = "macos")]
+    return imp::hidden();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// An interface's name by its number, where [`NetSource::links`] cannot say it (macOS). `None`: there
+/// is no such interface, or the system is Windows, where `links` does.
+pub fn interface_name(index: u32) -> Option<String> {
+    #[cfg(unix)]
+    {
+        let mut b = [0u8; libc::IF_NAMESIZE];
+        // SAFETY: `b` has the IF_NAMESIZE bytes that the call may write.
+        let p = unsafe { libc::if_indextoname(index, b.as_mut_ptr().cast()) };
+        let name = b.split(|c| *c == 0).next()?;
+        (!p.is_null()).then(|| String::from_utf8_lossy(name).into_owned())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = index;
+        None
+    }
+}
+
 #[cfg(windows)]
 #[path = "win.rs"]
 mod imp;
 #[cfg(windows)]
 pub(crate) use imp::{held_sockets, socket_counts};
 
-#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod imp;
+#[cfg(target_os = "macos")]
+pub(crate) use imp::{socket_counts, socket_owners};
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+)))]
 mod imp {
     use super::*;
 

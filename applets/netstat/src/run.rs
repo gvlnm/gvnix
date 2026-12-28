@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 
 use gvnix_applet_api::net::{
-    SOCKET, SockAddr, SockInfo, SockKind, SockLookups, SockOwner, group_owners, socket_values,
+    SOCKET, SockAddr, SockInfo, SockKind, SockLookups, SockOwner, group_owners,
+    note_hidden_sockets, socket_values,
 };
 use gvnix_applet_api::prelude::*;
 
@@ -86,6 +87,7 @@ fn run_inner(
         HostNames::load(ctx)
     };
     let socks = ctx.sockets(a.want()).map_err(io_err)?;
+    note_hidden_sockets(io.out());
     let owners: Option<HashMap<u64, Vec<SockOwner>>> = if a.prg {
         Some(group_owners(ctx.socket_owners().map_err(io_err)?))
     } else {

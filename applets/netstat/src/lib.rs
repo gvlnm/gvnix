@@ -41,7 +41,7 @@ impl AppletImpl for Netstat {
         upstream: "fresh",
         kind: AppletKind::Source,
         input: InputKind::None,
-        platforms: PlatformSet(1 | 4),
+        platforms: PlatformSet(1 | 2 | 4),
         bounded_memory: false,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

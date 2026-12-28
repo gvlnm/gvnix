@@ -1,5 +1,15 @@
 # `ps` changelog
 
+## 0.1.8 — `w` and `--cols`
+
+- **`-w`, `w`**: lines of at least 132 columns; given twice (`ps -ef ww`, `ps auxww`): no limit. Before,
+  they were refused.
+- **`--cols N`, `--columns N`, `--width N`** set the width, also in a pipe or file. `w` goes over them.
+- With a word without `-` (`ps -f w`), `STAT` stands before `TIME`, and the last column of `-l` is `CMD`,
+  as in procps.
+- Test: `w_widens_and_cols_sets_the_width`, measured on terminals of 40 to 200 columns and in pipes
+  against procps 4.0.4.
+
 ## 0.1.7 — Windows (api-0.157)
 
 - **`ps` runs on Windows**, from the system's process list. What Windows does not have (process

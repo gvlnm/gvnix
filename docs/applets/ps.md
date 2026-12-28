@@ -45,14 +45,14 @@ user, rss WHERE rss > 100M ORDER BY rss DESC LIMIT 5"` is one stage.
 | `-o, --format FIELD[=HEADER],…` | the columns (procps names: `pid,user,rss,comm,args,…`) → projection |
 | `--sort [+-]KEY,…` | → ORDER BY |
 | `--no-headers` | |
+| `-w`, `w`; `--cols N`, `--columns N`, `--width N` (0.1.8) | the width: once at least 132, twice no limit; `N` columns. Without them the terminal's (`COLUMNS` first), and no limit in a pipe or file |
 | `aux`, `ax`, `u`, `x` (BSD) | `u`: `USER PID %CPU %MEM VSZ RSS TTY STAT START TIME COMMAND`; `a`: all with a terminal; `x`: without one too |
 | `-L`, `-T`, `H` (0.1.4, owner 2026-12-02) | one row per thread (`ctx.threads(pid, want)`, api-0.114). `-L` adds an `LWP` column after `PID`, `-T` an `SPID` column; `CMD`/`COMMAND` is the thread's own name (`u sort` for a gvnix stage), except with `-f` and BSD `H`, where it is the process's command line (§7.8). `-o` takes `lwp`, `spid`, `tid` (the thread id) and `nlwp` (the thread count, also without `-L`) |
 
 ## 3. Flags — out of scope (pilot)
 
 Forest (`f`, `--forest`, `-H`), `-m` (threads after their process), `-O`, `j`/`-j`, `s`, `v`, `X`,
-`Z`/`--context`, `-N`/`--deselect`, `-t`/`t` by terminal, `-g`/`-G`, `--cols`/`--width`
-(`COLUMNS` is honoured), `e` (environment, never shown: secrets). Refuse with
+`Z`/`--context`, `-N`/`--deselect`, `-t`/`t` by terminal, `-g`/`-G`, `e` (environment, never shown: secrets). Refuse with
 `UsageError::unsupported`.
 
 ## 4. Schema

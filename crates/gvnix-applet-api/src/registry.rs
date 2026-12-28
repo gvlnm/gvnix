@@ -656,12 +656,15 @@ pub fn finish_run(
     r: Result<Status, RunError>,
     io: &mut StageIo,
 ) -> Status {
-    if r.is_ok()
-        && let Some(n) = io.out().unknown_here()
-        && notes_wanted()
-    {
-        let _ = io.out().flush();
-        let _ = io.err().line(format!("{prog}: note: {n}").as_bytes());
+    if r.is_ok() && notes_wanted() {
+        let mut notes = io.out().take_notes();
+        notes.extend(io.out().unknown_here());
+        if !notes.is_empty() {
+            let _ = io.out().flush();
+        }
+        for n in notes {
+            let _ = io.err().line(format!("{prog}: note: {n}").as_bytes());
+        }
     }
     if r.is_err() {
         // As glibc's `error()`: the output so far goes out before the diagnostic.

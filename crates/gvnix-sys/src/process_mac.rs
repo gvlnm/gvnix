@@ -7,7 +7,7 @@
 //! There are no pidfds: a handle pins the start time, and a signal first checks the pid still
 //! names that process (a narrow window remains between that check and `kill`).
 //! `read_file` answers `uptime`, `loadavg` and `sys/kernel/hostname` in `/proc`'s format (for
-//! `uptime`); the rest of `/proc`, threads and sockets are not on macOS yet.
+//! `uptime`); the rest of `/proc`, and threads are not on macOS yet.
 
 use super::*;
 use std::ffi::{CStr, OsStr};
@@ -320,12 +320,7 @@ fn read(pid: u32, want: Want, boot: (i64, i64)) -> Option<ProcInfo> {
     };
     let tty = (bsd.e_tdev != u32::MAX && bsd.e_tdev != 0)
         .then_some(((bsd.e_tdev >> 24) & 0xff, bsd.e_tdev & 0xff_ffff));
-    let name = c_str(&bsd.pbi_name);
-    let comm = if name.is_empty() {
-        c_str(&bsd.pbi_comm)
-    } else {
-        name
-    };
+    let comm = comm(&bsd);
     let (vsz, rss, cpu_ticks, threads, priority, policy) = match &task {
         Some(t) => (
             t.pti_virtual_size,
@@ -385,7 +380,31 @@ fn read(pid: u32, want: Want, boot: (i64, i64)) -> Option<ProcInfo> {
     })
 }
 
-fn all_pids() -> io::Result<Vec<u32>> {
+/// The user that a process runs as.
+pub(crate) fn uid_of(pid: u32) -> Option<u32> {
+    let b: libc::proc_bsdshortinfo = pidinfo(pid, libc::PROC_PIDT_SHORTBSDINFO)?;
+    Some(b.pbsi_uid)
+}
+
+/// The name that `ps` shows.
+pub(crate) fn comm_of(pid: u32) -> Option<String> {
+    let b = match pidinfo::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO) {
+        Some(b) => b,
+        None => bsd_of_other(pid)?,
+    };
+    Some(comm(&b))
+}
+
+fn comm(b: &libc::proc_bsdinfo) -> String {
+    let name = c_str(&b.pbi_name);
+    if name.is_empty() {
+        c_str(&b.pbi_comm)
+    } else {
+        name
+    }
+}
+
+pub(crate) fn all_pids() -> io::Result<Vec<u32>> {
     // SAFETY: a null buffer asks for the count only.
     let n = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     if n < 0 {
@@ -472,11 +491,11 @@ impl ProcessSource for Mac {
     }
 
     fn socket_owners(&self) -> io::Result<Vec<crate::net::SockOwner>> {
-        Err(not_yet("socket owners"))
+        crate::net::socket_owners()
     }
 
     fn sockstat(&self) -> io::Result<crate::net::SockStat> {
-        Err(not_yet("socket counts"))
+        crate::net::socket_counts()
     }
 
     fn read_file(&self, rel: &Path) -> io::Result<Vec<u8>> {

@@ -11,6 +11,13 @@ What changed for users of gvnix. Each command has its own version and a detailed
   them, and was killed after 10 seconds. The commands of the page now end with it, also when it is
   stopped by `kill` or Ctrl-C.
 
+- `ps -w`, `ps -ef ww`, `ps auxww` and `ps --cols N` work. On a terminal `ps` cuts a line at the window's
+  edge, as on Linux; `ww` shows all of it.
+- `id` and group names on macOS: a list was read in a way that is not allowed for its address.
+- `ss` and `netstat` work on macOS, for the sockets of your own programs; with `sudo`, for everyone's.
+- The page of `gvnix serve` has its questions about ports and connections on macOS, and those about
+  ports, connections, addresses, adapters and memory on Windows.
+
 Steps towards a Windows preview, for now only for people who build gvnix for Windows themselves
 (`cargo zigbuild --features desktop`).
 

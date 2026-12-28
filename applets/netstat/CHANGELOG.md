@@ -1,5 +1,12 @@
 # `netstat` changelog
 
+## 0.1.4 — macOS (api-0.162)
+
+- Works on macOS: TCP, UDP and unix sockets, with queues, processes and descriptors. macOS shows a
+  program the TCP and UDP sockets of your own processes only, and all of them to root; a note after the
+  table says when some are missing.
+- Nothing changes on Linux or Windows.
+
 ## 0.1.3 — Windows (api-0.161)
 
 - Works on Windows: TCP and UDP sockets, with their processes. A queue's size, which Windows does not

@@ -9,7 +9,7 @@ params:
     label: File
     type: path
     default: "~/.bashrc"
-    default_on: {windows: "C:/Windows/win.ini"}
+    default_on: {windows: "C:/Windows/win.ini", macos: "/etc/zshrc"}
   - name: lines
     label: How many lines
     type: int

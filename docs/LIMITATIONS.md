@@ -325,11 +325,15 @@ The macOS binary (universal: Apple silicon and Intel) runs the portable applets,
 `--diff`, `updatedb` and `locate`, `curl` and the S3, MQTT and NATS ports, and `gvnix serve`.
 It is tested on one Mac (macOS 27, Apple silicon) for each release, not in CI.
 
-- **Not on macOS yet:** `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ss`, `netstat`, `ip`,
+- **Not on macOS yet:** `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ip`, `netstat -r` and `-i`,
   `ps -L`/`-T` (threads). They say "not supported on macOS yet" and exit 1. Planned for a later release.
 - **Other users' processes** (without `sudo`): macOS gives their ids, state, start time and
   terminal, not their size, CPU time, threads or arguments; `ps` shows their program's path, as
   macOS's own `ps` does. A session id is not given at all (`sid` is 0).
+- **`ss` and `netstat`:** macOS shows gvnix the TCP and UDP sockets of your own programs only (with
+  `sudo`, everyone's); a note after the table says so. macOS's own `netstat` may see all of them. Unix
+  sockets are everyone's, but for another user's `-p` names the last process that used it, without a
+  descriptor. There is nothing for `ss -i`, `-m` and `-o`.
 - **Signals** (`pkill`, `kill`): macOS has no pidfds; gvnix checks the process's start time just
   before it sends, which leaves a very short window in which a reused pid could be hit.
 - **Names and formats follow GNU and procps, not BSD:** `ps aux` prints procps's columns,

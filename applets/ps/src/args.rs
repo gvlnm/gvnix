@@ -195,6 +195,8 @@ fn pid_list(v: &str) -> Result<Vec<u32>, String> {
 
 fn walk(words: &[OsString], a: &mut PsArgs, force_bsd: bool) -> Result<(), String> {
     let mut fmt = Fmt::default();
+    // procps `w_count`: `w` and `-w` anywhere
+    let mut wide = 0usize;
     let text = |k: usize| words.get(k).map(|w| w.to_string_lossy().into_owned()); // lint: allow(lossy) procps options are ASCII
     let mut i = 0;
     while let Some(w) = text(i) {
@@ -260,9 +262,15 @@ fn walk(words: &[OsString], a: &mut PsArgs, force_bsd: bool) -> Result<(), Strin
                 )?,
                 "sort" => sort_list(&value("long sort specification must follow --sort")?, a)?,
                 "no-headers" | "no-heading" | "noheaders" | "noheading" => a.headers = false,
-                "forest" | "deselect" | "cols" | "columns" | "width" | "context" | "headers"
-                | "lines" | "rows" | "group" | "Group" | "sid" | "tty" | "cumulative" | "info"
-                | "signames" | "quick-pid" => {
+                "cols" | "columns" | "width" => {
+                    let msg = "number of columns must follow --cols, --width, or --columns";
+                    a.columns = match value(msg)?.parse::<usize>() {
+                        Ok(n) if n > 0 => n.min(crate::text::OUTBUF_SIZE),
+                        _ => return err(msg),
+                    };
+                }
+                "forest" | "deselect" | "context" | "headers" | "lines" | "rows" | "group"
+                | "Group" | "sid" | "tty" | "cumulative" | "info" | "signames" | "quick-pid" => {
                     return err(format!("option '--{name}' is not supported by gvnix yet"));
                 }
                 _ => return err("unknown gnu long option"),
@@ -294,6 +302,7 @@ fn walk(words: &[OsString], a: &mut PsArgs, force_bsd: bool) -> Result<(), Strin
                     'f' => fmt.f = true,
                     'F' => fmt.big_f = true,
                     'l' => fmt.l = true,
+                    'w' => wide += 1,
                     'L' => fmt.lwp = true,
                     'T' => fmt.spid = true,
                     'p' => a
@@ -318,7 +327,7 @@ fn walk(words: &[OsString], a: &mut PsArgs, force_bsd: bool) -> Result<(), Strin
                         return Ok(());
                     }
                     'a' | 'd' | 'g' | 'G' | 'H' | 'j' | 'm' | 'M' | 'N' | 'O' | 'P' | 'q' | 's'
-                    | 't' | 'w' | 'x' | 'y' | 'Z' | 'c' => {
+                    | 't' | 'x' | 'y' | 'Z' | 'c' => {
                         return err(format!("option '-{ch}' is not supported by gvnix yet"));
                     }
                     _ => return err("unsupported SysV option"),
@@ -350,6 +359,7 @@ fn walk(words: &[OsString], a: &mut PsArgs, force_bsd: bool) -> Result<(), Strin
                 'x' => a.select.bsd_x = true,
                 'u' => fmt.bsd_u = true,
                 'H' => fmt.bsd_h = true,
+                'w' => wide += 1,
                 'o' => format_list(&next("format specification must follow o")?, &mut fmt)?,
                 'p' => a
                     .select
@@ -360,7 +370,7 @@ fn walk(words: &[OsString], a: &mut PsArgs, force_bsd: bool) -> Result<(), Strin
                     .euids
                     .extend(list(&next("list of users must follow U")?)),
                 'f' | 'e' | 'c' | 'h' | 'j' | 'l' | 'm' | 'n' | 'O' | 'r' | 's' | 'S' | 't'
-                | 'T' | 'v' | 'w' | 'X' | 'Z' | 'g' | 'k' | 'L' | 'M' | 'q' => {
+                | 'T' | 'v' | 'X' | 'Z' | 'g' | 'k' | 'L' | 'M' | 'q' => {
                     return err(format!("option '{ch}' is not supported by gvnix yet"));
                 }
                 _ => return err("unsupported option (BSD syntax)"),
@@ -370,6 +380,12 @@ fn walk(words: &[OsString], a: &mut PsArgs, force_bsd: bool) -> Result<(), Strin
     if a.select.bsd_a && a.select.bsd_x {
         a.select.all = true;
     }
+    // procps: once is at least 132 columns, twice has no limit; also over `--cols`
+    a.columns = match wide {
+        0 => a.columns,
+        1 => a.columns.max(132),
+        _ => crate::text::OUTBUF_SIZE,
+    };
     a.threads = fmt.lwp || fmt.spid || fmt.bsd_h;
     a.cols = choose_format(fmt, a.bsd)?;
     Ok(())
@@ -508,11 +524,10 @@ fn choose_format(fmt: Fmt, bsd: bool) -> Result<Vec<(&'static Col, String)>, Str
     }
     v.push("tname");
     if bsd {
-        v.push("bsdtime");
         if !fmt.l {
             v.push("stat");
         }
-        v.push(if full { "cmd" } else { "args" });
+        v.extend(["bsdtime", "cmd"]);
     } else {
         v.push("time");
         v.push(if full { "cmd" } else { "ucmd" });
@@ -521,7 +536,7 @@ fn choose_format(fmt: Fmt, bsd: bool) -> Result<Vec<(&'static Col, String)>, Str
 }
 
 pub fn help_text() -> String {
-    "\nUsage:\n ps [options]\n\nBasic options:\n -A, -e               all processes\n a                    all with tty, including other users\n x                    processes without controlling ttys\n\nSelection by list:\n -C <command>         command name\n -p, --pid <PID>      process id\n     --ppid <PID>     parent process id\n -u, --user <UID>     effective user id or name\n -U, --User <UID>     real user id or name\n\nOutput formats:\n -F                   extra full\n -f                   full-format, including command lines\n -l                   long format\n -o, --format <format>  user-defined format\n u                    user-oriented format\n     --no-headers     do not print header at all\n     --sort <spec>    specify sort order\n\nThreads:\n -L                   show threads, with the LWP column\n -T                   show threads, with the SPID column\n H                    show threads, one line per thread (BSD)\n\ngvnix: --sql, --select, --emit and routing work on the proc.process@1 fields.\n\nFor more details see ps(1).\n".into()
+    "\nUsage:\n ps [options]\n\nBasic options:\n -A, -e               all processes\n a                    all with tty, including other users\n x                    processes without controlling ttys\n\nSelection by list:\n -C <command>         command name\n -p, --pid <PID>      process id\n     --ppid <PID>     parent process id\n -u, --user <UID>     effective user id or name\n -U, --User <UID>     real user id or name\n\nOutput formats:\n -F                   extra full\n -f                   full-format, including command lines\n -l                   long format\n -o, --format <format>  user-defined format\n u                    user-oriented format\n     --no-headers     do not print header at all\n     --sort <spec>    specify sort order\n -w, w                132 columns at least; twice: no limit\n     --cols <N>       set the width (also --columns, --width)\n\nThreads:\n -L                   show threads, with the LWP column\n -T                   show threads, with the SPID column\n H                    show threads, one line per thread (BSD)\n\ngvnix: --sql, --select, --emit and routing work on the proc.process@1 fields.\n\nFor more details see ps(1).\n".into()
 }
 
 pub fn version_text() -> String {
@@ -563,6 +578,31 @@ mod tests {
         assert_eq!(w(true, Some((120, 0)), None), 80);
         assert_eq!(w(true, None, None), 80);
         assert_eq!(w(false, Some((200, 24)), None), crate::text::OUTBUF_SIZE);
+    }
+
+    /// Measured 2026-12-28 on ptys and pipes against procps 4.0.4.
+    #[test]
+    fn w_widens_and_cols_sets_the_width() {
+        let w = |words: &[&str]| parse_words(words).columns;
+        let all = crate::text::OUTBUF_SIZE;
+        for (words, want) in [
+            (&["--cols", "60"][..], 60),
+            (&["--width=60"], 60),
+            (&["--columns", "60", "-w"], 132),
+            (&["-w", "--cols", "200"], 200),
+            (&["-fww", "--cols", "60"], all),
+            (&["-w", "w", "--cols", "60"], all),
+            (&["auxww"], all),
+        ] {
+            assert_eq!(w(words), want, "{words:?}");
+        }
+        for bad in ["0", "x", "-5", "60x"] {
+            let e = parse_words(&["--cols", bad]).error.unwrap();
+            assert_eq!(
+                e,
+                "number of columns must follow --cols, --width, or --columns"
+            );
+        }
     }
 
     fn keys(a: &PsArgs) -> Vec<&'static str> {

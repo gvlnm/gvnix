@@ -345,8 +345,13 @@ fn group_of(gr: &libc::group) -> GroupEntry {
     // NUL-terminated strings.
     unsafe {
         let mut m = gr.gr_mem;
-        while !m.is_null() && !(*m).is_null() {
-            members.push(c_text(*m));
+        // macOS puts the array right behind the strings, at any address
+        while !m.is_null() {
+            let name = m.read_unaligned();
+            if name.is_null() {
+                break;
+            }
+            members.push(c_text(name));
             m = m.add(1);
         }
         GroupEntry {

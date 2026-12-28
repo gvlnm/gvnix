@@ -15,11 +15,20 @@ pub use gvnix_sys::net::ping::FakeMode as PingFake;
 pub use gvnix_sys::net::ping::open_error_text as ping_open_error_text;
 pub use gvnix_sys::net::{
     AddrInfo, LinkInfo, LinkStats, NeighInfo, RouteInfo, SockAddr, SockInfo, SockKind, SockMem,
-    SockOwner, SockTimer, SockWant, TcpInfo,
+    SockOwner, SockTimer, SockWant, TcpInfo, interface_name, sockets_hidden,
 };
 pub use gvnix_sys::net::{Echo, Pinger};
 use std::collections::HashMap;
 use std::net::IpAddr;
+
+/// A note when the sockets just listed ([`crate::RunCtx::sockets`]) are not all there are (api-0.162).
+pub fn note_hidden_sockets(out: &mut crate::Output) {
+    if sockets_hidden() {
+        out.note(
+            "macOS shows the TCP and UDP sockets of your own programs only; with sudo you see all",
+        );
+    }
+}
 
 /// A connection [`crate::RunCtx::net_connect`] made: the socket and the address it reached.
 #[derive(Debug)]

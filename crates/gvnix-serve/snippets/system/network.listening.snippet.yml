@@ -2,6 +2,5 @@ version: 1
 id: network.listening
 title: Listening network ports
 category: network
-platforms: [linux]
 help: Programs waiting for network connections.
 command: ss -tuln --select netid,local_addr,local_port,state
