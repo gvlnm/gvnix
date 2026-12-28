@@ -18,8 +18,16 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - The page of `gvnix serve` has its questions about ports and connections on macOS, and those about
   ports, connections, addresses, adapters and memory on Windows.
 
-- The page of `gvnix serve` has more than 60 new questions, in three new groups too: log files, projects
-  and code (Python environments and their packages, build folders, caches), and security checks.
+- The page of `gvnix serve` answers "what changed?": save a snapshot under a name, later choose it from a
+  list, and see which folders grew, what `pip install` added, which files, programs and ports are new.
+  All snapshots are on one page, to compare, look at, rename and delete.
+- The page has 70 new questions, in four new groups too: what changed, log files, projects and code
+  (Python environments and their packages, build folders, caches), and security checks.
+- `--diff NAME`: a query may name the row's own fields, also for added and removed rows
+  (`gvnix ps -e --diff procs --select change,pid,comm,args`). `gvnix snapshot diff` takes `--sql`,
+  `--select` and `--emit`, and `gvnix snapshot rows NAME` prints a snapshot's rows. A parent process
+  that changes now counts as another process in `ps`.
+- A policy rule can leave actions alone: `except_actions`.
 - The page saves a result for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copies it: the
   rows you see, in their order.
 

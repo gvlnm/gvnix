@@ -1,0 +1,18 @@
+version: 1
+id: changes.programs
+title: "Programs started and ended"
+category: changes
+help: "The processes that were not there when you saved the snapshot, and those that have ended."
+command: ps -e --diff={since} --sql "SELECT change, pid, comm, args, start, rss WHERE change <> 'changed' ORDER BY change, start DESC LIMIT {limit}"
+params:
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."
+  - name: limit
+    label: How many
+    type: int
+    default: 500
+    min: 1
+    max: 10000

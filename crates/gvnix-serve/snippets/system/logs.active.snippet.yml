@@ -1,8 +1,8 @@
 version: 1
 id: logs.active
-title: "Logs being written now"
+title: "Logs written lately"
 category: logs
-help: "Log files changed in the last minutes: which program is talking?"
+help: "Log files with new lines, the latest first: which program is talking?"
 command: find {path} -type f -mmin -{minutes} --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,size,mtime
 params:
   - name: path
@@ -13,7 +13,7 @@ params:
   - name: minutes
     label: Changed in the last (minutes)
     type: int
-    default: 15
+    default: 1440
     min: 1
     max: 100000
   - name: limit

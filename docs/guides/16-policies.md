@@ -50,6 +50,7 @@ another user's file.
 | `class` | `read`, `write`, `delete`, `exec`, `net`, … |
 | `paths` | glob patterns; `**` is any depth |
 | `net` | address classes: `loopback`, `private`, `link-local`, `cgnat`, `multicast`, `reserved`, `public` |
+| `except_actions` | these action names are not affected |
 | `except_uid` | these users are not affected |
 
 Everything not denied is allowed: the default, with no policy file, is that gvnix behaves like the

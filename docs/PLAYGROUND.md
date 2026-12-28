@@ -3,7 +3,8 @@
 No commands to learn: `gvnix serve` opens a page in your browser with ready-made tasks
 ("Biggest files", "Programs using the most memory", "Free space on each disk", …). Pick one,
 fill in its small form, press Run, and the answer comes back as a table you can sort, filter
-and download: for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copied. **Everything it runs only reads**: nothing on your computer is changed.
+and download: for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copied. **Everything it runs only
+reads**: nothing on your computer is changed.
 
 ![The playground page](img/playground.png)
 
@@ -36,11 +37,37 @@ docker run --rm --user "$(id -u):$(id -g)" --network host -e HOME=/host$HOME \
 `http://127.0.0.1:8090/#token=…`: open it in a browser **on the same computer**. The token is
 new each start; without it the page shows nothing. Ctrl-C stops the server.
 
+## What changed since…?
+
+A download, an update or an app's `pip install` filled the disk: with what? Under **What changed?**
+are questions that compare now with an earlier moment.
+
+1. Before you change something (or once a week), open one, choose the folder, and press **Save
+   snapshot…**. Give it a name, such as `before update`, or keep the date it offers.
+2. Later, open it again, choose the snapshot in the list, and press **Run**.
+
+| Question | Answers |
+|---|---|
+| What grew in this folder? | the folders that take more space, new ones included |
+| What did pip install add? | packages that came, went or grew in your Python environments |
+| Which program's cache grew? | pip, uv, npm, browsers, … |
+| New, deleted and changed files | in any folder |
+| Which disk got fuller? | every disk, by how much |
+| Programs started and ended; whose memory grew? | the processes |
+| New open ports | what waits for connections now and did not before |
+
+Any other question about folders, files, disks, programs or connections has **Save snapshot…** too,
+and then **Compare with…**. **Snapshots**, above the list, shows all of them: compare any two, look at
+one, rename or delete it. The weeks that `gvnix updatedb` keeps for `locate` are there as well.
+A snapshot keeps names, sizes and times, never what is in the files. On the command line they are
+`--snapshot NAME` and `--diff NAME` ([guide 11](guides/11-snapshots.md)); both see the same ones.
+
 ## Is it safe?
 
 - The page listens only on your own computer (`127.0.0.1`) unless you say otherwise.
 - Every command it runs is read-only: anything that would write, delete, run another program
   or send a signal is refused.
+- The one thing it writes, when you ask for it, is a snapshot in gvnix's own folder (`~/.gvnix`).
 - It refuses to run as root unless you give `--allow-root`.
 
 ## More

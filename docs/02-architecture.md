@@ -992,7 +992,9 @@ in the image) for an administrator to copy in. A user may add their own refusals
 more policy's JSON in the environment: restrict-only like the files, so honouring it from the
 environment cannot allow anything; it is enforced whatever `config.yml`'s mode, may not name an
 audit file, and a policy that does not parse refuses everything. `gvnix serve` runs every
-command of its page with a read-only one (deny classes `write`, `delete`, `exec`, `admin`).
+command of its page with a read-only one (deny classes `write`, `delete`, `exec`, `admin`). A run
+that saves a snapshot, whose command and name the server builds itself, has the same one with
+`"except_actions": ["gvnix.snapshot.write"]` for class `write`.
 
 ```json
 { "version": 1,
@@ -1008,7 +1010,8 @@ command of its page with a read-only one (deny classes `write`, `delete`, `exec`
   the first `.`), `actions` (globs on the whole name), `class` (`read`, `write`, `delete`,
   `exec`, `net`, `admin`), `paths` (globs, `**` crosses `/`, on the absolute path with `.`
   and `..` resolved and symbolic links followed when the path exists), `net` (address
-  classes of `net.connect`); `except_uid` exempts users (the effective uid). Paths found
+  classes of `net.connect`); `except_actions` (globs, api-0.163)
+  leaves actions alone; `except_uid` exempts users (the effective uid). Paths found
   while running (`find`, `ls -R`, `cp -r`) are checked by every rule with `paths` too, as the
   applet's planned action of that class (`rm.delete` for a file `rm -r` finds; else
   `APPLET.CLASS`), so `applets` and `actions` apply below the operands (api-0.148; 0.1.0 used

@@ -113,7 +113,7 @@ export interface Tree {
   groups: TreeGroup[];
   problems: string[];
 }
-export type ParamType = "path" | "text" | "pattern" | "int" | "size" | "duration" | "choice";
+export type ParamType = "path" | "text" | "pattern" | "int" | "size" | "duration" | "choice" | "snapshot";
 export interface Param {
   name: string;
   label: string;
@@ -153,10 +153,20 @@ export interface SnippetInfo {
 
 export const snippetUrl = (key: string) => `/api/snippet?key=${encodeURIComponent(key)}`;
 
-export type RunBody =
+/** Besides the command: keep its rows as a snapshot, or show what changed since one. */
+export interface SnapshotOptions {
+  save?: string;
+  replace?: boolean;
+  compare?: string;
+}
+export type RunBody = (
   | { key: string; values: Record<string, string> }
   | { snippet: Snippet; values: Record<string, string> }
-  | { argv: string[]; output: "rows" | "text" };
+  | { argv: string[]; output: "rows" | "text" }
+  /** a snapshot's rows, or the changes from `older` to it */
+  | { stored: string; older?: string }
+) &
+  SnapshotOptions;
 
 export interface Examples {
   applet: string;

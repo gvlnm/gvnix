@@ -1,0 +1,24 @@
+version: 1
+id: changes.settings
+title: "Changed system settings"
+category: changes
+platforms: [linux, macos]
+help: "Files under /etc that were added, removed or changed since the snapshot. Save one before you install or update something."
+command: find {path} -xdev -type f --diff={since} --sql "SELECT change, path, field, old, new WHERE change <> 'changed' OR field IN ('size', 'mtime', 'mode', 'uid', 'gid') ORDER BY path LIMIT {limit}"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "/etc"
+    default_on: {macos: "/private/etc"}
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."
+  - name: limit
+    label: How many
+    type: int
+    default: 1000
+    min: 1
+    max: 10000

@@ -1,0 +1,22 @@
+version: 1
+id: changes.python-packages
+title: "What did pip install add?"
+category: changes
+help: "Packages that came, went, or changed their size in Python environments since the snapshot: what filled this venv."
+command: du {path} --diff={since} --sql "SELECT basename(path) AS package, change, CASE change WHEN 'added' THEN size WHEN 'removed' THEN -size ELSE delta END AS grew, size, path WHERE (change <> 'changed' OR field = 'size') AND path REGEXP '(site|dist)-packages[/\\\\][^/]+\z' ORDER BY grew DESC LIMIT {limit}"
+params:
+  - name: path
+    label: Project or environment
+    type: path
+    default: "~"
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000

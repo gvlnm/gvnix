@@ -11,7 +11,7 @@
 //! - no shell: the words run as they stand, each `{name}` replaced;
 //! - a `path`, `text` or `pattern` value is only ever a whole argv element (or, for `text` and
 //!   `pattern`, an SQL string literal written `{name:sql}`); inside an argument only typed
-//!   values go (`int`, `size`, `duration`, `choice`);
+//!   values go (`int`, `size`, `duration`, `choice`, `snapshot`);
 //! - a value never starts an option: a path that does not start with `/`, `~` or `.` gets
 //!   `./` in front; a text or pattern that starts with `-` is refused;
 //! - the first word is an applet that is not an `Effect` applet (no `rm`, `kill`…); and every
@@ -49,6 +49,8 @@ pub enum ParamType {
     Size,
     Duration,
     Choice,
+    /// The name of a saved snapshot of the same command (`u:before-update`).
+    Snapshot,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -282,6 +284,7 @@ pub const CATEGORIES: &[(&str, &str)] = &[
     ("disk", "Disk"),
     ("files", "Files & folders"),
     ("processes", "Processes"),
+    ("changes", "What changed?"),
     ("text", "Text processing"),
     ("locate", "Locate"),
     ("network", "Network"),
@@ -605,6 +608,9 @@ fn fill_value(p: &Param, v: &serde_json::Value) -> Result<String, String> {
                 return Err(format!("{s:?} is not a duration (like 30d, 12h, 2w)"));
             }
         }
+        ParamType::Snapshot => {
+            gvnix_runner::snapshot::parse_ref(&s)?;
+        }
         ParamType::Choice => {
             if !p.choices.contains(&s) {
                 return Err(format!("{s:?} is not one of {}", p.choices.join(", ")));
@@ -617,6 +623,16 @@ fn fill_value(p: &Param, v: &serde_json::Value) -> Result<String, String> {
 /// A path as an argument: `~` is the home directory, and a path that could read as an
 /// option or an expression (`-delete`, `(`, `!`) gets `./` in front.
 fn path_value(s: &str, home: Option<&str>) -> Result<String, String> {
+    let p = path_word(s, home)?;
+    // one spelling for one folder: a snapshot of `~/docs` is compared with `C:\Users\u\docs`
+    Ok(if cfg!(windows) {
+        p.replace('/', "\\")
+    } else {
+        p
+    })
+}
+
+fn path_word(s: &str, home: Option<&str>) -> Result<String, String> {
     if s == "~" || s.starts_with("~/") || (cfg!(windows) && s.starts_with("~\\")) {
         let h = home.ok_or("'~' but no home directory is known")?;
         return Ok(format!("{h}{}", &s[1..]));

@@ -38,6 +38,9 @@ const LABEL: Record<string, string> = {
   ctime: "Status changed",
   btime: "Created",
   avail: "Available",
+  grew: "Grew by",
+  old: "Before",
+  new: "Now",
   fstype: "Type",
   mode_str: "Permissions",
   cputime: "CPU time",
@@ -156,6 +159,7 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
   const copy = () => navigator.clipboard.writeText(make(text ? TEXT : FORMATS.find((f) => f.id === "tsv")!));
 
   const visible = all.slice(0, limit);
+  const comparing = r.argv.some((a) => a.startsWith("--diff=") || a === "--diff") || (r.argv[0] === "snapshot" && r.argv[1] === "diff");
 
   return (
     <section className="h2">
@@ -176,7 +180,7 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
       <Notices r={r} />
       <div className="table-wrap">
         {r.error ? null : rows.length === 0 ? (
-          <p className="empty-state">{r.running ? "Waiting for the first results…" : r.cancelled ? "Cancelled before any results." : r.end && r.end.code === 0 ? "Nothing found." : ""}</p>
+          <p className="empty-state">{r.running ? "Waiting for the first results…" : r.cancelled ? "Cancelled before any results." : r.end && r.end.code === 0 ? (comparing ? "Nothing changed since that snapshot." : "Nothing found.") : ""}</p>
         ) : (
           <table className={"grid" + (text ? " text" : "")}>
             <thead>
@@ -314,6 +318,21 @@ function Notices({ r }: { r: RunState }) {
   const e = r.end;
   const out: React.ReactNode[] = [];
   if (r.error) out.push(<div key="err" className="notice bad">{r.error}</div>);
+  if (r.saving && e) {
+    // some places it could not read (code 1) do not stop a snapshot
+    const kept = (e.code === 0 || e.code === 1) && !e.stopped && !e.timed_out && !e.stderr.includes("--snapshot");
+    out.push(
+      <div key="saved" className={"notice" + (kept ? " good" : " bad")}>
+        {kept ? (
+          <>
+            Saved as the snapshot <b>{r.saving}</b>. Below is what it holds{e.rows >= 1000 ? " (the first 1,000 rows)" : ""}. Later, choose it to see what changed.
+          </>
+        ) : (
+          <>The snapshot was not saved.</>
+        )}
+      </div>,
+    );
+  }
   if (e?.stopped === "limit" || (e?.stopped === undefined && e?.truncated))
     out.push(
       <div key="t" className="notice">

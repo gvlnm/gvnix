@@ -414,8 +414,10 @@ named. A deny rule cannot cover a copy of a program elsewhere. Details: 02 §9.4
 the rows: one row per key added or removed, one per field that changed (`change`, `key`,
 `field`, `old`, `new`, `delta`), with `--sql`, `--select`, `--emit` and ports over them.
 Rows are matched by their key: the path for `find`, `ls`, `stat`, `du` and the checksum
-commands, the mount for `df`, pid and start time for `ps`, address and port for `ss` and
+commands, the mount for `df`, pid, parent pid and start time for `ps`, address and port for `ss` and
 `netstat`, the interface, address or route for `ip`. A command without a key (`seq`) refuses.
+A query may also name the row's own fields (`path`, `size`, `comm`, …), for added and removed
+rows too: `gvnix ps -e --diff procs --select change,pid,comm,args`.
 
 ```sh
 gvnix ls -l /etc --snapshot etc                        # store today's rows as "etc"
@@ -425,6 +427,7 @@ gvnix ls -l /etc --diff etc --sql "WHERE change = 'added'" --select key   # only
 gvnix snapshot list                                     # every stored snapshot and the command that made it
 gvnix snapshot show ls/etc                              # where it is and what made it
 gvnix snapshot diff ls/etc-monday ls/etc                # two snapshots against each other
+gvnix snapshot rows ls/etc --select path,size           # its rows; --sql and --emit too, also for diff
 gvnix snapshot rm ls/etc-monday                         # delete one (a bare name is yours)
 ```
 

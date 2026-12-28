@@ -335,3 +335,10 @@ table.grid.schema td { white-space: normal; }
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 17rem; padding: 0.25rem; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #0003; }
 .menu button { all: unset; box-sizing: border-box; padding: 0.35rem 0.6rem; border-radius: 5px; cursor: pointer; font-size: 0.9rem; }
 .menu button:hover, .menu button:focus-visible { background: color-mix(in srgb, currentColor 10%, transparent); }
+
+/* snapshots */
+.notice.good { background: color-mix(in srgb, var(--good) 12%, transparent); border-color: var(--good); }
+.compare select { max-width: 15rem; }
+.snap-list { max-height: 14rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 0.5rem; }
+.snap-list td.row-actions { white-space: nowrap; }
+.free-entry + .free-entry { margin-top: 0.25rem; }

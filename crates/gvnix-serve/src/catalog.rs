@@ -228,11 +228,18 @@ impl Catalog {
                     .then_with(|| a.0.snippet.title.cmp(&b.0.snippet.title))
             });
             let mut chosen: Vec<&Entry> = run.iter().take(6).map(|(e, _)| *e).collect();
-            for e in self
+            let mut system: Vec<&Entry> = self
                 .entries
                 .iter()
                 .filter(|e| e.group == Group::System && e.snippet.category == *cid)
-            {
+                .collect();
+            system.sort_by_key(|e| {
+                STARTERS
+                    .iter()
+                    .position(|s| *s == e.snippet.id)
+                    .unwrap_or(99)
+            });
+            for e in system {
                 if chosen.len() >= 3 {
                     break;
                 }
@@ -257,6 +264,34 @@ impl Catalog {
         })
     }
 }
+
+/// The items a new user sees first in "Frequently used", before the others of their category.
+const STARTERS: &[&str] = &[
+    "disk.free-space",
+    "disk.biggest-folders",
+    "disk.folder-by-type",
+    "files.biggest",
+    "files.old-downloads",
+    "files.documents",
+    "processes.top-memory",
+    "processes.memory-by-program",
+    "processes.top-cpu",
+    "changes.folder-grew",
+    "changes.files",
+    "changes.disks",
+    "network.listening",
+    "network.reachable-ports",
+    "network.by-program",
+    "logs.biggest",
+    "logs.find",
+    "logs.errors-per-day",
+    "code.build-folders",
+    "code.python-packages",
+    "code.lines",
+    "security.keys-open-to-others",
+    "security.passwords",
+    "security.startup",
+];
 
 /// Run counts per snippet key, from the history file.
 pub fn counts(history: &Path) -> BTreeMap<String, u64> {
@@ -297,6 +332,9 @@ mod tests {
             .collect();
         assert!(bad.is_empty(), "{bad:#?}");
         assert!(c.entries.iter().any(|e| e.group == Group::System));
+        for s in STARTERS {
+            assert!(c.get(&format!("system:{s}")).is_some(), "{s}");
+        }
     }
 
     #[test]

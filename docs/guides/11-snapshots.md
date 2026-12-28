@@ -50,6 +50,19 @@ $ gvnix find project -type f --diff monday --diff-ignore atime,ctime,mtime --sql
 project/Cargo.toml	644	600
 ```
 
+Name the row's own fields (`path`, `size`, … of `find`) to see them for added and removed rows too:
+
+```sh
+gvnix find project -type f --diff monday --sql "WHERE change = 'added'" --select path,size
+gvnix ps -e --diff procs --sql "WHERE change <> 'changed'" --select change,pid,comm,args
+gvnix du .venv --diff before-install \
+  --sql "SELECT path, CASE change WHEN 'added' THEN size WHEN 'removed' THEN -size ELSE delta END AS grew
+         WHERE change <> 'changed' OR field = 'size' ORDER BY grew DESC LIMIT 20"
+```
+
+The last one says what filled a Python environment, new packages included. In the page of
+`gvnix serve` it is a ready question: *What changed?* → *What did pip install add?*
+
 ## 2. A check for cron and CI: `--fail-on-change`
 
 ```
@@ -168,10 +181,10 @@ the whole fleet's changes.
 | a check that fails | `… --diff NAME --fail-on-change` |
 | replace the baseline | `… --snapshot-force NAME` |
 | list, show, compare, delete | `gvnix snapshot list`, `show`, `diff OLD NEW`, `rm` |
+| a snapshot's rows, queried | `gvnix snapshot rows APPLET/NAME --sql … --emit …` (`diff` takes them too) |
 
 ## What it does not do (yet)
 
-- A diff row names the key and the changed field; it does not carry the rest of the old row.
 - `mode` is a number in rows: `octal(mode)` writes it as `644`, `has_mode(mode, 'o+w')` tests bits.
 - Snapshots are not signed yet: someone who can write `~/.gvnix` (or root, for `s:`) can change a
   baseline. Keep system baselines on a read-only copy if that matters.

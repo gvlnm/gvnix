@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, get, snippetUrl, ApiError, type Param, type Snippet, type SnippetInfo } from "./api";
+import { api, get, snippetUrl, ApiError, type Param, type RunBody, type Snippet, type SnippetInfo, type SnapshotOptions } from "./api";
+import { newestSame, SnapshotActions, SnapshotSelect, useSnapshots, type Choice } from "./Snapshots";
 import { previewArgv, showCommand, splitCommand } from "./format";
 import type { Tab } from "./tabs";
 import { Book, Columns, Pencil, Play, Save, Stop, Trash } from "./icons";
@@ -41,7 +42,7 @@ export function SnippetForm(p: {
   onValues: (v: Record<string, string>) => void;
   onTitle: (t: string) => void;
   onEdited: (command: string | undefined) => void;
-  onRun: (values: Record<string, string>, edited?: Snippet) => void;
+  onRun: (values: Record<string, string>, edited?: Snippet, snap?: SnapshotOptions) => void;
   onCancel: () => void;
   onOpenKey: (key: string, title: string, category: string, values: Record<string, string>) => void;
   onDeleted: () => void;
@@ -56,6 +57,14 @@ export function SnippetForm(p: {
   const [saving, setSaving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const edited = p.tab.edited;
   const check = useCheck(q.data?.snippet, edited);
+  const typed = q.data ? formValues(q.data, p.tab.values) : null;
+  const body: RunBody | null =
+    !q.data || !typed || (edited !== undefined && (check.pending || !!check.error))
+      ? null
+      : edited === undefined
+        ? { key, values: typed }
+        : { snippet: { ...q.data.snippet, command: edited }, values: typed };
+  const snaps = useSnapshots(body);
 
   useEffect(() => {
     if (q.data) p.onTitle(q.data.snippet.title);
@@ -82,6 +91,9 @@ export function SnippetForm(p: {
   const helpFor = s.help_for?.length ? s.help_for : [info.argv[0]].filter(Boolean);
   const params = s.params ?? [];
   const all = formValues(info, p.tab.values);
+  const compares = params.some((pa) => pa.type === "snapshot");
+  // no snapshot chosen: the newest of this very command
+  for (const pa of params) if (pa.type === "snapshot" && all[pa.name] === "") all[pa.name] = newestSame(snaps.snapshots);
   const missing = params.filter((pa) => pa.required && all[pa.name].trim() === "");
   const set = (name: string, v: string) => p.onValues({ ...p.tab.values, [name]: v });
   const words = edited === undefined ? info.argv : (check.argv ?? info.argv);
@@ -95,6 +107,10 @@ export function SnippetForm(p: {
     if (missing.length || p.running || invalid) return;
     setNote(null);
     p.onRun(all, edited === undefined ? undefined : { ...s, command: edited });
+  };
+  const snapRun = (snap: SnapshotOptions) => {
+    setNote(null);
+    p.onRun(all, edited === undefined ? undefined : { ...s, command: edited }, snap);
   };
 
   const save = async (title: string) => {
@@ -149,7 +165,7 @@ export function SnippetForm(p: {
       {params.length > 0 ? (
         <div className="params">
           {params.map((pa) => (
-            <ParamInput key={pa.name} p={pa} value={all[pa.name]} onChange={(v) => set(pa.name, v)} missing={tried && missing.includes(pa)} />
+            <ParamInput key={pa.name} p={pa} snaps={snaps} value={all[pa.name]} onChange={(v) => set(pa.name, v)} missing={tried && missing.includes(pa)} />
           ))}
         </div>
       ) : (
@@ -216,6 +232,13 @@ export function SnippetForm(p: {
             <Trash size={14} /> Delete
           </button>
         )}
+        <SnapshotActions
+          from={snaps}
+          disabled={p.running || invalid}
+          compares={compares}
+          onSave={(save, replace) => snapRun({ save, replace })}
+          onCompare={(compare) => snapRun({ compare })}
+        />
         {helpFor.map((a) => (
           <button key={a} type="button" className="secondary" onClick={() => setDialog({ kind: "schema", applet: a })} title={`The fields ${a} reports`}>
             <Columns size={14} /> {a} fields
@@ -277,7 +300,7 @@ function useCheck(s: Snippet | undefined, edited: string | undefined) {
   return { pending, argv: pending ? undefined : st.argv, error: pending ? undefined : st.error };
 }
 
-function ParamInput({ p, value, onChange, missing }: { p: Param; value: string; onChange: (v: string) => void; missing: boolean }) {
+function ParamInput({ p, value, onChange, missing, snaps }: { p: Param; snaps: Choice; value: string; onChange: (v: string) => void; missing: boolean }) {
   const id = `param-${p.name}`;
   let input;
   if (p.type === "choice") {
@@ -291,6 +314,8 @@ function ParamInput({ p, value, onChange, missing }: { p: Param; value: string; 
         ))}
       </select>
     );
+  } else if (p.type === "snapshot") {
+    input = <SnapshotSelect id={id} value={value} from={snaps} onChange={onChange} />;
   } else if (p.type === "int") {
     input = <input id={id} type="number" inputMode="numeric" step={1} min={p.min} max={p.max} value={value} onChange={(e) => onChange(e.target.value)} />;
   } else {
@@ -330,13 +355,15 @@ export function FreeForm(p: {
   tab: Tab;
   running: boolean;
   onChange: (line: string, output: "rows" | "text") => void;
-  onRun: (argv: string[], output: "rows" | "text") => void;
+  onRun: (argv: string[], output: "rows" | "text", snap?: SnapshotOptions) => void;
   onCancel: () => void;
 }) {
   const line = p.tab.line ?? "";
   const output = p.tab.output ?? "rows";
   const split = splitCommand(line);
   const [tried, setTried] = useState(false);
+  const ready = !split.error && split.argv.length > 0;
+  const snaps = useSnapshots(ready ? { argv: split.argv, output: "rows" } : null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -378,6 +405,13 @@ export function FreeForm(p: {
       )}
       <div className="actions">
         <RunButtons running={p.running} onCancel={p.onCancel} />
+        <SnapshotActions
+          from={ready ? snaps : { can: false, snapshots: [] }}
+          disabled={p.running}
+          compares={false}
+          onSave={(save, replace) => p.onRun(split.argv, "rows", { save, replace })}
+          onCompare={(compare) => p.onRun(split.argv, "rows", { compare })}
+        />
         {split.error && <span className="error small">{split.error}</span>}
         {tried && !split.error && split.argv.length === 0 && <span className="error small">Type a command first.</span>}
         <span className="muted small">

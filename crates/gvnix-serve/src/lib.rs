@@ -41,6 +41,11 @@ mod run;
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
 mod server;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
+mod snaps;
 
 pub use snippets::Applets;
 

@@ -1,0 +1,12 @@
+version: 1
+id: changes.disks
+title: "Which disk got fuller?"
+category: changes
+help: "The space used on every disk now, against the snapshot."
+command: df --diff={since} --sql "SELECT target, change, CASE change WHEN 'added' THEN used WHEN 'removed' THEN -used ELSE delta END AS grew, used, avail, use_pct WHERE change <> 'changed' OR field = 'used' ORDER BY grew DESC"
+params:
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."

@@ -1,0 +1,18 @@
+version: 1
+id: changes.memory
+title: "Which program's memory grew?"
+category: changes
+help: "Programs that still run and use more memory than in the snapshot. One that only ever grows has a leak."
+command: ps -e --diff={since} --sql "SELECT pid, comm, delta AS grew, rss, start, args WHERE field = 'rss' ORDER BY delta DESC LIMIT {limit}"
+params:
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

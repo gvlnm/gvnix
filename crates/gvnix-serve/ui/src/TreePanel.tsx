@@ -29,6 +29,8 @@ export function TreePanel(p: {
   error: string | null;
   selected: { key: string; from?: string } | null;
   freeActive: boolean;
+  snapshotsActive: boolean;
+  onSnapshots: () => void;
   onOpen: (key: string, title: string, category: string, from: string) => void;
   onFree: () => void;
 }) {
@@ -85,6 +87,9 @@ export function TreePanel(p: {
         </label>
         <button className={"free-entry" + (p.freeActive ? " selected" : "")} onClick={p.onFree}>
           <CategoryIcon category="command" size={15} /> Type a command
+        </button>
+        <button className={"free-entry" + (p.snapshotsActive ? " selected" : "")} onClick={p.onSnapshots}>
+          <CategoryIcon category="snapshots" size={15} /> Snapshots
         </button>
       </div>
       <div className="l2-scroll">

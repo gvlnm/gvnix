@@ -4,7 +4,7 @@
 //! (before the stage's `--sql`) in `<place>/snapshots/<applet>/<NAME>.sqlite`. `--diff NAME`
 //! runs the command and replaces its rows with their changes since that snapshot: rows of
 //! `gvnix.diff@1 = { change, key, field, old, new, delta }`, which the stage's `--sql` then
-//! sees. Rows are matched by the schema's **key** ([`key_for`]).
+//! sees; a query may name the row's own fields too (`Differ::carry`). Rows are matched by the schema's **key** ([`key_for`]).
 //!
 //! Two places (owner, 2026-11-30): the system's (`/var/lib/gvnix/snapshots`, written by
 //! root; `GVNIX_SYSTEM_DIR` moves `/var/lib/gvnix`, for tests) and the user's
@@ -258,7 +258,8 @@ pub fn key_for(schema: &str) -> Option<&'static [&'static str]> {
         | "coreutils.b2sum"
         | "coreutils.cksum"
         | "coreutils.sum" => &["file"],
-        "proc.process" => &["pid", "start"],
+        // owner 2026-12-09 (01 F38)
+        "proc.process" => &["pid", "ppid", "start"],
         "net.socket" => &[
             "netid",
             "local_addr",
@@ -280,36 +281,41 @@ pub fn key_for(schema: &str) -> Option<&'static [&'static str]> {
 pub fn diff_schema() -> Arc<Schema> {
     static S: OnceLock<Arc<Schema>> = OnceLock::new();
     S.get_or_init(|| {
-        use FieldCost::Free;
-        use LogicalType as T;
         Arc::new(Schema::new(
             SchemaId::new("gvnix.diff", "1"),
-            vec![
-                FieldDef::new("change", T::Str, Free, "added, removed or changed"),
-                FieldDef::new(
-                    "key",
-                    T::StrOrBytes,
-                    Free,
-                    "the row's key fields, space-separated",
-                ),
-                FieldDef::new(
-                    "field",
-                    T::Str,
-                    Free,
-                    "the field that changed (NULL for added and removed rows)",
-                ),
-                FieldDef::new("old", T::StrOrBytes, Free, "the snapshot's value, as text"),
-                FieldDef::new("new", T::StrOrBytes, Free, "the live value, as text"),
-                FieldDef::new(
-                    "delta",
-                    T::I64,
-                    Free,
-                    "new - old for integer fields (seconds for times and durations)",
-                ),
-            ],
+            diff_fields().to_vec(),
         ))
     })
     .clone()
+}
+
+/// The change's own six fields, the first of every diff row.
+fn diff_fields() -> [FieldDef; 6] {
+    use FieldCost::Free;
+    use LogicalType as T;
+    [
+        FieldDef::new("change", T::Str, Free, "added, removed or changed"),
+        FieldDef::new(
+            "key",
+            T::StrOrBytes,
+            Free,
+            "the row's key fields, space-separated",
+        ),
+        FieldDef::new(
+            "field",
+            T::Str,
+            Free,
+            "the field that changed (NULL for added and removed rows)",
+        ),
+        FieldDef::new("old", T::StrOrBytes, Free, "the snapshot's value, as text"),
+        FieldDef::new("new", T::StrOrBytes, Free, "the live value, as text"),
+        FieldDef::new(
+            "delta",
+            T::I64,
+            Free,
+            "new - old for integer fields (seconds for times and durations)",
+        ),
+    ]
 }
 
 /// A stored value: what one sqlite column holds.
@@ -422,26 +428,34 @@ pub fn diff_stored(
     ignore: &[String],
     emit: &mut dyn FnMut(Vec<Value>) -> bool,
 ) -> Result<(), String> {
+    let mut d = differ_of(old, new, ignore)?;
+    if diff_with(&mut d, new, emit) {
+        d.finish(emit);
+    }
+    Ok(())
+}
+
+/// The differ of two stored snapshots, for a caller that has it [`Differ::carry`] fields.
+pub fn differ_of(old: Stored, new: &Stored, ignore: &[String]) -> Result<Differ, String> {
     if old.meta.schema_applet() != new.meta.schema_applet() {
         return Err(format!(
             "the snapshots hold different rows ({} and {})",
             old.meta.schema, new.meta.schema
         ));
     }
-    let schema = new.schema();
-    let mut d = Differ::new(old, &schema, ignore)?;
-    for row in &new.rows {
+    Differ::new(old, &new.schema(), ignore)
+}
+
+/// Puts every row of `new` through `d`; false when `emit` had enough (then no `finish`).
+pub fn diff_with(d: &mut Differ, new: &Stored, emit: &mut dyn FnMut(Vec<Value>) -> bool) -> bool {
+    new.rows.iter().all(|row| {
         let values: Vec<Value> = row
             .iter()
             .zip(&new.fields)
             .map(|(c, (_, t))| c.value(*t))
             .collect();
-        if !d.live(&values, emit) {
-            return Ok(());
-        }
-    }
-    d.finish(emit);
-    Ok(())
+        d.live(&values, emit)
+    })
 }
 
 fn delta(old: &Cell, new: &Cell, ty: LogicalType) -> Value {
@@ -585,6 +599,10 @@ pub fn stored_fields(schema: &Schema) -> Vec<(u32, String, LogicalType)> {
 /// as it comes; what the snapshot has and the live rows lack is `removed`, at the end.
 pub struct Differ {
     stored: Stored,
+    /// The row's own fields a query names ([`Differ::carry`]): after the change's six, the
+    /// live row's value, or the snapshot's for a removed row.
+    carried: Vec<(u32, usize, LogicalType)>,
+    schema: Arc<Schema>,
     /// Live field id per compared field, with its index in the stored row and its type.
     cmp: Vec<(u32, usize, String, LogicalType)>,
     /// Live field ids of the key, and their stored indexes.
@@ -661,6 +679,8 @@ impl Differ {
         }
         let matched = vec![false; stored.rows.len()];
         Ok(Differ {
+            carried: Vec::new(),
+            schema: diff_schema(),
             stored,
             cmp,
             live_key,
@@ -668,6 +688,57 @@ impl Differ {
             by_key,
             matched,
         })
+    }
+
+    /// The diff rows carry the row's own fields too (api-0.163, 01 F38): those of `wanted`
+    /// that both the snapshot and the live rows have. Without a name they stay as they were,
+    /// six columns. A row's field named like one of the six is not reachable.
+    pub fn carry(&mut self, live: &Schema, wanted: &[String]) {
+        let mut fields = diff_fields().to_vec();
+        let mut present = vec![true; fields.len()];
+        let six = fields.len();
+        for (si, (name, ty)) in self.stored.fields.iter().enumerate() {
+            let Some(li) = live.field_id(name).filter(|&i| live.is_present(i)) else {
+                continue;
+            };
+            if fields[..six].iter().any(|f| *f.path == **name) {
+                continue;
+            }
+            let ask = wanted.contains(name);
+            // the others are listed for the message about a name that is not there
+            let def = &live.fields[li as usize];
+            fields.push(FieldDef {
+                path: def.path.clone(),
+                ty: *ty,
+                doc: def.doc.clone(),
+                platforms: def.platforms,
+                cost: FieldCost::Free,
+                keys: None,
+            });
+            present.push(ask);
+            self.carried
+                .push((li, if ask { si } else { usize::MAX }, *ty));
+        }
+        let mut s = Schema::new(SchemaId::new("gvnix.diff", "1"), fields);
+        s.present = present;
+        self.schema = Arc::new(s);
+    }
+
+    /// The schema of the rows this differ makes.
+    pub fn schema(&self) -> Arc<Schema> {
+        self.schema.clone()
+    }
+
+    fn with_live(&self, mut r: Vec<Value>, row: &[Value]) -> Vec<Value> {
+        r.extend(self.carried.iter().map(|&(li, si, ty)| {
+            if si == usize::MAX {
+                return Value::Absent;
+            }
+            // as stored (a list is its text), so both sides of a diff read alike
+            row.get(li as usize)
+                .map_or(Value::Null, |v| Cell::of(v).value(ty))
+        }));
+        r
     }
 
     fn key_text(cells: &[(&Cell, LogicalType)]) -> Value {
@@ -696,14 +767,15 @@ impl Differ {
             .collect();
         let key = Self::key_text(&key_cells);
         let Some(ri) = self.by_key.get_mut(&k2).and_then(VecDeque::pop_front) else {
-            return emit(vec![
+            let r = vec![
                 Value::Str("added".into()),
                 key,
                 Value::Null,
                 Value::Null,
                 Value::Null,
                 Value::Null,
-            ]);
+            ];
+            return emit(self.with_live(r, row));
         };
         self.matched[ri] = true;
         let old_row = &self.stored.rows[ri];
@@ -719,7 +791,7 @@ impl Differ {
                     new.display(*ty),
                     delta(old, &new, *ty),
                 ];
-                if !emit(r) {
+                if !emit(self.with_live(r, row)) {
                     return false;
                 }
             }
@@ -738,7 +810,7 @@ impl Differ {
                 .iter()
                 .map(|&i| (&row[i], self.stored.fields[i].1))
                 .collect();
-            let r = vec![
+            let mut r = vec![
                 Value::Str("removed".into()),
                 Self::key_text(&cells),
                 Value::Null,
@@ -746,6 +818,11 @@ impl Differ {
                 Value::Null,
                 Value::Null,
             ];
+            r.extend(
+                self.carried
+                    .iter()
+                    .map(|&(_, si, ty)| row.get(si).map_or(Value::Absent, |c| c.value(ty))),
+            );
             if !emit(r) {
                 return;
             }

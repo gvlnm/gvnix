@@ -17,8 +17,8 @@ ssh -t -L 8090:127.0.0.1:8090 you@server gvnix serve # a server, through SSH; op
 ```
 
 Each task is a **snippet**: one gvnix command line with `{placeholders}` and a form for them.
-More than a hundred come built in, also for log files, projects and code, and security checks. This guide is about writing your own, so the commands your team runs
-by hand from a wiki page become forms that anyone on call can run without typing them.
+More than a hundred come built in, also for log files, projects and code, and security checks. This guide is
+about writing your own, so the commands your team runs by hand from a wiki page become forms that anyone on call can run without typing them.
 
 ## 1. A snippet
 
@@ -61,8 +61,17 @@ output: rows
 ```
 
 The page shows them in its tree under *Files & folders* and *Text processing* (the categories
-are `disk`, `files`, `processes`, `text`, `locate`, `network`, `logs`, `code`, `security`, `system`, `other`). In the page,
+are `disk`, `files`, `processes`, `changes`, `text`, `locate`, `network`, `logs`, `code`, `security`, `system`, `other`). In the page,
 **Save as my snippet** writes the same file from a command you edited there.
+
+A parameter of `type: snapshot` is a list of the snapshots saved for the same command:
+
+```yaml
+command: du {path} --diff={since} --sql "WHERE field = 'size' ORDER BY delta DESC" --select path,delta,size
+params:
+  - {name: path, label: Folder, type: path, default: "~/project"}
+  - {name: since, label: Compare with, type: snapshot, required: true}
+```
 
 ## 2. Check them, and run each with its defaults
 

@@ -996,6 +996,7 @@ fn plan_once(
                             } else {
                                 d.schema.clone()
                             };
+                            let mut diff_rows = None;
                             let snap = match snap_plan {
                                 None => None,
                                 Some(crate::snapshot::Plan::Write { r, path }) => {
@@ -1040,7 +1041,7 @@ fn plan_once(
                                     }))
                                 }
                                 Some(crate::snapshot::Plan::Diff { r, stored, .. }) => {
-                                    let differ = crate::snapshot::Differ::new(
+                                    let mut differ = crate::snapshot::Differ::new(
                                         *stored,
                                         &d.schema,
                                         &gvnix.diff_ignore,
@@ -1048,6 +1049,12 @@ fn plan_once(
                                     .map_err(|m| {
                                         refuse(format!("{name}: --diff {}: {m}", r.name), 2)
                                     })?;
+                                    let wanted = match q.need().with(&route_fields) {
+                                        Need::All => Vec::new(),
+                                        Need::AllPlus(f) | Need::Fields(f) => f,
+                                    };
+                                    differ.carry(&d.schema, &wanted);
+                                    diff_rows = Some(differ.schema());
                                     Some(Box::new(crate::snapshot::SnapJob::Diff {
                                         differ: Box::new(differ),
                                         fail_on_change: gvnix.fail_on_change,
@@ -1055,11 +1062,7 @@ fn plan_once(
                                 }
                             };
                             // --diff: the query reads the change rows (gvnix.diff@1)
-                            let q_schema = if snap_diff {
-                                crate::snapshot::diff_schema()
-                            } else {
-                                rows_schema.clone()
-                            };
+                            let q_schema = diff_rows.unwrap_or_else(|| rows_schema.clone());
                             let compiled = q
                                 .compile(
                                     &q_schema,

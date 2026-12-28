@@ -195,6 +195,136 @@ fn the_playground_serves_read_only_commands_to_the_token_holder() {
     assert!(s._dir.path().join("home/keep").exists());
 }
 
+/// Snapshots on the page (owner 2026-12-28): saved under a name, offered, compared; and still
+/// nothing else is written.
+#[test]
+fn a_snapshot_is_saved_offered_and_compared() {
+    let s = start();
+    let home = s._dir.path().join("home");
+    let post = |path: &str, body: &str| {
+        let (code, b) = s.req("POST", path, body, true, "");
+        (
+            code,
+            if path == "/api/run" && code == 200 {
+                dechunk(&b)
+            } else {
+                b
+            },
+        )
+    };
+    let q = r#""key":"system:changes.folder-grew","values":{"path":"~/docs"}"#;
+    let (code, b) = post("/api/snapshots", &format!("{{{q}}}"));
+    assert!(code == 200 && b.contains(r#""can":true"#), "{b}");
+    let (code, b) = post("/api/run", &format!(r#"{{{q},"save":"before it"}}"#));
+    assert!(code == 200 && b.contains(r#""code":0"#), "{b}");
+    let file = s._dir.path().join("gv/snapshots/du/before-it.sqlite");
+    assert!(file.is_file());
+    // a second one of that name only when it is said
+    assert_eq!(
+        post("/api/run", &format!(r#"{{{q},"save":"before it"}}"#)).0,
+        409
+    );
+    let (code, b) = post(
+        "/api/run",
+        &format!(r#"{{{q},"save":"before it","replace":true}}"#),
+    );
+    assert!(code == 200 && b.contains(r#""code":0"#), "{b}");
+    for bad in ["../x", "s:x", "a/b", ""] {
+        let r = post("/api/run", &format!(r#"{{{q},"save":"{bad}"}}"#));
+        assert_eq!(r.0, 400, "{bad}: {}", r.1);
+    }
+
+    std::fs::create_dir(home.join("docs/new")).unwrap();
+    std::fs::write(home.join("docs/new/f"), vec![b'x'; 300_000]).unwrap();
+    let (_, b) = post("/api/snapshots", &format!("{{{q}}}"));
+    assert!(
+        b.contains(r#""name":"u:before-it""#) && b.contains(r#""same":true"#),
+        "{b}"
+    );
+    let (_, b) = post("/api/snapshots", r#"{"argv":["du","/"]}"#);
+    assert!(b.contains(r#""same":false"#), "{b}");
+    let grew = |b: &str| {
+        b.lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .flat_map(|v| v["rows"].as_array().cloned().unwrap_or_default())
+            .find(|r| {
+                r["path"]
+                    .as_str()
+                    .is_some_and(|p| std::path::Path::new(p).ends_with("docs/new"))
+            })
+            .map(|r| (r["change"].clone(), r["grew"].as_i64().unwrap()))
+    };
+    // the ready question, and any du with "compare": an added folder has its size
+    let since = q.replace("~/docs\"", "~/docs\",\"since\":\"u:before-it\"");
+    for body in [
+        format!("{{{since}}}"),
+        r#"{"argv":["du","--sql","LIMIT 0","docs"],"compare":"u:before-it"}"#.to_string(),
+    ] {
+        let body = body.replace(r#""docs"]"#, &format!("{:?}]", home.join("docs")));
+        let (code, b) = post("/api/run", &body);
+        assert_eq!(code, 200, "{b}");
+        let (change, size) = grew(&b).unwrap_or_else(|| panic!("{b}"));
+        assert!(change == "added" && size >= 300_000, "{b}");
+    }
+
+    // two stored ones
+    post("/api/run", &format!(r#"{{{q},"save":"after"}}"#));
+    let (_, b) = post(
+        "/api/run",
+        r#"{"stored":"u:du/after","older":"u:du/before-it"}"#,
+    );
+    assert!(grew(&b).is_some_and(|(_, n)| n >= 300_000), "{b}");
+    let (_, b) = post("/api/run", r#"{"stored":"u:du/after"}"#);
+    assert!(
+        b.contains(if cfg!(windows) { "\\\\new\"" } else { "/new\"" }) && b.contains(r#""code":0"#),
+        "{b}"
+    );
+    assert_eq!(post("/api/run", r#"{"stored":"/etc/passwd"}"#).0, 400);
+
+    // rename and delete, only what is in the list
+    let (code, b) = post(
+        "/api/snapshots/rename",
+        r#"{"id":"u:du/after","name":"later on"}"#,
+    );
+    assert_eq!((code, b.as_str()), (200, r#"{"id":"u:du/later-on"}"#));
+    assert_eq!(
+        post(
+            "/api/snapshots/rename",
+            r#"{"id":"u:du/later-on","name":"before-it"}"#
+        )
+        .0,
+        409
+    );
+    let del = |id: &str| {
+        s.req("DELETE", &format!("/api/snapshots?id={id}"), "", true, "")
+            .0
+    };
+    assert_eq!(
+        (
+            del("u:du/later-on"),
+            del("u:du/../../x"),
+            del("u:du/later-on")
+        ),
+        (200, 404, 404)
+    );
+    assert_eq!(s.req("GET", "/api/snapshots", "", false, "").0, 401);
+
+    // a typed --snapshot is refused as before, and a save allows no other write
+    let (_, b) = post("/api/run", r#"{"argv":["du","--snapshot","typed"]}"#);
+    assert!(b.contains("permission denied by policy"), "{b}");
+    let (code, b) = post(
+        "/api/run",
+        r#"{"argv":["find",".","-name","keep","-fprint","made"],"save":"x"}"#,
+    );
+    assert!(
+        code == 400 || b.contains("permission denied by policy"),
+        "{b}"
+    );
+    assert!(home.join("keep").exists() && !home.join("made").exists());
+}
+
+const STARTUP: &str = "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup";
+
 #[test]
 fn every_built_in_snippet_loads_and_runs() {
     let d = tempfile::tempdir().unwrap();
@@ -205,7 +335,13 @@ fn every_built_in_snippet_loads_and_runs() {
     std::fs::write(d.path().join("home/.bashrc"), "export EDITOR=vi\n").unwrap();
     std::fs::write(d.path().join("home/docs/report-2026.txt"), "Q4\n").unwrap();
     // the folders that the defaults name on Linux, macOS and Windows
-    for dir in ["Downloads", ".cache", "Library/Caches", "AppData/Local"] {
+    for dir in [
+        "Downloads",
+        ".cache",
+        "Library/Caches",
+        "AppData/Local",
+        STARTUP,
+    ] {
         std::fs::create_dir_all(d.path().join("home").join(dir)).unwrap();
     }
     let st = gvnix()
@@ -462,7 +598,11 @@ fn an_edited_command_is_checked_and_runs_unsaved() {
     assert_eq!(code, 200, "{out}");
     let out = dechunk(&out);
     assert!(
-        out.contains(r#"{"file":"./docs/a.txt","count":1}"#),
+        out.contains(if cfg!(windows) {
+            r#"{"file":".\\docs\\a.txt","count":1}"#
+        } else {
+            r#"{"file":"./docs/a.txt","count":1}"#
+        }),
         "{out}"
     );
     assert!(

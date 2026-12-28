@@ -11,6 +11,7 @@ import { TabStrip } from "./TabStrip";
 import { TreePanel } from "./TreePanel";
 import { FreeForm, SnippetForm } from "./ItemForm";
 import { ResultView } from "./ResultView";
+import { SnapshotsForm } from "./Snapshots";
 import { Auto, Lock, Logo, Menu, Moon, Sun } from "./icons";
 
 /** Signed in or not: the token from the address, or a password sign-in. */
@@ -198,6 +199,13 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     addTab({ id: newId(), kind: "free", title: "Command", category: "command", values: {}, line: "", output: "rows" });
   };
 
+  const openSnapshots = () => {
+    setTreeOpen(false);
+    const have = saved.tabs.find((t) => t.kind === "snapshots");
+    if (have) setSaved((s) => ({ ...s, active: have.id }));
+    else addTab({ id: newId(), kind: "snapshots", title: "Snapshots", category: "snapshots", values: {} });
+  };
+
   /** Closing a tab whose command was changed asks first. */
   const askClose = (id: string) => {
     const t = saved.tabs.find((x) => x.id === id);
@@ -252,7 +260,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     runs.current.set(tab.id, ctl);
     setResults((all) => ({
       ...all,
-      [tab.id]: { running: true, started: Date.now(), argv: [], output, columns: output === "text" ? ["line"] : [], rows: [] },
+      [tab.id]: { running: true, started: Date.now(), argv: [], output, columns: output === "text" ? ["line"] : [], rows: [], saving: body.save },
     }));
     try {
       await runStream(body, ctl.signal, (e) => {
@@ -273,6 +281,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
       }
       // "Frequently used" follows the run counts
       if ("key" in body) qc.invalidateQueries({ queryKey: ["tree"] });
+      if (body.save) qc.invalidateQueries({ queryKey: ["snapshots"] });
     }
   };
 
@@ -329,6 +338,8 @@ function Playground({ mode }: { mode: Info["mode"] }) {
           freeActive={active?.kind === "free"}
           onOpen={openItem}
           onFree={openFree}
+          snapshotsActive={active?.kind === "snapshots"}
+          onSnapshots={openSnapshots}
         />
         <main className="r1">
           {!active ? (
@@ -344,7 +355,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                     onValues={(values) => updateTab(active.id, (t) => ({ ...t, values }))}
                     onTitle={(title) => updateTab(active.id, (t) => (t.title === title ? t : { ...t, title }))}
                     onEdited={(edited) => updateTab(active.id, (t) => ({ ...t, edited }))}
-                    onRun={(values, edited) => run(active, edited ? { snippet: edited, values } : { key: active.key!, values }, "rows")}
+                    onRun={(values, edited, snap) => run(active, { ...(edited ? { snippet: edited, values } : { key: active.key!, values }), ...snap }, "rows")}
                     onCancel={() => stop(active.id)}
                     onOpenKey={(key, title, category, values) => {
                       openItem(key, title, category, "user");
@@ -352,6 +363,8 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                     }}
                     onDeleted={() => closeTab(active.id)}
                   />
+                ) : active.kind === "snapshots" ? (
+                  <SnapshotsForm key={active.id} running={!!result?.running} onRun={(b) => run(active, b, "rows")} onCancel={() => stop(active.id)} />
                 ) : (
                   <FreeForm
                     key={active.id}
@@ -360,7 +373,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                     onChange={(line, output) =>
                       updateTab(active.id, (t) => ({ ...t, line, output, title: line.trim() ? line.trim() : "Command" }))
                     }
-                    onRun={(argv, output) => run(active, { argv, output }, output)}
+                    onRun={(argv, output, snap) => run(active, { argv, output, ...snap }, output)}
                     onCancel={() => stop(active.id)}
                   />
                 )}
@@ -437,7 +450,7 @@ function Welcome({ onFree }: { onFree: () => void }) {
       <h1>Welcome to the gvnix playground</h1>
       <p>Look around your computer without typing commands: how full your disks are, which files are biggest, which programs use the most memory.</p>
       <p>
-        Pick an item on the left, adjust it if you like, and press <b>Run</b>. Nothing on your computer is changed here: the playground only reads.
+        Pick an item on the left, adjust it if you like, and press <b>Run</b>. Nothing on your computer is changed here: the playground only reads. “Save snapshot…” keeps what you see, to show later what changed.
       </p>
       <p className="muted">
         Know a gvnix command already?{" "}

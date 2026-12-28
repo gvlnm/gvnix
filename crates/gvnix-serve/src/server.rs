@@ -3,6 +3,7 @@
 use crate::catalog::{self, BUILTIN_UI, Catalog};
 use crate::http::{self, Chunked, ReadError, Request, Stream};
 use crate::run::{self, Limits, Sink};
+use crate::snaps;
 use crate::snippets::{Group, Output, Snippet};
 use crate::{Args, Env};
 use std::collections::{BTreeMap, HashMap};
@@ -54,6 +55,8 @@ struct State<'a> {
     /// Loopback: the `Host` values accepted (DNS rebinding).
     hosts: Option<Vec<String>>,
     restrict: String,
+    /// The same for a run that saves a snapshot.
+    restrict_saving: String,
     limits: Limits,
     history: Option<PathBuf>,
     history_lock: Mutex<()>,
@@ -171,6 +174,7 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         access,
         hosts,
         restrict: run::restrict_policy(env.restrict.as_deref()),
+        restrict_saving: run::merged(env.restrict.as_deref(), run::SNAPSHOT_POLICY),
         limits: Limits::default(),
         history: env
             .gvnix_home
@@ -633,6 +637,14 @@ fn route(
                 ("GET", "/api/examples") => examples_route(state, s, req),
                 ("POST", "/api/snippets") => save_snippet(state, s, req),
                 ("DELETE", "/api/snippets") => delete_snippet(state, s, req),
+                ("GET", "/api/snapshots") => http::json(
+                    s,
+                    200,
+                    &serde_json::json!({"snapshots": snaps::listing(None, None)}),
+                ),
+                ("POST", "/api/snapshots") => snapshots_for(state, s, req),
+                ("POST", "/api/snapshots/rename") => rename_snapshot(s, req),
+                ("DELETE", "/api/snapshots") => delete_snapshot(s, req),
                 _ => http::error(s, 404, "no such API"),
             }
         }
@@ -831,6 +843,211 @@ fn examples_route(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::
     }
 }
 
+/// The command a request names (a snippet with values, or words): its key for the run counts,
+/// its words, and how to show it. `any_snapshot`: a snippet that compares may lack the name of
+/// its snapshot (it is about to be saved, or chosen).
+fn command_of(
+    state: &State,
+    body: &serde_json::Value,
+    any_snapshot: bool,
+) -> Result<(String, Vec<String>, Output), (u16, String)> {
+    let mut values: BTreeMap<String, serde_json::Value> = body
+        .get("values")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    Ok(if let Some(sn) = body.get("snippet") {
+        // a snippet changed in the page and not saved: the same checks as a saved one
+        let sn = match checked_snippet(state, sn) {
+            Ok(sn) => sn,
+            Err(msg) => return Err((400, msg)),
+        };
+        blank_snapshots(&sn, &mut values, any_snapshot);
+        match sn.fill(&values, state.env.home.as_deref()) {
+            Ok(argv) => ("edited".to_string(), argv, sn.output),
+            Err(msg) => return Err((400, msg)),
+        }
+    } else if let Some(key) = body.get("key").and_then(|k| k.as_str()) {
+        let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
+        let Some(e) = c.get(key) else {
+            return Err((404, "no such snippet".into()));
+        };
+        blank_snapshots(&e.snippet, &mut values, any_snapshot);
+        match e.snippet.fill(&values, state.env.home.as_deref()) {
+            Ok(argv) => (key.to_string(), argv, e.snippet.output),
+            Err(msg) => return Err((400, msg)),
+        }
+    } else if let Some(a) = body.get("argv").and_then(|a| a.as_array()) {
+        // the free command box: one applet and its words, no shell, read-only
+        let argv: Vec<String> = a
+            .iter()
+            .filter_map(|w| w.as_str().map(str::to_string))
+            .collect();
+        if argv.len() != a.len() || argv.is_empty() {
+            return Err((400, "argv must be a list of words".into()));
+        }
+        match state.env.applets.effect(&argv[0]) {
+            None => return Err((400, format!("{:?} is not a gvnix applet", argv[0]))),
+            Some(true) => {
+                return Err((
+                    400,
+                    format!(
+                        "{} changes things: the playground runs read-only commands",
+                        argv[0]
+                    ),
+                ));
+            }
+            Some(false) => {}
+        }
+        let output = match body.get("output").and_then(|o| o.as_str()) {
+            Some("text") => Output::Text,
+            _ => Output::Rows,
+        };
+        ("free".to_string(), argv, output)
+    } else {
+        return Err((400, "give a snippet key or an argv".into()));
+    })
+}
+
+fn blank_snapshots(
+    sn: &Snippet,
+    values: &mut BTreeMap<String, serde_json::Value>,
+    any_snapshot: bool,
+) {
+    for p in sn.params.iter().filter(|_| any_snapshot) {
+        if p.ty == crate::snippets::ParamType::Snapshot {
+            values.insert(p.name.clone(), "any".into());
+        }
+    }
+}
+
+fn no_snapshots(applet: &str) -> String {
+    format!("this {applet} command's rows cannot be kept as a snapshot")
+}
+
+/// The fields of a run's rows; `None` of them known: null.
+fn fields_of(state: &State, argv: &[String]) -> serde_json::Value {
+    if argv[0] == "snapshot" {
+        let applet = argv
+            .last()
+            .and_then(|id| id.split(':').nth(1)?.split('/').next())
+            .unwrap_or_default();
+        let d = describe(state, &[applet.to_string()]);
+        return if argv[1] == "diff" {
+            snaps::with_diff_fields(d)
+        } else {
+            d
+        };
+    }
+    let d = describe(state, argv);
+    if argv
+        .iter()
+        .any(|a| a.starts_with("--diff=") || a == "--diff")
+    {
+        snaps::with_diff_fields(d)
+    } else {
+        d
+    }
+}
+
+/// `{"stored": ID}` shows a snapshot's rows, `{"stored": ID, "older": ID}` what changed from
+/// one to the other: the command for it. Only snapshots of the list, never a path.
+fn stored_command(body: &serde_json::Value) -> Result<Option<Vec<String>>, String> {
+    let Some(id) = body.get("stored").and_then(|v| v.as_str()) else {
+        return Ok(None);
+    };
+    let get = |id: &str| snaps::find(id).ok_or_else(|| format!("no snapshot {id}"));
+    let new = get(id)?;
+    let Some(older) = body.get("older").and_then(|v| v.as_str()) else {
+        return Ok(Some(
+            ["snapshot", "rows", "--", id].map(String::from).to_vec(),
+        ));
+    };
+    let old = get(older)?;
+    if old.applet != new.applet {
+        return Err(format!(
+            "{} and {} are different kinds of snapshots",
+            older, id
+        ));
+    }
+    let m = gvnix_runner::snapshot::read_meta_only(&new.path)?;
+    Ok(Some(snaps::compare_stored(
+        &new.applet,
+        m.schema_applet(),
+        older,
+        id,
+    )))
+}
+
+/// `POST /api/snapshots` with a command as for a run: whether its rows can be kept, and the
+/// snapshots of that command (`same`) and of the others of its applet, newest first.
+fn snapshots_for(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let body: serde_json::Value = match serde_json::from_slice(&req.body) {
+        Ok(v) => v,
+        Err(_) => return http::error(s, 400, "the body is not JSON"),
+    };
+    let argv = match command_of(state, &body, true) {
+        Ok((_, argv, _)) => argv,
+        Err((code, msg)) => return http::error(s, code, &msg),
+    };
+    let base = snaps::base(&argv);
+    if snaps::Shape::of(&describe(state, &base)).is_none() {
+        return http::json(s, 200, &serde_json::json!({"can": false, "snapshots": []}));
+    }
+    http::json(
+        s,
+        200,
+        &serde_json::json!({"can": true, "applet": argv[0],
+            "command": crate::snippets::join_command(&base),
+            "snapshots": snaps::listing(Some(&argv[0]), Some(&argv))}),
+    )
+}
+
+/// One of the user's own snapshots by its id, or why not.
+fn own_snapshot(id: &str) -> Result<snaps::Item, (u16, &'static str)> {
+    match snaps::find(id) {
+        Some(i) if i.own => Ok(i),
+        Some(_) => Err((403, "only your own snapshots can be changed here")),
+        None => Err((404, "no such snapshot")),
+    }
+}
+
+/// `POST /api/snapshots/rename {id, name}`.
+fn rename_snapshot(s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    let item = match own_snapshot(body["id"].as_str().unwrap_or_default()) {
+        Ok(i) => i,
+        Err((code, m)) => return http::error(s, code, m),
+    };
+    let name = match snaps::clean_name(body["name"].as_str().unwrap_or_default()) {
+        Ok(n) => n,
+        Err(m) => return http::error(s, 400, &m),
+    };
+    let to = item.path.with_file_name(format!("{name}.sqlite"));
+    if to.exists() {
+        return http::error(s, 409, &format!("a snapshot named {name} exists"));
+    }
+    match std::fs::rename(&item.path, &to) {
+        Ok(()) => http::json(
+            s,
+            200,
+            &serde_json::json!({"id": format!("u:{}/{name}", item.applet)}),
+        ),
+        Err(e) => http::error(s, 500, &format!("{}: {e}", item.path.display())),
+    }
+}
+
+/// `DELETE /api/snapshots?id=u:du/before`.
+fn delete_snapshot(s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let q = query(&req.query);
+    match own_snapshot(q.get("id").map_or("", String::as_str)) {
+        Ok(i) => match std::fs::remove_file(&i.path) {
+            Ok(()) => http::json(s, 200, &serde_json::json!({})),
+            Err(e) => http::error(s, 500, &format!("{}: {e}", i.path.display())),
+        },
+        Err((code, m)) => http::error(s, code, m),
+    }
+}
+
 fn run_route(
     state: &State,
     s: &mut dyn Stream,
@@ -843,60 +1060,48 @@ fn run_route(
         Ok(v) => v,
         Err(_) => return http::error(s, 400, "the body is not JSON"),
     };
-    let values: BTreeMap<String, serde_json::Value> = body
-        .get("values")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-    let (key, argv, output) = if let Some(sn) = body.get("snippet") {
-        // a snippet changed in the page and not saved: the same checks as a saved one
-        let sn = match checked_snippet(state, sn) {
-            Ok(sn) => sn,
-            Err(msg) => return http::error(s, 400, &msg),
-        };
-        match sn.fill(&values, state.env.home.as_deref()) {
-            Ok(argv) => ("edited".to_string(), argv, sn.output),
-            Err(msg) => return http::error(s, 400, &msg),
-        }
-    } else if let Some(key) = body.get("key").and_then(|k| k.as_str()) {
-        let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
-        let Some(e) = c.get(key) else {
-            return http::error(s, 404, "no such snippet");
-        };
-        match e.snippet.fill(&values, state.env.home.as_deref()) {
-            Ok(argv) => (key.to_string(), argv, e.snippet.output),
-            Err(msg) => return http::error(s, 400, &msg),
-        }
-    } else if let Some(a) = body.get("argv").and_then(|a| a.as_array()) {
-        // the free command box: one applet and its words, no shell, read-only
-        let argv: Vec<String> = a
-            .iter()
-            .filter_map(|w| w.as_str().map(str::to_string))
-            .collect();
-        if argv.len() != a.len() || argv.is_empty() {
-            return http::error(s, 400, "argv must be a list of words");
-        }
-        match state.env.applets.effect(&argv[0]) {
-            None => return http::error(s, 400, &format!("{:?} is not a gvnix applet", argv[0])),
-            Some(true) => {
-                return http::error(
-                    s,
-                    400,
-                    &format!(
-                        "{} changes things: the playground runs read-only commands",
-                        argv[0]
-                    ),
-                );
-            }
-            Some(false) => {}
-        }
-        let output = match body.get("output").and_then(|o| o.as_str()) {
-            Some("text") => Output::Text,
-            _ => Output::Rows,
-        };
-        ("free".to_string(), argv, output)
-    } else {
-        return http::error(s, 400, "give a snippet key or an argv");
+    let stored = match stored_command(&body) {
+        Ok(c) => c,
+        Err(msg) => return http::error(s, 400, &msg),
     };
+    let save = body.get("save").and_then(|n| n.as_str());
+    let compare = body.get("compare").and_then(|n| n.as_str());
+    let (key, mut argv, mut output) = match stored {
+        Some(argv) => ("snapshots".to_string(), argv, Output::Rows),
+        None => match command_of(state, &body, save.is_some() || compare.is_some()) {
+            Ok(c) => c,
+            Err((code, msg)) => return http::error(s, code, &msg),
+        },
+    };
+    let mut policy = &state.restrict;
+    let mut saving = None;
+    let mut fields = None;
+    if save.is_some() || compare.is_some() {
+        let d = describe(state, &snaps::base(&argv));
+        let Some(shape) = snaps::Shape::of(&d) else {
+            return http::error(s, 400, &no_snapshots(&argv[0]));
+        };
+        output = Output::Rows;
+        if let Some(name) = save {
+            let name = match snaps::clean_name(name) {
+                Ok(n) => n,
+                Err(m) => return http::error(s, 400, &m),
+            };
+            let replace = body["replace"].as_bool().unwrap_or(false);
+            if !replace && snaps::user_file(&argv[0], &name).is_some_and(|f| f.exists()) {
+                return http::error(s, 409, &format!("a snapshot named {name} exists"));
+            }
+            argv = snaps::save_command(&argv, &shape, &format!("u:{name}"), replace);
+            policy = &state.restrict_saving;
+            saving = Some(name);
+        } else if let Some(name) = compare {
+            if let Err(m) = gvnix_runner::snapshot::parse_ref(name) {
+                return http::error(s, 400, &m);
+            }
+            argv = snaps::compare_command(&argv, &shape, name);
+            fields = Some(snaps::with_diff_fields(d));
+        }
+    }
     let cwd = state
         .env
         .home
@@ -945,7 +1150,7 @@ fn run_route(
         crate::snippets::join_command(&argv)
     );
     let mut c = Chunked::start(s, "application/x-ndjson")?;
-    let fields = describe(state, &argv);
+    let fields = fields.unwrap_or_else(|| fields_of(state, &argv));
     let t_run = Instant::now();
     let outcome = run::run(
         &state.exe,
@@ -953,12 +1158,15 @@ fn run_route(
         output,
         &fields,
         &cwd,
-        &state.restrict,
+        policy,
         &state.limits,
         &mut ChunkSink(&mut c),
         ctl,
     );
     let _ = c.finish();
+    if let Some(name) = saving.filter(|_| outcome.how != "done") {
+        snaps::sweep(&argv[0], &name);
+    }
     crate::log!(
         Info,
         "run {} ended: {}, exit {}, {} rows, {} ms",

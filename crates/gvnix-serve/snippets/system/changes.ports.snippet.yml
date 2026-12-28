@@ -1,0 +1,12 @@
+version: 1
+id: changes.ports
+title: "New open ports"
+category: changes
+help: "Programs that wait for connections now and did not when you saved the snapshot, and ports that closed."
+command: ss -tulnp --diff={since} --sql "SELECT change, netid, local_addr, local_port, program, pid WHERE change <> 'changed' ORDER BY change, local_port"
+params:
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."

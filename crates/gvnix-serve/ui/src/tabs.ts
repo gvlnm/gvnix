@@ -8,7 +8,7 @@ const KEY = "gvnix.playground.tabs";
 
 export interface Tab {
   id: string;
-  kind: "snippet" | "free";
+  kind: "snippet" | "free" | "snapshots";
   /** snippet key, like system:files.biggest */
   key?: string;
   /** the tree group it was opened from (to show the selection there) */
@@ -33,7 +33,7 @@ export function loadTabs(): Saved {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (v && Array.isArray(v.tabs)) {
-      const tabs = (v.tabs as Tab[]).filter((t) => t && typeof t.id === "string" && (t.kind === "free" || t.key)).slice(0, MAX_TABS);
+      const tabs = (v.tabs as Tab[]).filter((t) => t && typeof t.id === "string" && (t.kind !== "snippet" || t.key)).slice(0, MAX_TABS);
       const active = tabs.some((t) => t.id === v.active) ? v.active : (tabs[0]?.id ?? null);
       return { tabs, active };
     }
@@ -67,4 +67,6 @@ export interface RunState {
   /** refused before running (a bad value), or the server went away */
   error?: string;
   cancelled?: boolean;
+  /** the snapshot this run saves */
+  saving?: string;
 }

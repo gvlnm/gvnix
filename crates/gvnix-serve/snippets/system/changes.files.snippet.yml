@@ -1,0 +1,22 @@
+version: 1
+id: changes.files
+title: "New, deleted and changed files"
+category: changes
+help: "What a program, an installer or somebody else did in this folder since the snapshot."
+command: find {path} -type f --diff={since} --sql "SELECT change, path, field, old, new, size, mtime WHERE change <> 'changed' OR field IN ('size', 'mtime', 'mode') ORDER BY path LIMIT {limit}"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."
+  - name: limit
+    label: How many
+    type: int
+    default: 2000
+    min: 1
+    max: 10000

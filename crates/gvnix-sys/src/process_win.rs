@@ -561,6 +561,8 @@ fn meminfo() -> io::Result<String> {
         let cached = (m.SystemCache as u64).min(available);
         (available - cached, cached)
     });
+    // of one moment with its parts: memory changed between the two questions
+    let available = free + cached;
     let mut swap = [0u64; 2];
     // SAFETY: `page_file` gets the address of `swap`, which outlives the call. With no page file
     // the call may fail, and swap is 0 then.

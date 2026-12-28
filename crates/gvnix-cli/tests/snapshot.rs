@@ -117,6 +117,66 @@ fn du_round_trip_names_what_grew() {
     assert_eq!(out, "d/a\n");
 }
 
+/// api-0.163 (F38): a query names the row's own fields; without one the rows are as before.
+#[test]
+fn a_diff_carries_the_fields_a_query_names() {
+    let t = T::new();
+    t.ok(&["find", "d", "-type", "f", "--snapshot", "a"]);
+    std::fs::remove_file(t.p("d/a")).unwrap();
+    std::fs::write(t.p("d/new"), "12345").unwrap();
+    grow(&t.p("d/sub/b"), 8);
+    let base = [
+        "find",
+        "d",
+        "-type",
+        "f",
+        "--diff",
+        "a",
+        "--diff-ignore",
+        "atime,ctime,mtime",
+    ];
+    let with = |more: &[&str]| t.ok(&[&base[..], more].concat());
+    let six = with(&["--sql", "WHERE change <> 'changed'", "--emit", "jsonl"]);
+    assert!(
+        !six.contains("\"size\"") && six.lines().count() == 2,
+        "{six}"
+    );
+    // old size for what is gone, new size for the rest
+    let sql = "WHERE field IS NULL OR field = 'size' ORDER BY path";
+    let want = "removed\td/a\t3\nadded\td/new\t5\nchanged\td/sub/b\t10\n";
+    assert_eq!(with(&["--sql", sql, "--select", "change,path,size"]), want);
+    let (_, err, code) = t.run(&[&base[..], &["--select", "nope"]].concat());
+    assert!(
+        code != 0 && err.contains("unknown field 'nope' (fields: change, key,"),
+        "{err}"
+    );
+    // the same between two stored ones, and one snapshot's rows
+    t.ok(&["find", "d", "-type", "f", "--snapshot", "b"]);
+    let stored = [
+        "snapshot",
+        "diff",
+        "find/a",
+        "find/b",
+        "--sql",
+        sql,
+        "--select",
+        "change,path,size",
+    ];
+    assert_eq!(t.ok(&stored), want);
+    let rows = [
+        "snapshot",
+        "rows",
+        "find/b",
+        "--sql",
+        "WHERE size = 5",
+        "--select",
+        "path",
+        "--emit",
+        "jsonl",
+    ];
+    assert_eq!(t.ok(&rows), "{\"path\":\"d/new\"}\n");
+}
+
 #[test]
 fn find_and_ls_rows_added_removed_changed() {
     let t = T::new();

@@ -2,7 +2,7 @@ version: 1
 id: network.ping
 title: "Does this computer answer?"
 category: network
-platforms: [macos, windows]
+platforms: [windows]
 help: "Four short calls (ping), with the time each took."
 command: ping -c {count} {host} --select seq,addr,status,rtt
 params:

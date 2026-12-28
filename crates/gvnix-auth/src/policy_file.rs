@@ -28,6 +28,7 @@ struct AuditSpec {
 struct RuleSpec {
     applets: Vec<String>,
     actions: Vec<String>,
+    except_actions: Vec<String>,
     class: Option<String>,
     paths: Vec<String>,
     net: Vec<String>,
@@ -39,6 +40,8 @@ struct RuleSpec {
 pub struct Rule {
     pub applets: Vec<String>,
     pub actions: Vec<String>,
+    /// Actions the rule leaves alone (api-0.163), as globs over their names.
+    pub except_actions: Vec<String>,
     pub class: Option<ActionClass>,
     pub paths: Vec<String>,
     pub net: Vec<AddrClass>,
@@ -134,6 +137,7 @@ pub fn parse(text: &str, source: &Path) -> Result<Loaded, String> {
         out.rules.push(Rule {
             applets: r.applets,
             actions: r.actions,
+            except_actions: r.except_actions,
             class,
             paths: r.paths,
             net,
@@ -271,6 +275,9 @@ impl FilePolicy {
             return false;
         }
         if !r.actions.is_empty() && !r.actions.iter().any(|g| glob(g, name)) {
+            return false;
+        }
+        if r.except_actions.iter().any(|g| glob(g, name)) {
             return false;
         }
         if let Some(c) = r.class
@@ -571,6 +578,24 @@ mod tests {
             0,
         );
         assert!(!denied(&root, Action::new("ps.read")));
+    }
+
+    #[test]
+    fn except_actions_leaves_only_those_alone() {
+        let p = policy(
+            r#"{"version":1,"deny":[{"class":"write","except_actions":["gvnix.snapshot.write"]}]}"#,
+            1,
+        );
+        let write = |n| Action::new(n).class(ActionClass::Write);
+        assert!(!denied(&p, write("gvnix.snapshot.write")));
+        assert!(denied(&p, write("find.write")));
+        assert!(denied(&p, write("gvnix.snapshot.writer")));
+        // alone it says nothing to refuse
+        let e = parse(
+            r#"{"version":1,"deny":[{"except_actions":["a"]}]}"#,
+            Path::new("t"),
+        );
+        assert!(e.unwrap_err().contains("at least one of"));
     }
 
     #[test]

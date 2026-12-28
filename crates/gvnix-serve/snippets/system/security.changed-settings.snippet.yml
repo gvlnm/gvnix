@@ -10,6 +10,7 @@ params:
     label: Folder
     type: path
     default: "/etc"
+    default_on: {macos: "/private/etc"}
   - name: days
     label: Changed in the last (days)
     type: int

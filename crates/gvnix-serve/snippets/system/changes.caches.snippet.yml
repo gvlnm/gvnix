@@ -1,0 +1,23 @@
+version: 1
+id: changes.caches
+title: "Which program's cache grew?"
+category: changes
+help: "pip, uv, Hugging Face, npm, browsers: the caches that grew since the snapshot."
+command: du {path} --diff={since} --sql "SELECT path, change, CASE change WHEN 'added' THEN size WHEN 'removed' THEN -size ELSE delta END AS grew, size WHERE (change <> 'changed' OR field = 'size') AND depth BETWEEN 1 AND 2 ORDER BY grew DESC LIMIT {limit}"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~/.cache"
+    default_on: {macos: "~/Library/Caches", windows: "~/AppData/Local"}
+  - name: since
+    label: Compare with the snapshot
+    type: snapshot
+    required: true
+    help: "The newest is chosen. \u201cSave snapshot\u2026\u201d makes another."
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

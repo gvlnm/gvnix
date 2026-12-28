@@ -20,6 +20,10 @@ use std::time::{Duration, Instant};
 /// line says (`find -delete`, `-exec`, a redirect inside `gvnix sh`).
 pub const READ_ONLY_POLICY: &str = r#"{"version":1,"deny":[{"class":"write"},{"class":"delete"},{"class":"exec"},{"class":"admin"}]}"#;
 
+/// The same for a run that saves a snapshot (owner 2026-12-28): that one write is allowed. The
+/// server puts the option in itself, with a name it checked; a typed one meets the policy above.
+pub const SNAPSHOT_POLICY: &str = r#"{"version":1,"deny":[{"class":"write","except_actions":["gvnix.snapshot.write"]},{"class":"delete"},{"class":"exec"},{"class":"admin"}]}"#;
+
 /// One run's handles: its id (in the start event), the page's socket (a hang-up stops the
 /// run) and the flag `POST /api/cancel` sets (owner 2026-12-12: Cancel stops it as ^C does,
 /// even when a tunnel or a proxy keeps the connection open).
@@ -51,10 +55,15 @@ impl Default for Limits {
 
 /// The read-only policy merged with one already in the environment (both apply).
 pub fn restrict_policy(existing: Option<&str>) -> String {
+    merged(existing, READ_ONLY_POLICY)
+}
+
+/// `ours` merged with a policy already in the environment (both apply).
+pub fn merged(existing: Option<&str>, ours: &str) -> String {
     let Some(e) = existing.filter(|e| !e.trim().is_empty()) else {
-        return READ_ONLY_POLICY.to_string();
+        return ours.to_string();
     };
-    let mine: serde_json::Value = serde_json::from_str(READ_ONLY_POLICY).expect("valid");
+    let mine: serde_json::Value = serde_json::from_str(ours).expect("valid");
     match serde_json::from_str::<serde_json::Value>(e) {
         Ok(mut v) => {
             let extra = mine["deny"].as_array().cloned().unwrap_or_default();
@@ -201,11 +210,13 @@ pub fn run(
     let mut cmd = Command::new(exe);
     // `--emit jsonl` right after the applet's name: at the end it would follow a `--` in the
     // snippet and be read as an operand (`grep -r -- TEXT DIR --emit jsonl`)
-    cmd.arg(&argv[0]);
+    // (`snapshot diff`: after both words)
+    let head = if argv[0] == "snapshot" { 2 } else { 1 };
+    cmd.args(&argv[..head]);
     if output == Output::Rows {
         cmd.args(["--emit", "jsonl"]);
     }
-    cmd.args(&argv[1..])
+    cmd.args(&argv[head..])
         .current_dir(cwd)
         .env("GVNIX_RESTRICT_POLICY", restrict)
         // the page shows them with the result

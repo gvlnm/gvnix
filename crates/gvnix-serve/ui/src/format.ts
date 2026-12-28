@@ -106,6 +106,8 @@ export function formatValue(v: unknown, k: Kind): string {
     }
   }
   if (typeof v === "object") return JSON.stringify(v);
+  // from a snapshot, a list is its text: [sleep, 60]
+  if (k === "list") return String(v).replace(/^\[(.*)\]$/s, "$1").replace(/, /g, " ");
   return String(v);
 }
 

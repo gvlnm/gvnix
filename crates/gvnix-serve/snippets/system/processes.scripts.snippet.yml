@@ -4,6 +4,8 @@ title: "Running Python, Node and Java programs"
 category: processes
 help: "Which script or server each interpreter runs."
 command: ps -e --sql "WHERE lower(comm) REGEXP '^(python|node|java|ruby|perl|php|deno|bun|uvicorn|gunicorn)' ORDER BY rss DESC LIMIT {limit}" --select pid,user,comm,args,cwd,rss,start
+command_on:
+  windows: "ps -e --sql \"WHERE lower(comm) REGEXP '^(python|node|java|ruby|perl|php|deno|bun|uvicorn|gunicorn)' ORDER BY rss DESC LIMIT {limit}\" --select pid,user,comm,args,rss,start"
 params:
   - name: limit
     label: How many

@@ -280,13 +280,11 @@ or started by the application — runs outside the policy and the log. Not in 0.
   as `allow`. An applet refused by name logs `allow` too when it stops at a usage error
   before declaring anything (release sweep 10, 2026-12-11).
 
-## 11. Snapshot diffs name only the key; `mode` is a number (owner, 2026-12-09)
+## 11. Snapshot diffs; `mode` is a number (owner, 2026-12-09)
 
-- **A diff row names the key, not the row.** `ps -e --diff procs` says `added 3612469
-  2026-12-09 10:58:53`: the pid and start time of a new process, not its command (`ps -p PID`
-  shows it while it runs). The same holds for every applet: `added`/`removed` rows carry the
-  key, `changed` rows one field's old and new value. After 0.1 the added and removed rows
-  carry the row's fields, and `ps` is keyed by pid, parent pid and start time (01 F38).
+- **A diff prints the key unless you name fields.** `ps -e --diff procs` says `added 3612469 1
+  2026-12-09 10:58:53`. Name the fields you want: `--select change,pid,comm,args`. Lists such as
+  `args` are kept as text.
 - **`mode` is a number in rows** (`4755` octal prints as `2541` in text, CSV and JSON), while
   diff rows show it as octal text (`old 755, new 4755`). Use `octal(mode)` to print it as
   octal and `has_mode(mode, '4000')` (or `'u+s'`, `'o+w'`, `'/6000'`) to test bits; both read
@@ -301,13 +299,17 @@ or started by the application — runs outside the policy and the log. Not in 0.
 
 - **Linux and macOS.** On other systems `gvnix serve` says so and exits 1.
 - **Read-only, one command at a time.** Every command runs under a policy that refuses writes,
-  deletes, running other programs and signals; Effect applets (`rm`, `kill`, `chmod`, …) are
+  deletes, running other programs and signals. One thing is written, when you press "Save
+  snapshot…": the snapshot, in gvnix's own folder. Effect applets (`rm`, `kill`, `chmod`, …) are
   not offered. Scripts (several commands) and actions with a confirmation come after 0.1.
 - **Limits:** 5 minutes and 10 000 rows per run. A search over a whole home folder on a big
   disk can hit the time limit, and a sorted result (`ORDER BY`) appears only when the walk is
   done: choose a smaller folder. At most 4 commands run at once on one server (each can
   take a whole CPU); a command stops when its page cancels, closes or reloads.
 - **`locate` needs its index,** made by `gvnix updatedb`, which the page cannot run (it writes).
+  The weeks it has are in the page's list of snapshots, to compare.
+- **A snapshot must be finished within the 5 minutes** of any run, and compares only what the same
+  command shows: a snapshot of another folder gives only "added" and "removed".
 - **Off this computer, use an SSH tunnel** (owner 2026-12-13, option C): `ssh -t -L
   8090:127.0.0.1:8090 you@server gvnix serve` (docs/TRY.md). `--address` with a password is
   for a closed network you trust (a home, a lab): **one password** for every user of a server,

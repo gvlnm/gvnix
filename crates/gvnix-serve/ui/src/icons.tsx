@@ -50,6 +50,20 @@ const shapes: Record<string, React.ReactNode> = {
       <path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z" />
     </>
   ),
+  // a camera
+  snapshots: (
+    <>
+      <path d="M4 8h3.5l1.5-2.5h6L16.5 8H20v11H4z" />
+      <circle cx="12" cy="13" r="3.2" />
+    </>
+  ),
+  // a clock turned back
+  changes: (
+    <>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4 9.2" />
+      <path d="M4 4.5v4.7h4.7M12 8v4.3l3 1.8" />
+    </>
+  ),
   // lines that come in, the newest marked
   logs: (
     <>
@@ -175,6 +189,12 @@ export const Columns = (p: P) => (
   <Svg {...p}>
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <path d="M3 9h18M9 9v11" />
+  </Svg>
+);
+export const Camera = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 8h3.5l1.5-2.5h6L16.5 8H20v11H4z" />
+    <circle cx="12" cy="13" r="3.2" />
   </Svg>
 );
 export const Pencil = (p: P) => (
