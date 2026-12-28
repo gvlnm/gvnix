@@ -393,6 +393,26 @@ fn https_with_a_self_signed_certificate() {
     let resp = get(port);
     assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
     assert!(resp.contains(r#"{"mode":"token"}"#), "{resp}");
+    // `gvnix curl` refuses a certificate that nobody vouches for, unless told otherwise
+    let url = format!("https://127.0.0.1:{port}/api/info");
+    let curl = |opts: &[&str]| {
+        let exe = std::env::var_os("GVNIX_TEST_EXE");
+        let o = Command::new(exe.unwrap_or_else(|| env!("CARGO_BIN_EXE_gvnix").into()))
+            .args(["curl", "-sS", "-m", "20"])
+            .args(opts)
+            .arg(&url)
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (o.status.code(), text(&o.stdout), text(&o.stderr))
+    };
+    let (code, out, err) = curl(&[]);
+    assert_eq!((code, out.as_str()), (Some(60), ""), "{err}");
+    for opts in [&["-k"][..], &["--cacert", cert_pem.to_str().unwrap()]] {
+        let (code, out, err) = curl(opts);
+        assert_eq!(code, Some(0), "{opts:?}: {err}");
+        assert!(out.contains("token"), "{opts:?}: {out}");
+    }
     // plain HTTP to the HTTPS port gets nothing useful
     let mut plain = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let _ = write!(plain, "GET /api/info HTTP/1.1\r\nHost: x\r\n\r\n");

@@ -417,8 +417,10 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   `\` in quotes: `cd 'C:\Users'`. Its prompt needs Windows 10 (1809) or later.
 - **Paths** go on with the separator they were typed with: `find C:\a` shows `C:\a\b`, `find C:/a` and
   `find a` show `/`.
-- **`https:`** needs the build with `--features desktop`. Windows checks the certificate and refuses a
-  revoked one, but not when it cannot find out. `SSL_CERT_FILE` is not read; `curl --cacert` is.
+- **`https:`** needs the build with `--features desktop`. Windows checks the certificate. It refuses a
+  revoked server certificate, but not when it cannot find out, and it does not ask about the
+  authorities above it. To find out, and to get a root it does not have yet, Windows makes
+  connections of its own, outside gvnix's policy, audit log and `curl -m`. `SSL_CERT_FILE` is not read; `curl --cacert` is.
 - **`ping`** takes an error message of a router on the way for no answer, and shows no `ttl` for IPv6.
 - **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only
   (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another

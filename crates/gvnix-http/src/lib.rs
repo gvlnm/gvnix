@@ -256,19 +256,19 @@ mod checked {
             cert: &CertificateDer<'_>,
             others: &[CertificateDer<'_>],
             name: &ServerName<'_>,
-            _: &[u8],
+            ocsp: &[u8],
             _: UnixTime,
         ) -> Result<ServerCertVerified, rustls::Error> {
             match self.1 {
                 By::Nobody => {
-                    let _ = (cert, others, name);
+                    let _ = (cert, others, name, ocsp);
                 }
                 #[cfg(windows)]
                 By::Windows => {
                     let parsed = rustls::server::ParsedCertificate::try_from(cert)?;
                     rustls::client::verify_server_name(&parsed, name)?;
                     let others: Vec<&[u8]> = others.iter().map(|c| c.as_ref()).collect();
-                    gvnix_sys::check_server(cert, &others).map_err(refused)?;
+                    gvnix_sys::check_server(cert, &others, ocsp).map_err(refused)?;
                 }
             }
             Ok(ServerCertVerified::assertion())
