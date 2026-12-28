@@ -86,6 +86,12 @@ fn tls_config() -> io::Result<Arc<rustls::ClientConfig>> {
     .map_err(io::Error::other)
 }
 
+/// Windows checks the certificate itself.
+#[cfg(all(windows, feature = "desktop"))]
+fn tls_config() -> io::Result<Arc<rustls::ClientConfig>> {
+    checked::config(checked::By::Windows)
+}
+
 /// The system's trusted roots. Linux: rustls-native-certs (honours SSL_CERT_FILE and
 /// SSL_CERT_DIR).
 #[cfg(target_os = "linux")]
@@ -128,7 +134,10 @@ pub fn open(
 }
 
 /// A client configuration trusting only the certificates in `pem` (api-0.125+, `ca=`).
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 pub fn tls_config_for(pem: &[u8]) -> io::Result<Arc<rustls::ClientConfig>> {
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     let mut roots = rustls::RootCertStore::empty();
@@ -160,7 +169,7 @@ fn tls(tcp: TcpStream, connect_host: &str, ca: Option<&[u8]>) -> io::Result<Box<
 /// Which certificates a TLS connection trusts.
 #[derive(Clone, Copy, Debug)]
 pub enum Trust<'a> {
-    /// The system's roots (`SSL_CERT_FILE`, `SSL_CERT_DIR` honoured).
+    /// The system's roots (`SSL_CERT_FILE`, `SSL_CERT_DIR` honoured, except on Windows).
     System,
     /// Only the PEM certificates given (a private CA; `curl --cacert`).
     Ca(&'a [u8]),
@@ -171,7 +180,10 @@ pub enum Trust<'a> {
 
 /// TLS over a connected stream, `server` used for SNI and (unless [`Trust::Insecure`]) the
 /// certificate's name. The handshake happens on the first read or write.
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 pub fn tls_over(tcp: TcpStream, server: &str, trust: Trust) -> io::Result<Box<dyn Stream>> {
     let name = rustls::pki_types::ServerName::try_from(
         server
@@ -183,24 +195,32 @@ pub fn tls_over(tcp: TcpStream, server: &str, trust: Trust) -> io::Result<Box<dy
     let cfg = match trust {
         Trust::System => tls_config()?,
         Trust::Ca(pem) => tls_config_for(pem)?,
-        Trust::Insecure => insecure::config()?,
+        Trust::Insecure => checked::config(checked::By::Nobody)?,
     };
     let conn = rustls::ClientConnection::new(cfg, name).map_err(io::Error::other)?;
     Ok(Box::new(rustls::StreamOwned::new(conn, tcp)))
 }
 
-#[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "desktop"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+)))]
 pub fn tls_over(_tcp: TcpStream, server: &str, _trust: Trust) -> io::Result<Box<dyn Stream>> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        format!("https://{server}: TLS is not built in on this platform (Linux and macOS have it)"),
+        format!(
+            "https://{server}: TLS is not built in on this platform (on macOS and Windows a build with `--features desktop` has it)"
+        ),
     ))
 }
 
-/// `curl -k`: a verifier that accepts every certificate, but still checks the handshake's
+/// The certificate checked by no one (`curl -k`), or by Windows. Both still check the handshake's
 /// signatures with the provider's algorithms (so the peer holds the key it presented).
-#[cfg(any(target_os = "linux", all(target_os = "macos", feature = "desktop")))]
-mod insecure {
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
+mod checked {
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -208,18 +228,49 @@ mod insecure {
     use std::io;
     use std::sync::Arc;
 
-    #[derive(Debug)]
-    struct AcceptAny(Arc<CryptoProvider>);
+    #[derive(Clone, Copy, Debug)]
+    pub(super) enum By {
+        Nobody,
+        #[cfg(windows)]
+        Windows,
+    }
 
-    impl ServerCertVerifier for AcceptAny {
+    #[derive(Debug)]
+    struct Verifier(Arc<CryptoProvider>, By);
+
+    /// The usual answers of Windows in the words that Linux has.
+    #[cfg(windows)]
+    fn refused(e: io::Error) -> rustls::Error {
+        use rustls::CertificateError::{Expired, Revoked, UnknownIssuer};
+        match e.raw_os_error().map(i32::cast_unsigned) {
+            Some(0x800B_0101) => Expired.into(),
+            Some(0x8009_2010) => Revoked.into(),
+            Some(0x800B_0109 | 0x800B_010A) => UnknownIssuer.into(),
+            _ => rustls::Error::General(format!("the certificate is refused: {e}")),
+        }
+    }
+
+    impl ServerCertVerifier for Verifier {
         fn verify_server_cert(
             &self,
-            _: &CertificateDer<'_>,
-            _: &[CertificateDer<'_>],
-            _: &ServerName<'_>,
+            cert: &CertificateDer<'_>,
+            others: &[CertificateDer<'_>],
+            name: &ServerName<'_>,
             _: &[u8],
             _: UnixTime,
         ) -> Result<ServerCertVerified, rustls::Error> {
+            match self.1 {
+                By::Nobody => {
+                    let _ = (cert, others, name);
+                }
+                #[cfg(windows)]
+                By::Windows => {
+                    let parsed = rustls::server::ParsedCertificate::try_from(cert)?;
+                    rustls::client::verify_server_name(&parsed, name)?;
+                    let others: Vec<&[u8]> = others.iter().map(|c| c.as_ref()).collect();
+                    gvnix_sys::check_server(cert, &others).map_err(refused)?;
+                }
+            }
             Ok(ServerCertVerified::assertion())
         }
         fn verify_tls12_signature(
@@ -243,7 +294,7 @@ mod insecure {
         }
     }
 
-    pub(super) fn config() -> io::Result<Arc<rustls::ClientConfig>> {
+    pub(super) fn config(by: By) -> io::Result<Arc<rustls::ClientConfig>> {
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         rustls::ClientConfig::builder_with_provider(provider.clone())
@@ -251,7 +302,7 @@ mod insecure {
             .map(|b| {
                 Arc::new(
                     b.dangerous()
-                        .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
+                        .with_custom_certificate_verifier(Arc::new(Verifier(provider, by)))
                         .with_no_client_auth(),
                 )
             })

@@ -459,6 +459,27 @@ fn ended(h: HANDLE) -> bool {
     unsafe { WaitForSingleObject(h, 0) == WAIT_OBJECT_0 }
 }
 
+/// The pages that hold nothing, and those that Windows can give at once but that still hold files.
+/// The question has no documented name; Task Manager's numbers are these.
+fn free_and_standby() -> Option<(u64, u64)> {
+    const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 80;
+    // zeroed, free, modified, modified for no page file, bad, standby by priority (8), then
+    // what was used again (8) and one more count
+    let mut b = [0usize; 22];
+    let mut n = 0;
+    // SAFETY: `b` has the size given, which is the size of the answer.
+    let e = unsafe {
+        NtQuerySystemInformation(
+            SYSTEM_MEMORY_LIST_INFORMATION,
+            b.as_mut_ptr().cast(),
+            size_of_val(&b) as u32,
+            &mut n,
+        )
+    };
+    (e == 0 && n as usize == size_of_val(&b))
+        .then(|| ((b[0] + b[1]) as u64, b[5..13].iter().sum::<usize>() as u64))
+}
+
 /// Memory in `/proc/meminfo`'s format. What Windows can give at once is "available"; the part of
 /// it that still holds files is `Cached`. Swap is the page files.
 fn meminfo() -> io::Result<String> {
@@ -472,7 +493,10 @@ fn meminfo() -> io::Result<String> {
     let page = m.PageSize as u64;
     let kib = |pages: u64| pages * page / 1024;
     let (all, available) = (m.PhysicalTotal as u64, m.PhysicalAvailable as u64);
-    let cached = (m.SystemCache as u64).min(available);
+    let (free, cached) = free_and_standby().unwrap_or_else(|| {
+        let cached = (m.SystemCache as u64).min(available);
+        (available - cached, cached)
+    });
     let mut swap = [0u64; 2];
     // SAFETY: `page_file` gets the address of `swap`, which outlives the call. With no page file
     // the call may fail, and swap is 0 then.
@@ -481,7 +505,7 @@ fn meminfo() -> io::Result<String> {
         "MemTotal: {} kB\nMemFree: {} kB\nMemAvailable: {} kB\nBuffers: 0 kB\nCached: {} kB\n\
          SwapTotal: {} kB\nSwapFree: {} kB\n",
         kib(all),
-        kib(available - cached),
+        kib(free),
         kib(available),
         kib(cached),
         kib(swap[0]),

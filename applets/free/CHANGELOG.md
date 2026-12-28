@@ -1,5 +1,10 @@
 # `free` changelog
 
+## 0.1.3 — Windows
+
+- On Windows, "free" and "buff/cache" are the numbers of the Task Manager. "free" was often 0.
+- Nothing changes on Linux.
+
 ## 0.1.2 — Windows (api-0.159)
 
 - **`free` runs on Windows.** "available" is what Windows can give at once, "buff/cache" the part of it that

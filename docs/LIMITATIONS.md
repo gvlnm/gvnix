@@ -150,7 +150,8 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
 `--port out=s3://…`, `--port in=s3://…` (02 §7.1), `--port out=mqtt[s]://…` (02 §7.1.2) and
 `--port out|in=nats://…` (02 §7.1.3) are in 0.1 as **previews**: their URIs and profile keys may still change in 0.2.
 
-- **TLS on Linux only.** Elsewhere an `https://` endpoint or `mqtts://` broker is refused
+- **TLS on macOS and Windows needs the build with `--features desktop`.** Another build refuses an
+  `https://` endpoint or `mqtts://` broker
   (`http://`, `mqtt://`, a `nats://` server without TLS work). A private CA is given per endpoint with `ca=PATH`.
 - **S3:** one object per port (no prefixes or listings), no anonymous reads, a fixed 8 MiB part
   size. A process killed by SIGKILL leaves an incomplete multipart upload behind (a bucket
@@ -416,7 +417,8 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   `\` in quotes: `cd 'C:\Users'`. Its prompt needs Windows 10 (1809) or later.
 - **Paths** go on with the separator they were typed with: `find C:\a` shows `C:\a\b`, `find C:/a` and
   `find a` show `/`.
-- **`curl`** has only `http:`; a build for Windows has no TLS yet.
+- **`https:`** needs the build with `--features desktop`. Windows checks the certificate and refuses a
+  revoked one, but not when it cannot find out. `SSL_CERT_FILE` is not read; `curl --cacert` is.
 - **`ping`** takes an error message of a router on the way for no answer, and shows no `ttl` for IPv6.
 - **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only
   (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another

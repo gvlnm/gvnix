@@ -1,5 +1,12 @@
 # `curl` changelog
 
+## 0.1.2 — Windows
+
+- `https:` works on Windows, in a build with `--features desktop`. Windows itself checks the certificate, so
+  what it trusts is what browsers trust there; `--cacert` and `-k` work as on Linux.
+- A connection that the system gives up without `--connect-timeout` says after how long; it said
+  "after 0 milliseconds".
+
 ## 0.1.1 — Windows (api-0.159)
 
 - `curl` is declared for macOS and Windows too, where it already worked (on Windows `http:` only).

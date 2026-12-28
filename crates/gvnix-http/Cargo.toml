@@ -10,8 +10,8 @@ publish.workspace = true
 [dependencies]
 httparse.workspace = true
 
-# TLS on Linux only in 0.1: ring's build script needs a C compiler for the target, and
-# G1/ci check Windows and macOS without one. Elsewhere an https endpoint is refused.
+# TLS: ring's build script needs a C compiler for the target, and
+# G1/ci check Windows and macOS without one. Without `desktop` they refuse an https endpoint.
 [target.'cfg(target_os = "linux")'.dependencies]
 rustls.workspace = true
 rustls-native-certs.workspace = true
@@ -19,6 +19,11 @@ rustls-native-certs.workspace = true
 # macOS (owner 2026-12-12: the ports and curl on the Mac): behind `desktop`, built with cargo zigbuild
 [target.'cfg(target_os = "macos")'.dependencies]
 rustls = { workspace = true, optional = true }
+
+# Windows: the same; gvnix-sys asks Windows about a certificate.
+[target.'cfg(windows)'.dependencies]
+rustls = { workspace = true, optional = true }
+gvnix-sys.workspace = true
 
 [features]
 # the system's roots from /etc/ssl/cert.pem: rustls-native-certs needs the Security framework,

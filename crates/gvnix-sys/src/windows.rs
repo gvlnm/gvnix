@@ -37,6 +37,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_STANDARD_INFO, FILE_WRITE_ATTRIBUTES, FileStandardInfo,
     GetFileInformationByHandle, GetFileInformationByHandleEx,
 };
+use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::System::RemoteDesktop::{
     WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
 };
@@ -46,6 +47,7 @@ use windows_sys::Win32::System::SystemInformation::{
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
+use windows_sys::w;
 
 /// Opens what is at `p`, a directory too; `access` 0 asks for no right but to look at it.
 fn open(p: &Path, follow: bool, access: u32) -> io::Result<File> {
@@ -689,6 +691,24 @@ pub fn passwd_by_uid(uid: u32) -> Option<Passwd> {
     })
 }
 
+/// The number of the last update, which `ver` shows after the build.
+fn update() -> Option<u32> {
+    let (mut n, mut size) = (0u32, 4);
+    // SAFETY: both names end with a NUL; `n` has the size given.
+    let e = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+            w!("UBR"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut n).cast(),
+            &mut size,
+        )
+    };
+    (e == 0).then_some(n)
+}
+
 pub fn uname() -> io::Result<UtsName> {
     let mut b = [0u16; 256];
     let mut n = 256;
@@ -701,11 +721,12 @@ pub fn uname() -> io::Result<UtsName> {
     v.dwOSVersionInfoSize = u32::try_from(size_of::<OSVERSIONINFOW>()).unwrap_or(0);
     // SAFETY: `v` says its size and is what the call writes to; it does not fail.
     unsafe { RtlGetVersion(&mut v) };
+    let update = update().map(|u| format!(".{u}")).unwrap_or_default();
     Ok(UtsName {
         sysname: b"Windows_NT".to_vec(),
         nodename: text(&b).into_bytes(),
         release: format!("{}.{}", v.dwMajorVersion, v.dwMinorVersion).into_bytes(),
-        version: format!("Build {}", v.dwBuildNumber).into_bytes(),
+        version: format!("Build {}{update}", v.dwBuildNumber).into_bytes(),
         machine: std::env::consts::ARCH.into(),
     })
 }

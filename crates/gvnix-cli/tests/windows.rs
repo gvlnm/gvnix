@@ -126,3 +126,48 @@ fn memory_interfaces_and_an_echo() {
     assert_eq!(code, Some(0), "{err}");
     assert!(out.contains("1 received, 0% packet loss"), "{out}");
 }
+
+/// What Windows says of itself; an ordinary user is told how much memory is free too.
+#[test]
+fn the_system_and_its_memory() {
+    let (out, _, code) = gvnix(&["uname", "-svo"]);
+    let w: Vec<&str> = out.split_whitespace().collect();
+    assert_eq!(
+        (w[0], w[1], w[3], code),
+        ("Windows_NT", "Build", "Windows", Some(0))
+    );
+    let ver = Command::new("cmd")
+        .args(["/c", "ver"])
+        .output()
+        .unwrap()
+        .stdout;
+    assert!(String::from_utf8_lossy(&ver).contains(w[2]), "{out}");
+    let (out, _, _) = gvnix(&["free", "-b"]);
+    let n: Vec<u64> = out
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .skip(1)
+        .map(|x| x.parse().unwrap())
+        .collect();
+    let (free, cache, available) = (n[2], n[4], n[5]);
+    assert!(free > 0 && cache > 0, "{out}");
+    assert!((free + cache).abs_diff(available) < 256 << 20, "{out}");
+}
+
+/// A server that hangs up in the handshake: a build without TLS would not start one.
+#[test]
+fn https_is_built_in() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", l.local_addr().unwrap());
+    let hello = std::thread::spawn(move || {
+        let mut first = [0];
+        std::io::Read::read_exact(&mut l.accept().unwrap().0, &mut first).unwrap();
+        first[0]
+    });
+    let (_, err, code) = gvnix(&["curl", "-m", "10", &url]);
+    assert_ne!(code, Some(0));
+    assert!(!err.contains("not built in"), "{err}");
+    assert_eq!(hello.join().unwrap(), 0x16, "a TLS handshake record");
+}

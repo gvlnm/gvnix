@@ -155,7 +155,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`truncate`](applets/truncate/USAGE.md) | Shrinks or extends each FILE to a size | 0.1.0 |
 | [`tsort`](applets/tsort/USAGE.md) | Sorts names topologically from pairs, or reports a loop | 0.1.0 |
 | [`tty`](applets/tty/USAGE.md) | Prints the name of the terminal its standard input is connected to | 0.1.1 |
-| [`uname`](applets/uname/USAGE.md) | Prints system information | 0.1.2 |
+| [`uname`](applets/uname/USAGE.md) | Prints system information | 0.1.3 |
 | [`unexpand`](applets/unexpand/USAGE.md) | Turns blanks into tabs | 0.1.0 |
 | [`uniq`](applets/uniq/USAGE.md) | Reports or omits **adjacent** repeated lines | 0.1.1 |
 | [`unlink`](applets/unlink/USAGE.md) | Removes one file | 0.1.1 |
@@ -185,7 +185,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`free`](applets/free/USAGE.md) | Shows the amount of free and used memory in the system | 0.1.2 |
+| [`free`](applets/free/USAGE.md) | Shows the amount of free and used memory in the system | 0.1.3 |
 | [`kill`](applets/kill/USAGE.md) | Sends a signal to processes by pid | 0.1.2 |
 | [`pgrep`](applets/pgrep/USAGE.md) | Lists processes by name and other attributes | 0.1.2 |
 | [`pkill`](applets/pkill/USAGE.md) | Signals processes by name and other attributes | 0.1.1 |
@@ -232,7 +232,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
-| [`curl`](applets/curl/USAGE.md) | Transfers a URL over HTTP/1.1 or HTTPS | 0.1.1 |
+| [`curl`](applets/curl/USAGE.md) | Transfers a URL over HTTP/1.1 or HTTPS | 0.1.2 |
 
 ### gvnix's own
 

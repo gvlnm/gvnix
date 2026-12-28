@@ -1,5 +1,12 @@
 # `uname` changelog
 
+## 0.1.3 — Windows
+
+- On Windows, `-o` is `Windows`, and `-v` has the number of the last update, as in `ver`:
+  `Build 26200.9457`.
+- On macOS, `-o` is `Darwin`. Both were `unknown`.
+- Nothing changes on Linux.
+
 ## 0.1.2 — Windows (api-0.159)
 
 - `uname` is declared for macOS and Windows too, where it already worked.

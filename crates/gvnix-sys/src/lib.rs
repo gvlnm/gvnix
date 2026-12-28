@@ -11,7 +11,11 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 mod accounts;
+#[cfg(windows)]
+mod cert_win;
 pub mod children;
+#[cfg(windows)]
+pub use cert_win::check_server;
 #[cfg(windows)]
 mod console_win;
 #[cfg(windows)]

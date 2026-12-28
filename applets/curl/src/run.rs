@@ -541,7 +541,7 @@ fn exchange(
                 28,
                 format!(
                     "Connection timed out after {} milliseconds",
-                    connect_limit.unwrap_or_default().as_millis()
+                    connect_limit.unwrap_or_else(|| t0.elapsed()).as_millis()
                 ),
             ),
             _ => fail(

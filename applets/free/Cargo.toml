@@ -1,6 +1,6 @@
 [package]
 name = "applet-free"
-version = "0.1.2"
+version = "0.1.3"
 description = "gvnix applet `free` (spec card: docs/applets/free.md)"
 edition.workspace = true
 rust-version.workspace = true

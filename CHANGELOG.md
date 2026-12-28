@@ -34,6 +34,9 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
   said "the terminal can't be switched to raw mode on this platform".
 - On Windows a path has one kind of separator: the one it was typed with, and `/` in `gvnix sh`. It was
   a mix: `C:\Users\me/file`.
+- `curl` and the ports take `https:` on Windows. Windows itself checks the certificate.
+- `free` on Windows shows what is really free; it was often 0. `uname -a` says `Windows` and the number
+  of the last update, and `Darwin` on macOS, where it said `unknown`.
 - `mv`, `ln` and `install` work with paths such as `C:\a\f.txt` on Windows; `mv C:\a\f.txt C:\b` failed.
 - `kill`, `pkill`, `free`, `ip` and `ping` work on Windows. `kill` ends a process at once, whatever the signal,
   and refuses those that Windows cannot run without.
