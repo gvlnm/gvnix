@@ -36,6 +36,16 @@ mod http;
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
 mod indexes;
+/// A build without the server fills snippets (its tests do), but has no indexes.
+#[cfg(not(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+)))]
+mod indexes {
+    pub fn argument(_name: Option<&str>) -> Result<String, String> {
+        Err("this gvnix has no file indexes".into())
+    }
+}
 #[cfg(any(
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
