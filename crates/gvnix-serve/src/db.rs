@@ -13,8 +13,13 @@ use std::sync::{Mutex, MutexGuard};
 
 /// `user_version` of a file in the form below. A new form gets the next number, and [`Db::open`]
 /// a step from this one to it.
-const FORM: i64 = 1;
+const FORM: i64 = 2;
 
+/// From form 1: how much the user cares for a snippet, 1 (high) or -1 (low).
+const PRIORITIES: &str =
+    "CREATE TABLE priorities(key TEXT PRIMARY KEY, priority INTEGER NOT NULL);";
+
+/// Form 1.
 const TABLES: &str = "
     CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, changed INTEGER NOT NULL);
     -- every version is kept; the newest counts, and `gone` in it is a deleted snippet
@@ -93,7 +98,9 @@ impl Db {
 
     fn in_memory(why: String) -> Db {
         let conn = Connection::open_in_memory().expect("SQLite in memory");
-        conn.execute_batch(TABLES).expect("the tables are valid");
+        conn.execute_batch(TABLES)
+            .and_then(|()| conn.execute_batch(PRIORITIES))
+            .expect("the tables are valid");
         Db {
             conn: Mutex::new(conn),
             problem: Some(format!(
@@ -126,7 +133,7 @@ impl Db {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(bad)?;
         match form {
-            FORM => {
+            1..=FORM => {
                 let ok: String = conn
                     .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
                     .map_err(bad)?;
@@ -136,11 +143,18 @@ impl Db {
                 // or the first thing that is kept would tell
                 conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK")
                     .map_err(bad)?;
+                if form == 1 {
+                    let t = conn.transaction().map_err(bad)?;
+                    t.execute_batch(PRIORITIES).map_err(bad)?;
+                    t.pragma_update(None, "user_version", FORM).map_err(bad)?;
+                    t.commit().map_err(bad)?;
+                }
             }
             0 => {
                 let old = Old::read(home);
                 let t = conn.transaction().map_err(bad)?;
                 t.execute_batch(TABLES).map_err(bad)?;
+                t.execute_batch(PRIORITIES).map_err(bad)?;
                 old.add(&t).map_err(bad)?;
                 t.pragma_update(None, "user_version", FORM).map_err(bad)?;
                 t.commit().map_err(bad)?;
@@ -316,6 +330,29 @@ impl Db {
                 .collect()
         };
         logged(read()).unwrap_or_default()
+    }
+
+    /// 1 (high) or -1 (low), by the snippet's key; the others are not in it.
+    pub fn priorities(&self) -> BTreeMap<String, i64> {
+        let read = || -> Sql<BTreeMap<String, i64>> {
+            let c = self.db();
+            let mut st = c.prepare("SELECT key, priority FROM priorities")?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+        };
+        logged(read()).unwrap_or_default()
+    }
+
+    pub fn set_priority(&self, key: &str, priority: i64) -> Result<(), String> {
+        let c = self.db();
+        match priority {
+            0 => c.execute("DELETE FROM priorities WHERE key = ?1", [key]),
+            p => c.execute(
+                "INSERT OR REPLACE INTO priorities VALUES (?1, ?2)",
+                params![key, p.signum()],
+            ),
+        }
+        .map(drop)
+        .map_err(|e| e.to_string())
     }
 
     pub fn forget_runs(&self) -> Result<(), String> {
@@ -553,6 +590,28 @@ mod tests {
             use std::os::unix::fs::PermissionsExt as _;
             let m = std::fs::metadata(file(d.path())).unwrap();
             assert_eq!(m.permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn a_file_of_the_first_form_gets_priorities() {
+        let d = tempfile::tempdir().unwrap();
+        let p = file(d.path());
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(TABLES).unwrap();
+        c.execute_batch("INSERT INTO settings VALUES ('limits.rows', '500', 1)")
+            .unwrap();
+        c.pragma_update(None, "user_version", 1).unwrap();
+        drop(c);
+        for _ in 0..2 {
+            let db = Db::open(Some(d.path()));
+            assert_eq!(db.problem, None);
+            assert_eq!(db.settings()["limits.rows"], 500);
+            db.set_priority("system:a", 1).unwrap();
+            db.set_priority("system:b", -1).unwrap();
+            db.set_priority("system:b", 0).unwrap();
+            assert_eq!(db.priorities(), BTreeMap::from([("system:a".into(), 1)]));
         }
     }
 

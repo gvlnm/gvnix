@@ -307,8 +307,9 @@ or started by the application — runs outside the policy and the log. Not in 0.
   not offered. Scripts (several commands) and actions with a confirmation come after 0.1.
 - **Limits:** 5 minutes and 10 000 rows per run. A search over a whole home folder on a big
   disk can hit the time limit, and a sorted result (`ORDER BY`) appears only when the walk is
-  done: choose a smaller folder. At most 4 commands run at once on one server (each can
-  take a whole CPU); a command stops when its page cancels, closes or reloads.
+  done: choose a smaller folder. Three commands run at once on one server and
+  ten more wait (Settings, Limits); a command stops when its page cancels, closes or reloads. The limit on processor use
+  does not limit how much is read from a disk.
 - **`locate` needs an index:** "File indexes" makes one of a folder, in your own gvnix folder, one at a
   time and within 3 hours. Updating it replaces it; to compare, make a second one with another name.
   A typed `locate` searches the weekly index of `gvnix updatedb`, not the named ones (`-d FILE` does).

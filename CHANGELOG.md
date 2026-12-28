@@ -36,6 +36,11 @@ What changed for users of gvnix. Each command has its own version and a detailed
   (`~/.gvnix/serve/gvnix-serve.sqlite`). Snippets have versions, and go out and in as files. **Changed:** the page no
   longer changes snippet files that it did not make; `serve/history.jsonl` and `serve/deleted.jsonl` are no longer written.
 - The page shows how much room snapshots and file indexes take, and deletes what stopped commands left of them.
+- Three questions run at a time, and ten more wait for their turn (both can be set). A light on each tab says how it
+  stands: waiting, running, finished, error.
+- The page's commands take at most half of the computer's processors together (can be set), at a low priority.
+- A click on a category shows its questions with their descriptions. You can give each a priority, and sort by it, by name
+  and by how often it was asked.
 - A file index is half as large: `updatedb`'s databases no longer hold lookup tables for sizes, times and
   owners, which saved almost no time. Indexes that you have still work; update them to have small ones.
 - Activity: a log on the page of everything deleted there and of the questions asked, for each category.

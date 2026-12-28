@@ -41,6 +41,8 @@ pub struct RunCtl {
     pub id: String,
     pub peer_fd: Option<PeerFd>,
     pub cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// The processors that all commands share.
+    pub cpu: Option<Arc<gvnix_sys::CpuShare>>,
     /// The page may offer to delete files of this result, except in these folders; `None`:
     /// none of them.
     pub deletable: Option<serde_json::Value>,
@@ -51,6 +53,8 @@ pub struct Limits {
     pub timeout: Duration,
     pub max_rows: usize,
     pub max_stderr: usize,
+    /// Threads for one command; `None`: as many as it likes.
+    pub threads: Option<usize>,
 }
 
 impl Default for Limits {
@@ -59,6 +63,7 @@ impl Default for Limits {
             timeout: Duration::from_secs(300),
             max_rows: 10_000,
             max_stderr: 64 * 1024,
+            threads: None,
         }
     }
 }
@@ -235,6 +240,13 @@ pub fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(n) = limits.threads {
+        cmd.env("GVNIX_THREADS", n.to_string());
+    }
+    // a group of its own: when the server is killed while a command is stopped (its share of the
+    // processors was used up), the system ends it, instead of leaving it stopped for ever
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     // no console window of its own when the server has none (started by an icon)
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
@@ -257,10 +269,13 @@ pub fn run(
     // it ends with this server, however that ends; without that it runs all the same
     #[cfg(windows)]
     let _ = gvnix_sys::end_with_us(&child);
+    let member = ctl.cpu.take().and_then(|c| c.add(&child).ok());
     let stdout = child.stdout.take().expect("piped");
     let mut stderr = child.stderr.take().expect("piped");
     let child = Arc::new(Mutex::new(child));
+    // dropped in this order also by a panic: nobody waits for the command before it has left
     let guard = Guard(child.clone());
+    let member = member;
 
     // stderr, bounded, in its own thread (a full stderr pipe must not stall the child)
     let max_err = limits.max_stderr;
@@ -399,6 +414,7 @@ pub fn run(
     {
         let _ = c.kill();
     }
+    drop(member);
     let code = child
         .lock()
         .ok()
@@ -473,6 +489,7 @@ mod tests {
                 &mut seen,
                 RunCtl {
                     slot: Slot::take(&running, 1),
+                    cpu: None,
                     id: "x".into(),
                     peer_fd: None,
                     cancel: Arc::new(AtomicBool::new(false)),

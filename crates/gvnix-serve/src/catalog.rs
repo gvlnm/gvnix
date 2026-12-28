@@ -203,22 +203,30 @@ impl Catalog {
     }
 
     /// The page's tree: Frequently used, then the three snippet groups, each by category.
-    pub fn tree(&self, counts: &BTreeMap<String, u64>) -> serde_json::Value {
+    /// The priorities (1 high, -1 low) go before everything else.
+    pub fn tree(
+        &self,
+        counts: &BTreeMap<String, u64>,
+        priorities: &BTreeMap<String, i64>,
+    ) -> serde_json::Value {
+        let prio = |e: &Entry| priorities.get(&e.key()).copied().unwrap_or(0);
         let item = |e: &Entry| {
             serde_json::json!({"key": e.key(), "title": e.snippet.title,
                 "applet": e.snippet.argv.first(), "group": e.group,
-                "category": e.snippet.category, "help": e.snippet.help, "own": e.own()})
+                "category": e.snippet.category, "help": e.snippet.help, "own": e.own(),
+                "runs": counts.get(&e.key()).unwrap_or(&0), "priority": prio(e)})
         };
         let by_cat = |group: Group| -> Vec<serde_json::Value> {
             CATEGORIES
                 .iter()
                 .filter_map(|(cid, ctitle)| {
-                    let items: Vec<_> = self
+                    let mut of: Vec<&Entry> = self
                         .entries
                         .iter()
                         .filter(|e| e.group == group && e.snippet.category == *cid)
-                        .map(item)
                         .collect();
+                    of.sort_by_key(|e| -prio(e));
+                    let items: Vec<_> = of.into_iter().map(item).collect();
                     (!items.is_empty())
                         .then(|| serde_json::json!({"id": cid, "title": ctitle, "items": items}))
                 })
@@ -232,10 +240,13 @@ impl Catalog {
                 .entries
                 .iter()
                 .filter(|e| e.snippet.category == *cid)
-                .filter_map(|e| counts.get(&e.key()).map(|n| (e, *n)))
+                .map(|e| (e, counts.get(&e.key()).copied().unwrap_or(0)))
+                .filter(|(e, n)| *n > 0 || prio(e) > 0)
                 .collect();
             run.sort_by(|a, b| {
-                b.1.cmp(&a.1)
+                prio(b.0)
+                    .cmp(&prio(a.0))
+                    .then_with(|| b.1.cmp(&a.1))
                     .then_with(|| a.0.snippet.title.cmp(&b.0.snippet.title))
             });
             let mut chosen: Vec<&Entry> = run.iter().take(6).map(|(e, _)| *e).collect();
@@ -243,6 +254,7 @@ impl Catalog {
                 .entries
                 .iter()
                 .filter(|e| e.group == Group::System && e.snippet.category == *cid)
+                .filter(|e| prio(e) >= 0)
                 .collect();
             system.sort_by_key(|e| {
                 STARTERS
@@ -383,10 +395,16 @@ mod tests {
                 .any(|p| p.contains("b.snippets.yml") && p.contains("does not match"))
         );
         assert_eq!(c.public_verified.as_deref(), Some("test-key"));
-        let t = c.tree(&BTreeMap::from([("user:mine".to_string(), 3)]));
+        let runs = BTreeMap::from([("user:mine".to_string(), 3)]);
+        let first = |t: &serde_json::Value| t["groups"][0]["categories"][0]["items"][0].clone();
+        let t = c.tree(&runs, &BTreeMap::new());
+        assert_eq!(first(&t)["key"], "user:mine");
         assert_eq!(
-            t["groups"][0]["categories"][0]["items"][0]["key"],
-            "user:mine"
+            (&first(&t)["runs"], &first(&t)["priority"]),
+            (&3.into(), &0.into())
         );
+        // what the user finds important comes first, asked or not
+        let t = c.tree(&runs, &BTreeMap::from([("user:my.df".to_string(), 1)]));
+        assert_eq!(first(&t)["key"], "user:my.df");
     }
 }

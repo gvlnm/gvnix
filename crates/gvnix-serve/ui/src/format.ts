@@ -306,8 +306,29 @@ export function filterExamples(lines: ExampleLine[], q: string): ExampleLine[] {
 }
 
 /** The state of a run in a few words (the status bar). */
+/** How a run stands: the light on its tab. Null: nothing was run, or it was cancelled. */
+export type Light = "waiting" | "running" | "done" | "error";
+
+export function lightOf(r: { running: boolean; waiting?: number; error?: string; cancelled?: boolean; end?: Parameters<typeof wentWell>[0] & { stopped?: string | null } } | undefined): Light | null {
+  if (!r) return null;
+  if (r.running) return r.waiting === undefined ? "running" : "waiting";
+  if (r.error) return "error";
+  if (r.cancelled || !r.end || r.end.stopped === "cancelled") return null;
+  return wentWell(r.end) ? "done" : "error";
+}
+
+/** A result that can be used: also one cut at the row limit, one without the places that only
+ *  others may read, and "nothing found" (`grep` ends with 1 then, and says nothing). */
+export function wentWell(e: { code: number | null; stderr: string; stopped?: string | null; truncated?: boolean; timed_out?: boolean }): boolean {
+  if (e.stopped === "timeout" || e.timed_out) return false;
+  if (e.code === 0 || e.stopped === "limit" || e.truncated) return true;
+  const { lines, denied } = summarizeStderr(e.stderr);
+  return e.code === 1 && lines.length === 0 ? true : e.code !== 126 && lines.length > 0 && denied === lines.length;
+}
+
 export function runSummary(r: {
   running: boolean;
+  waiting?: number;
   rows: unknown[];
   output: "rows" | "text";
   error?: string;
@@ -316,6 +337,7 @@ export function runSummary(r: {
 } | undefined): string {
   if (!r) return "";
   const unit = (n: number) => (r.output === "text" ? (n === 1 ? "line" : "lines") : n === 1 ? "row" : "rows");
+  if (r.running && r.waiting !== undefined) return "Waiting";
   if (r.running) return `Running… ${count(r.rows.length)} ${unit(r.rows.length)}`;
   if (r.error) return "Not run";
   if (r.cancelled) return "Cancelled";

@@ -65,6 +65,11 @@ pub mod log;
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
+mod queue;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod remove;
 #[cfg(any(
     target_os = "linux",

@@ -1,12 +1,15 @@
 // L1: side tabs, one per opened item (icon + a short label in a fixed slot).
 
 import type { Tab } from "./tabs";
+import type { Light } from "./format";
 import { CategoryIcon, Close, Plus } from "./icons";
+
+const SAID: Record<Light, string> = { waiting: "waiting for its turn", running: "running", done: "finished", error: "finished with an error" };
 
 export function TabStrip(p: {
   tabs: Tab[];
   active: string | null;
-  running: (id: string) => boolean;
+  light: (id: string) => Light | null;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNewCommand: () => void;
@@ -21,10 +24,10 @@ export function TabStrip(p: {
       {p.tabs.map((t) => (
         <div
           key={t.id}
-          className={"tab" + (t.id === p.active ? " active" : "") + (p.running(t.id) ? " running" : "")}
+          className={"tab" + (t.id === p.active ? " active" : "") + (p.light(t.id) === "running" ? " running" : "")}
           role="button"
           tabIndex={0}
-          title={(t.edited !== undefined ? `${t.title} (changed, not saved)` : t.title) + (p.running(t.id) ? " — running" : "")}
+          title={(t.edited !== undefined ? `${t.title} (changed, not saved)` : t.title) + ((l) => (l ? ` — ${SAID[l]}` : ""))(p.light(t.id))}
           onClick={() => p.onSelect(t.id)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -35,7 +38,7 @@ export function TabStrip(p: {
         >
           <span className="tab-icon">
             <CategoryIcon category={t.category} size={15} />
-            {p.running(t.id) && <span className="dot" title="running" />}
+            {((l) => l && <span className={`dot ${l}`} role="img" aria-label={SAID[l]} />)(p.light(t.id))}
           </span>
           <span className="tab-label">
             {t.edited !== undefined && <span className="changed-mark">● </span>}

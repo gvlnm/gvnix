@@ -11,7 +11,7 @@ const KEY = "gvnix.playground.tabs";
 
 export interface Tab {
   id: string;
-  kind: "snippet" | "free" | "snapshots" | "indexes" | "activity" | "settings";
+  kind: "snippet" | "free" | "snapshots" | "indexes" | "activity" | "settings" | "category";
   /** snippet key, like system:files.biggest */
   key?: string;
   /** the tree group it was opened from (to show the selection there) */
@@ -82,6 +82,8 @@ export const newId = () => Math.random().toString(36).slice(2, 10);
 /** A run's state, in memory only. */
 export interface RunState {
   running: boolean;
+  /** no place is free yet: so many are before it */
+  waiting?: number;
   started: number;
   argv: string[];
   output: "rows" | "text";

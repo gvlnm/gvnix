@@ -78,7 +78,7 @@ at once, also on a big disk.
 
 Indexes are your own files, in `~/.gvnix/locate`: names, sizes and times, never what is in the files.
 The page never writes the system's index, not even for an administrator. Two of them can be compared
-under **Snapshots**. A home folder of a million files makes an index of about 85 MB; plocate's would have 11
+under **Snapshots**. A home folder of a million files makes an index of about 100 MB; plocate's would have 11
 MB, but it keeps only names, no sizes, times or owners. An index of the whole computer (`/`) leaves out other computers' disks and what only
 looks like files (`/proc`), and on macOS the other disks (`/Volumes`).
 
@@ -119,6 +119,22 @@ serve:
 
 **Activity** has a line for each file: when, its path, its size, and how.
 
+## Many questions at once
+
+The light on a tab says how its question stands: yellow, it waits for its turn; blue, it runs; green, it is
+finished; red, it ended with an error. Three run at a time, in the order in which you asked, for all windows of the page
+together. **Cancel** also takes one out of the queue. There are at most 8 tabs: a new one closes the oldest.
+
+All running questions together take at most half of the computer's processors, and give way to your other programs. On
+Linux and macOS they pause for moments to keep to that; on Windows the system sees to it. The numbers are under Settings,
+Limits. Reading a slow disk is not limited.
+
+## What is important to you
+
+Click a category, such as **Disk**, to see all its questions with what each one answers. Give one a **priority**: high
+ones come first there, in the list on the left and under "Frequently used"; low ones come last. You can also sort by
+name and by how often you asked.
+
 ## Settings
 
 **Settings**, above the list and in the icon's menu, has them in groups. The search finds one also by what
@@ -130,6 +146,9 @@ is wrong ("taken", "timed out"). A change counts at once; a dot marks what you c
 | Port | 8090. When another program has it, the page names that program. A new port is tried before it is kept, then the page goes there by itself |
 | Files can be deleted from results | yes |
 | Protected folders | your own, besides the ones above |
+| Questions at the same time | 3, at most 4; more wait for their turn |
+| Questions that wait | 10; one more is refused |
+| Most processor use | 50% of the computer for all of them together; other programs come first in any case |
 | Longest time for a question | 5 minutes, at most 60 |
 | Most rows in a result | 10,000 |
 

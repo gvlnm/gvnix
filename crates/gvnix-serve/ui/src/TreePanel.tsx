@@ -37,6 +37,9 @@ export function TreePanel(p: {
   activityActive: boolean;
   /** the log of one category, or ("") of all */
   onActivity: (category: string) => void;
+  /** the category whose page is shown */
+  category: string | null;
+  onCategory: (id: string, title: string) => void;
   settingsActive: boolean;
   onSettings: () => void;
   onOpen: (key: string, title: string, category: string, from: string) => void;
@@ -129,12 +132,24 @@ export function TreePanel(p: {
                     <button type="button" className="icon-btn cat-log" aria-label={`Activity: ${c.title}`} title={`What was asked and deleted here: ${c.title}`} onClick={() => p.onActivity(c.id)}>
                       <CategoryIcon category="logs" size={13} />
                     </button>
-                    <button className="cat-head" aria-expanded={o} onClick={() => toggle(g.id, c.id)}>
-                      <Chevron open={o} size={14} />
-                      <CategoryIcon category={c.id} size={15} />
-                      <span>{c.title}</span>
-                      <span className="n">{c.items.length}</span>
-                    </button>
+                    <div className="cat-row">
+                      <button type="button" className="icon-btn cat-fold" aria-expanded={o} aria-label={o ? `Close ${c.title}` : `Open ${c.title}`} onClick={() => toggle(g.id, c.id)}>
+                        <Chevron open={o} size={14} />
+                      </button>
+                      <button
+                        className={"cat-head" + (p.category === c.id ? " selected" : "")}
+                        title={`${c.title}: all questions, with what they answer`}
+                        onClick={() => {
+                          // its questions show on the right; here they open, and close with a second click
+                          if (!needle && (!o || p.category === c.id)) toggle(g.id, c.id);
+                          p.onCategory(c.id, c.title);
+                        }}
+                      >
+                        <CategoryIcon category={c.id} size={15} />
+                        <span>{c.title}</span>
+                        <span className="n">{c.items.length}</span>
+                      </button>
+                    </div>
                     {o && (
                       <ul>
                         {c.items.map((i) => {

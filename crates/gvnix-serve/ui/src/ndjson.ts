@@ -48,6 +48,7 @@ export interface FieldsInfo {
 }
 
 export type RunEvent =
+  | { type: "queued"; ticket: string; before: number }
   | { type: "start"; id?: string; argv: string[]; output: "rows" | "text"; fields?: FieldsInfo | null; protected?: Folders | null }
   | { type: "rows"; rows: Row[] }
   | { type: "lines"; lines: string[] }

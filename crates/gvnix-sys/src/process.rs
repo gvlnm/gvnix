@@ -847,7 +847,7 @@ mod imp_proc {
 #[path = "process_mac.rs"]
 mod imp_proc;
 #[cfg(target_os = "macos")]
-pub(crate) use imp_proc::{all_pids, comm_of, uid_of};
+pub(crate) use imp_proc::{all_pids, comm_of, cpu_ns, uid_of};
 
 #[cfg(windows)]
 #[path = "process_win.rs"]

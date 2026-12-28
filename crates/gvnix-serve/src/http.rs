@@ -117,6 +117,7 @@ fn find(h: &[u8], n: &[u8]) -> Option<usize> {
 pub fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        202 => "Accepted",
         204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",

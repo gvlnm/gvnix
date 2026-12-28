@@ -15,6 +15,7 @@ import {
   summarizeStderr,
   parseExamples,
   filterExamples,
+  lightOf,
   runSummary,
   toCsv,
 } from "../src/format.ts";
@@ -217,4 +218,21 @@ test("own copies of snippets", () => {
   assert.equal(ownCopy({ ...info, group: "user" }, {}, "x", "Biggest folders").id, "my.disk.biggest-folders");
   assert.equal(slug("Ünïcode & spaces!"), "unicode-spaces");
   assert.equal(slug("!!!"), "snippet");
+});
+
+test("the light on a tab", () => {
+  const end = { code: 0, stderr: "" };
+  assert.equal(lightOf(undefined), null);
+  assert.equal(lightOf({ running: true, waiting: 0 }), "waiting");
+  assert.equal(lightOf({ running: true }), "running");
+  assert.equal(lightOf({ running: false, end }), "done");
+  assert.equal(lightOf({ running: false, end: { code: null, stderr: "", stopped: "limit", truncated: true } }), "done");
+  assert.equal(lightOf({ running: false, end: { code: 1, stderr: "" } }), "done");
+  assert.equal(lightOf({ running: false, end: { code: 1, stderr: "gvnix: find: /x: Permission denied\n" } }), "done");
+  assert.equal(lightOf({ running: false, end: { code: 1, stderr: "gvnix: find: /x: No such file or directory\n" } }), "error");
+  assert.equal(lightOf({ running: false, end: { code: null, stderr: "", stopped: "timeout", timed_out: true } }), "error");
+  assert.equal(lightOf({ running: false, end: { code: null, stderr: "" } }), "error");
+  assert.equal(lightOf({ running: false, error: "refused" }), "error");
+  assert.equal(lightOf({ running: false, cancelled: true }), null);
+  assert.equal(lightOf({ running: false, end: { code: null, stderr: "", stopped: "cancelled" } }), null);
 });

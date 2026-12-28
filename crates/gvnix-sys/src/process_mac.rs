@@ -292,6 +292,14 @@ fn bsd_of_other(pid: u32) -> Option<libc::proc_bsdinfo> {
     Some(b)
 }
 
+/// The processor time that one of our own processes has used, in ns.
+pub(crate) fn cpu_ns(pid: u32) -> Option<u64> {
+    let t: libc::proc_taskinfo = pidinfo(pid, libc::PROC_PIDTASKINFO)?;
+    Some(mach_to_ns(
+        t.pti_total_user.saturating_add(t.pti_total_system),
+    ))
+}
+
 /// A process's start time (seconds, microseconds), whoever owns it.
 fn start_of(pid: u32) -> Option<(u64, u64)> {
     let b = match pidinfo::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO) {

@@ -33,6 +33,8 @@ pub use unix::{EndSignals, end_by_signal};
 mod fstype;
 pub mod net;
 mod process;
+mod share;
+pub use share::{CpuMember, CpuShare};
 pub mod term;
 mod trash;
 pub use fstype::fs_type_name;

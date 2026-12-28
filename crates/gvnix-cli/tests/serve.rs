@@ -823,9 +823,10 @@ fn children(pid: u32) -> Vec<u32> {
 
 /// A command that prints nothing until its end (`du … ORDER BY size`): when the page goes
 /// away, it is stopped at once, not when it finally writes (owner 2026-12-12: 13 `du` walks
-/// side by side). And at most 4 commands run at once.
+/// side by side). And at most 3 commands run at once; the others wait
+/// for their turn, without a connection of their own.
 #[test]
-fn a_silent_command_stops_when_the_page_goes_and_four_run_at_most() {
+fn a_silent_command_stops_when_the_page_goes_and_three_run_at_most() {
     let s = start();
     let server = s.child.id();
     // tail -n 0 -f: reads only, prints nothing, never ends
@@ -884,24 +885,50 @@ fn a_silent_command_stops_when_the_page_goes_and_four_run_at_most() {
         "the page went; the command still runs: {:?}",
         children(server)
     );
-    // four at once, the fifth is refused until one ends
-    let four: Vec<_> = (0..4).map(|_| open()).collect();
-    assert!(wait_children(4), "{:?}", children(server));
-    let (code, out) = s.req("POST", "/api/run", body, true, "");
+    // three at once, the fourth and fifth wait, a sixth is refused
+    let set = |key: &str, value: i64| {
+        let r = post_json(
+            &s,
+            "/api/settings",
+            serde_json::json!({"key": key, "value": value}),
+        );
+        assert_eq!(r.0, 200, "{}", r.1);
+    };
+    set("limits.waiting", 2);
+    let echo = |ticket: Option<&str>| {
+        let mut b: serde_json::Value = serde_json::from_str(ECHO).unwrap();
+        b["ticket"] = ticket.into();
+        s.req("POST", "/api/run", &b.to_string(), true, "")
+    };
+    let waits = |(code, out): (u16, String)| {
+        assert_eq!(code, 202, "{out}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let q = &v["queued"];
+        (
+            q["ticket"].as_str().unwrap().to_string(),
+            q["before"].as_u64().unwrap(),
+        )
+    };
+    let three: Vec<_> = (0..3).map(|_| open()).collect();
+    assert!(wait_children(3), "{:?}", children(server));
+    let (a, n) = waits(echo(None));
+    assert_eq!(n, 0);
+    let (b, n) = waits(echo(None));
+    assert_eq!(n, 1);
+    let (code, out) = echo(None);
     assert_eq!(code, 429, "{out}");
-    assert!(out.contains("running already"), "{out}");
-    drop(four);
+    assert!(out.contains("2 wait already"), "{out}");
+    // Cancel takes one out of the queue; nothing of those that wait has started
+    let gone = post_json(&s, "/api/cancel", serde_json::json!({"id": a}));
+    assert_eq!(gone.0, 200, "{}", gone.1);
+    assert_eq!(waits(echo(Some(&b))), (b.clone(), 0));
+    assert_eq!(children(server).len(), 3);
+    // a fourth place counts at once
+    set("limits.runs", 4);
+    assert_eq!(echo(Some(&b)).0, 200);
+    drop(three);
     assert!(wait_children(0), "{:?}", children(server));
-    // the server counts a command out just after it is gone from /proc (CI 848d720d: a 429)
-    let mut code = 0;
-    for _ in 0..50 {
-        code = s.req("POST", "/api/run", ECHO, true, "").0;
-        if code != 429 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    assert_eq!(code, 200, "no place 5 s after all four ended");
+    assert_eq!(echo(None).0, 200);
 }
 
 const ECHO: &str = r#"{"argv":["echo","hi"],"output":"text"}"#;
@@ -1161,6 +1188,63 @@ fn a_killed_server_leaves_no_command_behind() {
     s.child.kill().unwrap();
     s.child.wait().unwrap();
     assert!(wait(0), "still there: {:?}", children(server));
+}
+
+/// Killed while its command is stopped, because that had used up its share of the processors:
+/// nobody could tell it to go on, so the system must end it.
+#[cfg(unix)]
+#[test]
+fn a_killed_server_leaves_no_stopped_command() {
+    let mut s = start();
+    let r = post_json(
+        &s,
+        "/api/settings",
+        serde_json::json!({"key": "limits.cpu", "value": 10}),
+    );
+    assert_eq!(r.0, 200, "{}", r.1);
+    // never ends
+    let body = r#"{"argv":["tail","-n","0","-f","keep"],"output":"text"}"#;
+    let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    write!(
+        c,
+        "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+        s.port,
+        s.token,
+        body.len()
+    )
+    .unwrap();
+    let command = (0..100)
+        .find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            children(s.child.id()).pop()
+        })
+        .expect("the command runs");
+    let state = || {
+        let o = gvnix()
+            .args(["ps", "-o", "stat=", "-p", &command.to_string()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    let until = |f: &dyn Fn(&str) -> bool| {
+        (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            f(&state())
+        })
+    };
+    // as the server does it
+    let stop = gvnix()
+        .args(["kill", "-s", "STOP", &command.to_string()])
+        .status();
+    assert!(stop.unwrap().success());
+    assert!(until(&|s| s.starts_with('T')), "{}", state());
+    s.child.kill().unwrap();
+    s.child.wait().unwrap();
+    assert!(
+        until(&|s| s.is_empty() || s.starts_with('Z')),
+        "{}",
+        state()
+    );
 }
 
 /// The id of a run of `find`, and the paths it listed.

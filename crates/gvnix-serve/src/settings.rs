@@ -36,6 +36,9 @@ pub const DELETE: &str = "delete.allow";
 pub const PROTECTED: &str = "delete.protected";
 pub const MINUTES: &str = "limits.minutes";
 pub const ROWS: &str = "limits.rows";
+pub const RUNS: &str = "limits.runs";
+pub const WAITING: &str = "limits.waiting";
+pub const CPU: &str = "limits.cpu";
 
 const BRANCHES: &[(&str, &str)] = &[
     ("page", "Page"),
@@ -90,6 +93,47 @@ pub const ALL: &[Setting] = &[
         words: "restricted locked lock keep never delete safe",
         kind: Kind::Folders,
         default: || json!([]),
+    },
+    Setting {
+        key: RUNS,
+        branch: "limits",
+        title: "Questions at the same time",
+        doc: "More than these wait for their turn, for all windows of the page together.",
+        words: "tasks concurrent parallel running jobs background slow busy",
+        kind: Kind::Int {
+            min: 1,
+            // a browser has six connections to a server: the rest is for the page itself
+            max: 4,
+            unit: "",
+        },
+        default: || json!(3),
+    },
+    Setting {
+        key: WAITING,
+        branch: "limits",
+        title: "Questions that wait",
+        doc: "When so many wait already, another one is refused. 0: none waits.",
+        words: "tasks queue queued pending jobs background",
+        kind: Kind::Int {
+            min: 0,
+            max: 50,
+            unit: "",
+        },
+        default: || json!(10),
+    },
+    Setting {
+        key: CPU,
+        branch: "limits",
+        title: "Most processor use",
+        doc: "What all running questions together may take of the computer's processors. Other \
+              programs come first in any case. 100: no limit.",
+        words: "cpu load slow burden fan hot busy percent cores throttle",
+        kind: Kind::Int {
+            min: 10,
+            max: 100,
+            unit: "%",
+        },
+        default: || json!(50),
     },
     Setting {
         key: MINUTES,

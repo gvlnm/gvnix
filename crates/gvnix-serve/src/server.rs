@@ -4,6 +4,7 @@ use crate::alone::{self, Running, Turn};
 use crate::catalog::{BUILTIN_UI, Catalog};
 use crate::db::Db;
 use crate::http::{self, Chunked, ReadError, Request, Stream};
+use crate::queue::{self, Queue};
 use crate::run::{self, Limits, Sink};
 use crate::settings::{self, Values};
 use crate::snippets::{Output, Snippet};
@@ -36,9 +37,6 @@ const SESSION: Duration = Duration::from_secs(12 * 3600);
 const MAX_FAILS: usize = 5;
 /// Connections served at once.
 const MAX_CONNECTIONS: usize = 32;
-/// Commands running at once, for every page together: each may take a whole CPU (owner
-/// 2026-12-12 saw 13 `du` walks side by side).
-const MAX_RUNS: usize = 4;
 
 enum Access {
     /// Loopback: the token printed at start.
@@ -78,8 +76,9 @@ struct State<'a> {
     settings: RwLock<Values>,
     /// One change at a time.
     changing: Mutex<()>,
-    /// Commands running now ([`MAX_RUNS`]).
-    running: Arc<AtomicUsize>,
+    /// Commands running now, and those that wait for a place.
+    queue: Queue,
+    cpu: Arc<gvnix_sys::CpuShare>,
     /// Their cancel flags by run id (`POST /api/cancel`).
     runs: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
     /// Files of results may be deleted: only for this computer's own page, and not with an
@@ -227,7 +226,8 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         restrict_saving: run::merged(env.restrict.as_deref(), run::SNAPSHOT_POLICY),
         restrict_indexing: run::merged(env.restrict.as_deref(), run::INDEX_POLICY),
         indexing: Mutex::new(()),
-        running: Arc::new(AtomicUsize::new(0)),
+        queue: Queue::default(),
+        cpu: Arc::new(gvnix_sys::CpuShare::new(values.int(settings::CPU) as u32)),
         runs: Mutex::new(HashMap::new()),
         may_delete,
         protected: RwLock::new(protected(env, &values.folders()).or_else(|e| {
@@ -460,7 +460,7 @@ fn protected(env: &Env, mine: &[String]) -> Result<remove::Protected, String> {
 fn stop_commands(state: &State) {
     let t = Instant::now();
     // again and again: a page may start one more command meanwhile
-    while state.running.load(Ordering::SeqCst) > 0 && t.elapsed() < Duration::from_secs(2) {
+    while state.queue.running() > 0 && t.elapsed() < Duration::from_secs(2) {
         for cancel in state
             .runs
             .lock()
@@ -759,7 +759,7 @@ fn route(
                 ),
                 ("GET", "/api/tree") => {
                     let c = state.catalog();
-                    http::json(s, 200, &c.tree(&state.db.counts()))
+                    http::json(s, 200, &c.tree(&state.db.counts(), &state.db.priorities()))
                 }
                 ("GET", "/api/snippet") => {
                     let q = query(&req.query);
@@ -801,6 +801,9 @@ fn route(
                         .ok()
                         .and_then(|v| v["id"].as_str().map(str::to_string))
                         .unwrap_or_default();
+                    if state.queue.leave(&id) {
+                        return http::json(s, 200, &serde_json::json!({"cancelled": true}));
+                    }
                     let flag = state.runs.lock().ok().and_then(|m| m.get(&id).cloned());
                     let who = peer.map_or("?".to_string(), |p| p.to_string());
                     crate::log!(
@@ -818,6 +821,18 @@ fn route(
                             http::json(s, 200, &serde_json::json!({"cancelled": true}))
                         }
                         None => http::error(s, 404, "no such run (it has ended)"),
+                    }
+                }
+                ("PUT", "/api/priority") => {
+                    let v: serde_json::Value =
+                        serde_json::from_slice(&req.body).unwrap_or_default();
+                    let key = v["key"].as_str().unwrap_or_default();
+                    match v["priority"].as_i64() {
+                        Some(p @ -1..=1) if state.catalog().get(key).is_some() => {
+                            done(s, state.db.set_priority(key, p))
+                        }
+                        Some(-1..=1) => http::error(s, 404, "no such question"),
+                        _ => http::error(s, 400, "the priority is 1, 0 or -1"),
                     }
                 }
                 ("GET", "/api/examples") => examples_route(state, s, req),
@@ -1382,6 +1397,11 @@ impl State<'_> {
         Limits {
             timeout: Duration::from_secs(60 * v.int(settings::MINUTES)),
             max_rows: v.int(settings::ROWS) as usize,
+            // threads that the share would only stop
+            threads: match v.int(settings::CPU) as usize {
+                100.. => None,
+                p => Some((gvnix_sys::cpu_counts().0 * p / 100).max(1)),
+            },
             ..Limits::default()
         }
     }
@@ -1575,24 +1595,35 @@ fn run_route(
         .as_deref()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
-    let Some(slot) = run::Slot::take(&state.running, MAX_RUNS) else {
-        crate::log!(
-            Warn,
-            "run refused from {who}: {MAX_RUNS} commands running already"
-        );
-        return http::error(
-            s,
-            429,
-            &format!(
-                "{MAX_RUNS} commands are running already: wait for one to finish, or cancel one"
-            ),
-        );
+    let (places, most) = {
+        let v = state.settings.read().unwrap();
+        (v.int(settings::RUNS), v.int(settings::WAITING))
+    };
+    let ticket = body["ticket"].as_str();
+    let slot = match state.queue.ask(ticket, places as usize, most as usize) {
+        queue::Turn::Now(slot) => slot,
+        queue::Turn::Later(ticket, before) => {
+            let q = serde_json::json!({"queued": {"ticket": ticket, "before": before}});
+            return http::json(s, 202, &q);
+        }
+        queue::Turn::Full(n) => {
+            crate::log!(Warn, "run refused from {who}: {n} wait already");
+            return http::error(
+                s,
+                429,
+                &format!(
+                    "{places} questions are running and {n} wait already: wait for one to \
+                     finish, or cancel one. Settings, Limits has these numbers."
+                ),
+            );
+        }
     };
     let id = crate::crypto::token()[..16].to_string();
     let lists = remove::Lists::of(&argv).filter(|_| state.deleting() && output == Output::Rows);
     let ctl = run::RunCtl {
         deletable: lists.map(|_| state.protected.read().unwrap().folders()),
         slot: Some(slot),
+        cpu: Some(state.cpu.clone()),
         id: id.clone(),
         peer_fd: Some(fd),
         cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -1838,6 +1869,10 @@ fn change_setting(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::
     *state.settings.write().unwrap() = new;
     if let Some(p) = folders {
         *state.protected.write().unwrap() = p;
+    }
+    if key == settings::CPU {
+        let v = state.settings.read().unwrap();
+        state.cpu.set(v.int(settings::CPU) as u32);
     }
     if key == settings::PORT {
         *state.notice.lock().unwrap() = None;
@@ -2131,6 +2166,7 @@ fn check(env: &Env, run_too: bool) -> u8 {
             run::RunCtl {
                 deletable: None,
                 slot: None,
+                cpu: None,
                 id: key.clone(),
                 peer_fd: None,
                 cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),

@@ -14,13 +14,16 @@ use windows_sys::Win32::System::Console::{
     ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-    JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectExtendedLimitInformation, SetInformationJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
+    JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+    JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW};
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{
+    BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -69,12 +72,46 @@ const COMMAND_MEMORY: usize = 2 << 30;
 /// Ends the child when this process ends, also when it is killed or crashes, and limits the
 /// child's memory. A browser that this process opens is not a child of this kind.
 pub fn end_with_us(child: &std::process::Child) -> io::Result<()> {
+    join(commands()?, child)
+}
+
+/// The job of all commands of the page.
+fn commands() -> io::Result<&'static Owned> {
     static JOB: OnceLock<Option<Owned>> = OnceLock::new();
-    let job = JOB.get_or_init(|| job(JOB_OBJECT_LIMIT_PROCESS_MEMORY, COMMAND_MEMORY).ok());
-    match job {
-        Some(j) => join(j, child),
-        None => Err(io::ErrorKind::Unsupported.into()),
+    JOB.get_or_init(|| job(JOB_OBJECT_LIMIT_PROCESS_MEMORY, COMMAND_MEMORY).ok())
+        .as_ref()
+        .ok_or_else(|| io::ErrorKind::Unsupported.into())
+}
+
+/// The commands together get at most this part of all processors; 100: no limit.
+pub(crate) fn limit_commands(percent: u32) -> io::Result<()> {
+    let j = commands()?;
+    // SAFETY: a structure of numbers, all of which may be 0.
+    let mut r: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION = unsafe { std::mem::zeroed() };
+    if percent < 100 {
+        r.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+        // in hundredths of a percent
+        r.Anonymous.CpuRate = percent * 100;
     }
+    // SAFETY: the job is open, and `r` has the size given.
+    let ok = unsafe {
+        SetInformationJobObject(
+            j.get(),
+            JobObjectCpuRateControlInformation,
+            (&raw const r).cast(),
+            size_of_val(&r) as u32,
+        )
+    };
+    if ok == 0 { Err(last()) } else { Ok(()) }
+}
+
+/// The user's other programs come first.
+pub(crate) fn make_way(child: &std::process::Child) -> io::Result<()> {
+    // SAFETY: the handle is open.
+    if unsafe { SetPriorityClass(child.as_raw_handle(), BELOW_NORMAL_PRIORITY_CLASS) } == 0 {
+        return Err(last());
+    }
+    Ok(())
 }
 
 /// Programs in it end when its last handle is closed, by us or by the system.

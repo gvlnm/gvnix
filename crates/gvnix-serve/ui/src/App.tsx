@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, get, openAtSettings, runStream, session, snippetUrl, SIGNED_OUT, ApiError, type Info, type RunBody, type SnippetInfo, type Tree, type WhoAmI } from "./api";
-import { count, runSummary } from "./format";
+import { count, lightOf, runSummary } from "./format";
 import { ownCopy, saveOwn, suggestedName } from "./snippetSave";
 import { Dialog, SaveDialog } from "./Dialog";
 import { addColumns } from "./ndjson";
@@ -14,6 +14,7 @@ import { ResultView } from "./ResultView";
 import { SnapshotsForm } from "./Snapshots";
 import { IndexesForm } from "./Indexes";
 import { Activity } from "./Activity";
+import { Category } from "./Category";
 import { Notices, Settings, StoredLine } from "./Settings";
 import { Auto, Lock, Logo, Menu, Moon, Sun } from "./icons";
 
@@ -247,6 +248,14 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
     if (openAtSettings) openSettings();
   }, []);
 
+  /** One tab for all of them. */
+  const openCategory = (id: string, title: string) => {
+    setTreeOpen(false);
+    const have = saved.tabs.find((t) => t.kind === "category");
+    if (have) setSaved((s) => ({ active: have.id, tabs: s.tabs.map((t) => (t.id === have.id ? { ...t, title, category: id, values: { ...t.values, id } } : t)) }));
+    else addTab({ id: newId(), kind: "category", title, category: id, values: { id } });
+  };
+
   const openActivity = (category: string) => {
     setTreeOpen(false);
     const have = saved.tabs.find((t) => t.kind === "activity");
@@ -312,8 +321,14 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
     }));
     try {
       await runStream(body, ctl.signal, (e) => {
+        // Cancel takes a waiting one out of the queue by its ticket
+        if (e.type === "queued") {
+          runIds.current.set(tab.id, e.ticket);
+          patch(tab.id, (r) => ({ ...r, waiting: e.before }));
+          return;
+        }
         if (e.type === "start" && e.id) runIds.current.set(tab.id, e.id);
-        if (e.type === "start") patch(tab.id, (r) => ({ ...r, id: e.id, protected: e.protected ?? null, argv: e.argv, output: e.output, fields: e.fields ?? null, columns: e.output === "text" ? ["line"] : r.columns }));
+        if (e.type === "start") patch(tab.id, (r) => ({ ...r, waiting: undefined, started: r.waiting === undefined ? r.started : Date.now(), id: e.id, protected: e.protected ?? null, argv: e.argv, output: e.output, fields: e.fields ?? null, columns: e.output === "text" ? ["line"] : r.columns }));
         else if (e.type === "rows") patch(tab.id, (r) => ({ ...r, columns: addColumns(r.columns, e.rows), rows: r.rows.concat(e.rows) }));
         else if (e.type === "lines") patch(tab.id, (r) => ({ ...r, rows: r.rows.concat(e.lines.map((line) => ({ line }))) }));
         else if (e.type === "end") patch(tab.id, (r) => ({ ...r, end: e, running: false }));
@@ -374,7 +389,7 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
         <TabStrip
           tabs={saved.tabs}
           active={saved.active}
-          running={(id) => !!results[id]?.running}
+          light={(id) => lightOf(results[id])}
           onSelect={(id) => setSaved((s) => ({ ...s, active: id }))}
           onClose={askClose}
           onNewCommand={openFree}
@@ -384,6 +399,8 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
           tree={tree.data}
           loading={tree.isPending}
           error={tree.error ? (tree.error as Error).message : null}
+          category={active?.kind === "category" ? (active.values.id ?? null) : null}
+          onCategory={openCategory}
           selected={active?.kind === "snippet" ? { key: active.key!, from: active.from } : null}
           freeActive={active?.kind === "free"}
           onOpen={openItem}
@@ -406,6 +423,18 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
                 category={active.values.category ?? ""}
                 categories={tree.data?.groups.find((g) => g.id === "system")?.categories ?? []}
                 onCategory={(category) => updateTab(active.id, (t) => ({ ...t, values: { category } }))}
+              />
+            </section>
+          ) : active.kind === "category" ? (
+            <section className="h1 whole">
+              <Category
+                key={active.values.id}
+                id={active.values.id ?? ""}
+                tree={tree.data}
+                sort={active.values.sort}
+                onSort={(sort) => updateTab(active.id, (t) => ({ ...t, values: { ...t.values, sort } }))}
+                onOpen={openItem}
+                onActivity={openActivity}
               />
             </section>
           ) : active.kind === "settings" ? (
@@ -473,7 +502,7 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
           )}
         </main>
       </div>
-      <StatusBar mode={mode} who={who.data} tree={tree.data} result={result} />
+      <StatusBar mode={mode} who={who.data} tree={tree.data} result={result} all={saved.tabs.map((t) => results[t.id])} />
       {closing && (
         <SaveDialog
           question="Save your changed command as your own snippet?"
@@ -493,7 +522,9 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
   );
 }
 
-function StatusBar({ mode, who, tree, result }: { mode: Info["mode"]; who?: WhoAmI; tree?: Tree; result?: RunState }) {
+function StatusBar({ mode, who, tree, result, all }: { mode: Info["mode"]; who?: WhoAmI; tree?: Tree; result?: RunState; all: (RunState | undefined)[] }) {
+  const lights = all.map(lightOf);
+  const [busy, wait] = (["running", "waiting"] as const).map((l) => lights.filter((x) => x === l).length);
   const [showProblems, setShowProblems] = useState(false);
   const https = location.protocol === "https:";
   const n = tree ? snippetCount(tree) : null;
@@ -505,6 +536,11 @@ function StatusBar({ mode, who, tree, result }: { mode: Info["mode"]; who?: WhoA
       </span>
       {who && <span className="sb-item">{`${who.user ?? "?"}@${who.host}`}</span>}
       <span className="sb-mid">{runSummary(result)}</span>
+      {busy + wait > 0 && (
+        <span className="sb-item">
+          {busy} running{wait > 0 && `, ${wait} waiting`}
+        </span>
+      )}
       {n !== null && <span className="sb-item">{n === 1 ? "1 snippet" : `${count(n)} snippets`}</span>}
       {problems.length > 0 && (
         <button type="button" className="sb-item sb-problems" onClick={() => setShowProblems(true)}>

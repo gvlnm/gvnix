@@ -229,7 +229,7 @@ export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes
       )}
       <div className="table-wrap">
         {r.error ? null : rows.length === 0 ? (
-          <p className="empty-state">{r.running ? "Waiting for the first results…" : r.cancelled ? "Cancelled before any results." : r.end && r.end.code === 0 ? (comparing ? "Nothing changed since that snapshot." : "Nothing found.") : ""}</p>
+          <p className="empty-state">{r.running && r.waiting !== undefined ? "Other questions are running. This one starts by itself." : r.running ? "Waiting for the first results…" : r.cancelled ? "Cancelled before any results." : r.end && r.end.code === 0 ? (comparing ? "Nothing changed since that snapshot." : "Nothing found.") : ""}</p>
         ) : (
           <table className={"grid" + (text ? " text" : "")}>
             <thead>
@@ -363,6 +363,12 @@ function DownloadMenu({ formats, onPick, onCopy }: { formats: Format[]; onPick: 
 }
 
 function Status({ r }: { r: RunState }) {
+  if (r.running && r.waiting !== undefined)
+    return (
+      <span className="status waiting">
+        Waiting for its turn{r.waiting > 0 && `, ${r.waiting} before it`} <Elapsed since={r.started} />
+      </span>
+    );
   if (r.running)
     return (
       <span className="status running">
@@ -377,8 +383,9 @@ function Status({ r }: { r: RunState }) {
   // a folder search that met other users' folders still found what it could
   const { lines, denied } = summarizeStderr(e.stderr);
   const onlyDenied = !ok && e.code !== 126 && lines.length > 0 && denied === lines.length;
+  const nothing = !ok && e.code === 1 && lines.length === 0 && !e.timed_out && !e.stopped;
   return (
-    <span className={"status " + (ok ? "good" : onlyDenied || e.stopped === "limit" || e.truncated ? "" : "bad")}>
+    <span className={"status " + (ok || nothing ? "good" : onlyDenied || e.stopped === "limit" || e.truncated ? "" : "bad")}>
       {count(e.rows)} {unit} in {seconds(e.ms)}
       {e.stopped === "limit" || (e.stopped === undefined && e.truncated) ? (
         <> · stopped at the limit</>
@@ -387,7 +394,7 @@ function Status({ r }: { r: RunState }) {
       ) : onlyDenied ? (
         <> · some places could not be read</>
       ) : (
-        !ok && !e.timed_out && <> · finished with problems (code {e.code ?? "none"})</>
+        !ok && !nothing && !e.timed_out && <> · finished with problems (code {e.code ?? "none"})</>
       )}
     </span>
   );

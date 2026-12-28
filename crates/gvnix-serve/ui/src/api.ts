@@ -120,6 +120,11 @@ export interface TreeItem {
   group: "system" | "user" | "public";
   category?: string;
   help?: string;
+  own?: boolean;
+  /** how often it was asked */
+  runs: number;
+  /** 1: high, -1: low */
+  priority: number;
 }
 export interface TreeCategory {
   id: string;
@@ -204,10 +209,32 @@ export interface Examples {
 export const examplesUrl = (applet: string) => `/api/examples?applet=${encodeURIComponent(applet)}`;
 export const describeUrl = (applet: string) => `/api/describe?applet=${encodeURIComponent(applet)}`;
 
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done, stop) => {
+    const end = () => {
+      clearTimeout(t);
+      stop(new DOMException("stopped", "AbortError"));
+    };
+    if (signal.aborted) return stop(new DOMException("stopped", "AbortError"));
+    const t = setTimeout(() => {
+      signal.removeEventListener("abort", end);
+      done();
+    }, ms);
+    signal.addEventListener("abort", end, { once: true });
+  });
+
 /** Runs a command and calls `on` for every event as it arrives. Rejects with ApiError for an
  *  answer that is not a stream (a bad value, an unknown applet), with AbortError on cancel. */
 export async function runStream(body: RunBody, signal: AbortSignal, on: (e: RunEvent) => void): Promise<void> {
-  const r = await call("POST", "/api/run", body, signal);
+  let r = await call("POST", "/api/run", body, signal);
+  // no place is free: ask again until there is one. A waiting request would use up one of the
+  // few connections that the browser has for all tabs of the page.
+  while (r.status === 202) {
+    const { queued } = (await r.json()) as { queued: { ticket: string; before: number } };
+    on({ type: "queued", ...queued });
+    await pause(700, signal);
+    r = await call("POST", "/api/run", { ...body, ticket: queued.ticket }, signal);
+  }
   if (!r.ok) throw await errorOf(r);
   if (!r.body) throw new ApiError(0, "the server sent no result");
   const reader = r.body.getReader();
