@@ -450,6 +450,8 @@ fn every_built_in_snippet_loads_and_runs() {
         ".cache",
         "Library/Caches",
         "AppData/Local",
+        ".gvnix",
+        "AppData/Local/gvnix",
         STARTUP,
     ] {
         std::fs::create_dir_all(d.path().join("home").join(dir)).unwrap();
@@ -1287,8 +1289,25 @@ fn selected_files_are_deleted_and_no_others() {
         assert_eq!(s.req("POST", p, "{}", false, "").0, 401);
     }
     // what was done is noted, with what was not
-    let log = std::fs::read_to_string(s._dir.path().join("gv/serve/deleted.jsonl")).unwrap();
-    assert_eq!(log.lines().count(), 3, "{log}");
+    let (_, log) = s.req("GET", "/api/activity", "", true, "");
+    let log: serde_json::Value = serde_json::from_str(&log).unwrap();
+    assert_eq!(log["deleted"].as_array().unwrap().len(), 3, "{log}");
+    // switched off in the settings, nothing is
+    let off = serde_json::json!({"key": "delete.allow", "value": false});
+    assert_eq!(post_json(&s, "/api/settings", off).0, 200);
+    let more = serde_json::json!({"run": run, "paths": [at("keep")]});
+    assert_eq!(post_json(&s, "/api/delete/check", more.clone()).0, 403);
+    // and with a folder of the settings, not in that one
+    for (key, value) in [
+        ("delete.allow", serde_json::Value::Null),
+        ("delete.protected", serde_json::json!(["~/"])),
+    ] {
+        let set = serde_json::json!({"key": key, "value": value});
+        assert_eq!(post_json(&s, "/api/settings", set).0, 200, "{key}");
+    }
+    let (_, c) = post_json(&s, "/api/delete/check", more);
+    let why = c["files"][0]["refused"].as_str().unwrap_or_default();
+    assert!(why.contains("your settings protect"), "{c}");
     // and commands still delete nothing
     let (_, b) = s.req(
         "POST",
@@ -1337,4 +1356,275 @@ fn a_policy_forbids_deleting_from_the_page() {
         );
         assert!(home.join("keep").exists());
     }
+}
+
+fn get_json(s: &Server, path: &str) -> serde_json::Value {
+    let (code, b) = s.req("GET", path, "", true, "");
+    assert_eq!(code, 200, "{path}: {b}");
+    serde_json::from_str(&b).unwrap()
+}
+
+/// `gvnix serve ARGS` in the folder of a server that runs.
+fn second(s: &Server, args: &[&str]) -> Command {
+    let mut c = serve(args);
+    c.env("HOME", s._dir.path().join("home"))
+        .env("GVNIX_HOME", s._dir.path().join("gv"))
+        .env_remove("GVNIX_RESTRICT_POLICY");
+    c
+}
+
+/// Settings are checked, kept and found again; the port changes while the server runs.
+#[test]
+fn settings_are_kept_and_the_port_moves() {
+    let s = start();
+    let set = |key: &str, value: serde_json::Value| {
+        post_json(
+            &s,
+            "/api/settings",
+            serde_json::json!({"key": key, "value": value}),
+        )
+    };
+    let row = |key: &str| {
+        let v = get_json(&s, "/api/settings");
+        let all = v["settings"].as_array().unwrap().clone();
+        all.into_iter().find(|x| x["key"] == key).unwrap()
+    };
+    assert_eq!(row("limits.rows")["value"], 10_000);
+    assert_eq!(set("limits.rows", 100.into()).0, 200);
+    let r = row("limits.rows");
+    assert_eq!((&r["value"], &r["changed"]), (&100.into(), &true.into()));
+    let (_, b) = s.req(
+        "POST",
+        "/api/run",
+        r#"{"argv":["seq","500"],"output":"text"}"#,
+        true,
+        "",
+    );
+    assert!(b.contains(r#""truncated":true"#), "{b}");
+    assert_eq!(set("limits.rows", serde_json::Value::Null).0, 200);
+    assert_eq!(row("limits.rows")["changed"], false);
+    assert_eq!(set("limits.rows", 1.into()).0, 400);
+    assert_eq!(set("delete.protected", serde_json::json!(["tax"])).0, 400);
+    assert_eq!(set("no.such", 1.into()).0, 404);
+    assert_eq!(s.req("GET", "/api/settings", "", false, "").0, 401);
+    // this one was started with --address: the port is for the next start
+    let (code, r) = set("server.port", 23_456.into());
+    assert_eq!((code, &r["later"]), (200, &true.into()), "{r}");
+    assert_eq!(
+        get_json(&s, "/api/whoami")["theme"],
+        serde_json::Value::Null
+    );
+
+    // without --address the server is on the port of the settings
+    let free = || {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let (one, two) = (free(), free());
+    assert_eq!(set("server.port", one.into()).0, 200);
+    let mut s = s;
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let mut child = second(&s, &[])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let (address, token) = line.trim().split_once("#token=").expect(&line);
+    assert!(
+        address.ends_with(&format!("http://127.0.0.1:{one}/")),
+        "{line}"
+    );
+    let mut s = Server {
+        child,
+        port: one,
+        token: token.to_string(),
+        _dir: std::mem::replace(&mut s._dir, tempfile::tempdir().unwrap()),
+    };
+    // a port that is taken changes nothing
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = other.local_addr().unwrap().port();
+    let body = serde_json::json!({"key": "server.port", "value": taken});
+    let (code, r) = post_json(&s, "/api/settings", body);
+    assert_eq!(code, 409, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("is used by"), "{r}");
+    if cfg!(target_os = "linux") {
+        let me = format!("(process {})", std::process::id());
+        assert!(r["error"].as_str().unwrap().contains(&me), "{r}");
+    }
+    let body = serde_json::json!({"key": "server.port", "value": two});
+    let (code, r) = post_json(&s, "/api/settings", body);
+    assert_eq!(
+        (code, r["goto"].as_str()),
+        (200, Some(&*format!("http://127.0.0.1:{two}/")))
+    );
+    s.port = two;
+    assert_eq!(get_json(&s, "/api/settings")["server"]["port"], two);
+    // the first port is free for others, and only the new one is a name of this server
+    std::net::TcpListener::bind(("127.0.0.1", one)).expect("the old port is free");
+    let mut c = TcpStream::connect(("127.0.0.1", two)).unwrap();
+    write!(c, "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:{one}\r\n\r\n").unwrap();
+    let mut out = String::new();
+    c.read_to_string(&mut out).unwrap();
+    assert!(out.starts_with("HTTP/1.1 421"), "{out}");
+}
+
+/// One server for each user: another start says where it is, or opens its page.
+#[test]
+fn a_second_start_finds_the_first() {
+    let mut s = start();
+    let o = second(&s, &[]).output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    let page = format!("http://127.0.0.1:{}/#token={}", s.port, s.token);
+    assert!(err.contains(&page) && err.contains("runs already"), "{err}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let f = s._dir.path().join("gv/serve/server.json");
+        let m = std::fs::metadata(f).unwrap().permissions().mode();
+        assert_eq!(m & 0o777, 0o600);
+    }
+    // the icon goes on beside it, and is the server when the first has ended
+    let mut icon = second(&s, &["--tray", "--address", "127.0.0.1:0"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(icon.stdout.take().unwrap());
+    let mut line = String::new();
+    out.read_line(&mut line).unwrap();
+    assert_eq!(line.trim(), format!("ready http://127.0.0.1:{}/", s.port));
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    line.clear();
+    out.read_line(&mut line).unwrap();
+    let own = line.trim().strip_prefix("ready http://127.0.0.1:");
+    let own: u16 = own.unwrap().trim_end_matches('/').parse().unwrap();
+    assert_ne!(own, s.port);
+    TcpStream::connect(("127.0.0.1", own)).expect("it listens itself now");
+    drop(icon.stdin.take());
+    assert!(ends(&mut icon).expect("it ends with the icon").success());
+    assert!(!s._dir.path().join("gv/serve/server.json").exists());
+}
+
+/// The icon's port is taken: it uses another, and the page says so.
+#[test]
+fn the_icon_says_who_has_its_port() {
+    let s = start();
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = other.local_addr().unwrap().port();
+    let body = serde_json::json!({"key": "server.port", "value": taken});
+    assert_eq!(post_json(&s, "/api/settings", body).0, 200);
+    let mut s = s;
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let o = second(&s, &[]).output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(
+        !o.status.success() && err.contains(&format!("Port {taken} is used by")),
+        "{err}"
+    );
+    let mut icon = second(&s, &["--tray"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(icon.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let port = line
+        .trim()
+        .strip_prefix("ready http://127.0.0.1:")
+        .expect(&line);
+    let me = std::fs::read(s._dir.path().join("gv/serve/server.json")).unwrap();
+    let me: serde_json::Value = serde_json::from_slice(&me).unwrap();
+    let s2 = Server {
+        child: icon,
+        port: port.trim_end_matches('/').parse().unwrap(),
+        token: me["token"].as_str().unwrap().into(),
+        _dir: std::mem::replace(&mut s._dir, tempfile::tempdir().unwrap()),
+    };
+    assert_ne!(s2.port, taken);
+    let w = get_json(&s2, "/api/whoami");
+    let says = w["port_notice"].as_str().unwrap_or_default();
+    assert!(
+        says.starts_with(&format!("Port {taken} is used by ")),
+        "{w}"
+    );
+}
+
+/// Snippets saved on the page: versions, deletion and return, files in and out; tabs.
+#[test]
+fn own_snippets_have_versions_and_files_stay_files() {
+    let s = start();
+    let snippet = |id: &str, title: &str| {
+        serde_json::json!({"version": 1, "id": id, "title": title, "category": "disk",
+            "command": "df", "params": [], "output": "rows"})
+    };
+    let save = |v: serde_json::Value, replace: bool| {
+        post_json(
+            &s,
+            "/api/snippets",
+            serde_json::json!({"snippet": v, "replace": replace}),
+        )
+    };
+    assert_eq!(save(snippet("my.df", "One"), false).0, 200);
+    assert_eq!(save(snippet("my.df", "Two"), false).0, 409);
+    assert_eq!(save(snippet("my.df", "Two"), true).0, 200);
+    let title = || get_json(&s, "/api/snippet?key=user:my.df")["snippet"]["title"].clone();
+    assert_eq!(title(), "Two");
+    let v = get_json(&s, "/api/snippets/versions?key=user:my.df");
+    assert_eq!(v["versions"].as_array().unwrap().len(), 2, "{v}");
+    let back = |v: serde_json::Value| post_json(&s, "/api/snippets/restore", v).0;
+    assert_eq!(
+        back(serde_json::json!({"key": "user:my.df", "version": 1})),
+        200
+    );
+    assert_eq!(title(), "One");
+    let text = get_json(&s, "/api/snippets/text?key=user:my.df");
+    assert_eq!(text["name"], "my.df.snippet.yml");
+    let gone = |key: &str| {
+        s.req("DELETE", &format!("/api/snippets?key={key}"), "", true, "")
+            .0
+    };
+    assert_eq!(gone("user:my.df"), 200);
+    assert_eq!(
+        s.req("GET", "/api/snippet?key=user:my.df", "", true, "").0,
+        404
+    );
+    assert_eq!(back(serde_json::json!({"key": "user:my.df"})), 200);
+    assert_eq!(title(), "One");
+    assert_eq!(gone("user:my.df"), 200);
+    let import = |t: &serde_json::Value| {
+        post_json(&s, "/api/snippets/import", serde_json::json!({"text": t})).0
+    };
+    assert_eq!(import(&text["text"]), 200);
+    assert_eq!(import(&"rm -rf".into()), 400);
+    assert_eq!(title(), "One");
+
+    // a team's file is read, and the page changes nothing in it
+    let f = s._dir.path().join("gv/snippets/team.df.snippet.yml");
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    std::fs::write(&f, snippet("team.df", "Team").to_string()).unwrap();
+    let t = get_json(&s, "/api/snippet?key=user:team.df");
+    assert_eq!(
+        (&t["own"], t["snippet"]["title"].as_str()),
+        (&false.into(), Some("Team"))
+    );
+    assert_eq!(save(snippet("team.df", "Mine"), true).0, 403);
+    assert_eq!(gone("user:team.df"), 403);
+    assert!(f.exists());
+
+    // the tabs are the same in another browser
+    let tabs = r#"{"tabs":[{"id":"a"}],"active":"a"}"#;
+    assert_eq!(s.req("PUT", "/api/tabs", tabs, true, "").0, 200);
+    assert_eq!(get_json(&s, "/api/tabs")["active"], "a");
 }

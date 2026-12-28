@@ -20,12 +20,22 @@ mod activity;
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
+mod alone;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod catalog;
 #[cfg(any(
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
 pub mod crypto;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
+mod db;
 #[cfg(any(
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
@@ -70,7 +80,17 @@ mod server;
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
+mod settings;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod snaps;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
+mod stored;
 
 pub use snippets::Applets;
 
@@ -80,7 +100,9 @@ usage: gvnix serve [--address HOST[:PORT]] [--require-password] [--https] [--log
        gvnix serve --check [--run]
 
 The playground page: snippets of read-only commands with a form, results as a table.
-  --address HOST[:PORT]  where to listen (default 127.0.0.1:8090; PORT alone: 127.0.0.1:PORT).
+There is one server for each user; when it runs already, --open opens its page.
+  --address HOST[:PORT]  where to listen (default 127.0.0.1 and the port in the page's
+                         settings, 8090 unless changed; PORT alone: 127.0.0.1:PORT).
                          Another address than loopback needs a password (--set-password)
                          and TLS (serve.tls in config.yml)
   --logs LEVEL           what the server does, on stderr: error, warn (the default),
@@ -89,9 +111,10 @@ The playground page: snippets of read-only commands with a form, results as a ta
                          open on macOS, the default browser on Windows); the address is
                          printed as well
   --tray                 for gvnix's icon, which starts the server: the first line out is
-                         `ready ADDRESS`, the line `open` on stdin opens the page, and the
-                         end of stdin stops the server and its commands. When port 8090 is
-                         taken it uses a free one
+                         `ready ADDRESS`, the line `open` on stdin opens the page, `settings`
+                         opens its settings, and the end of stdin stops the server and its
+                         commands. When its port is taken it uses a free one, and while
+                         another server of this user runs it opens the page of that one
   --https                HTTPS on loopback too (off this computer it always is, with
                          serve.tls or a self-signed certificate made in
                          $GVNIX_HOME/serve/tls)
@@ -108,6 +131,8 @@ The playground page: snippets of read-only commands with a form, results as a ta
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     pub address: String,
+    /// `--address` was given: the port in the settings does not count.
+    pub address_given: bool,
     pub allow_root: bool,
     pub insecure_http: bool,
     pub set_password: bool,
@@ -138,6 +163,7 @@ fn log_level(s: &str) -> Result<u8, String> {
 pub fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
     let mut a = Args {
         address: format!("127.0.0.1:{DEFAULT_PORT}"),
+        address_given: false,
         allow_root: false,
         insecure_http: false,
         set_password: false,
@@ -180,6 +206,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
         return Err("--run goes with --check".into());
     }
     a.address = normalize_address(&a.address)?;
+    a.address_given = args.iter().any(|w| w.starts_with("--address"));
     Ok(Some(a))
 }
 

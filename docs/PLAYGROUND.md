@@ -37,6 +37,9 @@ docker run --rm --user "$(id -u):$(id -g)" --network host -e HOME=/host$HOME \
 `http://127.0.0.1:8090/#token=…`: open it in a browser **on the same computer**. The token is
 new each start; without it the page shows nothing. Ctrl-C stops the server.
 
+There is one server for each user. When it runs already, also as the icon of the desktop preview,
+`gvnix serve --open` opens its page, and `gvnix serve` prints its address.
+
 ## What changed since…?
 
 A download, an update or an app's `pip install` filled the disk: with what? Under **What changed?**
@@ -75,7 +78,8 @@ at once, also on a big disk.
 
 Indexes are your own files, in `~/.gvnix/locate`: names, sizes and times, never what is in the files.
 The page never writes the system's index, not even for an administrator. Two of them can be compared
-under **Snapshots**. An index of the whole computer (`/`) leaves out other computers' disks and what only
+under **Snapshots**. A home folder of a million files makes an index of about 85 MB; plocate's would have 11
+MB, but it keeps only names, no sizes, times or owners. An index of the whole computer (`/`) leaves out other computers' disks and what only
 looks like files (`/proc`), and on macOS the other disks (`/Volumes`).
 
 ## Free some space
@@ -102,8 +106,9 @@ lock instead of a box.
 | Windows | `C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)`, `C:\ProgramData`, `C:\Recovery`, `C:\Boot`, `C:\EFI`, the page file and its like; in your `AppData`: Windows' own data and the stored passwords |
 | All | `.ssh` and `.gnupg` in your home folder, gvnix's own folder, the Trash |
 
-Add your own in `config.yml` in gvnix's folder (`~/.gvnix`; Windows: `%LOCALAPPDATA%\gvnix`), then start
-the page again. The ones above stay protected whatever it says.
+Add your own under **Settings**, "Protected folders". An administrator can add more in `config.yml` in
+gvnix's folder (`~/.gvnix`; Windows: `%LOCALAPPDATA%\gvnix`), which count from the next start. The ones above stay
+protected whatever either says. "Files can be deleted from results" turns all of this off.
 
 ```yaml
 serve:
@@ -112,14 +117,40 @@ serve:
     - /data/photos
 ```
 
-`serve/deleted.jsonl` in gvnix's folder has a line for each file: when, its path, its size, and how.
+**Activity** has a line for each file: when, its path, its size, and how.
+
+## Settings
+
+**Settings**, above the list and in the icon's menu, has them in groups. The search finds one also by what
+is wrong ("taken", "timed out"). A change counts at once; a dot marks what you changed.
+
+| Setting | |
+|---|---|
+| Colours | light, dark, or as the system |
+| Port | 8090. When another program has it, the page names that program. A new port is tried before it is kept, then the page goes there by itself |
+| Files can be deleted from results | yes |
+| Protected folders | your own, besides the ones above |
+| Longest time for a question | 5 minutes, at most 60 |
+| Most rows in a result | 10,000 |
+
+`gvnix serve --address …` counts more than the port there. A password, certificates and other addresses are not
+settings of the page: it must not be able to open itself to a network.
+
+**Stored here** shows how much room snapshots, file indexes and the page's own data take. Indexes and snapshots
+whose making was stopped can leave large files behind; they are listed as "Unfinished", to delete them. The
+question "Space used by gvnix's snapshots and indexes", under Disk, lists each file.
 
 ## What was done here
 
 **Activity**, above the list, shows what was deleted on the page (files with their size, where they went,
 and which stayed and why; also snapshots, indexes and snippets) and which questions were asked. Choose a
-category, or press the small log sign beside a category's name. The values you typed are not kept. The logs
-are `deleted.jsonl` and `history.jsonl` in `~/.gvnix/serve`.
+category, or press the small log sign beside a category's name. The values you typed are not in it. A snippet
+that you deleted can be brought back there. **Settings** clears the questions.
+
+Settings, your own snippets, the open tabs with what you typed in them, and these logs are in one SQLite database,
+`~/.gvnix/serve/gvnix-serve.sqlite`. A new version of gvnix finds them there. The first start takes over what
+0.1.2 and before kept in `serve/*.jsonl` and in `snippets/my.*.snippet.yml`, and leaves the old files in folders
+named `imported`.
 
 ## Is it safe?
 
@@ -138,8 +169,10 @@ are `deleted.jsonl` and `history.jsonl` in `~/.gvnix/serve`.
   (and how it ended: done, cancelled, page hung up, a limit) and every Cancel on the terminal;
   `--logs debug` adds every request. The default, `warn`, shows only wrong passwords and
   refusals.
-- **Your own snippets:** "Save as my snippet" keeps a copy you can change in
-  `~/.gvnix/snippets/`. `gvnix serve --check --run` tells you what is wrong with one.
+- **Your own snippets:** "Save as my snippet" keeps a copy that you can change. **Versions…** brings an earlier one
+  back, **Save as a file** gives you a `.snippet.yml` for somebody else, and **Import…**, beside "Snippets: User",
+  takes one in. Files that you put into `~/.gvnix/snippets/` yourself are shown as well; the page does not change
+  them. `gvnix serve --check --run` tells you what is wrong with any of them.
 - **Public snippets** are signed by the gvnix project; the page shows only bundles whose
   signature checks.
 - **Another computer, the safe way: an SSH tunnel.** The server keeps listening on its own

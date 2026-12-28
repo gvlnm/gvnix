@@ -1,6 +1,8 @@
 // The side tabs (L1): one per opened item, most recent first, at most 8. Tabs and their
-// values are kept in this browser (localStorage); results only in memory.
+// values are kept by the server (in this browser when several people share it with a
+// password); results only in memory.
 
+import { api, get } from "./api";
 import type { Deleted, Folders } from "./deleting";
 import type { EndEvent, FieldsInfo, Row } from "./ndjson";
 
@@ -9,7 +11,7 @@ const KEY = "gvnix.playground.tabs";
 
 export interface Tab {
   id: string;
-  kind: "snippet" | "free" | "snapshots" | "indexes" | "activity";
+  kind: "snippet" | "free" | "snapshots" | "indexes" | "activity" | "settings";
   /** snippet key, like system:files.biggest */
   key?: string;
   /** the tree group it was opened from (to show the selection there) */
@@ -30,26 +32,49 @@ export interface Saved {
   active: string | null;
 }
 
-export function loadTabs(): Saved {
+/** What was kept, as far as it can be used; null: nothing was. */
+export function readTabs(v: unknown): Saved | null {
+  const s = v as Saved | null;
+  if (!s || !Array.isArray(s.tabs)) return null;
+  const tabs = s.tabs.filter((t) => t && typeof t.id === "string" && (t.kind !== "snippet" || t.key)).slice(0, MAX_TABS);
+  const active = tabs.some((t) => t.id === s.active) ? s.active : (tabs[0]?.id ?? null);
+  return { tabs, active };
+}
+
+/** The server's, else those that an earlier version kept in this browser. */
+export async function loadTabs(server: boolean): Promise<Saved> {
+  let s: Saved | null = null;
+  if (server) s = readTabs(await get("/api/tabs").catch(() => null));
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (v && Array.isArray(v.tabs)) {
-      const tabs = (v.tabs as Tab[]).filter((t) => t && typeof t.id === "string" && (t.kind !== "snippet" || t.key)).slice(0, MAX_TABS);
-      const active = tabs.some((t) => t.id === v.active) ? v.active : (tabs[0]?.id ?? null);
-      return { tabs, active };
-    }
+    s ??= readTabs(JSON.parse(localStorage.getItem(KEY) ?? "null"));
   } catch {
     /* start fresh */
   }
-  return { tabs: [], active: null };
+  return s ?? { tabs: [], active: null };
 }
 
-export function saveTabs(s: Saved) {
+let waiting: { text: string; timer: number } | null = null;
+
+export function saveTabs(s: Saved, server: boolean) {
+  const text = JSON.stringify(s);
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    if (server) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, text);
   } catch {
     /* storage full or off: tabs only last this visit */
   }
+  if (!server) return;
+  if (waiting) clearTimeout(waiting.timer);
+  waiting = { text, timer: window.setTimeout(sendTabs, 400) };
+}
+
+/** Sends what waits, now: after a pause in typing, and when the page closes. */
+export function sendTabs() {
+  if (!waiting) return;
+  clearTimeout(waiting.timer);
+  const { text } = waiting;
+  waiting = null;
+  api("PUT", "/api/tabs", JSON.parse(text), true).catch(() => undefined);
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10);

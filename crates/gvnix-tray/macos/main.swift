@@ -84,6 +84,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         _ = add("Open gvnix", #selector(openPage))
         _ = add("Open a Terminal", #selector(openTerminal))
+        _ = add("Settings…", #selector(openSettings), ",")
         _ = add(server == nil ? "Start" : "Stop", #selector(toggle))
         menu.addItem(.separator())
         let login = add("Start When I Log In", #selector(toggleLogin))
@@ -95,6 +96,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openPage() {
         if let server { server.open() } else { start(open: true) }
+    }
+
+    @objc private func openSettings() {
+        if server == nil { start(open: false) }
+        server?.settings()
     }
 
     /// `gvnix sh` in a window of the app that opens `.command` files: Terminal, unless the person

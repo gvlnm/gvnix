@@ -11,6 +11,7 @@ import { Book, Columns, Pencil, Play, Save, Stop, Trash } from "./icons";
 import { formValues, ownCopy, saveOwn, suggestedName } from "./snippetSave";
 import { ExamplesDialog, SchemaDialog } from "./HelpDialogs";
 import { SaveDialog } from "./Dialog";
+import { saveAsFile, VersionsDialog } from "./Versions";
 
 const PLACEHOLDER: Record<string, string> = { size: "for example 500M or 2G", duration: "for example 30d, 12h or 2w", path: "a folder, like ~/Documents" };
 
@@ -55,7 +56,7 @@ export function SnippetForm(p: {
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [tried, setTried] = useState(false);
   const [editing, setEditing] = useState(p.tab.edited !== undefined);
-  const [dialog, setDialog] = useState<null | { kind: "examples" } | { kind: "schema"; applet: string } | { kind: "save" }>(null);
+  const [dialog, setDialog] = useState<null | { kind: "examples" } | { kind: "schema"; applet: string } | { kind: "save" } | { kind: "versions" }>(null);
   const [saving, setSaving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const edited = p.tab.edited;
   const check = useCheck(q.data?.snippet, edited);
@@ -89,7 +90,7 @@ export function SnippetForm(p: {
   }
 
   const info = q.data;
-  const { snippet: s, group } = info;
+  const { snippet: s, group, own } = info;
   const helpFor = s.help_for?.length ? s.help_for : [info.argv[0]].filter(Boolean);
   const params = s.params ?? [];
   const all = formValues(info, p.tab.values);
@@ -119,7 +120,7 @@ export function SnippetForm(p: {
     setSaving({ busy: true, error: null });
     try {
       const copy = ownCopy(info, p.tab.values, edited, title);
-      const k = await saveOwn(copy, group === "user" && copy.id === s.id);
+      const k = await saveOwn(copy, own && copy.id === s.id);
       setSaving({ busy: false, error: null });
       if (k === null) return;
       setDialog(null);
@@ -136,7 +137,7 @@ export function SnippetForm(p: {
   };
 
   const del = async () => {
-    if (!window.confirm(`Delete your snippet “${s.title}”? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete your snippet “${s.title}”? “Activity” can bring it back.`)) return;
     try {
       await api("DELETE", `/api/snippets?key=${encodeURIComponent(key)}`);
       await qc.invalidateQueries({ queryKey: ["tree"] });
@@ -152,7 +153,7 @@ export function SnippetForm(p: {
     <form onSubmit={submit} className="item-form">
       <div className="title-row">
         <h1 className="title">{s.title}</h1>
-        <span className={"badge " + group}>{group === "system" ? "built in" : group === "user" ? "yours" : "public"}</span>
+        <span className={"badge " + group}>{group === "system" ? "built in" : own ? "yours" : group === "user" ? "from a file" : "public"}</span>
         {edited !== undefined && (
           <span className="badge changed" title="You changed the command; save it as your own snippet to keep it">
             changed
@@ -164,6 +165,11 @@ export function SnippetForm(p: {
         </button>
       </div>
       {s.help && <p className="help">{s.help}</p>}
+      {info.file && (
+        <p className="muted small">
+          In the file <code>{info.file}</code>. To change it, edit the file, or save your own copy.
+        </p>
+      )}
       {params.length > 0 ? (
         <div className="params">
           {params.map((pa) => (
@@ -224,15 +230,28 @@ export function SnippetForm(p: {
         <button
           type="button"
           className="secondary"
-          onClick={() => (group === "user" ? save(s.title) : (setSaving({ busy: false, error: null }), setDialog({ kind: "save" })))}
-          title={group === "user" ? "Keep the command and the values you typed in this snippet" : "Keep a copy with your values under Snippets: User"}
+          onClick={() => (own ? save(s.title) : (setSaving({ busy: false, error: null }), setDialog({ kind: "save" })))}
+          title={own ? "Keep the command and the values you typed in this snippet" : "Keep a copy with your values under Snippets: User"}
         >
-          <Save size={14} /> {group === "user" ? "Save changes" : "Save as my snippet"}
+          <Save size={14} /> {own ? "Save changes" : "Save as my snippet"}
         </button>
-        {group === "user" && (
-          <button type="button" className="secondary" onClick={del}>
-            <Trash size={14} /> Delete
-          </button>
+        {own && (
+          <>
+            <button type="button" className="secondary" onClick={del}>
+              <Trash size={14} /> Delete
+            </button>
+            <button type="button" className="link-btn" onClick={() => setDialog({ kind: "versions" })}>
+              Versions…
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              title="A .snippet.yml file, to give to somebody"
+              onClick={() => saveAsFile(key).catch((x) => setNote({ text: (x as Error).message, bad: true }))}
+            >
+              Save as a file
+            </button>
+          </>
         )}
         <SnapshotActions
           from={snaps}
@@ -266,6 +285,20 @@ export function SnippetForm(p: {
         />
       )}
       {dialog?.kind === "schema" && <SchemaDialog applets={helpFor} first={dialog.applet} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "versions" && (
+        <VersionsDialog
+          snippet={key}
+          onClose={() => setDialog(null)}
+          onRestored={async () => {
+            setDialog(null);
+            p.onEdited(undefined);
+            p.onValues({});
+            await qc.invalidateQueries({ queryKey: ["snippet", key] });
+            await qc.invalidateQueries({ queryKey: ["tree"] });
+            setNote({ text: "The earlier version is back." });
+          }}
+        />
+      )}
       {dialog?.kind === "save" && (
         <SaveDialog
           initialName={suggestedName(s.title)}

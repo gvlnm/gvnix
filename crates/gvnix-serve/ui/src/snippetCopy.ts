@@ -27,7 +27,7 @@ export function slug(name: string): string {
  *  renamed). */
 export function ownCopy(info: SnippetInfo, typed: Record<string, string>, command: string | undefined, title: string): Snippet {
   const s = info.snippet;
-  const mine = info.group === "user";
+  const mine = info.own;
   const params = (s.params ?? []).map((pa) => {
     const v = (typed[pa.name] ?? "").trim();
     if (v === "") return pa;

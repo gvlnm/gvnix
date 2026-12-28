@@ -64,9 +64,14 @@ final class Server {
         if !rest.isEmpty { each(String(decoding: rest, as: UTF8.self)) }
     }
 
+    func open() { ask("open\n") }
+
+    /// Opens the page at its settings, once the server is ready.
+    func settings() { ask("settings\n") }
+
     /// An error means that the server is gone, which `ended` tells too.
-    func open() {
-        try? stdin.fileHandleForWriting.write(contentsOf: Data("open\n".utf8))
+    private func ask(_ what: String) {
+        try? stdin.fileHandleForWriting.write(contentsOf: Data(what.utf8))
     }
 
     /// Asks the server to end, then makes it.

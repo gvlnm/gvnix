@@ -1,0 +1,18 @@
+version: 1
+id: disk.gvnix-own
+title: "Space used by gvnix's snapshots and indexes"
+category: disk
+help: "The largest first, with unfinished ones (.tmp-) that a stopped command left. Delete them under \u201cSnapshots\u201d, \u201cFile indexes\u201d and \u201cSettings\u201d, on the left."
+command: find {path} -type f -name *.sqlite* --sql "ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~/.gvnix"
+    default_on: {windows: "~/AppData/Local/gvnix"}
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

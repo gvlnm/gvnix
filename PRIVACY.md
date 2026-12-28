@@ -21,11 +21,13 @@ that computer can open it.
 
 | What | Where |
 |---|---|
-| A short line for each Run on the page: the command's name (such as `ls`), which question it was, the time, the number of rows, and whether it worked. Not the folder you typed, and not the results | `serve` in gvnix's folder |
+| A short line for each Run on the page: the command's name (such as `ls`), which question it was, the time, the number of rows, and whether it worked. Not the folder you typed, and not the results. The page can clear them | the page's database, `serve/gvnix-serve.sqlite` in gvnix's folder |
+| Your settings, your own snippets with their earlier versions, the page's open tabs and what you typed in their forms | the same database |
 | Snapshots, when you ask for one: the results of a command, such as the names of your files, or your programs and the words they were started with. The page lists them and deletes them | `snapshots` in gvnix's folder |
 | File indexes, when you make one (also with `updatedb`): the names, sizes and times of the files in a folder, and your description of it. The page lists them and deletes them | `locate` in gvnix's folder |
-| What you delete on the page: when, the path, the size, whether to the Trash or for good, and in which question you selected it | `serve/deleted.jsonl` in gvnix's folder |
-| The page's open tabs, what you typed in its forms, and light or dark | your browser's storage for that page |
+| What you delete on the page: when, the path, the size, whether to the Trash or for good, and in which question you selected it | the same database |
+| Light or dark, and which groups of the list are open; with a password also the open tabs | your browser's storage for that page |
+| While the page runs: its address and its key | `serve/server.json` in gvnix's folder, which only you can read |
 | The commands you type at the prompt of `gvnix sh` | `.brush_history` in your home folder |
 | On Linux and macOS, only if the computer's administrator turns it on: an audit log of the commands run | where the administrator says |
 | Files that you tell a command to write | where you say |

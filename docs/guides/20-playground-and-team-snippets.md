@@ -62,7 +62,8 @@ output: rows
 
 The page shows them in its tree under *Files & folders* and *Text processing* (the categories
 are `disk`, `files`, `processes`, `changes`, `text`, `locate`, `network`, `logs`, `code`, `security`, `system`, `other`). In the page,
-**Save as my snippet** writes the same file from a command you edited there.
+**Save as my snippet** keeps a command you edited there, and **Save as a file** then writes it as such a file.
+Snippets from files are marked "from a file": the page does not change them.
 
 A parameter of `type: snapshot` is a list of the snapshots saved for the same command:
 

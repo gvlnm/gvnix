@@ -1,4 +1,4 @@
-// Pure: a result as a file to download (tested by test/exports.test.ts). The rows are the ones on
+// A result as a file to download (tested by test/exports.test.ts). The rows are the ones on
 // the screen: filtered, and in the order they are sorted.
 
 import { toCsv } from "./format.ts";
@@ -59,6 +59,17 @@ export function toExcelCsv(columns: string[], rows: Rows, cell: Cell): string {
 }
 
 export const toText = (columns: string[], rows: Rows, cell: Cell) => rows.map((r) => columns.map((c) => cell(r[c], c)).join("\t") + "\n").join("");
+
+/** Gives the browser a file to save. */
+export function saveFile(name: string, mime: string, text: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 export const FORMATS: Format[] = [
   { id: "excel", label: "Excel (CSV)", hint: "opens with a double click", ext: "csv", mime: "text/csv", make: toExcelCsv },

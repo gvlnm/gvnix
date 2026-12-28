@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Tree, TreeGroup } from "./api";
 import { CategoryIcon, Chevron, Search } from "./icons";
+import { ImportSnippet } from "./Versions";
 
 const KEY = "gvnix.playground.open";
 const GROUP_TITLE: Record<string, string> = {
@@ -36,6 +37,8 @@ export function TreePanel(p: {
   activityActive: boolean;
   /** the log of one category, or ("") of all */
   onActivity: (category: string) => void;
+  settingsActive: boolean;
+  onSettings: () => void;
   onOpen: (key: string, title: string, category: string, from: string) => void;
   onFree: () => void;
 }) {
@@ -102,6 +105,9 @@ export function TreePanel(p: {
         <button className={"free-entry" + (p.activityActive ? " selected" : "")} onClick={() => p.onActivity("")}>
           <CategoryIcon category="logs" size={15} /> Activity
         </button>
+        <button className={"free-entry" + (p.settingsActive ? " selected" : "")} onClick={p.onSettings}>
+          <CategoryIcon category="settings" size={15} /> Settings
+        </button>
       </div>
       <div className="l2-scroll">
         {p.loading && <p className="muted pad">Loading…</p>}
@@ -114,6 +120,7 @@ export function TreePanel(p: {
           return (
             <section key={g.id} className="group">
               <h2>{GROUP_TITLE[g.id] ?? g.title}</h2>
+              {g.id === "user" && !needle && <ImportSnippet />}
               {g.categories.length === 0 && <EmptyGroup g={g} />}
               {g.categories.map((c) => {
                 const o = !!needle || isOpen(g.id, c.id);

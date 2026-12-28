@@ -19,6 +19,7 @@ httparse.workspace = true
 # compiler for the target, which the Windows/macOS checks do not have (as gvnix-http).
 [target.'cfg(target_os = "linux")'.dependencies]
 ring.workspace = true
+rusqlite.workspace = true
 rustls.workspace = true
 nix = { workspace = true, features = ["hostname"] }
 libc.workspace = true
@@ -28,6 +29,7 @@ libc.workspace = true
 # gvnix-cli/desktop`; the plain `cargo check --target aarch64-apple-darwin` leaves it off.
 [target.'cfg(target_os = "macos")'.dependencies]
 ring = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 nix = { workspace = true, optional = true, features = ["hostname"] }
 libc = { workspace = true, optional = true }
@@ -35,10 +37,11 @@ libc = { workspace = true, optional = true }
 # Windows preview: the same, without the Unix crates (gvnix-sys has the system calls).
 [target.'cfg(windows)'.dependencies]
 ring = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 
 [features]
-desktop = ["dep:ring", "dep:rustls", "dep:nix", "dep:libc"]
+desktop = ["dep:ring", "dep:rusqlite", "dep:rustls", "dep:nix", "dep:libc"]
 
 [dev-dependencies]
 tempfile.workspace = true

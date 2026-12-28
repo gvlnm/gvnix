@@ -1,8 +1,9 @@
 // What was done on this page (owner 2026-12-28): what was deleted, and which questions were
 // asked; all of it, or of one category.
 
-import { useQuery } from "@tanstack/react-query";
-import { get } from "./api";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, get } from "./api";
 import { count, humanBytes, humanTime } from "./format";
 
 interface Line {
@@ -29,6 +30,18 @@ const PAGE = 200;
 
 export function Activity({ category, categories, onCategory }: { category: string; categories: { id: string; title: string }[]; onCategory: (c: string) => void }) {
   const q = useQuery({ queryKey: ["activity"], queryFn: () => get<{ deleted: DeletedLine[]; runs: RunLine[]; most: number; trash: string }>("/api/activity"), staleTime: 0, refetchOnMount: "always" });
+  const qc = useQueryClient();
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const bringBack = async (d: DeletedLine) => {
+    try {
+      await api("POST", "/api/snippets/restore", { key: d.key });
+      setNote({ text: `“${d.path}” is back, under Snippets: User.` });
+      await qc.invalidateQueries({ queryKey: ["tree"] });
+      await qc.invalidateQueries({ queryKey: ["snippet"] });
+    } catch (x) {
+      setNote({ text: `“${d.path}”: ${(x as Error).message}`, bad: true });
+    }
+  };
   const named = [...categories, { id: "command", title: "Typed commands" }, { id: "snapshots", title: "Snapshots" }];
   const title = (id: string) => named.find((c) => c.id === id)?.title ?? "Other";
   const mine = <T extends Line>(l: T[] | undefined) => (l ?? []).filter((x) => category === "" || x.category === category);
@@ -57,6 +70,7 @@ export function Activity({ category, categories, onCategory }: { category: strin
       {q.isError && <p className="error">{(q.error as Error).message}</p>}
       {q.data && (
         <>
+          {note && <p className={note.bad ? "error" : "ok"}>{note.text}</p>}
           <h2>Deleted{freed > 0 ? ` (${humanBytes(freed)} in all)` : ""}</h2>
           {deleted.length === 0 ? (
             <p className="muted">Nothing was deleted.</p>
@@ -78,8 +92,8 @@ export function Activity({ category, categories, onCategory }: { category: strin
                       <td className="nowrap">{when(d)}</td>
                       <td className="mono">{d.what && d.what !== "file" ? `${d.what} ${d.path}` : d.path}</td>
                       <td className="num">{d.size == null ? "" : humanBytes(d.size)}</td>
-                      <td>{d.error ? <span className="error">Kept: {d.error}</span> : d.how === "trash" ? `Moved to the ${q.data.trash}` : "Deleted permanently"}</td>
-                      <td>{d.title && d.key ? d.title : title(d.category)}</td>
+                      <td>{d.error ? <span className="error">Kept: {d.error}</span> : d.how === "trash" ? `Moved to the ${q.data.trash}` : d.what === "snippet" && d.key ? <button type="button" className="link-btn small" onClick={() => bringBack(d)}>Bring back</button> : "Deleted permanently"}</td>
+                      <td>{d.title && d.key && d.what === "file" ? d.title : title(d.category)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,9 +1,12 @@
 //! The server: listening, access (token or password), the routes, `--set-password`.
 
-use crate::catalog::{self, BUILTIN_UI, Catalog};
+use crate::alone::{self, Running, Turn};
+use crate::catalog::{BUILTIN_UI, Catalog};
+use crate::db::Db;
 use crate::http::{self, Chunked, ReadError, Request, Stream};
 use crate::run::{self, Limits, Sink};
-use crate::snippets::{Group, Output, Snippet};
+use crate::settings::{self, Values};
+use crate::snippets::{Output, Snippet};
 use crate::{Args, Env};
 use crate::{remove, snaps};
 use std::collections::{BTreeMap, HashMap};
@@ -24,7 +27,7 @@ macro_rules! warn {
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::{Duration, Instant};
 
 /// How long a password login lasts.
@@ -52,25 +55,37 @@ struct State<'a> {
     env: &'a Env<'a>,
     exe: PathBuf,
     access: Access,
-    /// Loopback: the `Host` values accepted (DNS rebinding).
-    hosts: Option<Vec<String>>,
+    /// Only for this computer.
+    loopback: bool,
+    https: bool,
+    /// Where it listens; the port can change while it runs.
+    bound: Mutex<SocketAddr>,
+    /// The address comes from the settings, not from `--address`.
+    movable: bool,
+    /// Where the server listens next: the loop that accepts connections takes it.
+    next: Mutex<Option<TcpListener>>,
+    icon: bool,
+    started: u64,
+    /// What the page says for as long as it is so: the port was taken.
+    notice: Mutex<Option<String>>,
     restrict: String,
     /// The same for a run that saves a snapshot.
     restrict_saving: String,
     /// The same for a run that makes a file index, and whether one is at work.
     restrict_indexing: String,
     indexing: Mutex<()>,
-    limits: Limits,
-    history: Option<PathBuf>,
-    history_lock: Mutex<()>,
+    db: Db,
+    settings: RwLock<Values>,
+    /// One change at a time.
+    changing: Mutex<()>,
     /// Commands running now ([`MAX_RUNS`]).
     running: Arc<AtomicUsize>,
     /// Their cancel flags by run id (`POST /api/cancel`).
     runs: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
     /// Files of results may be deleted: only for this computer's own page, and not with an
     /// administrator's rights.
-    deleting: bool,
-    protected: remove::Protected,
+    may_delete: bool,
+    protected: RwLock<remove::Protected>,
     seen: Mutex<remove::Seen>,
     tickets: Mutex<remove::Tickets>,
     /// The snippet of the last runs, and of the tickets for their files.
@@ -125,12 +140,25 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
                 .into(),
         );
     }
-    let addr: SocketAddr = a
-        .address
-        .to_socket_addrs()
-        .map_err(|e| format!("{}: {e}", a.address))?
-        .next()
-        .ok_or_else(|| format!("{}: no address", a.address))?;
+    let orders = a.tray.then(orders);
+    let Some((_lock, followed)) = wait_for_turn(a, env, orders.as_ref())? else {
+        return Ok(());
+    };
+    let db = Db::open(env.gvnix_home.as_deref());
+    if let Some(p) = &db.problem {
+        warn!("gvnix serve: {p}");
+    }
+    let values = Values::new(db.settings());
+    let addr: SocketAddr = if a.address_given {
+        a.address
+            .to_socket_addrs()
+            .map_err(|e| format!("{}: {e}", a.address))?
+            .next()
+            .ok_or_else(|| format!("{}: no address", a.address))?
+    } else {
+        let port = values.int(settings::PORT) as u16;
+        SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), port)
+    };
     let loopback = addr.ip().is_loopback();
     if cfg!(windows) && !loopback {
         return Err(format!(
@@ -161,55 +189,64 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         None => None,
     };
     let exe = std::env::current_exe().map_err(|e| format!("cannot find gvnix itself: {e}"))?;
-    let mut listener = TcpListener::bind(addr);
-    // nobody types the icon's address, so any port will do
-    if a.tray && addr.port() == crate::DEFAULT_PORT && listener.is_err() {
-        listener = TcpListener::bind(SocketAddr::new(addr.ip(), 0));
-    }
-    let listener = listener.map_err(|e| format!("{addr}: {e}"))?;
-    #[cfg(windows)]
-    gvnix_sys::keep_from_children(std::os::windows::io::AsRawSocket::as_raw_socket(&listener))
-        .map_err(|e| format!("{addr}: {e}"))?;
+    let mut notice = None;
+    let mut listener = match listen(addr) {
+        Ok(l) => l,
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            let by = who_has(&exe, addr.port());
+            let taken = format!("Port {} is used by {by}", addr.port());
+            // nobody types the icon's address, so any port will do
+            if !a.tray || a.address_given {
+                return Err(format!(
+                    "{taken}. Give another with --address PORT; the page's settings have the one \
+                     that is used without it"
+                ));
+            }
+            let l = listen(SocketAddr::new(addr.ip(), 0)).map_err(|e| format!("{addr}: {e}"))?;
+            notice = Some(format!("{taken}, so this page has another for now."));
+            l
+        }
+        Err(e) => return Err(format!("{addr}: {e}")),
+    };
     let bound = listener.local_addr().unwrap_or(addr);
     let port = bound.port();
-    let hosts = loopback.then(|| {
-        vec![
-            format!("127.0.0.1:{port}"),
-            format!("localhost:{port}"),
-            format!("[::1]:{port}"),
-        ]
-    });
-    let deleting = loopback && matches!(access, Access::Token(_)) && !gvnix_sys::elevated();
+    let may_delete = loopback && matches!(access, Access::Token(_)) && !gvnix_sys::elevated();
     let state = State {
         env,
         exe,
         access,
-        hosts,
+        loopback,
+        https: tls.is_some(),
+        bound: Mutex::new(bound),
+        movable: !a.address_given,
+        next: Mutex::new(None),
+        icon: a.tray,
+        started: crate::crypto::now(),
+        notice: Mutex::new(notice),
         restrict: run::restrict_policy(env.restrict.as_deref()),
         restrict_saving: run::merged(env.restrict.as_deref(), run::SNAPSHOT_POLICY),
         restrict_indexing: run::merged(env.restrict.as_deref(), run::INDEX_POLICY),
         indexing: Mutex::new(()),
-        limits: Limits::default(),
-        history: env
-            .gvnix_home
-            .as_ref()
-            .map(|h| h.join("serve").join("history.jsonl")),
-        history_lock: Mutex::new(()),
         running: Arc::new(AtomicUsize::new(0)),
         runs: Mutex::new(HashMap::new()),
-        deleting,
-        protected: remove::Protected::new(
-            env.home.as_deref().map(Path::new),
-            env.gvnix_home.as_deref(),
-            &env.config.protected,
-        )?,
+        may_delete,
+        protected: RwLock::new(protected(env, &values.folders()).or_else(|e| {
+            // of the settings: a folder that this system does not accept (config.yml is
+            // the administrator's, and stops the start)
+            warn!("gvnix serve: {e}");
+            protected(env, &[])
+        })?),
+        db,
+        settings: RwLock::new(values),
+        changing: Mutex::new(()),
         seen: Mutex::default(),
         tickets: Mutex::default(),
         from: Mutex::default(),
     };
+    state.tell();
     #[cfg(unix)]
     let mut signals = gvnix_sys::EndSignals::catch().map_err(|e| format!("signals: {e}"))?;
-    let scheme = if tls.is_some() { "https" } else { "http" };
+    let scheme = state.scheme();
     match &state.access {
         // the token stays out of what the icon reads
         _ if a.tray => say!("ready {scheme}://{bound}/"),
@@ -236,45 +273,40 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         say!("  every command runs read-only; Ctrl-C stops the server");
     }
     let _ = std::io::stdout().flush();
-    let open = || {
-        let host = if bound.ip().is_unspecified() {
-            format!("127.0.0.1:{port}")
-        } else {
-            bound.to_string()
-        };
-        let secret = match &state.access {
-            Access::Token(t) => Some(t.as_str()),
-            Access::Password { .. } => None,
-        };
-        if let Err(e) = open_page(env, &format!("{scheme}://{host}/"), secret) {
-            warn!("gvnix serve: --open: {e}; open the address above in your browser");
-        }
-    };
-    if a.open {
-        open();
+    // the page of the server that ran before is open already
+    if a.open && !followed {
+        state.show("");
     }
     let active = AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        if a.tray {
-            scope.spawn(|| {
-                for line in std::io::stdin().lines().map_while(Result::ok) {
-                    if line.trim() == "open" {
-                        open();
+        if let Some(orders) = orders {
+            let state = &state;
+            scope.spawn(move || {
+                loop {
+                    match orders.recv() {
+                        Ok(Order::Open) => state.show(""),
+                        Ok(Order::Settings) => state.show("&settings"),
+                        Err(_) => break,
                     }
                 }
-                stop_commands(&state);
+                state.end();
                 std::process::exit(0)
             });
         }
         #[cfg(unix)]
         scope.spawn(|| {
             if let Ok(sig) = signals.wait() {
-                stop_commands(&state);
+                state.end();
                 gvnix_sys::end_by_signal(sig)
             }
         });
-        for conn in listener.incoming() {
-            let Ok(tcp) = conn else { continue };
+        loop {
+            let conn = listener.accept();
+            let next = state.next.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(l) = next {
+                listener = l;
+            }
+            let Ok((tcp, _)) = conn else { continue };
             // or a command started for one page would keep the other pages' connections open
             #[cfg(windows)]
             if gvnix_sys::keep_from_children(run::peer_fd(&tcp)).is_err() {
@@ -292,8 +324,136 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
                 active.fetch_sub(1, Ordering::SeqCst);
             });
         }
+    })
+}
+
+/// What the icon asks for.
+enum Order {
+    Open,
+    Settings,
+}
+
+/// The icon's lines on stdin; the end of them is the end of the channel.
+fn orders() -> mpsc::Receiver<Order> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            let o = match line.trim() {
+                "open" => Order::Open,
+                "settings" => Order::Settings,
+                _ => continue,
+            };
+            if tx.send(o).is_err() {
+                break;
+            }
+        }
     });
-    Ok(())
+    rx
+}
+
+/// Waits until no other server of this user runs: at once, or, for the icon, when the other
+/// ends; meanwhile the icon opens that one's page. `None`: there is nothing left to do. With
+/// the lock comes whether another ran before.
+fn wait_for_turn(
+    a: &Args,
+    env: &Env,
+    orders: Option<&mpsc::Receiver<Order>>,
+) -> Result<Option<(alone::Lock, bool)>, String> {
+    let mut followed = false;
+    let mut tries = 0;
+    loop {
+        let (home, r) = match (alone::take(env.gvnix_home.as_deref()), &env.gvnix_home) {
+            (Turn::Ours(l), _) => return Ok(Some((l, followed))),
+            (Turn::Theirs, Some(h)) => (h, alone::running(h)),
+            (Turn::Theirs, None) => unreachable!("no folder, no lock"),
+        };
+        let Some(r) = r else {
+            tries += 1;
+            // it may have ended just now
+            if tries < 3 {
+                continue;
+            }
+            return Err(format!(
+                "another gvnix server is starting or ending (it has {}): try again",
+                home.join("serve").join("server.lock").display()
+            ));
+        };
+        tries = 0;
+        let show = |what: &str| {
+            if let Err(e) = open_page(env, &r.url, r.token.as_deref(), what) {
+                warn!("gvnix serve: {e}");
+            }
+        };
+        let Some(orders) = orders else {
+            if !r.answers() {
+                return Err(format!(
+                    "a gvnix server runs already (process {}), but it does not answer. End it, and \
+                     start again",
+                    r.pid
+                ));
+            }
+            let by = if r.icon { ", started by the icon" } else { "" };
+            if a.open {
+                show("");
+                say!(
+                    "gvnix serve: runs already (process {}{by}): its page opens",
+                    r.pid
+                );
+                return Ok(None);
+            }
+            let key = r.token.map_or(String::new(), |t| format!("#token={t}"));
+            return Err(format!(
+                "it runs already (process {}{by}): open {}{key}",
+                r.pid, r.url
+            ));
+        };
+        if !followed {
+            followed = true;
+            say!("ready {}", r.url);
+            if a.open {
+                show("");
+            }
+        }
+        match orders.recv_timeout(Duration::from_millis(500)) {
+            Ok(Order::Open) => show(""),
+            Ok(Order::Settings) => show("&settings"),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+        }
+    }
+}
+
+fn listen(addr: SocketAddr) -> std::io::Result<TcpListener> {
+    let l = TcpListener::bind(addr)?;
+    #[cfg(windows)]
+    gvnix_sys::keep_from_children(std::os::windows::io::AsRawSocket::as_raw_socket(&l))?;
+    Ok(l)
+}
+
+/// The program that listens on a port of this computer, as `ss` finds it.
+fn who_has(exe: &Path, port: u16) -> String {
+    let find = || -> Option<String> {
+        let sql =
+            format!("SELECT program, pid WHERE local_port = {port} AND program <> '' LIMIT 1");
+        let o = std::process::Command::new(exe)
+            .args(["ss", "-ltnp", "--emit", "jsonl", "--sql", &sql])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).ok()?;
+        Some(format!("{} (process {})", v["program"].as_str()?, v["pid"]))
+    };
+    find().unwrap_or_else(|| "another program, perhaps another user's".into())
+}
+
+fn protected(env: &Env, mine: &[String]) -> Result<remove::Protected, String> {
+    remove::Protected::new(
+        env.home.as_deref().map(Path::new),
+        env.gvnix_home.as_deref(),
+        &env.config.protected,
+        mine,
+    )
 }
 
 /// The server is about to end: stops the commands that run, for 2 seconds at most.
@@ -313,15 +473,15 @@ fn stop_commands(state: &State) {
     }
 }
 
-/// `--open`: starts the system's opener on the page. A token is a secret, and another user of
+/// Starts the system's opener on the page, or (`&settings`) on a part of it. A token is a secret, and another user of
 /// this computer can read an opener's arguments (`ps`), so the token goes into a redirect file
 /// only its owner can read, `$GVNIX_HOME/serve/open.html` (0600), and the opener gets the file.
 /// Not on Windows: other users cannot read arguments there, and `.html` files may belong to an
 /// editor, so the browser gets the address.
-fn open_page(env: &Env, url: &str, token: Option<&str>) -> Result<(), String> {
+fn open_page(env: &Env, url: &str, token: Option<&str>, what: &str) -> Result<(), String> {
     let target = match token {
-        None => url.to_string(),
-        Some(t) if cfg!(windows) => format!("{url}#token={t}"),
+        None => format!("{url}#{what}"),
+        Some(t) if cfg!(windows) => format!("{url}#token={t}{what}"),
         Some(t) => {
             let home = env
                 .gvnix_home
@@ -331,7 +491,7 @@ fn open_page(env: &Env, url: &str, token: Option<&str>) -> Result<(), String> {
             gvnix_sys::create_private_dirs(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             let file = dir.join("open.html");
             let _ = std::fs::remove_file(&file);
-            let full = format!("{url}#token={t}");
+            let full = format!("{url}#token={t}{what}");
             let mut f = new_file(&file, 0o600).map_err(|e| format!("{}: {e}", file.display()))?;
             writeln!(
                 f,
@@ -488,6 +648,7 @@ fn tls_config(cert: &Path, key: &Path) -> Result<Arc<rustls::ServerConfig>, Stri
 
 fn handle(state: &State, tcp: TcpStream, tls: Option<Arc<rustls::ServerConfig>>) {
     let peer = tcp.peer_addr().map(|a| a.ip()).ok();
+    let port = tcp.local_addr().map_or(0, |a| a.port());
     let fd = run::peer_fd(&tcp);
     let _ = tcp.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = tcp.set_write_timeout(Some(Duration::from_secs(60)));
@@ -507,7 +668,7 @@ fn handle(state: &State, tcp: TcpStream, tls: Option<Arc<rustls::ServerConfig>>)
             return;
         }
     };
-    let _ = route(state, s, &req, peer, fd);
+    let _ = route(state, s, &req, peer, fd, port);
 }
 
 fn route(
@@ -516,6 +677,7 @@ fn route(
     req: &Request,
     peer: Option<IpAddr>,
     fd: run::PeerFd,
+    port: u16,
 ) -> std::io::Result<()> {
     crate::log!(
         Debug,
@@ -525,10 +687,12 @@ fn route(
         req.path
     );
     // DNS rebinding: on loopback only the names of this computer
-    if let Some(hosts) = &state.hosts {
-        let ok = req
-            .header("host")
-            .is_some_and(|h| hosts.iter().any(|x| x.eq_ignore_ascii_case(h)));
+    if state.loopback {
+        let ok = req.header("host").is_some_and(|h| {
+            ["127.0.0.1", "localhost", "[::1]"]
+                .iter()
+                .any(|x| h.eq_ignore_ascii_case(&format!("{x}:{port}")))
+        });
         if !ok {
             return http::error(
                 s,
@@ -587,26 +751,25 @@ fn route(
                         "host": hostname(),
                         "home": state.env.home,
                         "version": env!("CARGO_PKG_VERSION"),
+                        // null: not chosen, so the browser's own counts
+                        "theme": state.changed(settings::THEME),
+                        "port_notice": *state.notice.lock().unwrap(),
+                        "problem": state.db.problem,
                     }),
                 ),
                 ("GET", "/api/tree") => {
-                    let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
-                    let counts = state
-                        .history
-                        .as_deref()
-                        .map(catalog::counts)
-                        .unwrap_or_default();
-                    http::json(s, 200, &c.tree(&counts))
+                    let c = state.catalog();
+                    http::json(s, 200, &c.tree(&state.db.counts()))
                 }
                 ("GET", "/api/snippet") => {
                     let q = query(&req.query);
                     let key = q.get("key").cloned().unwrap_or_default();
-                    let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
+                    let c = state.catalog();
                     match c.get(&key) {
                         Some(e) => http::json(
                             s,
                             200,
-                            &serde_json::json!({"key": key, "group": e.group,
+                            &serde_json::json!({"key": key, "group": e.group, "own": e.own(), "file": e.file,
                                 "snippet": Snippet { help_for: e.snippet.help_applets(), ..e.snippet.clone() },
                                 "argv": e.snippet.argv,
                                 "fields": describe(state, &e.snippet
@@ -671,10 +834,42 @@ fn route(
                     &serde_json::json!({"indexes": crate::indexes::listing()}),
                 ),
                 ("GET", "/api/activity") => {
-                    let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
-                    let home = state.env.gvnix_home.as_deref();
-                    http::json(s, 200, &crate::activity::listing(home, &c))
+                    let c = state.catalog();
+                    http::json(s, 200, &crate::activity::listing(&state.db, &c))
                 }
+                ("GET", "/api/settings") => http::json(s, 200, &settings_page(state)),
+                ("POST", "/api/settings") => change_setting(state, s, req),
+                ("GET", "/api/stored") => http::json(
+                    s,
+                    200,
+                    &crate::stored::listing(state.env.gvnix_home.as_deref()),
+                ),
+                ("DELETE", "/api/stored") => tidy(state, s, req),
+                // several people may share a password: their tabs stay in their browsers
+                ("GET" | "PUT", "/api/tabs") if matches!(state.access, Access::Password { .. }) => {
+                    http::error(s, 404, "kept in the browser")
+                }
+                ("GET", "/api/tabs") => http::json(s, 200, &state.db.tabs()),
+                ("PUT", "/api/tabs") => match serde_json::from_slice(&req.body) {
+                    Ok(v) => done(s, state.db.set_tabs(&v)),
+                    Err(_) => http::error(s, 400, "the body is not JSON"),
+                },
+                ("GET", "/api/snippets/versions") => versions(state, s, req),
+                ("POST", "/api/snippets/restore") => restore_snippet(state, s, req),
+                ("GET", "/api/snippets/text") => {
+                    let q = query(&req.query);
+                    let c = state.catalog();
+                    match c.get(q.get("key").map_or("", String::as_str)) {
+                        Some(e) => http::json(
+                            s,
+                            200,
+                            &serde_json::json!({"text": e.snippet.to_yaml(),
+                                "name": format!("{}.snippet.yml", e.snippet.id)}),
+                        ),
+                        None => http::error(s, 404, "no such snippet"),
+                    }
+                }
+                ("POST", "/api/snippets/import") => import_snippet(state, s, req),
                 ("DELETE", "/api/indexes") => {
                     let q = query(&req.query);
                     let name = q.get("name").map_or("", String::as_str);
@@ -920,7 +1115,7 @@ fn command_of(
             Err(msg) => return Err((400, msg)),
         }
     } else if let Some(key) = body.get("key").and_then(|k| k.as_str()) {
-        let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
+        let c = state.catalog();
         let Some(e) = c.get(key) else {
             return Err((404, "no such snippet".into()));
         };
@@ -1112,11 +1307,89 @@ fn delete_snapshot(state: &State, s: &mut dyn Stream, req: &Request) -> std::io:
 
 /// Notes that something the page itself keeps was deleted on it.
 fn log_own(state: &State, what: &str, name: &str) {
-    crate::activity::Deletions::open(state.env.gvnix_home.as_deref())
-        .add(serde_json::json!({"how": "permanent", "what": what, "path": name, "error": null}));
+    state
+        .db
+        .add_deleted(&serde_json::json!({"how": "permanent", "what": what, "path": name}));
 }
 
 impl State<'_> {
+    fn scheme(&self) -> &'static str {
+        if self.https { "https" } else { "http" }
+    }
+
+    /// The page's address for a browser on this computer.
+    fn url(&self) -> String {
+        let mut a = *self.bound.lock().unwrap();
+        if a.ip().is_unspecified() {
+            a.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
+        }
+        format!("{}://{a}/", self.scheme())
+    }
+
+    fn token(&self) -> Option<&str> {
+        match &self.access {
+            Access::Token(t) => Some(t),
+            Access::Password { .. } => None,
+        }
+    }
+
+    /// Opens the page in the browser, or a part of it.
+    fn show(&self, what: &str) {
+        let url = self.url();
+        if let Err(e) = open_page(self.env, &url, self.token(), what) {
+            warn!("gvnix serve: --open: {e}; open the address above in your browser");
+        }
+    }
+
+    /// Says where the page is, for a second start.
+    fn tell(&self) {
+        let Some(home) = &self.env.gvnix_home else {
+            return;
+        };
+        let me = Running {
+            pid: std::process::id(),
+            url: self.url(),
+            token: self.token().map(str::to_string),
+            icon: self.icon,
+            started: self.started,
+            version: env!("CARGO_PKG_VERSION").into(),
+        };
+        if let Err(e) = alone::tell(home, &me) {
+            crate::log!(Info, "server.json: {e}");
+        }
+    }
+
+    /// Before this process ends.
+    fn end(&self) {
+        stop_commands(self);
+        if let Some(home) = &self.env.gvnix_home {
+            alone::forget(home);
+        }
+    }
+
+    fn catalog(&self) -> Catalog {
+        let home = self.env.gvnix_home.as_deref();
+        Catalog::load(home, &self.db.snippets(), self.env.applets)
+    }
+
+    fn changed(&self, key: &str) -> Option<serde_json::Value> {
+        let v = self.settings.read().unwrap();
+        v.is_changed(key).then(|| v.get(key))
+    }
+
+    fn limits(&self) -> Limits {
+        let v = self.settings.read().unwrap();
+        Limits {
+            timeout: Duration::from_secs(60 * v.int(settings::MINUTES)),
+            max_rows: v.int(settings::ROWS) as usize,
+            ..Limits::default()
+        }
+    }
+
+    fn deleting(&self) -> bool {
+        self.may_delete && self.settings.read().unwrap().get(settings::DELETE) == true
+    }
+
     fn note(&self, id: &str, key: &str) {
         let mut v = self.from.lock().unwrap();
         v.push_back((id.to_string(), key.to_string()));
@@ -1155,14 +1428,21 @@ fn check_delete(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Re
         run: String,
         paths: Vec<String>,
     }
-    if !state.deleting {
+    if !state.deleting() {
         return not_here(s);
     }
     let Ok(b) = serde_json::from_slice::<Body>(&req.body) else {
         return http::error(s, 400, "give a run and a list of paths");
     };
     let asked = remove::asked(&state.seen.lock().unwrap(), &b.run, b.paths);
-    let r = asked.map(|a| remove::check(a, &start_dir(state), &state.protected, &state.tickets));
+    let r = asked.map(|a| {
+        remove::check(
+            a,
+            &start_dir(state),
+            &state.protected.read().unwrap(),
+            &state.tickets,
+        )
+    });
     match r {
         Ok(v) => {
             if let (Some(t), Some(k)) = (v["ticket"].as_str(), state.made_by(&b.run)) {
@@ -1176,7 +1456,7 @@ fn check_delete(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Re
 
 /// `POST /api/delete {ticket, how: "trash" | "permanent"}`.
 fn delete_files(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
-    if !state.deleting {
+    if !state.deleting() {
         return not_here(s);
     }
     let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
@@ -1196,14 +1476,13 @@ fn delete_files(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Re
         );
     };
     // a line for each file as soon as it is gone, should this server stop before the last
-    let mut log = crate::activity::Deletions::open(state.env.gvnix_home.as_deref());
     let key = state.made_by(ticket);
     let mut out = Vec::new();
     for f in files {
         let d = f.delete(for_good, state.env.may_delete);
         let real = d.real.to_string_lossy(); // lint: allow(lossy) shown and logged
-        log.add(
-            serde_json::json!({"how": how, "what": "file", "path": real, "size": d.size,
+        state.db.add_deleted(
+            &serde_json::json!({"how": how, "what": "file", "path": real, "size": d.size,
             "error": d.error, "key": key}),
         );
         out.push(serde_json::json!({"path": d.path, "size": d.size, "error": d.error}));
@@ -1257,7 +1536,7 @@ fn run_route(
         },
     };
     let mut policy = &state.restrict;
-    let mut limits = state.limits.clone();
+    let mut limits = state.limits();
     if making.is_some() {
         policy = &state.restrict_indexing;
         limits.timeout = run::INDEX_TIME;
@@ -1310,9 +1589,9 @@ fn run_route(
         );
     };
     let id = crate::crypto::token()[..16].to_string();
-    let lists = remove::Lists::of(&argv).filter(|_| state.deleting && output == Output::Rows);
+    let lists = remove::Lists::of(&argv).filter(|_| state.deleting() && output == Output::Rows);
     let ctl = run::RunCtl {
-        deletable: lists.map(|_| state.protected.folders()),
+        deletable: lists.map(|_| state.protected.read().unwrap().folders()),
         slot: Some(slot),
         id: id.clone(),
         peer_fd: Some(fd),
@@ -1374,40 +1653,51 @@ fn run_route(
         t_run.elapsed().as_millis()
     );
     // the run counts behind "Frequently used" (no parameter values are kept)
-    if let Some(h) = &state.history {
-        let _g = state.history_lock.lock();
-        if let Some(d) = h.parent() {
-            let _ = gvnix_sys::create_private_dirs(d);
-        }
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(h)
-        {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            let _ = writeln!(
-                f,
-                "{}",
-                serde_json::json!({"key": key, "applet": argv[0], "time": now,
-                    "rows": outcome.rows, "code": outcome.code})
-            );
-        }
-    }
+    state
+        .db
+        .add_run(&key, &argv[0], outcome.rows as usize, outcome.code);
     Ok(())
 }
 
-fn user_dir(state: &State) -> Result<PathBuf, String> {
-    state
-        .env
-        .gvnix_home
-        .as_ref()
-        .map(|h| h.join("snippets"))
-        .ok_or_else(|| "no $GVNIX_HOME or $HOME to keep snippets in".into())
+fn done(s: &mut dyn Stream, r: Result<(), String>) -> std::io::Result<()> {
+    match r {
+        Ok(()) => http::json(s, 200, &serde_json::json!({})),
+        Err(e) => http::error(s, 500, &e),
+    }
 }
 
+/// Keeps a snippet as the user's own.
+fn keep_snippet(
+    state: &State,
+    s: &mut dyn Stream,
+    mut snippet: Snippet,
+    replace: bool,
+) -> std::io::Result<()> {
+    if let Err(e) = snippet.prepare() {
+        return http::error(s, 400, &e);
+    }
+    if let Err(e) = snippet.check(state.env.applets) {
+        return http::error(s, 400, &e);
+    }
+    let key = format!("user:{}", snippet.id);
+    match state.catalog().get(&key) {
+        Some(crate::catalog::Entry { file: Some(f), .. }) => {
+            let m = format!(
+                "a snippet file has this id: change {} itself, or choose another name",
+                f.display()
+            );
+            return http::error(s, 403, &m);
+        }
+        Some(_) if !replace => return http::error(s, 409, "a snippet with this id exists"),
+        _ => {}
+    }
+    match state.db.save_snippet(&snippet.id, &snippet.to_yaml()) {
+        Ok(()) => http::json(s, 200, &serde_json::json!({"key": key})),
+        Err(e) => http::error(s, 500, &e),
+    }
+}
+
+/// `POST /api/snippets {snippet, replace}`.
 fn save_snippet(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
     #[derive(serde::Deserialize)]
     struct Save {
@@ -1415,55 +1705,173 @@ fn save_snippet(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Re
         #[serde(default)]
         replace: bool,
     }
-    let mut save: Save = match serde_json::from_slice(&req.body) {
-        Ok(v) => v,
-        Err(e) => return http::error(s, 400, &format!("not a snippet: {e}")),
-    };
-    if let Err(e) = save.snippet.prepare() {
-        return http::error(s, 400, &e);
+    match serde_json::from_slice::<Save>(&req.body) {
+        Ok(v) => keep_snippet(state, s, v.snippet, v.replace),
+        Err(e) => http::error(s, 400, &format!("not a snippet: {e}")),
     }
-    if let Err(e) = save.snippet.check(state.env.applets) {
-        return http::error(s, 400, &e);
-    }
-    let dir = match user_dir(state) {
-        Ok(d) => d,
-        Err(e) => return http::error(s, 500, &e),
-    };
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        return http::error(s, 500, &format!("{}: {e}", dir.display()));
-    }
-    let f = dir.join(format!("{}.snippet.yml", save.snippet.id));
-    if f.exists() && !save.replace {
-        return http::error(s, 409, "a snippet with this id exists");
-    }
-    let text = save.snippet.to_yaml();
-    match std::fs::write(&f, text) {
-        Ok(()) => http::json(
-            s,
-            200,
-            &serde_json::json!({"key": format!("user:{}", save.snippet.id)}),
-        ),
-        Err(e) => http::error(s, 500, &format!("{}: {e}", f.display())),
+}
+
+/// `POST /api/snippets/import {text, replace}`: a snippet file, as text.
+fn import_snippet(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    match Snippet::parse(body["text"].as_str().unwrap_or_default()) {
+        Ok(sn) => keep_snippet(state, s, sn, body["replace"] == true),
+        Err(e) => http::error(s, 400, &format!("not a snippet file: {e}")),
     }
 }
 
 fn delete_snippet(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
     let q = query(&req.query);
     let key = q.get("key").cloned().unwrap_or_default();
-    let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
-    match c.get(&key) {
-        Some(e) if e.group == Group::User => match &e.file {
-            Some(f) => match std::fs::remove_file(f) {
-                Ok(()) => {
-                    log_own(state, "snippet", &e.snippet.title);
-                    http::json(s, 200, &serde_json::json!({}))
-                }
-                Err(err) => http::error(s, 500, &format!("{}: {err}", f.display())),
-            },
-            None => http::error(s, 404, "no file"),
+    match state.catalog().get(&key) {
+        Some(e) if e.own() => match state.db.delete_snippet(&e.snippet.id) {
+            Ok(()) => {
+                state.db.add_deleted(&serde_json::json!({"how": "permanent",
+                    "what": "snippet", "path": e.snippet.title, "key": key}));
+                http::json(s, 200, &serde_json::json!({}))
+            }
+            Err(e) => http::error(s, 500, &e),
         },
+        Some(crate::catalog::Entry { file: Some(f), .. }) => {
+            let m = format!("this snippet is a file: delete {} itself", f.display());
+            http::error(s, 403, &m)
+        }
         Some(_) => http::error(s, 403, "only your own snippets can be deleted"),
         None => http::error(s, 404, "no such snippet"),
+    }
+}
+
+fn own_id(key: &str) -> &str {
+    key.strip_prefix("user:").unwrap_or_default()
+}
+
+/// `GET /api/snippets/versions?key=user:my.x`: what the snippet was, newest first.
+fn versions(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let q = query(&req.query);
+    let list: Vec<serde_json::Value> = state
+        .db
+        .versions(own_id(q.get("key").map_or("", String::as_str)))
+        .into_iter()
+        .filter(|v| !v.gone)
+        .filter_map(|v| {
+            let sn = Snippet::parse(&v.yaml).ok()?;
+            Some(
+                serde_json::json!({"version": v.version, "saved": v.saved, "title": sn.title,
+                "command": sn.command}),
+            )
+        })
+        .collect();
+    http::json(s, 200, &serde_json::json!({"versions": list}))
+}
+
+/// `POST /api/snippets/restore {key, version}`: an earlier version becomes the newest; without
+/// a version the last one, of a snippet that was deleted.
+fn restore_snippet(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    let list = state
+        .db
+        .versions(own_id(body["key"].as_str().unwrap_or_default()));
+    let wanted = body["version"].as_i64();
+    let v = list.iter().find(|v| wanted.is_none_or(|w| v.version == w));
+    match v.map(|v| Snippet::parse(&v.yaml)) {
+        Some(Ok(sn)) => keep_snippet(state, s, sn, wanted.is_some()),
+        Some(Err(e)) => http::error(s, 400, &e),
+        None => http::error(s, 404, "no such version"),
+    }
+}
+
+/// `GET /api/settings`: the tree, and what is known of the server and its protected folders.
+fn settings_page(state: &State) -> serde_json::Value {
+    let mut v = state.settings.read().unwrap().tree();
+    let bound = *state.bound.lock().unwrap();
+    v["server"] = serde_json::json!({"address": format!("{}://{bound}/", state.scheme()),
+        "port": bound.port(), "movable": state.movable, "started": state.started,
+        "pid": std::process::id(), "icon": state.icon, "version": env!("CARGO_PKG_VERSION")});
+    v["protected"] = state.protected.read().unwrap().reasons();
+    v["may_delete"] = state.may_delete.into();
+    v
+}
+
+/// `POST /api/settings {key, value}`; `null` is the default again.
+fn change_setting(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    let key = body["key"].as_str().unwrap_or_default();
+    let Some(def) = settings::get(key) else {
+        return http::error(s, 404, "no such setting");
+    };
+    let asked = body.get("value").filter(|v| !v.is_null());
+    let value = match asked.map(|v| def.check(v)).transpose() {
+        Ok(v) => v.filter(|v| !def.is_default(v)),
+        Err(e) => return http::error(s, 400, &e),
+    };
+    let _one = state.changing.lock().unwrap_or_else(|p| p.into_inner());
+    let mut changed = state.db.settings();
+    match &value {
+        Some(v) => changed.insert(key.to_string(), v.clone()),
+        None => changed.remove(key),
+    };
+    let new = Values::new(changed);
+    // what can go wrong comes before anything is kept
+    let mut folders = None;
+    if key == settings::PROTECTED {
+        folders = match protected(state.env, &new.folders()) {
+            Ok(p) => Some(p),
+            Err(e) => return http::error(s, 400, &e),
+        };
+    }
+    let mut moves = None;
+    let old = *state.bound.lock().unwrap();
+    if key == settings::PORT && state.movable && new.int(settings::PORT) as u16 != old.port() {
+        let to = SocketAddr::new(old.ip(), new.int(settings::PORT) as u16);
+        moves = match listen(to) {
+            Ok(l) => Some((l, to)),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                let by = who_has(&state.exe, to.port());
+                return http::error(s, 409, &format!("port {} is used by {by}", to.port()));
+            }
+            Err(e) => return http::error(s, 409, &format!("port {}: {e}", to.port())),
+        };
+    }
+    if let Err(e) = state.db.set(key, value.as_ref()) {
+        return http::error(s, 500, &e);
+    }
+    *state.settings.write().unwrap() = new;
+    if let Some(p) = folders {
+        *state.protected.write().unwrap() = p;
+    }
+    if key == settings::PORT {
+        *state.notice.lock().unwrap() = None;
+    }
+    let mut answer = serde_json::json!({"later": key == settings::PORT && !state.movable});
+    let Some((l, to)) = moves else {
+        return http::json(s, 200, &answer);
+    };
+    answer["goto"] = format!("{}://{to}/", state.scheme()).into();
+    *state.bound.lock().unwrap() = to;
+    *state.next.lock().unwrap_or_else(|p| p.into_inner()) = Some(l);
+    state.tell();
+    let r = http::json(s, 200, &answer);
+    // the loop that accepts connections looks at `next` after each one
+    let _ = TcpStream::connect_timeout(&old, Duration::from_secs(2));
+    r
+}
+
+/// `DELETE /api/stored?what=unfinished` (what is left of indexes and snapshots that were cut
+/// off) or `=questions` (the log of them).
+fn tidy(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    let q = query(&req.query);
+    match (q.get("what").map(String::as_str), &state.env.gvnix_home) {
+        (Some("questions"), _) => done(s, state.db.forget_runs()),
+        (Some("unfinished"), Some(h)) => match crate::stored::delete_unfinished(h) {
+            Ok(gone) => {
+                state.db.add_deleted(&serde_json::json!({"how": "permanent",
+                    "what": "unfinished", "size": gone["bytes"],
+                    "path": format!("snapshots and indexes ({})", gone["files"])}));
+                http::json(s, 200, &gone)
+            }
+            Err(e) => http::error(s, 500, &e),
+        },
+        _ => http::error(s, 400, "what: unfinished or questions"),
     }
 }
 
@@ -1664,7 +2072,9 @@ impl Drop for Quiet {
 /// "some folders could not be read" for find and du, but not when it ends a run with no rows
 /// and an error message (a usage error).
 fn check(env: &Env, run_too: bool) -> u8 {
-    let c = Catalog::load(env.gvnix_home.as_deref(), env.applets);
+    let home = env.gvnix_home.as_deref();
+    let own = home.map(Db::snippets_in).unwrap_or_default();
+    let c = Catalog::load(home, &own, env.applets);
     let mut bad = c.problems.len();
     for p in &c.problems {
         say!("PROBLEM {p}");

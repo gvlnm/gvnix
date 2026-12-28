@@ -84,8 +84,8 @@ declares `Supports { filter_pushdown: FilterSupport::Fields(&["kind", "depth", "
 "mode", "uid", "gid", "mtime", "ctime", "inode", "nlink"]) }` (every stored field but the
 paths), and `run()` reads each database with
 `snapshot::read_filtered(path, &schema, io.early_filter())`, never `snapshot::read`: the
-`--sql` terms on those fields become the read's SQLite `WHERE`, served by the database's
-attribute indexes (`updatedb`'s file has them on size, mtime, ctime, uid, gid, mode). The
+`--sql` terms on those fields become the read's SQLite `WHERE` (without indexes on them
+since api-0.164: they doubled the file and saved 0.14 s in 4 million rows). The
 query stage still applies the whole `WHERE`, so the output is the same; a structured golden
 case shows a filtered query (`locate-sql-pushdown`: `--sql "WHERE size > 1000"`).
 

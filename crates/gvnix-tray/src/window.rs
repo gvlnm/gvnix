@@ -42,6 +42,7 @@ const AT_LOGIN: usize = 3;
 const ABOUT: usize = 4;
 const QUIT: usize = 5;
 const TERMINAL: usize = 6;
+const SETTINGS: usize = 7;
 
 #[derive(Default)]
 struct App {
@@ -255,6 +256,19 @@ fn open(w: HWND) {
     }
 }
 
+fn settings(w: HWND) {
+    if app(|a| a.server.is_none()) {
+        start(w, false);
+    }
+    app(|a| {
+        if let Some(s) = &mut a.server {
+            // SAFETY: a plain call, as in `start`.
+            unsafe { AllowSetForegroundWindow(s.id()) };
+            s.settings();
+        }
+    });
+}
+
 fn stop() {
     if let Some(s) = app(|a| {
         // what it still tells is of no interest
@@ -285,6 +299,7 @@ fn menu(w: HWND) {
         add(0, OPEN, "&Open gvnix");
         SetMenuDefaultItem(m, OPEN as u32, 0);
         add(0, TERMINAL, "Open a &terminal");
+        add(0, SETTINGS, "S&ettings…");
         add(0, TOGGLE, if running { "&Stop" } else { "&Start" });
         add(MF_SEPARATOR, 0, "");
         if from_store() {
@@ -431,6 +446,7 @@ unsafe extern "system" fn on_message(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         }
         WM_COMMAND => match wp & 0xFFFF {
             OPEN => open(w),
+            SETTINGS => settings(w),
             TERMINAL => {
                 if let Err(e) = crate::server::terminal() {
                     ask(&e, MB_ICONWARNING);

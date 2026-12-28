@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, get, runStream, session, snippetUrl, SIGNED_OUT, ApiError, type Info, type RunBody, type SnippetInfo, type Tree, type WhoAmI } from "./api";
+import { api, get, openAtSettings, runStream, session, snippetUrl, SIGNED_OUT, ApiError, type Info, type RunBody, type SnippetInfo, type Tree, type WhoAmI } from "./api";
 import { count, runSummary } from "./format";
 import { ownCopy, saveOwn, suggestedName } from "./snippetSave";
 import { Dialog, SaveDialog } from "./Dialog";
 import { addColumns } from "./ndjson";
-import { loadTabs, MAX_TABS, newId, saveTabs, type RunState, type Saved, type Tab } from "./tabs";
-import { loadTheme, nextTheme, saveTheme, type Theme } from "./theme";
+import { loadTabs, MAX_TABS, newId, saveTabs, sendTabs, type RunState, type Saved, type Tab } from "./tabs";
+import { loadTheme, nextTheme, showTheme, type Theme } from "./theme";
 import { TabStrip } from "./TabStrip";
 import { TreePanel } from "./TreePanel";
 import { FreeForm, SnippetForm } from "./ItemForm";
@@ -14,6 +14,7 @@ import { ResultView } from "./ResultView";
 import { SnapshotsForm } from "./Snapshots";
 import { IndexesForm } from "./Indexes";
 import { Activity } from "./Activity";
+import { Notices, Settings, StoredLine } from "./Settings";
 import { Auto, Lock, Logo, Menu, Moon, Sun } from "./icons";
 
 /** Signed in or not: the token from the address, or a password sign-in. */
@@ -38,7 +39,13 @@ export function App() {
   if (!session.get()) {
     return info.data.mode === "password" ? <SignIn onDone={() => force((n) => n + 1)} /> : <NoKey />;
   }
-  return <Playground mode={info.data.mode} />;
+  return <WithTabs mode={info.data.mode} />;
+}
+
+/** The tabs of the last time come first. */
+function WithTabs({ mode }: { mode: Info["mode"] }) {
+  const tabs = useQuery({ queryKey: ["tabs"], queryFn: () => loadTabs(mode === "token"), staleTime: Infinity, gcTime: Infinity });
+  return tabs.data ? <Playground mode={mode} tabs={tabs.data} /> : <div className="center muted">Loading…</div>;
 }
 
 function NoKey() {
@@ -97,8 +104,14 @@ function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
-function ThemeButton() {
+function ThemeButton({ chosen }: { chosen: Theme | null }) {
+  const qc = useQueryClient();
   const [t, setT] = useState<Theme>(loadTheme);
+  useEffect(() => {
+    if (chosen === null || chosen === loadTheme()) return setT(loadTheme());
+    showTheme(chosen);
+    setT(chosen);
+  }, [chosen]);
   const label = t === "auto" ? "Colours follow your system" : t === "light" ? "Light colours" : "Dark colours";
   return (
     <button
@@ -107,8 +120,11 @@ function ThemeButton() {
       aria-label={label}
       onClick={() => {
         const n = nextTheme(t);
-        saveTheme(n);
+        showTheme(n);
         setT(n);
+        api("POST", "/api/settings", { key: "page.theme", value: n })
+          .then(() => Promise.all(["whoami", "settings"].map((k) => qc.invalidateQueries({ queryKey: [k] }))))
+          .catch(() => undefined);
       }}
     >
       {t === "auto" ? <Auto /> : t === "light" ? <Sun /> : <Moon />}
@@ -116,11 +132,11 @@ function ThemeButton() {
   );
 }
 
-function Playground({ mode }: { mode: Info["mode"] }) {
+function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
   const qc = useQueryClient();
   const who = useQuery({ queryKey: ["whoami"], queryFn: () => get<WhoAmI>("/api/whoami"), staleTime: Infinity });
   const tree = useQuery({ queryKey: ["tree"], queryFn: () => get<Tree>("/api/tree") });
-  const [saved, setSaved] = useState<Saved>(loadTabs);
+  const [saved, setSaved] = useState<Saved>(tabs);
   const [results, setResults] = useState<Record<string, RunState>>({});
   const runs = useRef(new Map<string, AbortController>());
   const [treeOpen, setTreeOpen] = useState(false);
@@ -137,7 +153,13 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     return () => window.removeEventListener("beforeunload", f);
   }, [anyEdited]);
 
-  useEffect(() => saveTabs(saved), [saved]);
+  useEffect(() => {
+    if (saved !== tabs) saveTabs(saved, mode === "token");
+  }, [saved]);
+  useEffect(() => {
+    window.addEventListener("pagehide", sendTabs);
+    return () => window.removeEventListener("pagehide", sendTabs);
+  }, []);
   // closing the page stops what runs
   useEffect(() => {
     const m = runs.current;
@@ -215,6 +237,16 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     else addTab({ id: newId(), kind: "indexes", title: "File indexes", category: "locate", values: {} });
   };
 
+  const openSettings = () => {
+    setTreeOpen(false);
+    const have = saved.tabs.find((t) => t.kind === "settings");
+    if (have) setSaved((s) => ({ ...s, active: have.id }));
+    else addTab({ id: newId(), kind: "settings", title: "Settings", category: "settings", values: {} });
+  };
+  useEffect(() => {
+    if (openAtSettings) openSettings();
+  }, []);
+
   const openActivity = (category: string) => {
     setTreeOpen(false);
     const have = saved.tabs.find((t) => t.kind === "activity");
@@ -239,7 +271,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     try {
       const info = await qc.fetchQuery({ queryKey: ["snippet", t.key!], queryFn: () => get<SnippetInfo>(snippetUrl(t.key!)) });
       const copy = ownCopy(info, t.values, t.edited, name);
-      const k = await saveOwn(copy, info.group === "user" && copy.id === info.snippet.id);
+      const k = await saveOwn(copy, info.own && copy.id === info.snippet.id);
       if (k === null) {
         setClosing({ ...closing, busy: false });
         return;
@@ -298,7 +330,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
       // "Frequently used" follows the run counts
       if ("key" in body) qc.invalidateQueries({ queryKey: ["tree"] });
       if ("index" in body) qc.invalidateQueries({ queryKey: ["indexes"] });
-      if (body.save || "index" in body) qc.invalidateQueries({ queryKey: ["snapshots"] });
+      if (body.save || "index" in body) ["snapshots", "stored"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     }
   };
 
@@ -330,13 +362,14 @@ function Playground({ mode }: { mode: Info["mode"] }) {
             {userAt}
           </span>
         )}
-        <ThemeButton />
+        <ThemeButton chosen={who.data?.theme ?? null} />
         {mode === "password" && (
           <button className="link-btn" onClick={signOut}>
             Sign out
           </button>
         )}
       </header>
+      <Notices port={who.data?.port_notice} problem={who.data?.problem} onSettings={openSettings} />
       <div className="cols">
         <TabStrip
           tabs={saved.tabs}
@@ -361,6 +394,8 @@ function Playground({ mode }: { mode: Info["mode"] }) {
           onIndexes={openIndexes}
           activityActive={active?.kind === "activity"}
           onActivity={openActivity}
+          settingsActive={active?.kind === "settings"}
+          onSettings={openSettings}
         />
         <main className="r1">
           {!active ? (
@@ -372,6 +407,10 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                 categories={tree.data?.groups.find((g) => g.id === "system")?.categories ?? []}
                 onCategory={(category) => updateTab(active.id, (t) => ({ ...t, values: { category } }))}
               />
+            </section>
+          ) : active.kind === "settings" ? (
+            <section className="h1 whole">
+              <Settings onSnapshots={openSnapshots} onIndexes={openIndexes} onActivity={() => openActivity("")} />
             </section>
           ) : (
             <>
@@ -417,6 +456,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                     onCancel={() => stop(active.id)}
                   />
                 )}
+                {(active.kind === "snapshots" || active.kind === "indexes") && <StoredLine onSettings={openSettings} />}
               </section>
               <ResultView
                 key={active.id}

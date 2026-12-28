@@ -28,6 +28,16 @@ What changed for users of gvnix. Each command has its own version and a detailed
   `--sql "WHERE name LIKE '%report%'"`. They also work pasted into Windows' own terminal.
 - `updatedb` 0.1.2: an index of the whole computer has `/etc`, not `//etc`, and leaves out the folders and file
   systems it is told to. If you made one, run `updatedb` again.
+- The page has settings, in a tree with a search, also from the icon's menu: port, colours, protected folders, limits. When
+  another program has the port, the page names it.
+- One server for each user: a second `gvnix serve --open` opens the page of the first. Without `--open` it prints the
+  address and ends with status 1.
+- Your own snippets, the tabs, the settings and the logs are in one database that new versions find again
+  (`~/.gvnix/serve/gvnix-serve.sqlite`). Snippets have versions, and go out and in as files. **Changed:** the page no
+  longer changes snippet files that it did not make; `serve/history.jsonl` and `serve/deleted.jsonl` are no longer written.
+- The page shows how much room snapshots and file indexes take, and deletes what stopped commands left of them.
+- A file index is half as large: `updatedb`'s databases no longer hold lookup tables for sizes, times and
+  owners, which saved almost no time. Indexes that you have still work; update them to have small ones.
 - Activity: a log on the page of everything deleted there and of the questions asked, for each category.
 - A command's messages are above its rows on the page: a few lines, and all of them on a click.
 - Free some space: tick files in a result and move them to the Trash (Windows: the Recycle Bin), or

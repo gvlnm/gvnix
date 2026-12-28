@@ -1,6 +1,8 @@
-//! The snippets the page shows: System (built in), User (`$GVNIX_HOME/snippets`), Public (a
+//! The snippets the page shows: System (built in), User (saved on
+//! the page, and the files in `$GVNIX_HOME/snippets`), Public (a
 //! signed bundle: the one built in, and newer ones saved in `$GVNIX_HOME/snippets/public`),
-//! and Frequently used (from the run counts in `$GVNIX_HOME/serve/history.jsonl`).
+//! and Frequently used (from the run counts). User snippets saved on the page are in its
+//! database; the files are a team's, or written by hand, and the page does not change them.
 
 use crate::crypto::{self, PublicKey};
 use crate::snippets::{Applets, CATEGORIES, Group, Snippet};
@@ -61,11 +63,16 @@ fn read_dir_files(dir: &Path, suffix: &str, problems: &mut Vec<String>) -> Vec<(
 pub struct Entry {
     pub group: Group,
     pub snippet: Snippet,
-    /// For a User snippet, its file (to delete it).
+    /// The file of a User snippet; `None` there: it was saved on the page, which can change it.
     pub file: Option<PathBuf>,
 }
 
 impl Entry {
+    /// Saved on the page.
+    pub fn own(&self) -> bool {
+        self.group == Group::User && self.file.is_none()
+    }
+
     /// The page's key: `group:id`.
     pub fn key(&self) -> String {
         format!(
@@ -91,7 +98,8 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    pub fn load(home: Option<&Path>, applets: &dyn Applets) -> Self {
+    /// `own`: the snippets saved on the page, each with its id.
+    pub fn load(home: Option<&Path>, own: &[(String, String)], applets: &dyn Applets) -> Self {
         let mut c = Catalog::default();
         // System
         for (name, text) in BUILTIN_SYSTEM {
@@ -132,6 +140,9 @@ impl Catalog {
             }
         }
         // User
+        for (id, text) in own {
+            c.add_text(Group::User, id, text, None, applets);
+        }
         if let Some(h) = home {
             for (p, text) in read_dir_files(&h.join("snippets"), ".snippet.yml", &mut c.problems) {
                 let name = p.display().to_string();
@@ -196,7 +207,7 @@ impl Catalog {
         let item = |e: &Entry| {
             serde_json::json!({"key": e.key(), "title": e.snippet.title,
                 "applet": e.snippet.argv.first(), "group": e.group,
-                "category": e.snippet.category, "help": e.snippet.help})
+                "category": e.snippet.category, "help": e.snippet.help, "own": e.own()})
         };
         let by_cat = |group: Group| -> Vec<serde_json::Value> {
             CATEGORIES
@@ -293,21 +304,6 @@ const STARTERS: &[&str] = &[
     "security.startup",
 ];
 
-/// Run counts per snippet key, from the history file.
-pub fn counts(history: &Path) -> BTreeMap<String, u64> {
-    let mut m = BTreeMap::new();
-    if let Ok(t) = std::fs::read_to_string(history) {
-        for l in t.lines() {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(l)
-                && let Some(k) = v.get("key").and_then(|k| k.as_str())
-            {
-                *m.entry(k.to_string()).or_insert(0) += 1;
-            }
-        }
-    }
-    m
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,7 +320,7 @@ mod tests {
 
     #[test]
     fn builtin_system_snippets_are_valid() {
-        let c = Catalog::load(None, &A);
+        let c = Catalog::load(None, &[], &A);
         let bad: Vec<_> = c
             .problems
             .iter()
@@ -374,8 +370,10 @@ mod tests {
             h.join("snippets/public/b.snippets.yml.sig"),
         )
         .unwrap();
-        let c = Catalog::load(Some(h), &A);
-        assert!(c.get("user:mine").is_some());
+        let own = r#"{"version":1,"id":"my.df","title":"Df","category":"disk","command":"df"}"#;
+        let c = Catalog::load(Some(h), &[("my.df".into(), own.into())], &A);
+        assert!(c.get("user:my.df").unwrap().own());
+        assert!(!c.get("user:mine").unwrap().own());
         assert!(c.get("user:bad").is_none());
         assert!(c.problems.iter().any(|p| p.contains("changes things")));
         assert!(c.get("public:pub.df").is_some());

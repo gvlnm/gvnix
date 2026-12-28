@@ -217,18 +217,6 @@ pub fn read_source(
     ))
 }
 
-/// The key of a schema's rows: the fields that name a row across runs. Schemas without
-/// one cannot be snapshotted or diffed. Keyed by `SchemaId::applet`.
-/// The columns `Writer::finish` indexes for a schema (by its family, as [`key_for`]), and
-/// the ones a pushed filter is worth sending (api-0.111; owner 2026-12-02: the attributes a
-/// user filters a locate database on). Empty: no attribute index.
-pub fn indexed_for(schema: &str) -> &'static [&'static str] {
-    match schema.split('@').next().unwrap_or(schema) {
-        "gvnix.locate" => &["size", "mtime", "ctime", "uid", "gid", "mode"],
-        _ => &[],
-    }
-}
-
 /// A filter pushed into a read (api-0.111): `sql`, with `?` for each of `params` in order,
 /// over the `data` table's plain columns. It is never stricter than the query it came from
 /// (`gvnix_plan::EarlyFilter::to_sql` keeps only what it translates exactly or loosens), so
@@ -1004,8 +992,9 @@ mod store {
     /// view is redefined over it, so `rows` no longer walks `dirs` recursively on each
     /// query), unique by path. Nothing for a layout without a split field. (Owner,
     /// 2026-12-02: measured on /usr, 260k rows, it is all of the gain, +3.4 MB; an index on
-    /// `data(f__dir, f)` was +6.9 MB that no query used, and attribute indexes wait for the
-    /// filter pushdown that lets a query reach them.)
+    /// `data(f__dir, f)` was +6.9 MB that no query used. api-0.111 to 0.163 also indexed the
+    /// size, times, owner and mode of a locate database: half of the file, for 0.14 s in
+    /// 4.2 million rows and only where a filter keeps few of them.)
     fn index_sql(split: &Option<String>) -> Option<String> {
         split.as_ref()?;
         Some(
@@ -1088,8 +1077,6 @@ mod store {
         stores: Vec<Store>,
         /// The split path field's name, when the layout has one (`index_sql`).
         split_field: Option<String>,
-        /// The names of the plain columns (the ones an attribute index may cover).
-        plain: Vec<String>,
         dirs: HashMap<Vec<u8>, i64>,
         insert: String,
         rows: u64,
@@ -1126,12 +1113,6 @@ mod store {
                     .zip(&stores)
                     .find(|(_, s)| **s == Store::Split)
                     .map(|(f, _)| f.1.clone()),
-                plain: fields
-                    .iter()
-                    .zip(&stores)
-                    .filter(|(_, s)| **s == Store::Plain)
-                    .map(|(f, _)| f.1.clone())
-                    .collect(),
                 dirs: HashMap::new(),
                 insert: format!(
                     "INSERT INTO data VALUES ({})",
@@ -1250,21 +1231,10 @@ mod store {
                 // The indexes, once, after the last row (owner, 2026-12-02): a file is
                 // written once and read many times, so the inserts run without them and
                 // they are built in one pass here.
-                if indexes_wanted(std::env::var_os("GVNIX_SNAPSHOT_INDEXES").as_deref()) {
-                    if let Some(sql) = index_sql(&self.split_field) {
-                        conn.execute_batch(&sql)?;
-                    }
-                    // the attribute indexes (api-0.111), on the plain columns this schema
-                    // lists, for the filters a read pushes down
-                    for c in indexed_for(&self.meta.schema) {
-                        if self.plain.iter().any(|p| p == c) {
-                            conn.execute_batch(&format!(
-                                "CREATE INDEX {} ON data({});",
-                                q(&format!("data_{c}")),
-                                q(c)
-                            ))?;
-                        }
-                    }
+                if indexes_wanted(std::env::var_os("GVNIX_SNAPSHOT_INDEXES").as_deref())
+                    && let Some(sql) = index_sql(&self.split_field)
+                {
+                    conn.execute_batch(&sql)?;
                 }
                 conn.execute_batch("COMMIT;")?;
                 conn.close().map_err(|(_, x)| x)
@@ -1483,8 +1453,7 @@ mod store {
     }
 
     /// [`read`] with a filter pushed into the file (api-0.111): only the rows `pushed` lets
-    /// through (a superset of what the query keeps), through the attribute indexes when the
-    /// file has them. A format-1 file, or no filter, is read whole. All rows are held: a
+    /// through (a superset of what the query keeps). A format-1 file, or no filter, is read whole. All rows are held: a
     /// reader of large files uses [`read_each`].
     pub fn read_where(path: &Path, pushed: Option<&PushedWhere>) -> Result<Stored, String> {
         let mut rows = Vec::new();
@@ -2162,10 +2131,10 @@ mod tests {
         }
     }
 
-    /// api-0.111: `gvnix.locate` gets an index on each attribute `indexed_for` lists, after
-    /// the last row; a schema without a list gets none.
+    /// Only the directories of a locate database are indexed: an index on each attribute made
+    /// the file twice as large.
     #[test]
-    fn attribute_indexes_for_a_locate_database() {
+    fn a_locate_database_has_no_attribute_indexes() {
         use FieldCost::Free;
         use LogicalType as T;
         let s = Schema::new(
@@ -2200,19 +2169,21 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(
-            names,
-            ["data_mtime", "data_size", "data_uid", "dirpaths_path"]
-        );
-        let plan: String = conn
-            .query_row(
-                "EXPLAIN QUERY PLAN SELECT * FROM data WHERE size > 0",
-                [],
-                |r| r.get(3),
-            )
-            .unwrap();
-        assert!(plan.contains("data_size"), "{plan}");
-        assert_eq!(indexed_for("proc.process@1"), &[] as &[&str]);
+        assert_eq!(names, ["dirpaths_path"]);
+        // a pushed filter still reaches the rows, with the indexes of an older file or without
+        for older in [false, true] {
+            if older {
+                conn.execute_batch("CREATE INDEX data_size ON data(size)")
+                    .unwrap();
+            }
+            for (more_than, rows) in [(0, 1), (1, 0)] {
+                let w = PushedWhere {
+                    sql: "\"size\" > ?".into(),
+                    params: vec![Value::I64(more_than)],
+                };
+                assert_eq!(read_where(&p, Some(&w)).unwrap().rows.len(), rows);
+            }
+        }
     }
 
     /// A layout without a path field (`ps --snapshot`) gets no index and no `dirpaths`.

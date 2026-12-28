@@ -2344,6 +2344,7 @@ dependencies = [
  "libc",
  "nix",
  "ring",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",

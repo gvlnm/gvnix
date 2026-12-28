@@ -72,6 +72,15 @@ const shapes: Record<string, React.ReactNode> = {
       <circle cx="19" cy="17.5" r="2" fill="currentColor" />
     </>
   ),
+  // three sliders
+  settings: (
+    <>
+      <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="12" r="2" />
+      <circle cx="13" cy="17" r="2" />
+    </>
+  ),
   // angle brackets
   code: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />,
   // a shield

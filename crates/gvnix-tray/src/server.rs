@@ -109,8 +109,17 @@ impl Server {
 
     /// Opens the page. An error means that the server is gone, which `Ended` tells too.
     pub fn open(&mut self) {
+        self.ask("open\n");
+    }
+
+    /// Opens the page at its settings, once the server is ready.
+    pub fn settings(&mut self) {
+        self.ask("settings\n");
+    }
+
+    fn ask(&mut self, what: &str) {
         if let Some(i) = &mut self.stdin {
-            let _ = i.write_all(b"open\n").and_then(|()| i.flush());
+            let _ = i.write_all(what.as_bytes()).and_then(|()| i.flush());
         }
     }
 

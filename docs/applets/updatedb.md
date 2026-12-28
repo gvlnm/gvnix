@@ -71,7 +71,7 @@ was written.
 `PRUNENAMES`, `PRUNEPATHS`; quoting, comments, unknown keys, a missing file): measure.
 `GVNIX_UPDATEDB_CONF` names another file (tests).
 
-**Indexes (owner, 2026-12-02).** The core builds them once, after the last row (`snapshot::Writer::finish`): today `dirpaths`, each directory's full path once with a unique index, which the `rows` view reads (measured on /usr, 260k rows: about 3x faster scans, +3.4 MB, about 0.7 s). `GVNIX_SNAPSHOT_INDEXES=off` (or `0`, `no`) skips them, for a cron run that values time over query speed. Attribute indexes (`size`, `mtime`, `uid`, `mode`) come with the core's filter pushdown into the file (01 M5.7, next core item); no applet change.
+**Indexes (owner, 2026-12-02).** The core builds them once, after the last row (`snapshot::Writer::finish`): today `dirpaths`, each directory's full path once with a unique index, which the `rows` view reads (measured on /usr, 260k rows: about 3x faster scans, +3.4 MB, about 0.7 s). `GVNIX_SNAPSHOT_INDEXES=off` (or `0`, `no`) skips them, for a cron run that values time over query speed. Attributes (`size`, `mtime`, `uid`, `mode`) are not indexed: api-0.111 to 0.163 did, which doubled the file (158 bytes for each entry of /usr, now 85) and saved at most 0.14 s in 4.2 million entries.
 
 ## 3. Flags — out of scope (pilot)
 

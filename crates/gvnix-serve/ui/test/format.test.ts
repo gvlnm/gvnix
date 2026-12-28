@@ -189,6 +189,8 @@ test("own copies of snippets", () => {
   const info = {
     key: "system:disk.biggest-folders",
     group: "system" as const,
+    own: false,
+    file: null,
     argv: ["du", "{path}"],
     fields: null,
     snippet: {
@@ -210,7 +212,9 @@ test("own copies of snippets", () => {
   assert.equal(n.id, "my.biggest-folders");
   assert.equal(n.command, "du {path}");
   // the user's own keeps its id when saved under the same name
-  assert.equal(ownCopy({ ...info, group: "user" }, {}, "x", "Biggest folders").id, "disk.biggest-folders");
+  assert.equal(ownCopy({ ...info, group: "user", own: true }, {}, "x", "Biggest folders").id, "disk.biggest-folders");
+  // one from a team's file becomes an own copy, as a built-in one does
+  assert.equal(ownCopy({ ...info, group: "user" }, {}, "x", "Biggest folders").id, "my.disk.biggest-folders");
   assert.equal(slug("Ünïcode & spaces!"), "unicode-spaces");
   assert.equal(slug("!!!"), "snippet");
 });

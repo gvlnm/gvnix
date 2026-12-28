@@ -15,7 +15,7 @@ import {
 } from "@tanstack/react-table";
 import { get, snippetUrl, type SnippetInfo } from "./api";
 import { compareValues, count, formatValue, isNumericKind, kindOf, seconds, firstMessages, summarizeStderr, type Field, type Kind } from "./format";
-import { FORMATS, TEXT, type Cell, type Format } from "./exports";
+import { FORMATS, saveFile, TEXT, type Cell, type Format } from "./exports";
 import type { Row } from "./ndjson";
 import type { RunState, Tab } from "./tabs";
 import { Download, Lock, Search, Trash } from "./icons";
@@ -159,14 +159,8 @@ export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes
     return f.make(columns, all.map((row) => row.original), cell, tab.title);
   };
   const download = (f: Format) => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([make(f)], { type: `${f.mime};charset=utf-8` }));
     const base = (tab.kind === "snippet" ? tab.key!.split(":").pop()! : (r.argv[0] ?? "result")).replace(/[^A-Za-z0-9._-]+/g, "-");
-    a.download = `${base}.${f.ext}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    saveFile(`${base}.${f.ext}`, f.mime, make(f));
   };
   const copy = () => navigator.clipboard.writeText(make(text ? TEXT : FORMATS.find((f) => f.id === "tsv")!));
 

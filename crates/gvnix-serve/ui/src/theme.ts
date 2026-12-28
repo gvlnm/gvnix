@@ -1,4 +1,5 @@
-// Light, dark, or the system's choice (the default), kept in this browser.
+// Light, dark, or the system's choice (the default): a setting, and a copy of it in this
+// browser, so that the page begins in the right colours.
 
 export type Theme = "auto" | "light" | "dark";
 const KEY = "gvnix.playground.theme";
@@ -13,7 +14,7 @@ export function applyTheme(t: Theme) {
   else document.documentElement.setAttribute("data-theme", t);
 }
 
-export function saveTheme(t: Theme) {
+export function showTheme(t: Theme) {
   if (t === "auto") localStorage.removeItem(KEY);
   else localStorage.setItem(KEY, t);
   applyTheme(t);

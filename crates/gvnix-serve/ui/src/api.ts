@@ -4,6 +4,7 @@
 
 import { lineSplitter, type RunEvent } from "./ndjson";
 import type { Field } from "./format";
+import type { Theme } from "./theme";
 
 const KEY = "gvnix.serve.token";
 
@@ -13,14 +14,16 @@ export const session = {
   clear: () => sessionStorage.removeItem(KEY),
 };
 
+/** The page was opened at its settings (the icon's menu, or after a change of the port). */
+export let openAtSettings = false;
+
 /** The token from `#token=…` in the address gvnix serve printed: kept, then taken out of
  *  the address bar (and the history) so it is not shared by copying the address. */
 export function takeTokenFromAddress() {
   const m = /(?:^#|&)token=([0-9A-Za-z_-]+)/.exec(location.hash);
-  if (m) {
-    session.set(m[1]);
-    history.replaceState(null, "", location.pathname + location.search);
-  }
+  openAtSettings = /[#&]settings$/.test(location.hash);
+  if (m) session.set(m[1]);
+  if (m || openAtSettings) history.replaceState(null, "", location.pathname + location.search);
 }
 
 export class ApiError extends Error {
@@ -38,18 +41,31 @@ function signedOut() {
   window.dispatchEvent(new Event(SIGNED_OUT));
 }
 
-async function call(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+const REPEATABLE = (method: string, path: string) =>
+  method === "GET" || path === "/api/run" || path === "/api/check" || path === "/api/tabs";
+
+async function call(method: string, path: string, body?: unknown, signal?: AbortSignal, keepalive?: boolean): Promise<Response> {
   const t = session.get();
-  let r: Response;
-  try {
-    r = await fetch(path, {
+  const send = () =>
+    fetch(path, {
       method,
       signal,
+      keepalive,
       headers: {
         ...(t ? { authorization: `Bearer ${t}` } : {}),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  let r: Response;
+  try {
+    // A browser that has just started, or whose network changed, can drop the requests under way.
+    // Those that change nothing are sent once more. The others are not: the first may have
+    // arrived, and a second delete would say that the files are not there.
+    r = await send().catch(async (e) => {
+      if ((e as Error).name === "AbortError" || !REPEATABLE(method, path)) throw e;
+      await new Promise((f) => setTimeout(f, 300));
+      return send();
     });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
@@ -70,8 +86,9 @@ async function errorOf(r: Response): Promise<ApiError> {
   return new ApiError(r.status, msg);
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const r = await call(method, path, body);
+/** `keepalive`: it is sent even when the page closes. */
+export async function api<T>(method: string, path: string, body?: unknown, keepalive?: boolean): Promise<T> {
+  const r = await call(method, path, body, undefined, keepalive);
   if (!r.ok) throw await errorOf(r);
   const text = await r.text();
   return (text ? JSON.parse(text) : null) as T;
@@ -89,6 +106,12 @@ export interface WhoAmI {
   host: string;
   home: string | null;
   version: string;
+  /** null: never chosen */
+  theme: Theme | null;
+  /** another program has the port */
+  port_notice: string | null;
+  /** nothing can be kept, and why */
+  problem: string | null;
 }
 export interface TreeItem {
   key: string;
@@ -145,6 +168,10 @@ export interface Describe {
 export interface SnippetInfo {
   key: string;
   group: "system" | "user" | "public";
+  /** saved on the page, which can change it */
+  own: boolean;
+  /** of another "user" snippet, the file it is in */
+  file: string | null;
   snippet: Snippet;
   /** the command split into words by the server */
   argv: string[];

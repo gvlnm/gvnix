@@ -260,11 +260,13 @@ const HOME: &[&str] = &[
 ];
 
 impl Protected {
-    /// The default folders and those of `serve.protected` in config.yml, which only adds.
+    /// The default folders, those of `serve.protected` in config.yml (`more`), and those in the
+    /// page's settings (`mine`). Both only add.
     pub fn new(
         home: Option<&Path>,
         gvnix_home: Option<&Path>,
         more: &[String],
+        mine: &[String],
     ) -> Result<Self, String> {
         let mut p = Protected::default();
         let system = "it belongs to the system or to installed programs";
@@ -288,17 +290,21 @@ impl Protected {
         if let Some(g) = gvnix_home {
             p.add(g, "it is gvnix's own");
         }
-        for m in more {
+        let config = more.iter().map(|m| (m, "config.yml protects this folder"));
+        let own = mine
+            .iter()
+            .map(|m| (m, "your settings protect this folder"));
+        for (m, why) in config.chain(own) {
             let d = match m.strip_prefix("~/").zip(home) {
                 Some((rest, h)) => h.join(rest),
                 None => PathBuf::from(m),
             };
             if !d.is_absolute() {
                 return Err(format!(
-                    "config.yml: serve.protected: {m:?} is not a full path (nor one from ~/)"
+                    "protected folders: {m:?} is not a full path (nor one from ~/)"
                 ));
             }
-            p.add(&d, "config.yml protects this folder");
+            p.add(&d, why);
         }
         Ok(p)
     }
@@ -318,6 +324,15 @@ impl Protected {
     pub fn folders(&self) -> serde_json::Value {
         let list: Vec<&str> = self.roots.iter().filter_map(|(r, _)| r.to_str()).collect();
         serde_json::json!({"anyCase": cfg!(any(windows, target_os = "macos")), "list": list})
+    }
+
+    /// Each folder and why it is protected, for the settings.
+    pub fn reasons(&self) -> serde_json::Value {
+        let list = self
+            .places
+            .iter()
+            .map(|(p, why)| (p.display().to_string(), why));
+        serde_json::json!(list.collect::<Vec<_>>())
     }
 
     /// Why nothing is deleted at `p` (a real path).
@@ -670,8 +685,13 @@ mod tests {
         let home = d.path().canonicalize().unwrap();
         #[cfg(windows)]
         let home = real(&home).unwrap();
-        let p =
-            Protected::new(Some(&home), Some(&home.join(".gvnix")), &["~/Taxes".into()]).unwrap();
+        let p = Protected::new(
+            Some(&home),
+            Some(&home.join(".gvnix")),
+            &["~/Taxes".into()],
+            &[],
+        )
+        .unwrap();
         let no = |f: &Path| p.refuses(f);
         assert!(
             no(&home.join("Taxes/2026/a.pdf"))
@@ -719,7 +739,7 @@ mod tests {
             assert!(no(Path::new(f)).is_some(), "{f}");
         }
         assert!(
-            Protected::new(None, None, &["Taxes".into()])
+            Protected::new(None, None, &["Taxes".into()], &[])
                 .unwrap_err()
                 .contains("full path")
         );
@@ -731,7 +751,7 @@ mod tests {
     fn a_protected_folder_is_known_by_any_path() {
         let d = tempfile::tempdir().unwrap();
         let home = d.path().canonicalize().unwrap();
-        let p = Protected::new(Some(&home), None, &["~/later".into()]).unwrap();
+        let p = Protected::new(Some(&home), None, &["~/later".into()], &[]).unwrap();
         // it comes after the start, and by a name that the list does not have
         std::fs::create_dir_all(home.join("later/sub")).unwrap();
         let mut pl = Places::of(&p);

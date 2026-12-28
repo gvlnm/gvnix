@@ -28,8 +28,7 @@ fn column(schema: &Schema, id: gvnix_core::FieldId) -> Option<(String, SqlKind)>
 }
 
 /// [`read`] with the stage's early filter sent into the file (api-0.111; owner 2026-12-02):
-/// the terms on plain stored fields become the read's `WHERE`, which the attribute indexes
-/// serve (`indexed_for`). Never stricter than the query, which still applies the whole
+/// the terms on plain stored fields become the read's `WHERE`. Never stricter than the query, which still applies the whole
 /// `WHERE` after: so the result is the same rows, read faster. An applet declares the
 /// fields in `Supports::filter_pushdown` and calls this with `io.early_filter()`.
 pub fn read_filtered(
