@@ -22,7 +22,7 @@ that computer can open it.
 | What | Where |
 |---|---|
 | A short line for each Run on the page: the command's name (such as `ls`), which question it was, the time, the number of rows, and whether it worked. Not the folder you typed, and not the results | `serve` in gvnix's folder |
-| Snapshots, when you ask for one (also with `updatedb`): the results of a command, such as the names of your files | `snapshots` in gvnix's folder |
+| Snapshots, when you ask for one (also with `updatedb`): the results of a command, such as the names of your files, or your programs and the words they were started with. The page lists them and deletes them | `snapshots` in gvnix's folder |
 | The page's open tabs, what you typed in its forms, and light or dark | your browser's storage for that page |
 | The commands you type at the prompt of `gvnix sh` | `.brush_history` in your home folder |
 | On Linux and macOS, only if the computer's administrator turns it on: an audit log of the commands run | where the administrator says |
