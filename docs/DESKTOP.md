@@ -24,8 +24,6 @@ Pick a question on the left, change its form if you like, and press **Run**.
 
 The icon's menu (on Windows a right click):
 
-![The icon's menu on Windows](img/desktop-menu-windows.png)
-
 | Entry | What it does |
 |---|---|
 | Open gvnix | opens the page, and starts gvnix first when it is stopped |

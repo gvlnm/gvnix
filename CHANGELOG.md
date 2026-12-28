@@ -41,6 +41,7 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - The page's commands take at most half of the computer's processors together (can be set), at a low priority.
 - "Open a terminal" on the page opens a window of a terminal that the computer has (Windows Terminal, iTerm, Konsole, …)
   with `gvnix sh` or the usual shell, in a chosen folder. It can be turned off.
+- On the page, a column such as `sum(rss) AS memory` is shown like the field it is made of: 1.7 GiB, not 1809350656.
 - A click on a category shows its questions with their descriptions. You can give each a priority, and sort by it, by name
   and by how often it was asked.
 - A file index is half as large: `updatedb`'s databases no longer hold lookup tables for sizes, times and

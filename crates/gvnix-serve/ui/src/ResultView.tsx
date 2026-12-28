@@ -14,7 +14,7 @@ import {
   type SortingState,
 } from "@tanstack/react-table";
 import { get, snippetUrl, type SnippetInfo } from "./api";
-import { compareValues, count, formatValue, isNumericKind, kindOf, seconds, firstMessages, summarizeStderr, type Field, type Kind } from "./format";
+import { compareValues, count, formatValue, isNumericKind, kindOf, madeKinds, seconds, firstMessages, summarizeStderr, type Field, type Kind } from "./format";
 import { FORMATS, saveFile, TEXT, type Cell, type Format } from "./exports";
 import type { Row } from "./ndjson";
 import type { RunState, Tab } from "./tabs";
@@ -96,11 +96,13 @@ export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes
 
   const text = r?.output === "text";
   const columns = r?.columns ?? [];
+  const argv = r?.argv;
   const kinds = useMemo(() => {
+    const made = madeKinds(argv ?? [], fields);
     const m = new Map<string, Kind>();
-    for (const c of columns) m.set(c, text ? "text" : kindOf(c, fields.get(c)));
+    for (const c of columns) m.set(c, text ? "text" : (made.get(c) ?? kindOf(c, fields.get(c))));
     return m;
-  }, [columns, fields, text]);
+  }, [columns, fields, text, argv]);
 
   const rows = r?.rows ?? [];
   const needle = filter.trim().toLowerCase();

@@ -37,6 +37,21 @@ export function kindOf(name: string, f?: Field): Kind {
   }
 }
 
+/** The kinds of columns that a query makes itself: `sum(rss) AS memory` is shown as rss is, a count as a number. */
+export function madeKinds(argv: string[], fields: Map<string, Field>): Map<string, Kind> {
+  const made = new Map<string, Kind>();
+  const i = argv.findIndex((a) => a === "--sql" || a.startsWith("--sql="));
+  if (i < 0) return made;
+  // without the texts in quotes, which may look like SQL
+  const sql = (argv[i] === "--sql" ? (argv[i + 1] ?? "") : argv[i].slice(6)).replace(/'(?:[^']|'')*'/g, "''");
+  const set = (name: string, k: Kind) => made.set(name, made.has(name) && made.get(name) !== k ? "text" : k);
+  for (const m of sql.matchAll(/\b(sum|total|min|max|avg)\(\s*(\w+)\s*\)\s+AS\s+(\w+)/gi)) {
+    if (fields.has(m[2])) set(m[3], kindOf(m[2], fields.get(m[2])));
+  }
+  for (const m of sql.matchAll(/\bcount\([^()]*\)\s+AS\s+(\w+)/gi)) set(m[1], "int");
+  return made;
+}
+
 export const isNumericKind = (k: Kind) =>
   k === "bytes" || k === "dur" || k === "pct" || k === "float" || k === "int" || k === "time";
 

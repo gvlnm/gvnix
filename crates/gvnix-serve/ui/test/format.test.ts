@@ -8,6 +8,7 @@ import {
   humanDuration,
   humanTime,
   kindOf,
+  madeKinds,
   previewArgv,
   quoteWord,
   showCommand,
@@ -33,6 +34,20 @@ test("kinds from the schema", () => {
   assert.equal(kindOf("cputime", { name: "cputime", type: "Dur" }), "dur");
   assert.equal(kindOf("mode", { name: "mode", type: "Mode" }), "mode");
   assert.equal(kindOf("x"), "text");
+});
+
+test("columns that a query makes keep the kind of their field", () => {
+  const f = new Map([
+    ["rss", { name: "rss", type: "U64", doc: "resident memory in bytes" }],
+    ["size", { name: "size", type: "U64", doc: "size in bytes" }],
+    ["mtime", { name: "mtime", type: "Time" }],
+  ]);
+  const kinds = (sql: string) => Object.fromEntries(madeKinds(["ps", "-e", "--sql", sql], f));
+  assert.deepEqual(kinds("SELECT comm AS program, count(*) AS processes, sum(rss) AS memory GROUP BY comm"), { processes: "int", memory: "bytes" });
+  assert.deepEqual(kinds("SELECT count(DISTINCT kind) as size, Max( mtime ) AS newest"), { size: "int", newest: "time" });
+  assert.deepEqual(kinds("SELECT path, 'sum(size) AS note' AS x, sum(nothing) AS y"), {});
+  assert.deepEqual(Object.fromEntries(madeKinds(["ls", "--sql=SELECT avg(size) AS mean"], f)), { mean: "bytes" });
+  assert.deepEqual(madeKinds(["ls", "--sql"], f).size + madeKinds(["ls"], f).size, 0);
 });
 
 test("sizes", () => {
