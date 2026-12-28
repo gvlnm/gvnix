@@ -25,7 +25,7 @@ impl AppletImpl for Updatedb {
 
     const META: AppletMeta = AppletMeta {
         name: "updatedb",
-        version: "0.1.1",
+        version: env!("CARGO_PKG_VERSION"),
         gnu_ref: "plocate 1.1.19",
         upstream: "fresh",
         kind: AppletKind::Effect,

@@ -26,8 +26,8 @@ impl TextFormatter for Quiet {
     }
 }
 
-/// `-v`: one line per row, the path as stored (already absolute: the `-U` root is resolved
-/// before the walk), then a newline.
+/// `-v`: one line per row, the path (already absolute: the `-U` root is resolved before the
+/// walk), then a newline.
 pub struct Verbose;
 
 impl TextFormatter for Verbose {
@@ -37,6 +37,11 @@ impl TextFormatter for Verbose {
             .get(UPDATEDB::PATH as usize)
             .and_then(Value::as_bytes)
         {
+            // plocate's `printf("%s/%s")` with the root `/` itself (`updatedb.cpp:655`): two
+            // slashes on this line only, not in the database
+            if p.first() == Some(&b'/') && !p[1..].contains(&b'/') {
+                w.write_all(b"/")?;
+            }
             w.write_all(p)?;
         }
         w.write_all(b"\n")

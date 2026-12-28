@@ -37,6 +37,7 @@ use gvnix_applet_api::walk::{
     Control as Step, Entry as Node, Follow, Visitor, WalkError, WalkOpts as SharedOpts, by_name,
 };
 
+use crate::platform::SEP;
 use crate::prune::Pruner;
 
 /// Linux's `EMFILE` and `ENFILE`, named as `cp` and `mv` name their errnos. plocate's
@@ -46,9 +47,9 @@ const ENFILE: i32 = 23;
 
 /// One path of the tree: §2's row, before it becomes `Value`s.
 pub struct Entry {
-    /// The full path, built the way plocate concatenates `path + "/" + name` — so `-U /`
-    /// really does give `//etc` (§2's pitfall, measured, and the reason this is bytes and
-    /// not a `PathBuf`, which would fold the two slashes).
+    /// The full path, built as plocate builds what it stores and compares with the prune lists
+    /// (`path_plus_slash`, `updatedb.cpp:572`): `-U /` gives `/etc`. Only `-v` prints `//etc`
+    /// for it (`:655`, `text.rs`).
     pub path: Vec<u8>,
     pub name: Vec<u8>,
     /// plocate's `path_depth()`: the number of slashes in the path.
@@ -95,19 +96,21 @@ pub struct WalkOpts {
     pub skip_in: Option<(Vec<u8>, Vec<u8>)>,
 }
 
-/// plocate's `path_plus_slash + e.name`: a plain concatenation, which is why the root `/`
-/// gives `//etc`.
+/// plocate's `path_plus_slash + e.name` (`updatedb.cpp:572`): no second slash after the root
+/// `/`, nor on Windows after `C:\`.
 pub fn joined(path: &[u8], name: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(path.len() + 1 + name.len());
     out.extend_from_slice(path);
-    out.push(b'/');
+    if out.last() != Some(&SEP) {
+        out.push(SEP);
+    }
     out.extend_from_slice(name);
     out
 }
 
 /// plocate's `path_depth()`.
 pub fn depth_of(path: &[u8]) -> u64 {
-    path.iter().filter(|&&c| c == b'/').count() as u64
+    path.iter().filter(|&&c| c == SEP).count() as u64
 }
 
 fn path_of(bytes: &[u8]) -> PathBuf {
@@ -332,7 +335,8 @@ impl Visitor for Walk<'_> {
             children.clear();
             return;
         };
-        let depth = depth_of(&here) + 1;
+        // the slashes of an entry's own path (`-U /`: 1, though `/` itself has one)
+        let depth = depth_of(&joined(&here, b""));
         // The handle is open here by the walker's promise; a directory that failed to open never
         // reaches `listed` at all, and its rows would have been its parent's business.
         let Some(handle) = dir.handle() else {
@@ -445,11 +449,15 @@ mod tests {
 
     #[test]
     fn paths_are_concatenated_the_way_plocate_does() {
-        assert_eq!(joined(b"/work/t", b"a"), b"/work/t/a".to_vec());
-        // `-U /` really does print `//etc` (measured, §2's pitfall).
-        assert_eq!(joined(b"/", b"etc"), b"//etc".to_vec());
-        assert_eq!(depth_of(b"/work/t/a"), 3);
-        assert_eq!(depth_of(b"//etc"), 2);
+        let sep = |s: &str| {
+            s.replace('/', std::str::from_utf8(&[SEP]).unwrap())
+                .into_bytes()
+        };
+        assert_eq!(joined(&sep("/work/t"), b"a"), sep("/work/t/a"));
+        // stored without a second slash (`updatedb.cpp:572`); `-v` prints one (`text.rs`)
+        assert_eq!(joined(&sep("/"), b"etc"), sep("/etc"));
+        assert_eq!(depth_of(&sep("/work/t/a")), 3);
+        assert_eq!(depth_of(&sep("/etc")), 1);
     }
 
     /// plocate's hint, byte for byte, backtick left open as `updatedb.cpp:709` prints it and the

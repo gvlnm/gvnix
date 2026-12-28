@@ -1,5 +1,15 @@
 # `updatedb` changelog
 
+## 0.1.2 — an index of the whole computer
+
+- **`updatedb` without `-U`, and `-U /`, store `/etc`, not `//etc`,** as plocate does (`path_plus_slash`,
+  `updatedb.cpp:572`). With the second slash no folder of `-e` and `PRUNEPATHS`, no file system of `-f` and
+  `PRUNEFS` and no bind mount was left out below `/`, so `/proc` and network disks were in the index, and
+  `locate /etc/hosts` said `//etc/hosts`. Run `updatedb` again to have a right one. `-v` prints `//etc`,
+  because plocate's does.
+- `depth` of the entries of `/` is 1.
+- Windows: paths are `C:\Users\me`, not `\\?\C:\Users/me`, and `-e c:/users` leaves out `C:\Users`.
+
 ## 0.1.1 — the shared walker, plocate's `EMFILE`, and a directory of 1 000 000 files
 
 - **The walk is the core's.** `src/walk.rs` is a `Visitor` for `ctx.walk` with

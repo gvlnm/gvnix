@@ -26,6 +26,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
   (`gvnix snapshot diff locate/OLD locate/NEW`).
 - Commands on the page have their SQL in double quotes, so that a text can be added as it is:
   `--sql "WHERE name LIKE '%report%'"`. They also work pasted into Windows' own terminal.
+- `updatedb` 0.1.2: an index of the whole computer has `/etc`, not `//etc`, and leaves out the folders and file
+  systems it is told to. If you made one, run `updatedb` again.
 - Activity: a log on the page of everything deleted there and of the questions asked, for each category.
 - A command's messages are above its rows on the page: a few lines, and all of them on a click.
 - Free some space: tick files in a result and move them to the Trash (Windows: the Recycle Bin), or

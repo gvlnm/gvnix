@@ -244,7 +244,14 @@ fn a_file_index_is_made_searched_updated_and_deleted() {
         serde_json::json!({"pattern": "needle", "index": "things"}),
     ] {
         let (_, b) = find(v);
-        assert!(b.contains("needle-1") && b.contains(r#""code":0"#), "{b}");
+        assert!(b.contains(r#""code":0"#), "{b}");
+        // the path as any program takes it
+        let file = std::fs::canonicalize(home.join("a b/needle-1")).unwrap();
+        let file = file.to_str().unwrap().trim_start_matches(r"\\?\");
+        assert!(
+            b.contains(&serde_json::json!(file).to_string()),
+            "{file}: {b}"
+        );
     }
     assert_eq!(
         find(serde_json::json!({"pattern": "x", "index": "../things"})).0,

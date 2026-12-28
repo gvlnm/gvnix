@@ -226,7 +226,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | Command | What it does | Version |
 |---|---|---|
 | [`locate`](applets/locate/USAGE.md) | Finds paths in a database that `gvnix updatedb` wrote | 0.1.1 |
-| [`updatedb`](applets/updatedb/USAGE.md) | Walks a tree and writes the database `gvnix locate` reads, option for option as plocate … | 0.1.1 |
+| [`updatedb`](applets/updatedb/USAGE.md) | Walks a tree and writes the database `gvnix locate` reads, option for option as plocate … | 0.1.2 |
 
 ### curl
 

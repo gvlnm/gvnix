@@ -46,7 +46,7 @@ pub fn run(a: &UpdatedbArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Statu
         .fs()
         .canonicalize(&PathBuf::from(&a.root), CanonMode::Existing)
     {
-        Ok(p) => p.as_os_str().as_encoded_bytes().to_vec(),
+        Ok(p) => crate::platform::root_bytes(&p),
         Err(e) => {
             return Ok(fail(
                 io,
@@ -635,6 +635,49 @@ mod tests {
         );
         let stored = gvnix_applet_api::snapshot::read(&out).expect("a snapshot");
         assert_eq!(stored.rows.len(), 3, "the file rows: a, sub, sub/b");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// `-U /`: what is stored and compared has one slash, what `-v` prints has two. Every
+    /// directory of `/` is left out here, so the run is short; it was not while they were
+    /// compared as `//etc`.
+    #[test]
+    fn the_root_itself_is_indexed_with_one_slash() {
+        let d = dir("root");
+        let db = d.join("r.sqlite");
+        let mut dirs = Vec::new();
+        for e in fs::read_dir("/").expect("/").flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                dirs.push(e.path().display().to_string());
+            }
+        }
+        let out = db.display().to_string();
+        let (code, said, err) = run(
+            &d,
+            &["-U", "/", "-o", &out, "-v", "--prunepaths", &dirs.join(" ")],
+            &[],
+        );
+        assert_eq!(code, 0, "{err}");
+        assert!(said.lines().any(|l| l == "//etc"), "{said}");
+        assert!(said.lines().all(|l| l.matches('/').count() == 2), "{said}");
+        let stored = gvnix_applet_api::snapshot::read(&db).expect("the database");
+        let at = |n: &str| {
+            stored
+                .fields
+                .iter()
+                .position(|(f, _)| f == n)
+                .expect("field")
+        };
+        let (path, depth) = (at("path"), at("depth"));
+        let etc = stored.rows.iter().find(|r| {
+            r[path]
+                .display(stored.fields[path].1)
+                .as_bytes()
+                .unwrap_or_default()
+                == b"/etc"
+        });
+        assert!(etc.is_some(), "no /etc in {} rows", stored.rows.len());
+        assert_eq!(format!("{:?}", etc.expect("row")[depth]), "Int(1)");
         let _ = fs::remove_dir_all(&d);
     }
 

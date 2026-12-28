@@ -91,7 +91,7 @@ impl Pruner {
 /// `string_list_contains_dir_path` (`lib.cpp:208-230`) without the rising index: the same
 /// exact-equality answer over a list in `dir_path_cmp` order.
 fn contains_dir_path(list: &[Vec<u8>], path: &[u8]) -> bool {
-    list.iter().any(|e| e == path)
+    list.iter().any(|e| crate::platform::same_path(e, path))
 }
 
 /// plocate's `dir_path_cmp` (`lib.cpp:43-65`), transcribed: the first byte where the paths
