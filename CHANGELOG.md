@@ -5,6 +5,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
 
 ## Unreleased
 
+- `PRIVACY.md` says what gvnix stores on your computer and when it uses the network. It sends nothing
+  to its makers.
 - `gvnix serve` in a container stops at once on `docker stop`, `podman stop` and Ctrl-C. It ignored
   them, and was killed after 10 seconds. The commands of the page now end with it, also when it is
   stopped by `kill` or Ctrl-C.

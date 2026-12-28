@@ -47,7 +47,9 @@ When gvnix stops by itself, the first line of the menu says why.
 ## Remove it
 
 Untick "Start when I log in", choose Quit, and delete the folder or the app. Snapshots and the page's
-history are in `%LOCALAPPDATA%\gvnix` on Windows and in `~/.gvnix` on macOS.
+history are in `%LOCALAPPDATA%\gvnix` on Windows and in `~/.gvnix` on macOS. What you typed at
+the prompt of `gvnix sh` is in `.brush_history` in your home folder. [PRIVACY.md](../PRIVACY.md) lists
+everything that gvnix stores.
 
 ## What does not work yet
 
