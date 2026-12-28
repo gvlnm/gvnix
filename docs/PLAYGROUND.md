@@ -3,8 +3,8 @@
 No commands to learn: `gvnix serve` opens a page in your browser with ready-made tasks
 ("Biggest files", "Programs using the most memory", "Free space on each disk", …). Pick one,
 fill in its small form, press Run, and the answer comes back as a table you can sort, filter
-and download: for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copied. **Everything it runs only
-reads**: nothing on your computer is changed.
+and download: for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copied. **It changes
+nothing unless you ask**: commands only read, and files go only when you select them and confirm.
 
 ![The playground page](img/playground.png)
 
@@ -62,12 +62,51 @@ one, rename or delete it. The weeks that `gvnix updatedb` keeps for `locate` are
 A snapshot keeps names, sizes and times, never what is in the files. On the command line they are
 `--snapshot NAME` and `--diff NAME` ([guide 11](guides/11-snapshots.md)); both see the same ones.
 
+## Free some space
+
+Open **Biggest files**, **Old downloads** or another list of files, and tick the ones you do not need.
+**Delete…** shows each file with its full path and size before anything happens. Then choose:
+
+- **Move to the Trash** (Windows: the Recycle Bin), the default: you can still take the files back, and
+  the space is free once you empty it.
+- **Delete permanently**: free at once, and gone. You have to select it each time.
+
+Files for which the Recycle Bin has no room stay, unless you choose to delete them permanently: Windows
+would destroy older files in it. A file stays too when it changed after the window showed it, or after
+the list did, if that has its size and time. On Windows, files in network folders stay. The window warns about files of a Git repository, of installed
+packages, of folders that a cloud copies, and about second names of a file, which free nothing.
+
+Folders are not deleted here. In some folders nothing is: their files are listed as everywhere, with a
+lock instead of a box.
+
+| System | Always protected |
+|---|---|
+| Linux | `/bin`, `/sbin`, `/usr` (with `/usr/bin` and `/usr/sbin`), `/lib*`, `/etc`, `/boot`, `/dev`, `/proc`, `/sys`, `/var/lib`, `/var/db`, `/snap`, `/nix/store` |
+| macOS | `/System`, `/Library`, `/Applications`, `/bin`, `/sbin`, `/usr`, `/etc`, `/dev`, `/cores`, `/opt/homebrew`, `/var/db`, `/var/root`, `/var/vm`, `/var/protected`; in your `Library`: `Keychains`, `Preferences`, `Accounts`, `Mail`, `Messages`, `Calendars`; inside programs (`.app`) and photo libraries |
+| Windows | `C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)`, `C:\ProgramData`, `C:\Recovery`, `C:\Boot`, `C:\EFI`, the page file and its like; in your `AppData`: Windows' own data and the stored passwords |
+| All | `.ssh` and `.gnupg` in your home folder, gvnix's own folder, the Trash |
+
+Add your own in `config.yml` in gvnix's folder (`~/.gvnix`; Windows: `%LOCALAPPDATA%\gvnix`), then start
+the page again. The ones above stay protected whatever it says.
+
+```yaml
+serve:
+  protected:
+    - ~/Documents/Taxes
+    - /data/photos
+```
+
+`serve/deleted.jsonl` in gvnix's folder has a line for each file: when, its path, its size, and how.
+
 ## Is it safe?
 
 - The page listens only on your own computer (`127.0.0.1`) unless you say otherwise.
-- Every command it runs is read-only: anything that would write, delete, run another program
+- Every command it runs, also one you type, is read-only: anything that would write, delete, run another program
   or send a signal is refused.
-- The one thing it writes, when you ask for it, is a snapshot in gvnix's own folder (`~/.gvnix`).
+- It writes only what you ask for: snapshots and your own snippets, in gvnix's own folder (`~/.gvnix`).
+- It deletes only files that you tick in a list and confirm ([above](#free-some-space)). It takes no
+  path from anywhere else. This is off when the page has a password or another address, and for root
+  or an administrator. Through an SSH tunnel it works, on the computer you signed in to.
 - It refuses to run as root unless you give `--allow-root`.
 
 ## More

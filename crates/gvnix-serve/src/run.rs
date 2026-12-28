@@ -34,6 +34,9 @@ pub struct RunCtl {
     pub id: String,
     pub peer_fd: Option<PeerFd>,
     pub cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// The page may offer to delete files of this result, except in these folders; `None`:
+    /// none of them.
+    pub deletable: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -199,7 +202,7 @@ pub fn run(
 ) -> Outcome {
     let t0 = Instant::now();
     let start = serde_json::json!({"type": "start", "id": ctl.id, "argv": argv,
-        "output": output, "fields": fields});
+        "output": output, "fields": fields, "protected": ctl.deletable});
     if !out.send(&start.to_string()) {
         return Outcome {
             code: None,
@@ -466,6 +469,7 @@ mod tests {
                     id: "x".into(),
                     peer_fd: None,
                     cancel: Arc::new(AtomicBool::new(false)),
+                    deletable: None,
                 },
             );
             assert_eq!(

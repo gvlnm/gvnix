@@ -50,14 +50,25 @@ impl Drop for Server {
 }
 
 fn start() -> Server {
+    start_with(&[], None)
+}
+
+/// With more in the environment, and a config.yml.
+fn start_with(env: &[(&str, &str)], config: Option<&str>) -> Server {
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(d.path().join("home/docs")).unwrap();
     std::fs::write(d.path().join("home/docs/a.txt"), "hello TODO\n").unwrap();
     std::fs::write(d.path().join("home/keep"), "keep\n").unwrap();
+    if let Some(c) = config {
+        std::fs::create_dir(d.path().join("gv")).unwrap();
+        std::fs::write(d.path().join("gv/config.yml"), c).unwrap();
+    }
     let mut child = serve(&["--address", "127.0.0.1:0"])
         .env("HOME", d.path().join("home"))
         .env("GVNIX_HOME", d.path().join("gv"))
         .env_remove("GVNIX_RESTRICT_POLICY")
+        .env_remove("XDG_DATA_HOME")
+        .envs(env.iter().copied())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -1049,4 +1060,182 @@ fn a_killed_server_leaves_no_command_behind() {
     s.child.kill().unwrap();
     s.child.wait().unwrap();
     assert!(wait(0), "still there: {:?}", children(server));
+}
+
+/// The id of a run of `find`, and the paths it listed.
+fn listed(s: &Server, argv: &[&str]) -> (String, Vec<String>) {
+    let body = serde_json::json!({ "argv": argv }).to_string();
+    let (code, b) = s.req("POST", "/api/run", &body, true, "");
+    assert_eq!(code, 200, "{b}");
+    let v: Vec<serde_json::Value> = dechunk(&b)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let paths = v
+        .iter()
+        .flat_map(|e| e["rows"].as_array().cloned().unwrap_or_default())
+        .filter_map(|r| r["path"].as_str().map(String::from))
+        .collect();
+    (v[0]["id"].as_str().unwrap().to_string(), paths)
+}
+
+fn post_json(s: &Server, path: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+    let (code, b) = s.req("POST", path, &body.to_string(), true, "");
+    (code, serde_json::from_str(&b).unwrap_or_default())
+}
+
+/// Files of a result are deleted when the person selects them (owner 2026-12-28), and nothing
+/// else is.
+#[test]
+fn selected_files_are_deleted_and_no_others() {
+    let s = start_with(&[], Some("serve: {protected: [~/tax]}\n"));
+    let home = s._dir.path().join("home");
+    for d in ["tax", "big"] {
+        std::fs::create_dir(home.join(d)).unwrap();
+    }
+    for f in ["big/a", "big/b", "big/c", "big/changed", "tax/t"] {
+        std::fs::write(home.join(f), f).unwrap();
+    }
+    let dir = home.to_str().unwrap();
+    let find = ["find", dir, "-type", "f", "--select", "path,size,mtime"];
+    let (run, paths) = listed(&s, &find);
+    let at = |end: &str| {
+        let is = |p: &&String| std::path::Path::new(p).ends_with(end);
+        paths.iter().find(is).unwrap().clone()
+    };
+    let check = |paths: serde_json::Value| {
+        post_json(
+            &s,
+            "/api/delete/check",
+            serde_json::json!({"run": run, "paths": paths}),
+        )
+    };
+    std::fs::write(home.join("big/changed"), "longer now").unwrap();
+    let all = ["big/a", "big/b", "big/changed", "tax/t"].map(at);
+    let (code, c) = check(serde_json::json!(all));
+    assert_eq!(code, 200, "{c}");
+    let refused = |i: usize| c["files"][i]["refused"].as_str().unwrap_or("").to_string();
+    assert_eq!((refused(0), refused(1)), (String::new(), String::new()));
+    assert_eq!(c["files"][0]["size"], 5);
+    assert!(refused(2).contains("has changed"), "{c}");
+    assert!(refused(3).contains("config.yml protects"), "{c}");
+    // looking deletes nothing; a body without `how`, or a made-up ticket, neither
+    let ticket = c["ticket"].clone();
+    let delete = |t: &serde_json::Value, how: &str| {
+        post_json(
+            &s,
+            "/api/delete",
+            serde_json::json!({"ticket": t, "how": how}),
+        )
+    };
+    assert_eq!(delete(&ticket, "").0, 400);
+    assert_eq!(delete(&serde_json::json!("x"), "permanent").0, 409);
+    assert!(home.join("big/a").exists());
+    // b becomes another file after the question: it stays
+    std::fs::remove_file(home.join("big/b")).unwrap();
+    std::fs::write(home.join("big/b"), "another").unwrap();
+    let (code, r) = delete(&ticket, "permanent");
+    assert_eq!(code, 200, "{r}");
+    assert!(r["files"][0]["error"].is_null(), "{r}");
+    assert!(
+        r["files"][1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("has changed"),
+        "{r}"
+    );
+    assert_eq!(
+        r["files"].as_array().unwrap().len(),
+        2,
+        "the refused ones are not in it"
+    );
+    assert!(!home.join("big/a").exists());
+    for f in ["big/b", "big/c", "big/changed", "tax/t", "keep"] {
+        assert!(home.join(f).exists(), "{f}");
+    }
+    assert_eq!(
+        delete(&ticket, "permanent").0,
+        409,
+        "a ticket is for one use"
+    );
+
+    // to the Trash
+    let (_, c) = check(serde_json::json!([at("big/c")]));
+    assert_eq!(c["files"][0]["no_trash"], serde_json::Value::Null, "{c}");
+    let (_, r) = delete(&c["ticket"], "trash");
+    assert!(
+        r["files"][0]["error"].is_null() && !home.join("big/c").exists(),
+        "{r}"
+    );
+    if cfg!(target_os = "linux") {
+        let t = home.join(".local/share/Trash");
+        assert_eq!(std::fs::read_to_string(t.join("files/c")).unwrap(), "big/c");
+        let note = std::fs::read_to_string(t.join("info/c.trashinfo")).unwrap();
+        assert!(
+            note.starts_with("[Trash Info]\nPath=/")
+                && note.contains("/home/big/c\nDeletionDate=2"),
+            "{note}"
+        );
+    }
+
+    // paths that the run did not list, a run that is not known, a folder
+    assert_eq!(check(serde_json::json!(["/etc/passwd"])).0, 400);
+    assert_eq!(check(serde_json::json!([home.join("big")])).0, 400);
+    assert_eq!(check(serde_json::json!([])).0, 400);
+    let other = serde_json::json!({"run": "x", "paths": [at("keep")]});
+    assert_eq!(post_json(&s, "/api/delete/check", other).0, 400);
+    for p in ["/api/delete", "/api/delete/check"] {
+        assert_eq!(s.req("POST", p, "{}", false, "").0, 401);
+    }
+    // what was done is noted, with what was not
+    let log = std::fs::read_to_string(s._dir.path().join("gv/serve/deleted.jsonl")).unwrap();
+    assert_eq!(log.lines().count(), 3, "{log}");
+    // and commands still delete nothing
+    let (_, b) = s.req(
+        "POST",
+        "/api/run",
+        r#"{"argv":["find",".","-name","keep","-delete"]}"#,
+        true,
+        "",
+    );
+    assert!(
+        b.contains("permission denied by policy") && home.join("keep").exists(),
+        "{b}"
+    );
+}
+
+/// A policy can turn it off.
+#[test]
+fn a_policy_forbids_deleting_from_the_page() {
+    let policy = r#"{"version":1,"deny":[{"actions":["gvnix.serve.delete"]}]}"#;
+    let s = start_with(&[("GVNIX_RESTRICT_POLICY", policy)], None);
+    let home = s._dir.path().join("home");
+    let (run, paths) = listed(
+        &s,
+        &[
+            "find",
+            home.to_str().unwrap(),
+            "-type",
+            "f",
+            "-name",
+            "keep",
+        ],
+    );
+    for how in ["trash", "permanent"] {
+        let body = serde_json::json!({"run": run, "paths": paths});
+        let (_, c) = post_json(&s, "/api/delete/check", body);
+        let (_, r) = post_json(
+            &s,
+            "/api/delete",
+            serde_json::json!({"ticket": c["ticket"], "how": how}),
+        );
+        assert!(
+            r["files"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("by policy"),
+            "{r}"
+        );
+        assert!(home.join("keep").exists());
+    }
 }

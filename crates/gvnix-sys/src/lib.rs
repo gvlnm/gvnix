@@ -34,11 +34,13 @@ mod fstype;
 pub mod net;
 mod process;
 pub mod term;
+mod trash;
 pub use fstype::fs_type_name;
 pub use process::{
     ProcHandle, ProcInfo, ProcRef, ProcessSource, Signalled, Snapshot, Want, process_source,
     process_source_at, signal_name, signal_number, signals,
 };
+pub use trash::{TRASH_NAME, TrashRoom, delete_file, trash, trash_folder, trash_room};
 mod watch;
 pub use accounts::{
     GroupEntry, MountEntry, Passwd, ProcessIds, grouplist, mount_for_path, parse_group,

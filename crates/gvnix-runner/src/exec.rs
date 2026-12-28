@@ -60,6 +60,23 @@ impl Session {
         self.env.get(&OsString::from(k)).and_then(|v| v.to_str())
     }
 
+    /// Asks the policies about one file, for what gvnix does itself outside a pipeline (the
+    /// page of `gvnix serve` deleting a file), and records it in the audit logs. `Err` is the
+    /// refusal.
+    pub fn authorize_path(
+        &self,
+        action: &'static str,
+        class: ActionClass,
+        path: &Path,
+    ) -> Result<(), String> {
+        let a = Action::new(action)
+            .class(class)
+            .resource(Resource::Path(path.to_path_buf()));
+        self.hooks()
+            .authorize(&gvnix_auth::Credential::None, action, &[a])
+            .map(|_| ())
+    }
+
     fn hooks(&self) -> Hooks {
         // A test policy only adds refusals to the configured ones: the environment must
         // never take the system's policy files away (02 §9.4a).

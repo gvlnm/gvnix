@@ -49,6 +49,9 @@ pub struct ServeConfig {
     /// The certificate and key (PEM) for TLS; required for an address other than loopback
     /// unless `--insecure-http`.
     pub tls: Option<ServeTls>,
+    /// Folders in which the page deletes nothing, besides the system's own, which are always
+    /// protected. Full paths, or from `~/`.
+    pub protected: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]

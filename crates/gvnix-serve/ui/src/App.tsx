@@ -265,7 +265,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     try {
       await runStream(body, ctl.signal, (e) => {
         if (e.type === "start" && e.id) runIds.current.set(tab.id, e.id);
-        if (e.type === "start") patch(tab.id, (r) => ({ ...r, argv: e.argv, output: e.output, fields: e.fields ?? null, columns: e.output === "text" ? ["line"] : r.columns }));
+        if (e.type === "start") patch(tab.id, (r) => ({ ...r, id: e.id, protected: e.protected ?? null, argv: e.argv, output: e.output, fields: e.fields ?? null, columns: e.output === "text" ? ["line"] : r.columns }));
         else if (e.type === "rows") patch(tab.id, (r) => ({ ...r, columns: addColumns(r.columns, e.rows), rows: r.rows.concat(e.rows) }));
         else if (e.type === "lines") patch(tab.id, (r) => ({ ...r, rows: r.rows.concat(e.lines.map((line) => ({ line }))) }));
         else if (e.type === "end") patch(tab.id, (r) => ({ ...r, end: e, running: false }));
@@ -378,7 +378,16 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                   />
                 )}
               </section>
-              <ResultView key={active.id} tab={active} result={result} />
+              <ResultView
+                key={active.id}
+                tab={active}
+                result={result}
+                onDeleted={(run, files, forGood) =>
+                  patch(active.id, (r) =>
+                    r.id === run ? { ...r, deleted: { ...r.deleted, ...Object.fromEntries(files.map((f) => [f.path, { ...f, forGood }])) } } : r,
+                  )
+                }
+              />
             </>
           )}
         </main>
@@ -450,7 +459,7 @@ function Welcome({ onFree }: { onFree: () => void }) {
       <h1>Welcome to the gvnix playground</h1>
       <p>Look around your computer without typing commands: how full your disks are, which files are biggest, which programs use the most memory.</p>
       <p>
-        Pick an item on the left, adjust it if you like, and press <b>Run</b>. Nothing on your computer is changed here: the playground only reads. “Save snapshot…” keeps what you see, to show later what changed.
+        Pick an item on the left, adjust it if you like, and press <b>Run</b>. Nothing on your computer is changed unless you ask: “Save snapshot…” keeps what you see, to show later what changed, and files that you tick in a list can go to the Trash or Recycle Bin.
       </p>
       <p className="muted">
         Know a gvnix command already?{" "}

@@ -1,5 +1,7 @@
 // Splitting a streamed NDJSON body into JSON values as chunks arrive (pure; tested).
 
+import type { Folders } from "./deleting";
+
 export interface LineSplitter {
   /** Feed decoded text; returns the complete lines it finished. */
   push(text: string): string[];
@@ -46,7 +48,7 @@ export interface FieldsInfo {
 }
 
 export type RunEvent =
-  | { type: "start"; id?: string; argv: string[]; output: "rows" | "text"; fields?: FieldsInfo | null }
+  | { type: "start"; id?: string; argv: string[]; output: "rows" | "text"; fields?: FieldsInfo | null; protected?: Folders | null }
   | { type: "rows"; rows: Row[] }
   | { type: "lines"; lines: string[] }
   | EndEvent;

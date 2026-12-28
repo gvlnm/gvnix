@@ -12,10 +12,10 @@
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHumanReadableCopyright</key><string>GPL-3.0-or-later</string>
-  <key>NSDesktopFolderUsageDescription</key><string>A command you ran in gvnix reads files on your Desktop. gvnix only reads.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>A command you ran in gvnix reads files in your Documents. gvnix only reads.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>A command you ran in gvnix reads files in your Downloads. gvnix only reads.</string>
-  <key>NSNetworkVolumesUsageDescription</key><string>A command you ran in gvnix reads files on a network drive. gvnix only reads.</string>
-  <key>NSRemovableVolumesUsageDescription</key><string>A command you ran in gvnix reads files on an external drive. gvnix only reads.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>A command you ran in gvnix works with files on your Desktop.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>A command you ran in gvnix works with files in your Documents.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>A command you ran in gvnix works with files in your Downloads.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>A command you ran in gvnix works with files on a network drive.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>A command you ran in gvnix works with files on an external drive.</string>
 </dict>
 </plist>

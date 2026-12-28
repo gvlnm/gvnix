@@ -137,7 +137,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let text = NSMutableAttributedString(
             string: """
                 Unix commands and a page to use them in your browser. The page works only on this \
-                computer and only reads: it changes and deletes nothing.
+                computer, and changes nothing unless you ask.
 
                 Free software: GPL-3.0-or-later, without any warranty.
 

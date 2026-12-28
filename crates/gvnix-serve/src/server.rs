@@ -3,9 +3,9 @@
 use crate::catalog::{self, BUILTIN_UI, Catalog};
 use crate::http::{self, Chunked, ReadError, Request, Stream};
 use crate::run::{self, Limits, Sink};
-use crate::snaps;
 use crate::snippets::{Group, Output, Snippet};
 use crate::{Args, Env};
+use crate::{remove, snaps};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 
@@ -64,6 +64,12 @@ struct State<'a> {
     running: Arc<AtomicUsize>,
     /// Their cancel flags by run id (`POST /api/cancel`).
     runs: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
+    /// Files of results may be deleted: only for this computer's own page, and not with an
+    /// administrator's rights.
+    deleting: bool,
+    protected: remove::Protected,
+    seen: Mutex<remove::Seen>,
+    tickets: Mutex<remove::Tickets>,
 }
 
 pub fn main(a: &Args, env: &Env) -> u8 {
@@ -168,6 +174,7 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
             format!("[::1]:{port}"),
         ]
     });
+    let deleting = loopback && matches!(access, Access::Token(_)) && !gvnix_sys::elevated();
     let state = State {
         env,
         exe,
@@ -183,6 +190,14 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         history_lock: Mutex::new(()),
         running: Arc::new(AtomicUsize::new(0)),
         runs: Mutex::new(HashMap::new()),
+        deleting,
+        protected: remove::Protected::new(
+            env.home.as_deref().map(Path::new),
+            env.gvnix_home.as_deref(),
+            &env.config.protected,
+        )?,
+        seen: Mutex::default(),
+        tickets: Mutex::default(),
     };
     #[cfg(unix)]
     let mut signals = gvnix_sys::EndSignals::catch().map_err(|e| format!("signals: {e}"))?;
@@ -645,6 +660,8 @@ fn route(
                 ("POST", "/api/snapshots") => snapshots_for(state, s, req),
                 ("POST", "/api/snapshots/rename") => rename_snapshot(s, req),
                 ("DELETE", "/api/snapshots") => delete_snapshot(s, req),
+                ("POST", "/api/delete/check") => check_delete(state, s, req),
+                ("POST", "/api/delete") => delete_files(state, s, req),
                 _ => http::error(s, 404, "no such API"),
             }
         }
@@ -790,13 +807,20 @@ fn mark_unknown_here(mut d: serde_json::Value, os: &str) -> serde_json::Value {
     d
 }
 
-struct ChunkSink<'a, 'b>(&'a mut Chunked<'b>);
+struct ChunkSink<'a, 'b> {
+    out: &'a mut Chunked<'b>,
+    /// Where the files of the result are noted, when the page may delete some.
+    files: Option<(&'a Mutex<remove::Seen>, String, remove::Lists)>,
+}
 impl Sink for ChunkSink<'_, '_> {
     fn send(&mut self, line: &str) -> bool {
+        if let Some((seen, id, lists)) = &self.files {
+            seen.lock().unwrap().event(id, *lists, line);
+        }
         let mut b = Vec::with_capacity(line.len() + 1);
         b.extend_from_slice(line.as_bytes());
         b.push(b'\n');
-        self.0.send(&b).is_ok()
+        self.out.send(&b).is_ok()
     }
 }
 
@@ -1048,6 +1072,93 @@ fn delete_snapshot(s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
     }
 }
 
+fn not_here(s: &mut dyn Stream) -> std::io::Result<()> {
+    http::error(
+        s,
+        403,
+        "files are deleted only from the page on this computer, without administrator rights",
+    )
+}
+
+/// Commands and paths of rows start here.
+fn start_dir(state: &State) -> PathBuf {
+    state
+        .env
+        .home
+        .as_deref()
+        .map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+/// `POST /api/delete/check {run, paths}`: what would be deleted, and a ticket for it.
+fn check_delete(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        run: String,
+        paths: Vec<String>,
+    }
+    if !state.deleting {
+        return not_here(s);
+    }
+    let Ok(b) = serde_json::from_slice::<Body>(&req.body) else {
+        return http::error(s, 400, "give a run and a list of paths");
+    };
+    let asked = remove::asked(&state.seen.lock().unwrap(), &b.run, b.paths);
+    let r = asked.map(|a| remove::check(a, &start_dir(state), &state.protected, &state.tickets));
+    match r {
+        Ok(v) => http::json(s, 200, &v),
+        Err(m) => http::error(s, 400, &m),
+    }
+}
+
+/// `POST /api/delete {ticket, how: "trash" | "permanent"}`.
+fn delete_files(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+    if !state.deleting {
+        return not_here(s);
+    }
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    // no default here: a request that does not say it deletes nothing
+    let how = body["how"].as_str().unwrap_or_default();
+    let for_good = match how {
+        "trash" => false,
+        "permanent" => true,
+        _ => return http::error(s, 400, "how: trash or permanent"),
+    };
+    let ticket = body["ticket"].as_str().unwrap_or_default();
+    let Some(files) = remove::redeem(&mut state.tickets.lock().unwrap(), ticket) else {
+        return http::error(
+            s,
+            409,
+            "this list is too old, or used already: select again",
+        );
+    };
+    // a line for each file as soon as it is gone, should this server stop before the last
+    let mut log = state.env.gvnix_home.as_ref().and_then(|h| {
+        let dir = h.join("serve");
+        let _ = gvnix_sys::create_private_dirs(&dir);
+        let p = dir.join("deleted.jsonl");
+        let _ = new_file(&p, 0o600);
+        let f = std::fs::OpenOptions::new().append(true).open(&p);
+        f.map_err(|e| crate::log!(Warn, "{}: {e}", p.display()))
+            .ok()
+    });
+    let mut out = Vec::new();
+    for f in files {
+        let d = f.delete(for_good, state.env.may_delete);
+        let real = d.real.to_string_lossy(); // lint: allow(lossy) shown and logged
+        let line = serde_json::json!({"time": crate::crypto::now(), "how": how, "path": real,
+            "size": d.size, "error": d.error});
+        if let Some(Err(e)) = log
+            .as_mut()
+            .map(|l| l.write_all(format!("{line}\n").as_bytes()))
+        {
+            crate::log!(Warn, "deleted.jsonl: {e}");
+        }
+        out.push(serde_json::json!({"path": d.path, "size": d.size, "error": d.error}));
+    }
+    crate::log!(Info, "delete ({how}): {} files", out.len());
+    http::json(s, 200, &serde_json::json!({"files": out}))
+}
+
 fn run_route(
     state: &State,
     s: &mut dyn Stream,
@@ -1122,7 +1233,9 @@ fn run_route(
         );
     };
     let id = crate::crypto::token()[..16].to_string();
+    let lists = remove::Lists::of(&argv).filter(|_| state.deleting && output == Output::Rows);
     let ctl = run::RunCtl {
+        deletable: lists.map(|_| state.protected.folders()),
         slot: Some(slot),
         id: id.clone(),
         peer_fd: Some(fd),
@@ -1150,6 +1263,7 @@ fn run_route(
         crate::snippets::join_command(&argv)
     );
     let mut c = Chunked::start(s, "application/x-ndjson")?;
+    let files = lists.map(|l| (&state.seen, id.clone(), l));
     let fields = fields.unwrap_or_else(|| fields_of(state, &argv));
     let t_run = Instant::now();
     let outcome = run::run(
@@ -1160,7 +1274,7 @@ fn run_route(
         &cwd,
         policy,
         &state.limits,
-        &mut ChunkSink(&mut c),
+        &mut ChunkSink { out: &mut c, files },
         ctl,
     );
     let _ = c.finish();
@@ -1519,6 +1633,7 @@ fn check(env: &Env, run_too: bool) -> u8 {
             &limits,
             &mut last,
             run::RunCtl {
+                deletable: None,
                 slot: None,
                 id: key.clone(),
                 peer_fd: None,

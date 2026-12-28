@@ -1,8 +1,8 @@
 gvnix @VERSION@ for Windows (preview)
 
 Unix commands in one program, and a page to use them in your browser.
-The page works only on this computer and only reads: it changes and deletes
-nothing, and nothing is sent anywhere.
+The page works only on this computer. It changes nothing unless you ask, and
+nothing is sent anywhere.
 
 
 START

@@ -21,6 +21,9 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - The page of `gvnix serve` answers "what changed?": save a snapshot under a name, later choose it from a
   list, and see which folders grew, what `pip install` added, which files, programs and ports are new.
   All snapshots are on one page, to compare, look at, rename and delete.
+- Free some space: tick files in a result and move them to the Trash (Windows: the Recycle Bin), or
+  delete them permanently when you select that. System folders are protected, and `serve: protected:` in
+  `config.yml` adds yours. Commands on the page still only read.
 - The page has 70 new questions, in four new groups too: what changed, log files, projects and code
   (Python environments and their packages, build folders, caches), and security checks.
 - `--diff NAME`: a query may name the row's own fields, also for added and removed rows

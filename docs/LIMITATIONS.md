@@ -300,7 +300,10 @@ or started by the application — runs outside the policy and the log. Not in 0.
 - **Linux and macOS.** On other systems `gvnix serve` says so and exits 1.
 - **Read-only, one command at a time.** Every command runs under a policy that refuses writes,
   deletes, running other programs and signals. One thing is written, when you press "Save
-  snapshot…": the snapshot, in gvnix's own folder. Effect applets (`rm`, `kill`, `chmod`, …) are
+  snapshot…": the snapshot, in gvnix's own folder.
+- **It deletes files, not folders,** and only those you tick in a list and confirm. There is no undo on
+  the page: take files back from the Trash or Recycle Bin. On a Linux server without a desktop nothing
+  empties the Trash (`~/.local/share/Trash`) for you. Effect applets (`rm`, `kill`, `chmod`, …) are
   not offered. Scripts (several commands) and actions with a confirmation come after 0.1.
 - **Limits:** 5 minutes and 10 000 rows per run. A search over a whole home folder on a big
   disk can hit the time limit, and a sorted result (`ORDER BY`) appears only when the walk is

@@ -994,7 +994,9 @@ environment cannot allow anything; it is enforced whatever `config.yml`'s mode, 
 audit file, and a policy that does not parse refuses everything. `gvnix serve` runs every
 command of its page with a read-only one (deny classes `write`, `delete`, `exec`, `admin`). A run
 that saves a snapshot, whose command and name the server builds itself, has the same one with
-`"except_actions": ["gvnix.snapshot.write"]` for class `write`.
+`"except_actions": ["gvnix.snapshot.write"]` for class `write`. Files that a person selects in a
+result are deleted by the server itself, not by a command: it asks the same policies about the action
+`gvnix.serve.delete` (class `delete`) for each file, and the audit log has it.
 
 ```json
 { "version": 1,

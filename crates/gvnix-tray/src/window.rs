@@ -395,7 +395,7 @@ fn ask(text: &str, kind: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 fn about() {
     let text = format!(
         "gvnix {}\n\nUnix commands and a page to use them in your browser. The page works only \
-         on this computer and only reads: it changes and deletes nothing.\n\n\
+         on this computer, and changes nothing unless you ask.\n\n\
          Free software: GPL-3.0-or-later, without any warranty.\n{RELEASES}\n\n\
          Open the releases page now?",
         env!("CARGO_PKG_VERSION")

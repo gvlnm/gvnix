@@ -35,6 +35,11 @@ pub mod log;
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
+mod remove;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod run;
 #[cfg(any(
     target_os = "linux",
@@ -199,6 +204,8 @@ pub struct Env<'a> {
     /// `GVNIX_RESTRICT_POLICY` as the server found it (merged into every run's).
     pub restrict: Option<String>,
     pub applets: &'a (dyn Applets + Sync),
+    /// The policies' word on deleting a file (`gvnix.serve.delete`), noted in the audit logs.
+    pub may_delete: &'a (dyn Fn(&std::path::Path) -> Result<(), String> + Sync),
 }
 
 /// `gvnix serve ARGS`; the exit status.

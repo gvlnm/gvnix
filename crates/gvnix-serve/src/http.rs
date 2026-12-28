@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 /// The headers of a request: at most this many bytes.
 const MAX_HEAD: usize = 16 * 1024;
 /// A request body (a login, the values of a form, a saved snippet): at most this many bytes.
-pub const MAX_BODY: usize = 256 * 1024;
+pub const MAX_BODY: usize = 1024 * 1024;
 
 pub trait Stream: Read + Write + Send {}
 impl<T: Read + Write + Send> Stream for T {}

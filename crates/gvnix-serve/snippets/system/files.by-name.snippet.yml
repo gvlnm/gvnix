@@ -3,7 +3,7 @@ id: files.by-name
 title: Find files by name
 category: files
 help: "Files whose name matches a pattern (* and ? allowed)."
-command: find {path} -iname {pattern} --select path,size,mtime
+command: find {path} -iname {pattern} --select path,kind,size,mtime
 params:
   - name: path
     label: Folder

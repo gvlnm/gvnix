@@ -1,6 +1,7 @@
 // The side tabs (L1): one per opened item, most recent first, at most 8. Tabs and their
 // values are kept in this browser (localStorage); results only in memory.
 
+import type { Deleted, Folders } from "./deleting";
 import type { EndEvent, FieldsInfo, Row } from "./ndjson";
 
 export const MAX_TABS = 8;
@@ -67,6 +68,12 @@ export interface RunState {
   /** refused before running (a bad value), or the server went away */
   error?: string;
   cancelled?: boolean;
+  /** the server's name for this run, and the folders in which nothing is deleted (null: files
+   *  of this result cannot be deleted from here) */
+  id?: string;
+  protected?: Folders | null;
+  /** what became of files deleted from the result, by path */
+  deleted?: Record<string, Deleted & { forGood: boolean }>;
   /** the snapshot this run saves */
   saving?: string;
 }

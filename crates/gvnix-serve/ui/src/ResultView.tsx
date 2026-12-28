@@ -18,7 +18,9 @@ import { compareValues, count, formatValue, isNumericKind, kindOf, seconds, summ
 import { FORMATS, TEXT, type Cell, type Format } from "./exports";
 import type { Row } from "./ndjson";
 import type { RunState, Tab } from "./tabs";
-import { Download, Search } from "./icons";
+import { Download, Lock, Search, Trash } from "./icons";
+import { markOf, type Deleted } from "./deleting";
+import { DeleteDialog, DeletedNotice } from "./DeleteDialog";
 
 const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel(), sortFns });
 const PAGE = 2000;
@@ -76,11 +78,21 @@ function Elapsed({ since }: { since: number }) {
   return <>{seconds(now - since)}</>;
 }
 
-export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | undefined }) {
+type OnDeleted = (run: string, files: Deleted[], forGood: boolean) => void;
+
+export function ResultView({ tab, result: r, onDeleted }: { tab: Tab; result: RunState | undefined; onDeleted: OnDeleted }) {
   const fields = useFields(tab, r);
   const [filter, setFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
   const [limit, setLimit] = useState(PAGE);
+
+  // the files selected for deletion, by path; a new run starts with none
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    setPicked(new Set());
+    setAsking(false);
+  }, [r?.started]);
 
   const text = r?.output === "text";
   const columns = r?.columns ?? [];
@@ -159,6 +171,20 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
   const copy = () => navigator.clipboard.writeText(make(text ? TEXT : FORMATS.find((f) => f.id === "tsv")!));
 
   const visible = all.slice(0, limit);
+  const mark = (row: Row) => (r.protected && !r.running ? markOf(row, r.argv, r.protected) : null);
+  const marks = r.protected && !r.running ? visible.map((row) => mark(row.original)) : [];
+  const free = visible.filter((row, i) => marks[i] === "file" && !gone(r, row.original)).map((row) => row.original.path as string);
+  // the server takes 1,000 in one go
+  const some = free.slice(0, 1000);
+  const choosing = marks.some((m) => m !== null);
+  const allPicked = some.length > 0 && some.every((p) => picked.has(p));
+  const bytes = rows.reduce((n, row) => n + (picked.has(row.path as string) && typeof row.size === "number" ? row.size : 0), 0);
+  const pick = (paths: string[], on: boolean) =>
+    setPicked((old) => {
+      const s = new Set(old);
+      for (const p of paths) if (on) s.add(p); else s.delete(p);
+      return s;
+    });
   const comparing = r.argv.some((a) => a.startsWith("--diff=") || a === "--diff") || (r.argv[0] === "snapshot" && r.argv[1] === "diff");
 
   return (
@@ -178,6 +204,34 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
         )}
       </div>
       <Notices r={r} />
+      <DeletedNotice deleted={r.deleted} />
+      {picked.size > 0 && (
+        <div className="pick-bar">
+          <b>
+            {count(picked.size)} {picked.size === 1 ? "file" : "files"} selected
+          </b>
+          {bytes > 0 && <span>{formatValue(bytes, "bytes")}</span>}
+          <span className="spacer" />
+          <button type="button" className="secondary small" onClick={() => setPicked(new Set())}>
+            Select none
+          </button>
+          <button type="button" className="secondary small" onClick={() => setAsking(true)}>
+            <Trash size={13} /> Delete…
+          </button>
+        </div>
+      )}
+      {asking && r.id && (
+        <DeleteDialog
+          run={r.id}
+          paths={[...picked]}
+          onClose={() => setAsking(false)}
+          onDone={(files, forGood) => {
+            setAsking(false);
+            setPicked(new Set());
+            onDeleted(r.id!, files, forGood);
+          }}
+        />
+      )}
       <div className="table-wrap">
         {r.error ? null : rows.length === 0 ? (
           <p className="empty-state">{r.running ? "Waiting for the first results…" : r.cancelled ? "Cancelled before any results." : r.end && r.end.code === 0 ? (comparing ? "Nothing changed since that snapshot." : "Nothing found.") : ""}</p>
@@ -186,6 +240,18 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
             <thead>
               {table.getHeaderGroups().map((hg) => (
                 <tr key={hg.id}>
+                  {choosing && (
+                    <th className="pick">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all files shown, up to 1,000"
+                        title="Select all files shown, up to 1,000"
+                        checked={allPicked}
+                        disabled={free.length === 0}
+                        onChange={(e) => pick(some, e.target.checked)}
+                      />
+                    </th>
+                  )}
                   {hg.headers.map((h) => {
                     const s = h.column.getIsSorted();
                     const k = kinds.get(h.column.id) ?? "text";
@@ -205,8 +271,24 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
               ))}
             </thead>
             <tbody>
-              {visible.map((row) => (
-                <tr key={row.id}>
+              {visible.map((row, i) => (
+                <tr key={row.id} className={gone(r, row.original) ? "gone" : ""}>
+                  {choosing && (
+                    <td className="pick">
+                      {marks[i] === "file" && !gone(r, row.original) ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.original.path}`}
+                          checked={picked.has(row.original.path as string)}
+                          onChange={(e) => pick([row.original.path as string], e.target.checked)}
+                        />
+                      ) : marks[i] === "locked" ? (
+                        <span title="In a protected folder: nothing is deleted there from this page">
+                          <Lock size={13} />
+                        </span>
+                      ) : null}
+                    </td>
+                  )}
                   {row.getAllCells().map((c) => {
                     const k = kinds.get(c.column.id) ?? "text";
                     const cls = isNumericKind(k) && k !== "time" ? "num" : k === "path" || k === "mode" || text ? "mono" : k === "time" ? "nowrap" : "";
@@ -234,6 +316,9 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
     </section>
   );
 }
+
+/** The file of this row was deleted from here. */
+const gone = (r: RunState, row: Row) => typeof row.path === "string" && r.deleted?.[row.path]?.error === null;
 
 /** The formats to save the result in; closes on a choice, Escape, or a click elsewhere. */
 function DownloadMenu({ formats, onPick, onCopy }: { formats: Format[]; onPick: (f: Format) => void; onCopy: () => Promise<void> }) {
@@ -348,7 +433,7 @@ function Notices({ r }: { r: RunState }) {
   if (e && e.code === 126 && /permission denied by policy/i.test(e.stderr))
     out.push(
       <div key="p" className="notice bad">
-        This playground only reads. That command would change something on your computer, so it was not allowed.
+        Commands on this page only read. That one would change something on your computer, so it was not allowed.
       </div>,
     );
   return out.length ? <div className="notices">{out}</div> : null;

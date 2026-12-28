@@ -342,3 +342,15 @@ table.grid.schema td { white-space: normal; }
 .snap-list { max-height: 14rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 0.5rem; }
 .snap-list td.row-actions { white-space: nowrap; }
 .free-entry + .free-entry { margin-top: 0.25rem; }
+
+/* deleting files of a result */
+.pick-bar { display: flex; align-items: center; gap: 0.7rem; margin: 0.5rem 1rem 0; padding: 0.35rem 0.7rem; border: 1px solid var(--accent); border-radius: 6px; flex: none; }
+.pick-bar .spacer { flex: 1; }
+table.grid .pick { width: 1.6rem; text-align: center; color: var(--muted); }
+tr.gone td { color: var(--muted); text-decoration: line-through; }
+.how { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.how label { display: flex; gap: 0.5rem; align-items: baseline; cursor: pointer; }
+.how small { display: block; }
+.del-list { margin: 0; padding-left: 1.1rem; font-size: 0.88rem; }
+.del-list li { margin: 0.2rem 0; overflow-wrap: anywhere; }
+.warn-line { color: var(--bad); font-size: 0.85rem; }

@@ -374,6 +374,9 @@ fn serve_main(args: &[OsString]) -> u8 {
         home: gvnix_sys::user_home(&get).and_then(|h| h.into_string().ok()),
         restrict: get("GVNIX_RESTRICT_POLICY").and_then(|h| h.into_string().ok()),
         applets: &ServeApplets,
+        may_delete: &|p| {
+            sess.authorize_path("gvnix.serve.delete", gvnix_core::ActionClass::Delete, p)
+        },
     };
     gvnix_serve::main(&args, &env)
 }
