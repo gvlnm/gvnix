@@ -28,6 +28,7 @@
   </Capabilities>
   <Applications>
     <Application Id="gvnix" Executable="gvnix-tray.exe"
+      desktop4:SupportsMultipleInstances="true"
       uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
       <uap:VisualElements DisplayName="gvnix"
         Description="Unix commands, and a page to use them in your browser"

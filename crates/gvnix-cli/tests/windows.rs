@@ -233,3 +233,22 @@ fn sockets_and_who_has_them() {
     let (_, err, code) = gvnix(&["ss", "-x"]);
     assert!(code != Some(0) && err.contains("unix sockets"), "{err}");
 }
+
+/// Windows hands on the name as it was typed.
+#[test]
+fn a_link_runs_by_every_spelling_of_its_name() {
+    let t = tempfile::tempdir().unwrap();
+    for (how, names) in [
+        ("--prefixed", ["gv-seq", "gv-seq.exe", "GV-SEQ.EXE"]),
+        ("--plain", ["seq", "seq.exe", "Seq.Exe"]),
+    ] {
+        let dir = t.path().join(&how[2..]);
+        let (_, err, code) = gvnix(&["install-links", how, dir.to_str().unwrap()]);
+        assert_eq!(code, Some(0), "{err}");
+        for n in names {
+            let o = Command::new(dir.join(n)).arg("2").output().unwrap();
+            let out = String::from_utf8_lossy(&o.stdout).into_owned();
+            assert_eq!(out, "1\n2\n", "{n}: {}", String::from_utf8_lossy(&o.stderr));
+        }
+    }
+}

@@ -39,6 +39,7 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - `free` on Windows shows what is really free; it was often 0. `uname -a` says `Windows` and the number
   of the last update, and `Darwin` on macOS, where it said `unknown`.
 - `--gvnix-version` of `curl`, `free`, `kill`, `pkill` and `netstat` prints their version; it printed an older one.
+- A link of `gvnix install-links` runs on Windows also when it is typed in full: `gv-ls.exe`, `LS.EXE`.
 - `mv`, `ln` and `install` work with paths such as `C:\a\f.txt` on Windows; `mv C:\a\f.txt C:\b` failed.
 - `kill`, `pkill`, `free`, `ip` and `ping` work on Windows. `kill` ends a process at once, whatever the signal,
   and refuses those that Windows cannot run without.

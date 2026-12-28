@@ -544,11 +544,17 @@ fn usage(w: &mut dyn Write) {
     );
 }
 
+/// The name gvnix was run by. Windows gives it as it was typed: `ls`, `ls.exe` or `LS.EXE`.
 fn basename(a: &OsString) -> String {
-    Path::new(a)
+    let n = Path::new(a)
         .file_name()
         .map(|f| f.to_string_lossy().into_owned()) // lint: allow(lossy) applet names
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if cfg!(windows) {
+        let n = n.to_ascii_lowercase();
+        return n.strip_suffix(".exe").map_or(n.clone(), str::to_string);
+    }
+    n
 }
 
 /// `GVNIX_TEST_NOW` (RFC 3339) pins the clock for tests (06 §2).
