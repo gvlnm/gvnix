@@ -4,9 +4,9 @@ title: "Programs running as root"
 category: processes
 platforms: [linux, macos]
 help: "Programs with all rights. On Linux those that use the most memory come first, on macOS the newest."
-command: ps -e --sql 'WHERE euid = 0 AND rss > 0 ORDER BY rss DESC LIMIT {limit}' --select pid,comm,args,rss,start
+command: ps -e --sql "WHERE euid = 0 AND rss > 0 ORDER BY rss DESC LIMIT {limit}" --select pid,comm,args,rss,start
 command_on:
-  macos: "ps -e --sql 'WHERE euid = 0 ORDER BY start DESC LIMIT {limit}' --select pid,comm,args,start"
+  macos: ps -e --sql "WHERE euid = 0 ORDER BY start DESC LIMIT {limit}" --select pid,comm,args,start
 params:
   - name: limit
     label: How many

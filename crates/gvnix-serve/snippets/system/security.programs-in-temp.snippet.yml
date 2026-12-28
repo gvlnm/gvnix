@@ -4,7 +4,7 @@ title: "Programs in temporary folders"
 category: security
 platforms: [linux, macos]
 help: "Something that can run from /tmp was put there by a build, an installer, or someone you do not know."
-command: find {path} -xdev -type f -perm /111 --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,owner,size,mtime
+command: find {path} -xdev -type f -perm /111 --sql "ORDER BY mtime DESC LIMIT {limit}" --select path,owner,size,mtime
 params:
   - name: path
     label: Folder

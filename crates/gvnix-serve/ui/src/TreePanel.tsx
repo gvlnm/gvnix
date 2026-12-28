@@ -31,6 +31,11 @@ export function TreePanel(p: {
   freeActive: boolean;
   snapshotsActive: boolean;
   onSnapshots: () => void;
+  indexesActive: boolean;
+  onIndexes: () => void;
+  activityActive: boolean;
+  /** the log of one category, or ("") of all */
+  onActivity: (category: string) => void;
   onOpen: (key: string, title: string, category: string, from: string) => void;
   onFree: () => void;
 }) {
@@ -91,6 +96,12 @@ export function TreePanel(p: {
         <button className={"free-entry" + (p.snapshotsActive ? " selected" : "")} onClick={p.onSnapshots}>
           <CategoryIcon category="snapshots" size={15} /> Snapshots
         </button>
+        <button className={"free-entry" + (p.indexesActive ? " selected" : "")} onClick={p.onIndexes}>
+          <CategoryIcon category="locate" size={15} /> File indexes
+        </button>
+        <button className={"free-entry" + (p.activityActive ? " selected" : "")} onClick={() => p.onActivity("")}>
+          <CategoryIcon category="logs" size={15} /> Activity
+        </button>
       </div>
       <div className="l2-scroll">
         {p.loading && <p className="muted pad">Loading…</p>}
@@ -108,6 +119,9 @@ export function TreePanel(p: {
                 const o = !!needle || isOpen(g.id, c.id);
                 return (
                   <div key={c.id} className="cat">
+                    <button type="button" className="icon-btn cat-log" aria-label={`Activity: ${c.title}`} title={`What was asked and deleted here: ${c.title}`} onClick={() => p.onActivity(c.id)}>
+                      <CategoryIcon category="logs" size={13} />
+                    </button>
                     <button className="cat-head" aria-expanded={o} onClick={() => toggle(g.id, c.id)}>
                       <Chevron open={o} size={14} />
                       <CategoryIcon category={c.id} size={15} />

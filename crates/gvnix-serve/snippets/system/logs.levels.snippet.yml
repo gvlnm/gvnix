@@ -3,7 +3,7 @@ id: logs.levels
 title: "Lines per level"
 category: logs
 help: "How many INFO, WARN and ERROR lines a log has."
-command: grep -oiwE -e 'TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|CRITICAL|FATAL' --sql 'SELECT upper(match) AS level, count(*) AS lines GROUP BY level ORDER BY lines DESC' -- {file}
+command: grep -oiwE -e 'TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|CRITICAL|FATAL' --sql "SELECT upper(match) AS level, count(*) AS lines GROUP BY level ORDER BY lines DESC" -- {file}
 params:
   - name: file
     label: Log file

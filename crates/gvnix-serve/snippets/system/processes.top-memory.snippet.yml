@@ -3,7 +3,7 @@ id: processes.top-memory
 title: Programs using the most memory
 category: processes
 help: Running programs by memory use.
-command: ps -e --sql 'ORDER BY rss DESC LIMIT {limit}' --select pid,user,comm,rss,pmem,pcpu,start
+command: ps -e --sql "ORDER BY rss DESC LIMIT {limit}" --select pid,user,comm,rss,pmem,pcpu,start
 params:
   - name: limit
     label: How many

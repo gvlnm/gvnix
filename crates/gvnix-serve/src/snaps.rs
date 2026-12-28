@@ -168,11 +168,11 @@ pub fn compare_stored(applet: &str, schema: &str, old: &str, new: &str) -> Vec<S
 
 /// A snapshot in the list.
 pub struct Item {
-    /// `u:du/before-update`; a week of the file index: `u:locate/2026-W52`.
+    /// `u:du/before-update`; a file index: `u:locate/2026-W52`.
     pub id: String,
     pub applet: String,
     pub path: PathBuf,
-    /// The page may rename and delete it: the user's own, and not a week of the file index.
+    /// The page may rename and delete it here: the user's own, and not a file index.
     pub own: bool,
 }
 
@@ -196,7 +196,7 @@ pub fn items(applet: Option<&str>) -> Vec<Item> {
             let Some(d) = snap::locate_dir(place, &env) else {
                 continue;
             };
-            v.extend(snap::weeks(&d).into_iter().map(|(w, path)| Item {
+            v.extend(snap::indexes(&d).into_iter().map(|(w, path)| Item {
                 id: format!("{}locate/{w}", prefix(place)),
                 applet: "locate".into(),
                 path,
@@ -270,17 +270,14 @@ pub fn user_file(applet: &str, name: &str) -> Option<PathBuf> {
 
 /// Removes what an interrupted save left behind (its command was stopped with SIGKILL).
 pub fn sweep(applet: &str, name: &str) {
-    let Some(f) = user_file(applet, name) else {
-        return;
-    };
+    if let Some(d) = user_file(applet, name).as_deref().and_then(|f| f.parent()) {
+        sweep_in(d, name);
+    }
+}
+
+pub fn sweep_in(dir: &std::path::Path, name: &str) {
     let start = format!(".{name}.sqlite.tmp-");
-    for e in f
-        .parent()
-        .and_then(|d| std::fs::read_dir(d).ok())
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().starts_with(&start) {
             let _ = std::fs::remove_file(e.path());
         }

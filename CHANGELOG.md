@@ -21,6 +21,13 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - The page of `gvnix serve` answers "what changed?": save a snapshot under a name, later choose it from a
   list, and see which folders grew, what `pip install` added, which files, programs and ports are new.
   All snapshots are on one page, to compare, look at, rename and delete.
+- File indexes: the page makes the index that "Find files by name" needs, of the folder you choose, with a
+  name and a description, and updates and deletes it. Two of them can be compared
+  (`gvnix snapshot diff locate/OLD locate/NEW`).
+- Commands on the page have their SQL in double quotes, so that a text can be added as it is:
+  `--sql "WHERE name LIKE '%report%'"`. They also work pasted into Windows' own terminal.
+- Activity: a log on the page of everything deleted there and of the questions asked, for each category.
+- A command's messages are above its rows on the page: a few lines, and all of them on a click.
 - Free some space: tick files in a result and move them to the Trash (Windows: the Recycle Bin), or
   delete them permanently when you select that. System folders are protected, and `serve: protected:` in
   `config.yml` adds yours. Commands on the page still only read.

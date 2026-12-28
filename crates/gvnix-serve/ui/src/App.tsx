@@ -12,6 +12,8 @@ import { TreePanel } from "./TreePanel";
 import { FreeForm, SnippetForm } from "./ItemForm";
 import { ResultView } from "./ResultView";
 import { SnapshotsForm } from "./Snapshots";
+import { IndexesForm } from "./Indexes";
+import { Activity } from "./Activity";
 import { Auto, Lock, Logo, Menu, Moon, Sun } from "./icons";
 
 /** Signed in or not: the token from the address, or a password sign-in. */
@@ -206,6 +208,20 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     else addTab({ id: newId(), kind: "snapshots", title: "Snapshots", category: "snapshots", values: {} });
   };
 
+  const openIndexes = () => {
+    setTreeOpen(false);
+    const have = saved.tabs.find((t) => t.kind === "indexes");
+    if (have) setSaved((s) => ({ ...s, active: have.id }));
+    else addTab({ id: newId(), kind: "indexes", title: "File indexes", category: "locate", values: {} });
+  };
+
+  const openActivity = (category: string) => {
+    setTreeOpen(false);
+    const have = saved.tabs.find((t) => t.kind === "activity");
+    if (have) setSaved((s) => ({ active: have.id, tabs: s.tabs.map((t) => (t.id === have.id ? { ...t, values: { category } } : t)) }));
+    else addTab({ id: newId(), kind: "activity", title: "Activity", category: "logs", values: { category } });
+  };
+
   /** Closing a tab whose command was changed asks first. */
   const askClose = (id: string) => {
     const t = saved.tabs.find((x) => x.id === id);
@@ -260,7 +276,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
     runs.current.set(tab.id, ctl);
     setResults((all) => ({
       ...all,
-      [tab.id]: { running: true, started: Date.now(), argv: [], output, columns: output === "text" ? ["line"] : [], rows: [], saving: body.save },
+      [tab.id]: { running: true, started: Date.now(), argv: [], output, columns: output === "text" ? ["line"] : [], rows: [], saving: body.save, indexing: "index" in body ? body.index.name : undefined },
     }));
     try {
       await runStream(body, ctl.signal, (e) => {
@@ -281,7 +297,8 @@ function Playground({ mode }: { mode: Info["mode"] }) {
       }
       // "Frequently used" follows the run counts
       if ("key" in body) qc.invalidateQueries({ queryKey: ["tree"] });
-      if (body.save) qc.invalidateQueries({ queryKey: ["snapshots"] });
+      if ("index" in body) qc.invalidateQueries({ queryKey: ["indexes"] });
+      if (body.save || "index" in body) qc.invalidateQueries({ queryKey: ["snapshots"] });
     }
   };
 
@@ -340,10 +357,22 @@ function Playground({ mode }: { mode: Info["mode"] }) {
           onFree={openFree}
           snapshotsActive={active?.kind === "snapshots"}
           onSnapshots={openSnapshots}
+          indexesActive={active?.kind === "indexes"}
+          onIndexes={openIndexes}
+          activityActive={active?.kind === "activity"}
+          onActivity={openActivity}
         />
         <main className="r1">
           {!active ? (
             <Welcome onFree={openFree} />
+          ) : active.kind === "activity" ? (
+            <section className="h1 whole">
+              <Activity
+                category={active.values.category ?? ""}
+                categories={tree.data?.groups.find((g) => g.id === "system")?.categories ?? []}
+                onCategory={(category) => updateTab(active.id, (t) => ({ ...t, values: { category } }))}
+              />
+            </section>
           ) : (
             <>
               <section className="h1">
@@ -362,9 +391,20 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                       setSaved((s) => ({ ...s, tabs: s.tabs.map((t) => (t.key === key ? { ...t, values } : t)) }));
                     }}
                     onDeleted={() => closeTab(active.id)}
+                    onIndexes={openIndexes}
                   />
                 ) : active.kind === "snapshots" ? (
                   <SnapshotsForm key={active.id} running={!!result?.running} onRun={(b) => run(active, b, "rows")} onCancel={() => stop(active.id)} />
+                ) : active.kind === "indexes" ? (
+                  <IndexesForm
+                    key={active.id}
+                    values={active.values}
+                    home={who.data?.home ?? null}
+                    running={!!result?.running}
+                    onValues={(values) => updateTab(active.id, (t) => ({ ...t, values }))}
+                    onRun={(b) => run(active, b, "rows")}
+                    onCancel={() => stop(active.id)}
+                  />
                 ) : (
                   <FreeForm
                     key={active.id}
@@ -382,6 +422,7 @@ function Playground({ mode }: { mode: Info["mode"] }) {
                 key={active.id}
                 tab={active}
                 result={result}
+                onIndexes={openIndexes}
                 onDeleted={(run, files, forGood) =>
                   patch(active.id, (r) =>
                     r.id === run ? { ...r, deleted: { ...r.deleted, ...Object.fromEntries(files.map((f) => [f.path, { ...f, forGood }])) } } : r,

@@ -3,7 +3,7 @@ id: code.big-in-git
 title: "Big files in git repositories"
 category: code
 help: "Pack files that make a clone slow."
-command: find {path} -type f -path '*/.git/*' --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+command: find {path} -type f -path '*/.git/*' --sql "WHERE size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

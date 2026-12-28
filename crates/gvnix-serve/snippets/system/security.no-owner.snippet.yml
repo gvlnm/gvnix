@@ -4,7 +4,7 @@ title: "Files that belong to nobody"
 category: security
 platforms: [linux, macos]
 help: "Their user was deleted. The next new user may get them."
-command: find {path} -xdev '(' -nouser -o -nogroup ')' --sql 'ORDER BY path LIMIT {limit}' --select path,uid,gid,size,mtime
+command: find {path} -xdev '(' -nouser -o -nogroup ')' --sql "ORDER BY path LIMIT {limit}" --select path,uid,gid,size,mtime
 params:
   - name: path
     label: Folder

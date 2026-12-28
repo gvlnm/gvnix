@@ -157,17 +157,17 @@ fn resolve(
         return Ok(std::path::PathBuf::from(a));
     }
     let (applet, r) = snap::parse_qualified(a).map_err(|m| (m, 2))?;
-    // a week of the file index is named like a snapshot: `locate/2026-W52`
+    // a file index is named like a snapshot: `locate/2026-W52`, `locate/docs`
     if applet == "locate" {
         let places = r
             .place
             .map_or(vec![Place::System, Place::User], |p| vec![p]);
-        let week = places
+        let index = places
             .into_iter()
             .filter_map(|p| snap::locate_dir(p, env))
-            .flat_map(|d| snap::weeks(&d))
+            .flat_map(|d| snap::indexes(&d))
             .find(|(w, _)| *w == r.name);
-        if let Some((_, p)) = week {
+        if let Some((_, p)) = index {
             return Ok(p);
         }
     }

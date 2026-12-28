@@ -3,7 +3,7 @@ id: files.links
 title: Links and where they point
 category: files
 help: "Every link (shortcut) under a folder, with its target."
-command: find {path} -type l --sql 'ORDER BY path LIMIT {limit}' --select path,target
+command: find {path} -type l --sql "ORDER BY path LIMIT {limit}" --select path,target
 params:
   - name: path
     label: Folder

@@ -8,6 +8,26 @@ use gvnix_core::LogicalType;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+/// Whether a file index's name is a week's (`2026-W52`), which `updatedb` gives.
+pub fn is_week(name: &str) -> bool {
+    let b = name.as_bytes();
+    b.len() == 8 && b[4..6] == *b"-W" && b[..4].iter().chain(&b[6..]).all(u8::is_ascii_digit)
+}
+
+/// The file indexes of one place: the weeks, and those with a name of their own
+/// (`updatedb -o <place>/locate/NAME.sqlite`, as the page of `gvnix serve` makes them).
+pub fn indexes(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut v = weeks(dir);
+    let named = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    v.extend(named.filter_map(|e| {
+        let n = e.file_name().into_string().ok()?;
+        let n = n.strip_suffix(".sqlite")?;
+        let ok = !is_week(n) && parse_ref(n).is_ok_and(|r| r.place.is_none());
+        ok.then(|| (n.to_string(), e.path()))
+    }));
+    v
+}
+
 /// What a query stage does with its applet's rows besides the query.
 pub enum SnapJob {
     /// Store them (`--snapshot`).

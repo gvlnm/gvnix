@@ -4,4 +4,4 @@ title: Disks running out of file slots
 category: disk
 platforms: [linux, macos]
 help: "A disk can also fill up by the number of files (inodes), not only by size."
-command: df -i --sql 'WHERE itotal > 0 ORDER BY iuse_pct DESC' --select target,itotal,iused,iavail,iuse_pct
+command: df -i --sql "WHERE itotal > 0 ORDER BY iuse_pct DESC" --select target,itotal,iused,iavail,iuse_pct

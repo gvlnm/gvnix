@@ -206,6 +206,98 @@ fn the_playground_serves_read_only_commands_to_the_token_holder() {
     assert!(s._dir.path().join("home/keep").exists());
 }
 
+/// File indexes made on the page (owner 2026-12-28): what `locate` searches, in the user's own
+/// place, and still nothing else is written.
+#[test]
+fn a_file_index_is_made_searched_updated_and_deleted() {
+    let s = start();
+    let home = s._dir.path().join("home");
+    let post = |body: serde_json::Value| {
+        let (code, b) = s.req("POST", "/api/run", &body.to_string(), true, "");
+        (code, if code == 200 { dechunk(&b) } else { b })
+    };
+    let find =
+        |v: serde_json::Value| post(serde_json::json!({"key": "system:locate.name", "values": v}));
+    let (code, b) = find(serde_json::json!({"pattern": "needle"}));
+    assert!(code == 400 && b.contains("no file index yet"), "{b}");
+
+    std::fs::create_dir_all(home.join("a b")).unwrap();
+    std::fs::write(home.join("a b/needle-1"), "x").unwrap();
+    let index = |name: &str, replace: bool| serde_json::json!({"index": {"folder": "~/a b", "name": name, "description": "my \"things\"", "replace": replace}});
+    let (code, b) = post(index("things", false));
+    assert!(code == 200 && b.contains(r#""code":0"#), "{b}");
+    assert!(b.contains(r#""kind":"file""#), "{b}");
+    assert!(s._dir.path().join("gv/locate/things.sqlite").is_file());
+    let list = || {
+        let b = s.req("GET", "/api/indexes", "", true, "").1;
+        serde_json::from_str::<serde_json::Value>(&b).unwrap()["indexes"].clone()
+    };
+    let l = list();
+    assert_eq!(l[0]["name"], "things");
+    assert_eq!(l[0]["description"], "my \"things\"");
+    assert_eq!(l[0]["rows"], 1);
+    assert!(l[0]["folder"].as_str().unwrap().ends_with("a b"), "{l}");
+
+    // chosen, or the newest
+    for v in [
+        serde_json::json!({"pattern": "needle"}),
+        serde_json::json!({"pattern": "needle", "index": "things"}),
+    ] {
+        let (_, b) = find(v);
+        assert!(b.contains("needle-1") && b.contains(r#""code":0"#), "{b}");
+    }
+    assert_eq!(
+        find(serde_json::json!({"pattern": "x", "index": "../things"})).0,
+        400
+    );
+    assert_eq!(
+        find(serde_json::json!({"pattern": "x", "index": "other"})).0,
+        400
+    );
+
+    // updated only when it is said; two of them are compared as snapshots are
+    std::fs::write(home.join("a b/needle-2"), "x").unwrap();
+    assert_eq!(post(index("things", false)).0, 409);
+    assert!(post(index("later", false)).1.contains(r#""code":0"#));
+    let (_, b) = post(serde_json::json!({"stored": "u:locate/later", "older": "u:locate/things"}));
+    assert!(b.contains("needle-2") && !b.contains("needle-1"), "{b}");
+    assert!(post(index("things", true)).1.contains(r#""code":0"#));
+    let (_, b) = find(serde_json::json!({"pattern": "needle-2", "index": "things"}));
+    assert!(b.contains("needle-2"), "{b}");
+
+    // a typed one, a path for a name, and a folder that is not there
+    let (code, b) = post(serde_json::json!({"argv": ["updatedb", "-U", "/", "-o", "x"]}));
+    assert!(code == 400 && b.contains("File indexes"), "{b}");
+    for n in ["../x", "", "2026-W01"] {
+        assert_eq!(post(index(n, false)).0, 400, "{n}");
+    }
+    let none = serde_json::json!({"index": {"folder": "~/none", "name": "n"}});
+    assert_eq!(post(none).0, 400);
+
+    let del = |n: &str| {
+        s.req("DELETE", &format!("/api/indexes?name={n}"), "", true, "")
+            .0
+    };
+    assert_eq!(
+        (del("things"), del("things"), del("../later")),
+        (200, 404, 404)
+    );
+    assert_eq!(s.req("GET", "/api/indexes", "", false, "").0, 401);
+    assert_eq!(list().as_array().map(Vec::len), Some(1));
+
+    // both are in the page's own log, with their category
+    let b = s.req("GET", "/api/activity", "", true, "").1;
+    let a: serde_json::Value = serde_json::from_str(&b).unwrap();
+    assert_eq!(a["deleted"].as_array().map(Vec::len), Some(1), "{a}");
+    assert_eq!(a["deleted"][0]["path"], "things");
+    assert_eq!(a["deleted"][0]["category"], "locate");
+    assert!(a["runs"].as_array().is_some_and(|v| v.len() > 4), "{a}");
+    assert_eq!(a["runs"][0]["title"], "Find files by name (fast index)");
+    assert_eq!(a["runs"][0]["category"], "locate");
+    assert!(!b.contains("needle"), "typed values are not kept: {b}");
+    assert_eq!(s.req("GET", "/api/activity", "", false, "").0, 401);
+}
+
 /// Snapshots on the page (owner 2026-12-28): saved under a name, offered, compared; and still
 /// nothing else is written.
 #[test]

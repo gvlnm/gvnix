@@ -3,7 +3,7 @@ id: text.word-count
 title: How often a word appears
 category: text
 help: For each file under a folder, how many lines contain the word, most first.
-command: grep -rIic --sql 'WHERE count > 0 ORDER BY count DESC LIMIT {limit}' --select file,count -- {pattern} {path}
+command: grep -rIic --sql "WHERE count > 0 ORDER BY count DESC LIMIT {limit}" --select file,count -- {pattern} {path}
 params:
   - name: pattern
     label: Word

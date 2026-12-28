@@ -3,9 +3,9 @@ id: files.biggest
 title: Biggest files
 category: files
 help: The largest files under a folder.
-command: find {path} -type f --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime,owner
+command: find {path} -type f --sql "WHERE size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime,owner
 command_on:
-  windows: find {path} -type f --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+  windows: find {path} -type f --sql "WHERE size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

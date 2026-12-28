@@ -3,7 +3,7 @@ id: files.old-big
 title: Old large files
 category: files
 help: "Large files not changed for a long time: candidates to archive."
-command: find {path} -type f -mtime +{days} --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+command: find {path} -type f -mtime +{days} --sql "WHERE size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

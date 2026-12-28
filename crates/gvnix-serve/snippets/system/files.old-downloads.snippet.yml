@@ -3,7 +3,7 @@ id: files.old-downloads
 title: "Old downloads"
 category: files
 help: "Files in your Downloads folder that you have not changed for a long time, biggest first."
-command: find {path} -type f -mtime +{days} --sql 'ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+command: find {path} -type f -mtime +{days} --sql "ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

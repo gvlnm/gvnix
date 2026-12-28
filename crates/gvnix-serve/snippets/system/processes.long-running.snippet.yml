@@ -3,7 +3,7 @@ id: processes.long-running
 title: "Running for days"
 category: processes
 help: "Programs that were started long ago, with the processor time they used. A forgotten job shows here."
-command: ps -e --sql 'WHERE start < now() - {age} ORDER BY cputime DESC LIMIT {limit}' --select pid,user,comm,start,cputime,rss,args
+command: ps -e --sql "WHERE start < now() - {age} ORDER BY cputime DESC LIMIT {limit}" --select pid,user,comm,start,cputime,rss,args
 params:
   - name: age
     label: Started more than this ago

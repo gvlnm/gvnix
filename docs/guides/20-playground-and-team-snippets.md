@@ -30,7 +30,7 @@ id: team.big-logs
 title: Log files over a size
 category: files
 help: Log files under a folder that are bigger than a size, biggest first.
-command: find {path} -type f -name '*.log' --sql 'WHERE size > {min} ORDER BY size DESC' --select path,size,mtime
+command: find {path} -type f -name '*.log' --sql "WHERE size > {min} ORDER BY size DESC" --select path,size,mtime
 params:
   - name: path
     label: Folder
@@ -51,7 +51,7 @@ id: team.errors-by-day
 title: Errors per day in a log
 category: text
 help: Counts ERROR lines per day.
-command: grep ERROR {file} --sql 'SELECT substr(line, 1, 10) AS day, count(*) AS errors GROUP BY day ORDER BY day'
+command: grep ERROR {file} --sql "SELECT substr(line, 1, 10) AS day, count(*) AS errors GROUP BY day ORDER BY day"
 params:
   - name: file
     label: Log file
@@ -78,8 +78,8 @@ params:
 ```
 $ gvnix serve --check
 …
-OK user:team.big-logs: find /home/you/project/logs -type f -name *.log --sql 'WHERE size > 100K ORDER BY size DESC' --select path,size,mtime
-OK user:team.errors-by-day: grep ERROR /home/you/project/logs/app.log --sql 'SELECT substr(line, 1, 10) AS day, count(*) AS errors GROUP BY day ORDER BY day'
+OK user:team.big-logs: find /home/you/project/logs -type f -name *.log --sql "WHERE size > 100K ORDER BY size DESC" --select path,size,mtime
+OK user:team.errors-by-day: grep ERROR /home/you/project/logs/app.log --sql "SELECT substr(line, 1, 10) AS day, count(*) AS errors GROUP BY day ORDER BY day"
 
 $ gvnix serve --check --run | grep team
 OK user:team.big-logs: code 0 rows 1 1 ms

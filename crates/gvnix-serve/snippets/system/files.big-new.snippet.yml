@@ -3,7 +3,7 @@ id: files.big-new
 title: Large new files
 category: files
 help: "Large files changed in the last days: what filled the disk lately."
-command: find {path} -type f -mtime -{days} --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+command: find {path} -type f -mtime -{days} --sql "WHERE size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

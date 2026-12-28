@@ -57,6 +57,9 @@ struct State<'a> {
     restrict: String,
     /// The same for a run that saves a snapshot.
     restrict_saving: String,
+    /// The same for a run that makes a file index, and whether one is at work.
+    restrict_indexing: String,
+    indexing: Mutex<()>,
     limits: Limits,
     history: Option<PathBuf>,
     history_lock: Mutex<()>,
@@ -70,6 +73,8 @@ struct State<'a> {
     protected: remove::Protected,
     seen: Mutex<remove::Seen>,
     tickets: Mutex<remove::Tickets>,
+    /// The snippet of the last runs, and of the tickets for their files.
+    from: Mutex<std::collections::VecDeque<(String, String)>>,
 }
 
 pub fn main(a: &Args, env: &Env) -> u8 {
@@ -182,6 +187,8 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         hosts,
         restrict: run::restrict_policy(env.restrict.as_deref()),
         restrict_saving: run::merged(env.restrict.as_deref(), run::SNAPSHOT_POLICY),
+        restrict_indexing: run::merged(env.restrict.as_deref(), run::INDEX_POLICY),
+        indexing: Mutex::new(()),
         limits: Limits::default(),
         history: env
             .gvnix_home
@@ -198,6 +205,7 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         )?,
         seen: Mutex::default(),
         tickets: Mutex::default(),
+        from: Mutex::default(),
     };
     #[cfg(unix)]
     let mut signals = gvnix_sys::EndSignals::catch().map_err(|e| format!("signals: {e}"))?;
@@ -342,7 +350,7 @@ fn open_page(env: &Env, url: &str, token: Option<&str>) -> Result<(), String> {
 }
 
 /// A new file; without a bit for others (`0o600`) only its owner can read it, from the start.
-fn new_file(p: &Path, mode: u32) -> std::io::Result<std::fs::File> {
+pub(crate) fn new_file(p: &Path, mode: u32) -> std::io::Result<std::fs::File> {
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
     #[cfg(unix)]
@@ -657,9 +665,30 @@ fn route(
                     200,
                     &serde_json::json!({"snapshots": snaps::listing(None, None)}),
                 ),
+                ("GET", "/api/indexes") => http::json(
+                    s,
+                    200,
+                    &serde_json::json!({"indexes": crate::indexes::listing()}),
+                ),
+                ("GET", "/api/activity") => {
+                    let c = Catalog::load(state.env.gvnix_home.as_deref(), state.env.applets);
+                    let home = state.env.gvnix_home.as_deref();
+                    http::json(s, 200, &crate::activity::listing(home, &c))
+                }
+                ("DELETE", "/api/indexes") => {
+                    let q = query(&req.query);
+                    let name = q.get("name").map_or("", String::as_str);
+                    match crate::indexes::delete(name) {
+                        Ok(()) => {
+                            log_own(state, "index", name);
+                            http::json(s, 200, &serde_json::json!({}))
+                        }
+                        Err((code, m)) => http::error(s, code, &m),
+                    }
+                }
                 ("POST", "/api/snapshots") => snapshots_for(state, s, req),
                 ("POST", "/api/snapshots/rename") => rename_snapshot(s, req),
-                ("DELETE", "/api/snapshots") => delete_snapshot(s, req),
+                ("DELETE", "/api/snapshots") => delete_snapshot(state, s, req),
                 ("POST", "/api/delete/check") => check_delete(state, s, req),
                 ("POST", "/api/delete") => delete_files(state, s, req),
                 _ => http::error(s, 404, "no such API"),
@@ -911,6 +940,12 @@ fn command_of(
         }
         match state.env.applets.effect(&argv[0]) {
             None => return Err((400, format!("{:?} is not a gvnix applet", argv[0]))),
+            Some(true) if argv[0] == "updatedb" => {
+                return Err((
+                    400,
+                    "use File indexes, on the left, to make an index".into(),
+                ));
+            }
             Some(true) => {
                 return Err((
                     400,
@@ -1061,14 +1096,38 @@ fn rename_snapshot(s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
 }
 
 /// `DELETE /api/snapshots?id=u:du/before`.
-fn delete_snapshot(s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
+fn delete_snapshot(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Result<()> {
     let q = query(&req.query);
     match own_snapshot(q.get("id").map_or("", String::as_str)) {
         Ok(i) => match std::fs::remove_file(&i.path) {
-            Ok(()) => http::json(s, 200, &serde_json::json!({})),
+            Ok(()) => {
+                log_own(state, "snapshot", i.id.trim_start_matches("u:"));
+                http::json(s, 200, &serde_json::json!({}))
+            }
             Err(e) => http::error(s, 500, &format!("{}: {e}", i.path.display())),
         },
         Err((code, m)) => http::error(s, code, m),
+    }
+}
+
+/// Notes that something the page itself keeps was deleted on it.
+fn log_own(state: &State, what: &str, name: &str) {
+    crate::activity::Deletions::open(state.env.gvnix_home.as_deref())
+        .add(serde_json::json!({"how": "permanent", "what": what, "path": name, "error": null}));
+}
+
+impl State<'_> {
+    fn note(&self, id: &str, key: &str) {
+        let mut v = self.from.lock().unwrap();
+        v.push_back((id.to_string(), key.to_string()));
+        while v.len() > 100 {
+            v.pop_front();
+        }
+    }
+
+    fn made_by(&self, id: &str) -> Option<String> {
+        let v = self.from.lock().unwrap();
+        v.iter().find(|(i, _)| i == id).map(|(_, k)| k.clone())
     }
 }
 
@@ -1105,7 +1164,12 @@ fn check_delete(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Re
     let asked = remove::asked(&state.seen.lock().unwrap(), &b.run, b.paths);
     let r = asked.map(|a| remove::check(a, &start_dir(state), &state.protected, &state.tickets));
     match r {
-        Ok(v) => http::json(s, 200, &v),
+        Ok(v) => {
+            if let (Some(t), Some(k)) = (v["ticket"].as_str(), state.made_by(&b.run)) {
+                state.note(t, &k);
+            }
+            http::json(s, 200, &v)
+        }
         Err(m) => http::error(s, 400, &m),
     }
 }
@@ -1132,27 +1196,16 @@ fn delete_files(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Re
         );
     };
     // a line for each file as soon as it is gone, should this server stop before the last
-    let mut log = state.env.gvnix_home.as_ref().and_then(|h| {
-        let dir = h.join("serve");
-        let _ = gvnix_sys::create_private_dirs(&dir);
-        let p = dir.join("deleted.jsonl");
-        let _ = new_file(&p, 0o600);
-        let f = std::fs::OpenOptions::new().append(true).open(&p);
-        f.map_err(|e| crate::log!(Warn, "{}: {e}", p.display()))
-            .ok()
-    });
+    let mut log = crate::activity::Deletions::open(state.env.gvnix_home.as_deref());
+    let key = state.made_by(ticket);
     let mut out = Vec::new();
     for f in files {
         let d = f.delete(for_good, state.env.may_delete);
         let real = d.real.to_string_lossy(); // lint: allow(lossy) shown and logged
-        let line = serde_json::json!({"time": crate::crypto::now(), "how": how, "path": real,
-            "size": d.size, "error": d.error});
-        if let Some(Err(e)) = log
-            .as_mut()
-            .map(|l| l.write_all(format!("{line}\n").as_bytes()))
-        {
-            crate::log!(Warn, "deleted.jsonl: {e}");
-        }
+        log.add(
+            serde_json::json!({"how": how, "what": "file", "path": real, "size": d.size,
+            "error": d.error, "key": key}),
+        );
         out.push(serde_json::json!({"path": d.path, "size": d.size, "error": d.error}));
     }
     crate::log!(Info, "delete ({how}): {} files", out.len());
@@ -1177,7 +1230,26 @@ fn run_route(
     };
     let save = body.get("save").and_then(|n| n.as_str());
     let compare = body.get("compare").and_then(|n| n.as_str());
-    let (key, mut argv, mut output) = match stored {
+    let making = match body.get("index") {
+        Some(v) => match crate::indexes::Make::of(v, state.env.home.as_deref()) {
+            Ok(m) => Some(m),
+            Err((code, msg)) => return http::error(s, code, &msg),
+        },
+        None => None,
+    };
+    // one at a time: each reads a disk from end to end
+    let _alone = match making.as_ref().map(|_| state.indexing.try_lock()) {
+        Some(Err(std::sync::TryLockError::WouldBlock)) => {
+            return http::error(
+                s,
+                409,
+                "an index is being made already: wait for it, or cancel it",
+            );
+        }
+        l => l,
+    };
+    let (key, mut argv, mut output) = match stored.or(making.as_ref().map(|m| m.argv.clone())) {
+        Some(argv) if making.is_some() => ("indexes".to_string(), argv, Output::Rows),
         Some(argv) => ("snapshots".to_string(), argv, Output::Rows),
         None => match command_of(state, &body, save.is_some() || compare.is_some()) {
             Ok(c) => c,
@@ -1185,9 +1257,14 @@ fn run_route(
         },
     };
     let mut policy = &state.restrict;
+    let mut limits = state.limits.clone();
+    if making.is_some() {
+        policy = &state.restrict_indexing;
+        limits.timeout = run::INDEX_TIME;
+    }
     let mut saving = None;
     let mut fields = None;
-    if save.is_some() || compare.is_some() {
+    if making.is_none() && (save.is_some() || compare.is_some()) {
         let d = describe(state, &snaps::base(&argv));
         let Some(shape) = snaps::Shape::of(&d) else {
             return http::error(s, 400, &no_snapshots(&argv[0]));
@@ -1263,6 +1340,9 @@ fn run_route(
         crate::snippets::join_command(&argv)
     );
     let mut c = Chunked::start(s, "application/x-ndjson")?;
+    if lists.is_some() {
+        state.note(&id, &key);
+    }
     let files = lists.map(|l| (&state.seen, id.clone(), l));
     let fields = fields.unwrap_or_else(|| fields_of(state, &argv));
     let t_run = Instant::now();
@@ -1273,11 +1353,14 @@ fn run_route(
         &fields,
         &cwd,
         policy,
-        &state.limits,
+        &limits,
         &mut ChunkSink { out: &mut c, files },
         ctl,
     );
     let _ = c.finish();
+    if let Some(m) = making {
+        m.ended(outcome.how == "done" && outcome.code == Some(0));
+    }
     if let Some(name) = saving.filter(|_| outcome.how != "done") {
         snaps::sweep(&argv[0], &name);
     }
@@ -1371,7 +1454,10 @@ fn delete_snippet(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::
     match c.get(&key) {
         Some(e) if e.group == Group::User => match &e.file {
             Some(f) => match std::fs::remove_file(f) {
-                Ok(()) => http::json(s, 200, &serde_json::json!({})),
+                Ok(()) => {
+                    log_own(state, "snippet", &e.snippet.title);
+                    http::json(s, 200, &serde_json::json!({}))
+                }
                 Err(err) => http::error(s, 500, &format!("{}: {err}", f.display())),
             },
             None => http::error(s, 404, "no file"),

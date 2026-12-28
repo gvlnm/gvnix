@@ -58,9 +58,25 @@ are questions that compare now with an earlier moment.
 
 Any other question about folders, files, disks, programs or connections has **Save snapshot…** too,
 and then **Compare with…**. **Snapshots**, above the list, shows all of them: compare any two, look at
-one, rename or delete it. The weeks that `gvnix updatedb` keeps for `locate` are there as well.
+one, rename or delete it. The file indexes (below) are there as well.
 A snapshot keeps names, sizes and times, never what is in the files. On the command line they are
 `--snapshot NAME` and `--diff NAME` ([guide 11](guides/11-snapshots.md)); both see the same ones.
+
+## Find files at once
+
+**File indexes**, above the list, makes a list of all files in a folder. "Find files by name" then answers
+at once, also on a big disk.
+
+1. Choose **File indexes**, give the folder (`~`, `/`, `C:\`), and a description if you like. A name is
+   offered from the folder. Press **Make the index**. A home folder takes seconds, a whole disk several
+   minutes.
+2. Open "Find files by name". It searches the newest index; choose another one in the list.
+3. An index does not follow later changes. **Update** reads the folder again.
+
+Indexes are your own files, in `~/.gvnix/locate`: names, sizes and times, never what is in the files.
+The page never writes the system's index, not even for an administrator. Two of them can be compared
+under **Snapshots**. An index of the whole computer (`/`) leaves out other computers' disks and what only
+looks like files (`/proc`), and on macOS the other disks (`/Volumes`).
 
 ## Free some space
 
@@ -98,12 +114,19 @@ serve:
 
 `serve/deleted.jsonl` in gvnix's folder has a line for each file: when, its path, its size, and how.
 
+## What was done here
+
+**Activity**, above the list, shows what was deleted on the page (files with their size, where they went,
+and which stayed and why; also snapshots, indexes and snippets) and which questions were asked. Choose a
+category, or press the small log sign beside a category's name. The values you typed are not kept. The logs
+are `deleted.jsonl` and `history.jsonl` in `~/.gvnix/serve`.
+
 ## Is it safe?
 
 - The page listens only on your own computer (`127.0.0.1`) unless you say otherwise.
 - Every command it runs, also one you type, is read-only: anything that would write, delete, run another program
   or send a signal is refused.
-- It writes only what you ask for: snapshots and your own snippets, in gvnix's own folder (`~/.gvnix`).
+- It writes only what you ask for: snapshots, file indexes and your own snippets, in gvnix's own folder (`~/.gvnix`).
 - It deletes only files that you tick in a list and confirm ([above](#free-some-space)). It takes no
   path from anywhere else. This is off when the page has a password or another address, and for root
   or an administrator. Through an SSH tunnel it works, on the computer you signed in to.

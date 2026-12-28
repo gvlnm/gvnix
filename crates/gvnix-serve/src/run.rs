@@ -24,6 +24,13 @@ pub const READ_ONLY_POLICY: &str = r#"{"version":1,"deny":[{"class":"write"},{"c
 /// server puts the option in itself, with a name it checked; a typed one meets the policy above.
 pub const SNAPSHOT_POLICY: &str = r#"{"version":1,"deny":[{"class":"write","except_actions":["gvnix.snapshot.write"]},{"class":"delete"},{"class":"exec"},{"class":"admin"}]}"#;
 
+/// The same for a run that makes a file index (owner 2026-12-28): the server builds the whole
+/// command, with a file of the user's own place.
+pub const INDEX_POLICY: &str = r#"{"version":1,"deny":[{"class":"write","except_actions":["updatedb.write"]},{"class":"delete"},{"class":"exec"},{"class":"admin"}]}"#;
+
+/// How long making an index may take: a whole computer has millions of files.
+pub const INDEX_TIME: Duration = Duration::from_secs(3 * 3600);
+
 /// One run's handles: its id (in the start event), the page's socket (a hang-up stops the
 /// run) and the flag `POST /api/cancel` sets (owner 2026-12-12: Cancel stops it as ^C does,
 /// even when a tunnel or a proxy keeps the connection open).

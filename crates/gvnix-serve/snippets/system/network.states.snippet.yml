@@ -3,4 +3,4 @@ id: network.states
 title: "Connections by state"
 category: network
 help: "Many CLOSE-WAIT: a program forgets to close. Many SYN-SENT: a server does not answer. Many TIME-WAIT: many short connections."
-command: ss -tan --sql 'SELECT state, count(*) AS connections GROUP BY state ORDER BY connections DESC'
+command: ss -tan --sql "SELECT state, count(*) AS connections GROUP BY state ORDER BY connections DESC"

@@ -126,8 +126,9 @@ export function compareValues(a: unknown, b: unknown): number {
 export function quoteWord(w: string): string {
   if (w === "") return "''";
   if (/^[A-Za-z0-9_@%+=:,./~^-]+$/.test(w)) return w;
-  // SQL with 'strings' reads better in double quotes, when nothing in it is special there
-  if (w.includes("'") && !/["$`\\!]/.test(w)) return `"${w}"`;
+  // double quotes, so that a person can add an SQL text as it is ("WHERE name LIKE '%x%'"), and
+  // for Windows' terminal; not when sh would read something in it (the server has the same rule)
+  if (!/["$`\n]|\\(?:$|[\\"$`\n])|!(?![= (])/.test(w)) return `"${w}"`;
   return `'${w.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -146,6 +147,8 @@ export function previewArgv(argv: string[], params: PreviewParam[], values: Reco
     let v = values[p.name];
     if (v === undefined || v.trim() === "") v = p.default === undefined || p.default === null ? "" : String(p.default);
     v = v.trim();
+    // the server takes the newest
+    if (v === "" && p.type === "index") v = "NEWEST-INDEX";
     if (v === "") continue;
     if (p.type === "path" && !/^[/~.]/.test(v)) v = "./" + v;
     filled[p.name] = v;
@@ -231,6 +234,14 @@ export function summarizeStderr(stderr: string): { lines: string[]; denied: numb
   const lines = stderr.split("\n").filter((l) => l.trim() !== "");
   const denied = lines.filter((l) => /permission denied/i.test(l)).length;
   return { lines, denied };
+}
+
+/** The messages with the usual "permission denied" last, and the first `n` of the others. */
+export function firstMessages(stderr: string, n: number): { lines: string[]; denied: number; first: string[] } {
+  const { lines, denied } = summarizeStderr(stderr);
+  const usual = (l: string) => /permission denied/i.test(l);
+  const real = lines.filter((l) => !usual(l));
+  return { lines: [...real, ...lines.filter(usual)], denied, first: real.slice(0, n) };
 }
 
 /** 1234 -> "1,234" (the reader's locale). */

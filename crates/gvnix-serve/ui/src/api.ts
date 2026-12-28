@@ -113,7 +113,7 @@ export interface Tree {
   groups: TreeGroup[];
   problems: string[];
 }
-export type ParamType = "path" | "text" | "pattern" | "int" | "size" | "duration" | "choice" | "snapshot";
+export type ParamType = "path" | "text" | "pattern" | "int" | "size" | "duration" | "choice" | "snapshot" | "index";
 export interface Param {
   name: string;
   label: string;
@@ -165,6 +165,8 @@ export type RunBody = (
   | { argv: string[]; output: "rows" | "text" }
   /** a snapshot's rows, or the changes from `older` to it */
   | { stored: string; older?: string }
+  /** make or update a file index */
+  | { index: { folder: string; name: string; description: string; replace: boolean } }
 ) &
   SnapshotOptions;
 

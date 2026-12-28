@@ -6,7 +6,7 @@ to build it.
 gvnix is a set of Unix commands, and a page in your browser from which you can use them without
 typing: which folders are biggest, which programs use the most memory, what changed since
 yesterday. The page works only on your own computer. Nothing is sent anywhere, and
-nothing is changed unless you ask: it can save a snapshot in gvnix's own folder, and move files that you
+nothing is changed unless you ask: it can save a snapshot or a file index in gvnix's own folder, and move files that you
 tick in a list to the Trash or Recycle Bin.
 
 ![The page after a click on "Biggest folders" and Run](img/desktop-page.png)

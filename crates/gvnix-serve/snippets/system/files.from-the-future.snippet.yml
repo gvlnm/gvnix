@@ -3,7 +3,7 @@ id: files.from-the-future
 title: "Files dated in the future"
 category: files
 help: "A wrong clock or a copied archive. They confuse backups and builds."
-command: find {path} -type f --sql 'WHERE mtime > now() ORDER BY mtime DESC LIMIT {limit}' --select path,size,mtime
+command: find {path} -type f --sql "WHERE mtime > now() ORDER BY mtime DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

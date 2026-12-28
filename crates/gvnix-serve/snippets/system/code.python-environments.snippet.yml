@@ -3,7 +3,7 @@ id: code.python-environments
 title: "Python environments"
 category: code
 help: "Every virtual environment, with its Python version. Old ones can go."
-command: grep -rIi --include=pyvenv.cfg -e '^version' --sql 'SELECT dirname(file) AS environment, line AS python ORDER BY environment LIMIT {limit}' -- {path}
+command: grep -rIi --include=pyvenv.cfg -e '^version' --sql "SELECT dirname(file) AS environment, line AS python ORDER BY environment LIMIT {limit}" -- {path}
 params:
   - name: limit
     label: How many

@@ -3,7 +3,7 @@ id: files.recent
 title: Recently changed files
 category: files
 help: Files changed in the last days, newest first.
-command: find {path} -type f -mtime -{days} --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,size,mtime
+command: find {path} -type f -mtime -{days} --sql "ORDER BY mtime DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

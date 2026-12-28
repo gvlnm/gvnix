@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, get, snippetUrl, ApiError, type Param, type RunBody, type Snippet, type SnippetInfo, type SnapshotOptions } from "./api";
 import { newestSame, SnapshotActions, SnapshotSelect, useSnapshots, type Choice } from "./Snapshots";
+import { IndexSelect } from "./Indexes";
 import { previewArgv, showCommand, splitCommand } from "./format";
 import type { Tab } from "./tabs";
 import { Book, Columns, Pencil, Play, Save, Stop, Trash } from "./icons";
@@ -46,6 +47,7 @@ export function SnippetForm(p: {
   onCancel: () => void;
   onOpenKey: (key: string, title: string, category: string, values: Record<string, string>) => void;
   onDeleted: () => void;
+  onIndexes: () => void;
 }) {
   const qc = useQueryClient();
   const key = p.tab.key!;
@@ -165,7 +167,7 @@ export function SnippetForm(p: {
       {params.length > 0 ? (
         <div className="params">
           {params.map((pa) => (
-            <ParamInput key={pa.name} p={pa} snaps={snaps} value={all[pa.name]} onChange={(v) => set(pa.name, v)} missing={tried && missing.includes(pa)} />
+            <ParamInput key={pa.name} p={pa} snaps={snaps} onIndexes={p.onIndexes} value={all[pa.name]} onChange={(v) => set(pa.name, v)} missing={tried && missing.includes(pa)} />
           ))}
         </div>
       ) : (
@@ -300,7 +302,7 @@ function useCheck(s: Snippet | undefined, edited: string | undefined) {
   return { pending, argv: pending ? undefined : st.argv, error: pending ? undefined : st.error };
 }
 
-function ParamInput({ p, value, onChange, missing, snaps }: { p: Param; snaps: Choice; value: string; onChange: (v: string) => void; missing: boolean }) {
+function ParamInput({ p, value, onChange, missing, snaps, onIndexes }: { p: Param; onIndexes: () => void; snaps: Choice; value: string; onChange: (v: string) => void; missing: boolean }) {
   const id = `param-${p.name}`;
   let input;
   if (p.type === "choice") {
@@ -316,6 +318,8 @@ function ParamInput({ p, value, onChange, missing, snaps }: { p: Param; snaps: C
     );
   } else if (p.type === "snapshot") {
     input = <SnapshotSelect id={id} value={value} from={snaps} onChange={onChange} />;
+  } else if (p.type === "index") {
+    input = <IndexSelect id={id} value={value} onChange={onChange} onIndexes={onIndexes} />;
   } else if (p.type === "int") {
     input = <input id={id} type="number" inputMode="numeric" step={1} min={p.min} max={p.max} value={value} onChange={(e) => onChange(e.target.value)} />;
   } else {

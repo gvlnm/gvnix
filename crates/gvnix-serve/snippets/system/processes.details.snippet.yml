@@ -3,9 +3,9 @@ id: processes.details
 title: "Everything about one process"
 category: processes
 help: "Its command line, program file, folder, memory and start time."
-command: ps -e --sql 'WHERE pid = {pid}' --select pid,ppid,user,comm,args,exe,cwd,start,cputime,rss,vsz,threads
+command: ps -e --sql "WHERE pid = {pid}" --select pid,ppid,user,comm,args,exe,cwd,start,cputime,rss,vsz,threads
 command_on:
-  windows: "ps -e --sql 'WHERE pid = {pid}' --select pid,ppid,user,comm,args,exe,start,cputime,rss,vsz,threads"
+  windows: ps -e --sql "WHERE pid = {pid}" --select pid,ppid,user,comm,args,exe,start,cputime,rss,vsz,threads
 params:
   - name: pid
     label: Process number (PID)

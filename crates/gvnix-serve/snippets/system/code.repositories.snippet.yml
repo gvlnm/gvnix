@@ -3,7 +3,7 @@ id: code.repositories
 title: "Git repositories"
 category: code
 help: "Where your repositories are, those used last first."
-command: find {path} -name .git --sql 'SELECT dirname(path) AS repository, mtime ORDER BY mtime DESC LIMIT {limit}'
+command: find {path} -name .git --sql "SELECT dirname(path) AS repository, mtime ORDER BY mtime DESC LIMIT {limit}"
 params:
   - name: path
     label: Folder

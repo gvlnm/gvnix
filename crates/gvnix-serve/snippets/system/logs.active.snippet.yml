@@ -3,7 +3,7 @@ id: logs.active
 title: "Logs written lately"
 category: logs
 help: "Log files with new lines, the latest first: which program is talking?"
-command: find {path} -type f -mmin -{minutes} --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,size,mtime
+command: find {path} -type f -mmin -{minutes} --sql "ORDER BY mtime DESC LIMIT {limit}" --select path,size,mtime
 params:
   - name: path
     label: Folder

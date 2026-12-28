@@ -15,6 +15,11 @@ pub mod snippets;
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
+mod activity;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
 mod catalog;
 #[cfg(any(
     target_os = "linux",
@@ -26,6 +31,11 @@ pub mod crypto;
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
 mod http;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
+mod indexes;
 #[cfg(any(
     target_os = "linux",
     all(any(target_os = "macos", windows), feature = "desktop")

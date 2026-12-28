@@ -3,7 +3,7 @@ id: files.hidden
 title: Hidden files and folders
 category: files
 help: "Names starting with a dot, which file managers hide: settings and caches."
-command: find {path} -maxdepth {depth} -name '.*' --sql 'ORDER BY size DESC LIMIT {limit}' --select path,kind,size,mtime
+command: find {path} -maxdepth {depth} -name '.*' --sql "ORDER BY size DESC LIMIT {limit}" --select path,kind,size,mtime
 params:
   - name: path
     label: Folder

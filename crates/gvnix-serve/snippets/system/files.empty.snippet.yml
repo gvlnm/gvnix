@@ -3,7 +3,7 @@ id: files.empty
 title: Empty files
 category: files
 help: Files with nothing in them.
-command: find {path} -type f -empty --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,mtime
+command: find {path} -type f -empty --sql "ORDER BY mtime DESC LIMIT {limit}" --select path,mtime
 params:
   - name: path
     label: Folder

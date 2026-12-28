@@ -3,7 +3,7 @@ id: files.broken-links
 title: Broken links
 category: files
 help: "Links (shortcuts) whose target is gone."
-command: find {path} -xtype l --sql 'ORDER BY path LIMIT {limit}' --select path,target,mtime
+command: find {path} -xtype l --sql "ORDER BY path LIMIT {limit}" --select path,target,mtime
 params:
   - name: path
     label: Folder

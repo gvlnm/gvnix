@@ -4,7 +4,7 @@ title: "Programs that run with their owner's rights"
 category: security
 platforms: [linux, macos]
 help: "Set-uid and set-gid programs. A new one in this list needs an explanation."
-command: find {path} -xdev -type f -perm /6000 --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,owner,mode,mtime
+command: find {path} -xdev -type f -perm /6000 --sql "ORDER BY mtime DESC LIMIT {limit}" --select path,owner,mode,mtime
 params:
   - name: path
     label: Folder

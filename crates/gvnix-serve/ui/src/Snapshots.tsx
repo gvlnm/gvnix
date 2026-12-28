@@ -141,7 +141,7 @@ function NameDialog(p: { title: string; initial: string; taken: string[]; help: 
   );
 }
 
-const WHAT: Record<string, string> = { du: "folder sizes", find: "files", df: "disks", ps: "programs", ss: "connections", ls: "folders", locate: "file index, by week" };
+const WHAT: Record<string, string> = { du: "folder sizes", find: "files", df: "disks", ps: "programs", ss: "connections", ls: "folders", locate: "file indexes" };
 
 /** The page of all snapshots: compare two, look at one, rename, delete. */
 export function SnapshotsForm(p: { running: boolean; onRun: (b: RunBody) => void; onCancel: () => void }) {
@@ -270,7 +270,7 @@ export function SnapshotsForm(p: { running: boolean; onRun: (b: RunBody) => void
                           </button>
                         </>
                       ) : (
-                        <span className="muted small">{s.applet === "locate" ? "made by updatedb" : "the system's"}</span>
+                        <span className="muted small">{s.applet === "locate" ? "see File indexes" : "the system's"}</span>
                       )}
                     </td>
                   </tr>

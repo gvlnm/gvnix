@@ -299,8 +299,8 @@ or started by the application — runs outside the policy and the log. Not in 0.
 
 - **Linux and macOS.** On other systems `gvnix serve` says so and exits 1.
 - **Read-only, one command at a time.** Every command runs under a policy that refuses writes,
-  deletes, running other programs and signals. One thing is written, when you press "Save
-  snapshot…": the snapshot, in gvnix's own folder.
+  deletes, running other programs and signals. Two things are written, when you ask for them: a
+  snapshot and a file index, in gvnix's own folder.
 - **It deletes files, not folders,** and only those you tick in a list and confirm. There is no undo on
   the page: take files back from the Trash or Recycle Bin. On a Linux server without a desktop nothing
   empties the Trash (`~/.local/share/Trash`) for you. Effect applets (`rm`, `kill`, `chmod`, …) are
@@ -309,8 +309,9 @@ or started by the application — runs outside the policy and the log. Not in 0.
   disk can hit the time limit, and a sorted result (`ORDER BY`) appears only when the walk is
   done: choose a smaller folder. At most 4 commands run at once on one server (each can
   take a whole CPU); a command stops when its page cancels, closes or reloads.
-- **`locate` needs its index,** made by `gvnix updatedb`, which the page cannot run (it writes).
-  The weeks it has are in the page's list of snapshots, to compare.
+- **`locate` needs an index:** "File indexes" makes one of a folder, in your own gvnix folder, one at a
+  time and within 3 hours. Updating it replaces it; to compare, make a second one with another name.
+  A typed `locate` searches the weekly index of `gvnix updatedb`, not the named ones (`-d FILE` does).
 - **A snapshot must be finished within the 5 minutes** of any run, and compares only what the same
   command shows: a snapshot of another folder gives only "added" and "removed".
 - **Off this computer, use an SSH tunnel** (owner 2026-12-13, option C): `ssh -t -L

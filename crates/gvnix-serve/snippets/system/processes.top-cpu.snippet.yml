@@ -3,7 +3,7 @@ id: processes.top-cpu
 title: Programs using the most CPU
 category: processes
 help: Running programs by processor use.
-command: ps -e --sql 'ORDER BY pcpu DESC LIMIT {limit}' --select pid,user,comm,pcpu,pmem,cputime
+command: ps -e --sql "ORDER BY pcpu DESC LIMIT {limit}" --select pid,user,comm,pcpu,pmem,cputime
 params:
   - name: limit
     label: How many

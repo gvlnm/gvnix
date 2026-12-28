@@ -14,7 +14,7 @@ import {
   type SortingState,
 } from "@tanstack/react-table";
 import { get, snippetUrl, type SnippetInfo } from "./api";
-import { compareValues, count, formatValue, isNumericKind, kindOf, seconds, summarizeStderr, type Field, type Kind } from "./format";
+import { compareValues, count, formatValue, isNumericKind, kindOf, seconds, firstMessages, summarizeStderr, type Field, type Kind } from "./format";
 import { FORMATS, TEXT, type Cell, type Format } from "./exports";
 import type { Row } from "./ndjson";
 import type { RunState, Tab } from "./tabs";
@@ -80,7 +80,7 @@ function Elapsed({ since }: { since: number }) {
 
 type OnDeleted = (run: string, files: Deleted[], forGood: boolean) => void;
 
-export function ResultView({ tab, result: r, onDeleted }: { tab: Tab; result: RunState | undefined; onDeleted: OnDeleted }) {
+export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes: () => void; tab: Tab; result: RunState | undefined; onDeleted: OnDeleted }) {
   const fields = useFields(tab, r);
   const [filter, setFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -203,7 +203,8 @@ export function ResultView({ tab, result: r, onDeleted }: { tab: Tab; result: Ru
           </>
         )}
       </div>
-      <Notices r={r} />
+      <Notices r={r} onIndexes={onIndexes} />
+      <Messages key={r.started} r={r} />
       <DeletedNotice deleted={r.deleted} />
       {picked.size > 0 && (
         <div className="pick-bar">
@@ -311,7 +312,6 @@ export function ResultView({ tab, result: r, onDeleted }: { tab: Tab; result: Ru
             </button>
           </div>
         )}
-        <Messages r={r} />
       </div>
     </section>
   );
@@ -399,10 +399,33 @@ function Status({ r }: { r: RunState }) {
   );
 }
 
-function Notices({ r }: { r: RunState }) {
+function Notices({ r, onIndexes }: { r: RunState; onIndexes: () => void }) {
   const e = r.end;
   const out: React.ReactNode[] = [];
   if (r.error) out.push(<div key="err" className="notice bad">{r.error}</div>);
+  if (r.indexing && e) {
+    const made = e.code === 0 && !e.stopped && !e.timed_out;
+    out.push(
+      <div key="made" className={"notice" + (made ? " good" : " bad")}>
+        {made ? (
+          <>
+            The index <b>{r.indexing}</b> is ready: choose it in “Find files by name”. Below is what it holds.
+          </>
+        ) : (
+          <>The index was not made. If there was one of that name, it is as it was.</>
+        )}
+      </div>,
+    );
+  }
+  if (e && /no database: run/.test(e.stderr) && r.argv[0] === "locate")
+    out.push(
+      <div key="noindex" className="notice">
+        This command looks in the weekly index, and there is none. Make an index, then use “Find files by name”.{" "}
+        <button type="button" className="link-btn" onClick={onIndexes}>
+          Make one…
+        </button>
+      </div>,
+    );
   if (r.saving && e) {
     // some places it could not read (code 1) do not stop a snapshot
     const kept = (e.code === 0 || e.code === 1) && !e.stopped && !e.timed_out && !e.stderr.includes("--snapshot");
@@ -427,7 +450,7 @@ function Notices({ r }: { r: RunState }) {
   if (e?.stopped === "timeout" || (e?.stopped === undefined && e?.timed_out))
     out.push(
       <div key="to" className="notice bad">
-        Stopped after 5 minutes. Try a smaller folder.
+        Stopped after {r.indexing ? "3 hours" : "5 minutes"}. Try a smaller folder.
       </div>,
     );
   if (e && e.code === 126 && /permission denied by policy/i.test(e.stderr))
@@ -439,26 +462,28 @@ function Notices({ r }: { r: RunState }) {
   return out.length ? <div className="notices">{out}</div> : null;
 }
 
+/** What the command said, above its rows, where it is seen: a few lines, the rest on a click. */
 function Messages({ r }: { r: RunState }) {
   const e = r.end;
   const [all, setAll] = useState(false);
   if (!e || !e.stderr.trim()) return null;
-  const { lines, denied } = summarizeStderr(e.stderr);
-  const first = all ? lines : lines.slice(0, 5);
-  const summary =
-    denied > 0 && denied === lines.length
-      ? `${count(denied)} ${denied === 1 ? "place" : "places"} could not be read (permission denied; normal for other users' folders)`
-      : `${count(lines.length)} ${lines.length === 1 ? "message" : "messages"} from the command` + (denied ? ` (${count(denied)} “permission denied”, which is normal)` : "");
+  const { lines, denied, first } = firstMessages(e.stderr, 3);
+  const shown = all ? lines : first;
+  const quiet = denied === lines.length;
   return (
-    <details className="messages" open={e.code !== 0 && denied < lines.length}>
-      <summary>Messages: {summary}</summary>
-      <pre>{first.join("\n")}</pre>
-      {lines.length > first.length && (
-        <button className="link-btn small" onClick={() => setAll(true)}>
-          Show all {count(lines.length)} lines
+    <div className={"messages" + (e.code !== 0 && !quiet ? " bad" : "")}>
+      {denied > 0 && (
+        <p>
+          {count(denied)} {denied === 1 ? "place" : "places"} could not be read (permission denied; normal for other users’ folders).
+        </p>
+      )}
+      {shown.length > 0 && <pre>{shown.join("\n")}</pre>}
+      {(all || lines.length > first.length) && (
+        <button type="button" className="link-btn small" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+          {all ? "Show less" : `Show all ${count(lines.length)} ${lines.length === 1 ? "message" : "messages"}`}
         </button>
       )}
-      {e.stderr_truncated && <p className="muted small">(messages cut at 64 KiB)</p>}
-    </details>
+      {all && e.stderr_truncated && <p className="muted small">(messages cut at 64 KiB)</p>}
+    </div>
   );
 }

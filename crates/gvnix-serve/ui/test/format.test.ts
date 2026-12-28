@@ -94,14 +94,16 @@ test("command preview mirrors the server's filling", () => {
 
 test("showing words", () => {
   assert.equal(quoteWord("/home/a"), "/home/a");
-  assert.equal(quoteWord("a b"), "'a b'");
+  assert.equal(quoteWord("a b"), '"a b"');
   assert.equal(quoteWord("it's"), `"it's"`);
   assert.equal(quoteWord("WHERE kind = 'dir' AND depth <= 3"), `"WHERE kind = 'dir' AND depth <= 3"`);
   // with a character that is special in double quotes: single quotes, escaped
   assert.equal(quoteWord("it's $HOME"), `'it'\\''s $HOME'`);
   assert.equal(quoteWord("don't!"), `'don'\\''t!'`);
   assert.equal(quoteWord('say "hi"'), `'say "hi"'`);
-  assert.equal(showCommand(["du", "~", "--sql", "WHERE x > 1"]), "du ~ --sql 'WHERE x > 1'");
+  assert.equal(showCommand(["du", "~", "--sql", "WHERE x > 1"]), 'du ~ --sql "WHERE x > 1"');
+  assert.equal(showCommand(["find", "C:\\My Files\\x", "WHERE a != 'b'", "a $b", "C:\\a b\\", "x !y"]), `find "C:\\My Files\\x" "WHERE a != 'b'" 'a $b' 'C:\\a b\\' 'x !y'`);
+  for (const w of ["it's", "a\\b c", "a b\\", 'x "y" z']) assert.deepEqual(splitCommand(showCommand([w])).argv, [w]);
 });
 
 test("free command words", () => {

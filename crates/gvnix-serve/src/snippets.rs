@@ -11,7 +11,7 @@
 //! - no shell: the words run as they stand, each `{name}` replaced;
 //! - a `path`, `text` or `pattern` value is only ever a whole argv element (or, for `text` and
 //!   `pattern`, an SQL string literal written `{name:sql}`); inside an argument only typed
-//!   values go (`int`, `size`, `duration`, `choice`, `snapshot`);
+//!   values go (`int`, `size`, `duration`, `choice`, `snapshot`, `index`);
 //! - a value never starts an option: a path that does not start with `/`, `~` or `.` gets
 //!   `./` in front; a text or pattern that starts with `-` is refused;
 //! - the first word is an applet that is not an `Effect` applet (no `rm`, `kill`…); and every
@@ -51,6 +51,8 @@ pub enum ParamType {
     Choice,
     /// The name of a saved snapshot of the same command (`u:before-update`).
     Snapshot,
+    /// The name of a file index of the user's (`docs`); none: the newest.
+    Index,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -194,6 +196,19 @@ pub fn split_command(line: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
+/// Whether a word means the same between double quotes, in sh and here (the page's `quoteWord`
+/// has the same rule): sh reads `$`, `` ` ``, `"`, `!x` and some `\` there.
+fn in_double(w: &str) -> bool {
+    let mut next = w.chars().skip(1);
+    !w.is_empty()
+        && w.chars().all(|c| match (c, next.next()) {
+            ('"' | '$' | '`' | '\n', _) => false,
+            ('\\', n) => !matches!(n, None | Some('\\' | '"' | '$' | '`' | '\n')),
+            ('!', n) => matches!(n, Some('=' | ' ' | '(')),
+            _ => true,
+        })
+}
+
 /// Quotes words back into one command line (the page's free box saved as a snippet).
 pub fn join_command(argv: &[String]) -> String {
     argv.iter()
@@ -203,8 +218,8 @@ pub fn join_command(argv: &[String]) -> String {
                     .all(|c| c.is_ascii_alphanumeric() || "-_./~:=,+%@{}^*?![]".contains(c));
             if plain {
                 w.clone()
-            } else if w.contains('\'') && !w.contains(['"', '$', '`', '\\', '!']) {
-                // SQL literals read as typed: "WHERE kind = 'dir'"
+            } else if in_double(w) {
+                // so that a person can add an SQL text as it is: "WHERE name LIKE '%x%'"
                 format!("\"{w}\"")
             } else {
                 format!("'{}'", w.replace('\'', r#"'"'"'"#))
@@ -501,7 +516,13 @@ impl Snippet {
                     if p.ty == ParamType::Path {
                         s = path_value(&s, home)?;
                     }
+                    if p.ty == ParamType::Index {
+                        s = crate::indexes::argument(Some(&s))?;
+                    }
                     filled.insert(&p.name, s);
+                }
+                None if p.ty == ParamType::Index => {
+                    filled.insert(&p.name, crate::indexes::argument(None)?);
                 }
                 None if p.required => return Err(format!("{}: a value is needed", p.label)),
                 None => {}
@@ -608,7 +629,7 @@ fn fill_value(p: &Param, v: &serde_json::Value) -> Result<String, String> {
                 return Err(format!("{s:?} is not a duration (like 30d, 12h, 2w)"));
             }
         }
-        ParamType::Snapshot => {
+        ParamType::Snapshot | ParamType::Index => {
             gvnix_runner::snapshot::parse_ref(&s)?;
         }
         ParamType::Choice => {
@@ -622,7 +643,7 @@ fn fill_value(p: &Param, v: &serde_json::Value) -> Result<String, String> {
 
 /// A path as an argument: `~` is the home directory, and a path that could read as an
 /// option or an expression (`-delete`, `(`, `!`) gets `./` in front.
-fn path_value(s: &str, home: Option<&str>) -> Result<String, String> {
+pub(crate) fn path_value(s: &str, home: Option<&str>) -> Result<String, String> {
     let p = path_word(s, home)?;
     // one spelling for one folder: a snapshot of `~/docs` is compared with `C:\Users\u\docs`
     Ok(if cfg!(windows) {
@@ -869,12 +890,24 @@ mod tests {
             join_command(&["du".into(), "WHERE kind = 'dir'".into()]),
             r#"du "WHERE kind = 'dir'""#
         );
+        assert_eq!(
+            join_command(&["du".into(), "WHERE size != 5".into(), "a $b".into()]),
+            r#"du "WHERE size != 5" 'a $b'"#
+        );
         for argv in [
             vec!["ls", "-la", "~/x"],
             vec!["ps", "--sql", "WHERE comm = 'o''x'"],
             vec!["grep", "a b", "it's", ""],
             vec!["du", "WHERE kind = 'dir' AND x = 'it''s'"],
             vec!["x", "a'$b", "c'\"d"],
+            vec![
+                "x",
+                r"C:\Program Files\",
+                r"C:\My Files\x",
+                r"a \\b",
+                "a != b",
+                "hi !x",
+            ],
         ] {
             let argv: Vec<String> = argv.into_iter().map(String::from).collect();
             assert_eq!(split_command(&join_command(&argv)).unwrap(), argv);
