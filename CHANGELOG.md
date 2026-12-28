@@ -35,6 +35,8 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
   started.
 - `gvnix sh` without a script gives a prompt on Windows, with editing, history, Tab and Ctrl-C. It
   said "the terminal can't be switched to raw mode on this platform".
+- The prompt of `gvnix sh` comes back at once after `notepad` and other programs with windows of their
+  own. It waited for their end, and no key could stop that.
 - On Windows a path has one kind of separator: the one it was typed with, and `/` in `gvnix sh`. It was
   a mix: `C:\Users\me/file`.
 - `ss` and `netstat` work on Windows: TCP and UDP, with the process of each socket (`-p`).

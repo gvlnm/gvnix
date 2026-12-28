@@ -415,6 +415,8 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 - **`gvnix sh`** starts one process for each command of a pipeline, so a long one starts more slowly
   than on Linux. `\` is its escape character, so paths have `/` there (`pwd`, `~`, `*`); put a path with
   `\` in quotes: `cd 'C:\Users'`. Its prompt needs Windows 10 (1809) or later.
+  A program with windows of its own (`notepad`) does not hold up the prompt, as in `cmd`; a script
+  waits for it.
 - **Paths** go on with the separator they were typed with: `find C:\a` shows `C:\a\b`, `find C:/a` and
   `find a` show `/`.
 - **`https:`** needs the build with `--features desktop`. Windows checks the certificate. It refuses a

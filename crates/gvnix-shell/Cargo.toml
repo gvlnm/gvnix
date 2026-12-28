@@ -14,5 +14,8 @@ brush-interactive = { path = "../../third_party/brush/brush-interactive", featur
 gvnix-sys.workspace = true
 tokio = { version = "1.52.3", features = ["rt", "rt-multi-thread", "sync"] }
 
+[target.'cfg(windows)'.dependencies]
+tokio = { version = "1.52.3", features = ["macros", "signal"] }
+
 [lints]
 workspace = true

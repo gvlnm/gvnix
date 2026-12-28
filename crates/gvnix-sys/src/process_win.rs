@@ -19,6 +19,7 @@ use windows_sys::Wdk::System::SystemInformation::{
 };
 use windows_sys::Wdk::System::Threading::{
     NtQueryInformationProcess, ProcessBreakOnTermination, ProcessCommandLineInformation,
+    ProcessImageInformation,
 };
 use windows_sys::Win32::Foundation::{HANDLE, LocalFree, UNICODE_STRING, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::READ_CONTROL;
@@ -29,8 +30,9 @@ use windows_sys::Win32::System::SystemInformation::{
     GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
@@ -436,6 +438,40 @@ impl ProcessSource for Windows {
     }
 }
 
+/// Whether the program was built for windows of its own (`notepad`) and not for a console. The
+/// running process is asked, because its file may be only a name for another (`WindowsApps`).
+/// `false` when Windows does not say.
+pub fn has_no_console(pid: u32) -> bool {
+    /// `SECTION_IMAGE_INFORMATION`: what the program's file says of itself.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Image {
+        entry: usize,
+        zero_bits: u32,
+        most_stack: usize,
+        stack: usize,
+        subsystem: u32,
+        more: [u32; 7],
+    }
+    const WINDOWS: u32 = 2;
+    // SAFETY: no pointers; `Owned` takes no null handle.
+    let Some(h) = Owned::new(unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid) }) else {
+        return false;
+    };
+    let mut i = Image::default();
+    // SAFETY: an open process, and a place of the size given for the answer.
+    let r = unsafe {
+        NtQueryInformationProcess(
+            h.get(),
+            ProcessImageInformation,
+            (&raw mut i).cast(),
+            size_of::<Image>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    r >= 0 && i.subsystem == WINDOWS
+}
+
 /// Whether Windows stops when this process ends, in its own words; `None` where it cannot say
 /// (Wine, which has no `IsProcessCritical` either: hence the call below it).
 fn critical(h: HANDLE) -> Option<bool> {
@@ -568,6 +604,26 @@ pub(super) fn at(_: &Path) -> Box<dyn ProcessSource> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_with_windows_is_told_from_one_for_the_console() {
+        use std::os::windows::process::CommandExt as _;
+        use windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
+        let kind = |exe: &str| {
+            // it shows nothing: it is ended before its first step
+            let mut c = std::process::Command::new(exe)
+                .creation_flags(CREATE_SUSPENDED)
+                .spawn()
+                .unwrap();
+            let is = has_no_console(c.id());
+            c.kill().unwrap();
+            c.wait().unwrap();
+            is
+        };
+        assert!(kind("rundll32.exe"));
+        assert!(!kind("cmd.exe"));
+        assert!(!has_no_console(std::process::id()));
+    }
 
     #[test]
     fn this_process_is_listed_as_it_is() {

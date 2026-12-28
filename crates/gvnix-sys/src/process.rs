@@ -851,6 +851,8 @@ mod imp_proc;
 #[path = "process_win.rs"]
 mod imp_proc;
 #[cfg(windows)]
+pub use imp_proc::has_no_console;
+#[cfg(windows)]
 pub(crate) use imp_proc::user_of;
 
 #[cfg(not(any(

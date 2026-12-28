@@ -26,6 +26,8 @@ pub use console_win::{RawConsole, survive_ctrl_c};
 pub use desktop_win::{
     Leash, NoEcho, end_with_us, host_name, keep_from_children, open_for_user, peer_hung_up,
 };
+#[cfg(windows)]
+pub use process::has_no_console;
 #[cfg(unix)]
 pub use unix::{EndSignals, end_by_signal};
 mod fstype;

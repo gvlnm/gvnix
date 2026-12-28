@@ -28,6 +28,9 @@ pub type ExecCheck =
 pub use brush_core::native::{PathCheck, PathUse};
 
 static EXEC_CHECK: std::sync::OnceLock<ExecCheck> = std::sync::OnceLock::new();
+/// Commands are typed at a prompt.
+#[cfg(windows)]
+static AT_PROMPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SELF_EXE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// brush's process launcher with the policy check in front. The gvnix binary itself (an
@@ -54,6 +57,34 @@ impl Launcher {
     }
 }
 
+/// A program with windows of its own does not hear Ctrl-C. At the prompt it gets on without the
+/// shell, as in cmd. A script waits for it, and Ctrl-C ends the script.
+#[cfg(windows)]
+fn without_console(
+    mut child: brush_core::processes::ChildProcess,
+) -> brush_core::processes::ChildProcess {
+    use brush_core::processes::{ChildProcess, ProcessWaitResult};
+    if !child
+        .pid()
+        .is_some_and(|p| gvnix_sys::has_no_console(p as u32))
+    {
+        return child;
+    }
+    if AT_PROMPT.load(std::sync::atomic::Ordering::Relaxed) {
+        return ChildProcess::from_future(async { Ok(brush_core::ExecutionResult::success()) });
+    }
+    ChildProcess::from_future(async move {
+        tokio::select! {
+            r = child.wait() => match r {
+                Ok(ProcessWaitResult::Completed(r)) => Ok(r),
+                Ok(ProcessWaitResult::Stopped) => Ok(brush_core::ExecutionResult::success()),
+                Err(e) => Err(std::io::Error::other(e.to_string())),
+            },
+            _ = tokio::signal::ctrl_c() => std::process::exit(130),
+        }
+    })
+}
+
 impl brush_core::extensions::ProcessLauncher for Launcher {
     fn spawn(
         &self,
@@ -62,7 +93,10 @@ impl brush_core::extensions::ProcessLauncher for Launcher {
         Self::check(&request)?;
         // B8: a TERM/HUP that ends the shell waits for this launch and then signals its child
         let _launching = gvnix_sys::launch_guard();
-        brush_core::extensions::DefaultProcessLauncher.spawn(request)
+        let child = brush_core::extensions::DefaultProcessLauncher.spawn(request)?;
+        #[cfg(windows)]
+        let child = without_console(child);
+        Ok(child)
     }
 
     fn exec(&self, request: brush_core::processes::LaunchRequest) -> std::io::Error {
@@ -332,7 +366,10 @@ async fn run(a: Args) -> u8 {
             );
             if stdin_is_terminal() {
                 #[cfg(windows)]
-                gvnix_sys::survive_ctrl_c().map_err(|e| e.to_string())?;
+                {
+                    gvnix_sys::survive_ctrl_c().map_err(|e| e.to_string())?;
+                    AT_PROMPT.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 let mut backend =
                     brush_interactive::VtInputBackend::new(Terminal::default()).with_basic_style();
                 {
