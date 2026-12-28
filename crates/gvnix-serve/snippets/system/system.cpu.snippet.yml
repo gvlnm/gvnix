@@ -1,0 +1,6 @@
+version: 1
+id: system.cpu
+title: "Processors of this computer"
+category: system
+help: "How many programs can really run at the same time."
+command: nproc

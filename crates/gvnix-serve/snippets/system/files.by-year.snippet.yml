@@ -1,0 +1,11 @@
+version: 1
+id: files.by-year
+title: "Files and space per year"
+category: files
+help: "How much was last changed in each year. A good start when you want to archive."
+command: find {path} -type f --sql "SELECT substr(CAST(mtime AS text), 1, 4) AS year, count(*) AS files, sum(size) AS size GROUP BY substr(CAST(mtime AS text), 1, 4) ORDER BY year DESC"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"

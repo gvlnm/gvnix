@@ -1,0 +1,7 @@
+version: 1
+id: security.accounts
+title: "Accounts that can log in"
+category: security
+platforms: [linux]
+help: "The users of this computer with a shell."
+command: grep -vE -e '(nologin|/false|/sync)$' --sql "SELECT regexp_extract(line, '^[^:]+') AS account, regexp_extract(line, '^[^:]*:[^:]*:([^:]*)', 1) AS number, regexp_extract(line, '[^:]*\z') AS shell" -- /etc/passwd

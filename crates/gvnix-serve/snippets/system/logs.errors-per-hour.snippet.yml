@@ -1,0 +1,21 @@
+version: 1
+id: logs.errors-per-hour
+title: "Problems per hour"
+category: logs
+help: "When did it start? Counts lines by date and hour (2026-12-28T14 or 2026-12-28 14)."
+command: grep -iE -e {pattern} --sql "SELECT regexp_extract(line, '[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}[T ][0-9]{{2}}') AS hour, count(*) AS lines GROUP BY hour ORDER BY hour DESC LIMIT {limit}" -- {file}
+params:
+  - name: pattern
+    label: Text
+    type: pattern
+    default: "error|fail|fatal|critical"
+  - name: limit
+    label: How many
+    type: int
+    default: 72
+    min: 1
+    max: 10000
+  - name: file
+    label: Log file
+    type: path
+    required: true

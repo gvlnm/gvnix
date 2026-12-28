@@ -1,0 +1,12 @@
+version: 1
+id: logs.web-statuses
+title: "Web server: answers by status"
+category: logs
+help: "200 fine, 404 not found, 500 broken. For the usual log of nginx and Apache."
+command: grep -E -e '" [1-5][0-9][0-9] ' --sql "SELECT regexp_extract(line, '\" ([1-5][0-9][0-9]) ', 1) AS status, count(*) AS requests GROUP BY status ORDER BY requests DESC" -- {file}
+params:
+  - name: file
+    label: Access log of a web server
+    type: path
+    required: true
+    help: "/var/log/nginx/access.log"

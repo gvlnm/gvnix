@@ -1,0 +1,23 @@
+version: 1
+id: files.old-downloads
+title: "Old downloads"
+category: files
+help: "Files in your Downloads folder that you have not changed for a long time, biggest first."
+command: find {path} -type f -mtime +{days} --sql 'ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~/Downloads"
+  - name: days
+    label: Older than (days)
+    type: int
+    default: 90
+    min: 1
+    max: 36500
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

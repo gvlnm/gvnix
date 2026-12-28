@@ -1,0 +1,13 @@
+version: 1
+id: processes.memory-by-program
+title: "Memory by program, all its processes together"
+category: processes
+help: "A browser or an editor runs as many processes. This adds them up."
+command: ps -e --sql "SELECT comm AS program, count(*) AS processes, sum(rss) AS memory GROUP BY comm ORDER BY memory DESC LIMIT {limit}"
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 20
+    min: 1
+    max: 10000

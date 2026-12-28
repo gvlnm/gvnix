@@ -1,0 +1,17 @@
+version: 1
+id: code.todos
+title: "TODO and FIXME"
+category: code
+help: "What was left for later, with file and line."
+command: grep -rInwE --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=target --exclude-dir=.git -e 'TODO|FIXME|XXX|HACK' --sql 'LIMIT {limit}' -- {path}
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 500
+    min: 1
+    max: 10000
+  - name: path
+    label: Project
+    type: path
+    default: "~"

@@ -50,6 +50,18 @@ const shapes: Record<string, React.ReactNode> = {
       <path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z" />
     </>
   ),
+  // lines that come in, the newest marked
+  logs: (
+    <>
+      <path d="M8 6h12M8 11h12M8 16h7" />
+      <path d="M4 6h.01M4 11h.01M4 16h.01" />
+      <circle cx="19" cy="17.5" r="2" fill="currentColor" />
+    </>
+  ),
+  // angle brackets
+  code: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />,
+  // a shield
+  security: <path d="M12 3l7.5 3v5.5c0 4.5-3 7.7-7.5 9.5-4.5-1.8-7.5-5-7.5-9.5V6zM9 12l2.2 2.2L15.5 10" />,
   // a gauge
   system: (
     <>

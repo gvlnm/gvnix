@@ -18,6 +18,11 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - The page of `gvnix serve` has its questions about ports and connections on macOS, and those about
   ports, connections, addresses, adapters and memory on Windows.
 
+- The page of `gvnix serve` has more than 60 new questions, in three new groups too: log files, projects
+  and code (Python environments and their packages, build folders, caches), and security checks.
+- The page saves a result for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copies it: the
+  rows you see, in their order.
+
 Steps towards a Windows preview, for now only for people who build gvnix for Windows themselves
 (`cargo zigbuild --features desktop`).
 

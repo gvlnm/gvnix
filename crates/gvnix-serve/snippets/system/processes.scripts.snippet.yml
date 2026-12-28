@@ -1,0 +1,13 @@
+version: 1
+id: processes.scripts
+title: "Running Python, Node and Java programs"
+category: processes
+help: "Which script or server each interpreter runs."
+command: ps -e --sql "WHERE lower(comm) REGEXP '^(python|node|java|ruby|perl|php|deno|bun|uvicorn|gunicorn)' ORDER BY rss DESC LIMIT {limit}" --select pid,user,comm,args,cwd,rss,start
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 100
+    min: 1
+    max: 10000

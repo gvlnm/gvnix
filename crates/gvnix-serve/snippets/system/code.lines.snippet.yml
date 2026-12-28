@@ -1,0 +1,17 @@
+version: 1
+id: code.lines
+title: "Lines of code by file type"
+category: code
+help: "How big is this project? Files and lines per type, without downloaded packages."
+command: grep -rIc --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=venv --exclude-dir=target --exclude-dir=.git -e '' --sql "SELECT ext(file) AS type, count(*) AS files, sum(count) AS lines GROUP BY ext(file) ORDER BY lines DESC LIMIT {limit}" -- {path}
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 30
+    min: 1
+    max: 10000
+  - name: path
+    label: Project
+    type: path
+    default: "~"

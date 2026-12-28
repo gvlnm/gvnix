@@ -1,0 +1,18 @@
+version: 1
+id: network.web-headers
+title: "Does this web address answer?"
+category: network
+help: "Asks for the page's head only: its status, server, caching and where it sends you. Follows redirects."
+command: curl -sSIL --max-time {seconds} {url}
+params:
+  - name: url
+    label: Web address
+    type: text
+    required: true
+    help: "https://example.com"
+  - name: seconds
+    label: Wait at most (seconds)
+    type: int
+    default: 15
+    min: 1
+    max: 120

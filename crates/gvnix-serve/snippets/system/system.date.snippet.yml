@@ -1,0 +1,6 @@
+version: 1
+id: system.date
+title: "Date, time and time zone"
+category: system
+help: "The clock of this computer; a wrong one breaks logins and certificates."
+command: date

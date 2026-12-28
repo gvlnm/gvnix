@@ -1,0 +1,17 @@
+version: 1
+id: files.installers
+title: "Installers and disk images"
+category: files
+help: "Programs you installed long ago often leave their installer behind."
+command: find {path} -type f --sql "WHERE lower(ext(name)) IN ('exe','msi','msix','dmg','pkg','iso','img','deb','rpm','appimage','apk','vhd','vhdx','qcow2','ova') ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

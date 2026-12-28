@@ -1,0 +1,18 @@
+version: 1
+id: security.startup
+title: "What starts by itself"
+category: security
+help: "Services and timers that were added to this computer, newest first."
+command: find {path} --sql "WHERE kind <> 'dir' ORDER BY mtime DESC LIMIT {limit}" --select path,target,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "/etc/systemd/system"
+    default_on: {macos: "/Library/LaunchDaemons", windows: "~/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup"}
+  - name: limit
+    label: How many
+    type: int
+    default: 100
+    min: 1
+    max: 10000

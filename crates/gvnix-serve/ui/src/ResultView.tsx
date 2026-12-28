@@ -1,7 +1,7 @@
 // R1/H2: the result: a sortable, filterable table (rows or text lines), its status, the
-// command's messages (stderr), CSV download.
+// command's messages (stderr), and the result as a file in several formats.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   useTable,
@@ -14,7 +14,8 @@ import {
   type SortingState,
 } from "@tanstack/react-table";
 import { get, snippetUrl, type SnippetInfo } from "./api";
-import { compareValues, count, formatValue, isNumericKind, kindOf, seconds, summarizeStderr, toCsv, type Field, type Kind } from "./format";
+import { compareValues, count, formatValue, isNumericKind, kindOf, seconds, summarizeStderr, type Field, type Kind } from "./format";
+import { FORMATS, TEXT, type Cell, type Format } from "./exports";
 import type { Row } from "./ndjson";
 import type { RunState, Tab } from "./tabs";
 import { Download, Search } from "./icons";
@@ -130,25 +131,30 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
     );
   }
 
-  const download = () => {
-    const csv = toCsv(columns, shown, (v, c) => {
+  const all = table.getRowModel().rows;
+  const formats = text ? [TEXT, ...FORMATS] : FORMATS;
+  const make = (f: Format) => {
+    const cell: Cell = (v, c) => {
       const k = kinds.get(c) ?? "text";
       // sizes and counts stay raw numbers (a spreadsheet can sum them); times readable
       if (k === "time" || k === "dur" || k === "mode" || k === "list") return formatValue(v, k);
       if (v === null || v === undefined) return "";
       return typeof v === "object" ? JSON.stringify(v) : String(v);
-    });
+    };
+    return f.make(columns, all.map((row) => row.original), cell, tab.title);
+  };
+  const download = (f: Format) => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.href = URL.createObjectURL(new Blob([make(f)], { type: `${f.mime};charset=utf-8` }));
     const base = (tab.kind === "snippet" ? tab.key!.split(":").pop()! : (r.argv[0] ?? "result")).replace(/[^A-Za-z0-9._-]+/g, "-");
-    a.download = `${base}.csv`;
+    a.download = `${base}.${f.ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  const copy = () => navigator.clipboard.writeText(make(text ? TEXT : FORMATS.find((f) => f.id === "tsv")!));
 
-  const all = table.getRowModel().rows;
   const visible = all.slice(0, limit);
 
   return (
@@ -163,9 +169,7 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
               <input type="search" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show only rows containing" />
             </label>
             <span className="muted small">{needle ? `${count(shown.length)} of ${count(rows.length)} match` : ""}</span>
-            <button className="secondary small" onClick={download} title="Download these rows as a spreadsheet file (CSV)">
-              <Download size={13} /> CSV
-            </button>
+            <DownloadMenu formats={formats} onPick={download} onCopy={copy} />
           </>
         )}
       </div>
@@ -224,6 +228,54 @@ export function ResultView({ tab, result: r }: { tab: Tab; result: RunState | un
         <Messages r={r} />
       </div>
     </section>
+  );
+}
+
+/** The formats to save the result in; closes on a choice, Escape, or a click elsewhere. */
+function DownloadMenu({ formats, onPick, onCopy }: { formats: Format[]; onPick: (f: Format) => void; onCopy: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [said, setSaid] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const say = (t: string) => {
+    setSaid(t);
+    setTimeout(() => setSaid(""), 2000);
+  };
+  return (
+    <div className="menu-box" ref={box}>
+      <span className="muted small" role="status">{said}</span>
+      <button className="secondary small" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Save these rows as a file, or copy them">
+        <Download size={13} /> Download ▾
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          {formats.map((f) => (
+            <button key={f.id} role="menuitem" onClick={() => { setOpen(false); onPick(f); }}>
+              <b>{f.label}</b> <span className="muted">{f.hint}</span>
+            </button>
+          ))}
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onCopy().then(() => say("Copied"), () => say("The browser did not allow it"));
+            }}
+          >
+            <b>Copy</b> <span className="muted">to paste into a table or a text</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -1,0 +1,11 @@
+version: 1
+id: code.conflicts
+title: "Forgotten merge conflicts"
+category: code
+help: "Files that still have the marks of a git conflict."
+command: grep -rInE --exclude-dir=.git --exclude-dir=node_modules -e '^(<<<<<<<|>>>>>>>) ' -- {path}
+params:
+  - name: path
+    label: Project
+    type: path
+    default: "~"

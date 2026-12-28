@@ -1,0 +1,21 @@
+version: 1
+id: code.package-archives
+title: "Downloaded package archives"
+category: code
+help: "Wheels, tarballs and jars that pip, uv, npm, cargo or Maven downloaded and keep."
+command: find {path} -type f --sql "WHERE name REGEXP '[.](whl|crate|jar|gem|nupkg|tgz|tar[.]gz|tar[.]bz2|conda)\z' AND size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: min
+    label: Larger than
+    type: size
+    default: "1M"
+  - name: limit
+    label: How many
+    type: int
+    default: 100
+    min: 1
+    max: 10000

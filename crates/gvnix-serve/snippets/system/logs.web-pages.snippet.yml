@@ -1,0 +1,24 @@
+version: 1
+id: logs.web-pages
+title: "Web server: most wanted pages"
+category: logs
+help: "Requests per page; choose a status to see only the missing or the broken ones."
+command: grep -E -e '" [1-5][0-9][0-9] ' --sql "SELECT regexp_extract(line, '\"[A-Z]+ ([^ ?\"]*)', 1) AS page, count(*) AS requests WHERE CAST(regexp_extract(line, '\" ([1-5])[0-9][0-9] ', 1) AS integer) >= {status} GROUP BY page ORDER BY requests DESC LIMIT {limit}" -- {file}
+params:
+  - name: status
+    label: Status from
+    type: choice
+    default: "1"
+    choices: ["1", "3", "4", "5"]
+    help: "1: all, 3: redirects, 4: not found and refused, 5: broken"
+  - name: limit
+    label: How many
+    type: int
+    default: 30
+    min: 1
+    max: 10000
+  - name: file
+    label: Access log of a web server
+    type: path
+    required: true
+    help: "/var/log/nginx/access.log"

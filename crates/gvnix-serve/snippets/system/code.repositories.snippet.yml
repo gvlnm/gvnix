@@ -1,0 +1,17 @@
+version: 1
+id: code.repositories
+title: "Git repositories"
+category: code
+help: "Where your repositories are, those used last first."
+command: find {path} -name .git --sql 'SELECT dirname(path) AS repository, mtime ORDER BY mtime DESC LIMIT {limit}'
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000

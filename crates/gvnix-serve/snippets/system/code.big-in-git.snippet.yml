@@ -1,0 +1,21 @@
+version: 1
+id: code.big-in-git
+title: "Big files in git repositories"
+category: code
+help: "Pack files that make a clone slow."
+command: find {path} -type f -path '*/.git/*' --sql 'WHERE size > {min} ORDER BY size DESC LIMIT {limit}' --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: min
+    label: Larger than
+    type: size
+    default: "20M"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

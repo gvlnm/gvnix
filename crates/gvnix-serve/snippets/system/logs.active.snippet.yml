@@ -1,0 +1,24 @@
+version: 1
+id: logs.active
+title: "Logs being written now"
+category: logs
+help: "Log files changed in the last minutes: which program is talking?"
+command: find {path} -type f -mmin -{minutes} --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "/var/log"
+    default_on: {windows: "C:/Windows/Logs", macos: "/Library/Logs"}
+  - name: minutes
+    label: Changed in the last (minutes)
+    type: int
+    default: 15
+    min: 1
+    max: 100000
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

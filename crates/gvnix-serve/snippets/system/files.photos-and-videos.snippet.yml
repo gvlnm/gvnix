@@ -1,0 +1,21 @@
+version: 1
+id: files.photos-and-videos
+title: "Biggest photos and videos"
+category: files
+help: "Pictures and films, biggest first."
+command: find {path} -type f --sql "WHERE lower(ext(name)) IN ('jpg','jpeg','png','heic','gif','tif','tiff','raw','cr2','nef','dng','mp4','mov','avi','mkv','m4v','webm','wmv') AND size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: min
+    label: Larger than
+    type: size
+    default: "5M"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

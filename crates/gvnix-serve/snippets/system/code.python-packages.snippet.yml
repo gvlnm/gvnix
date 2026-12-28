@@ -1,0 +1,17 @@
+version: 1
+id: code.python-packages
+title: "Biggest packages in Python environments"
+category: code
+help: "Which installed packages fill an environment: torch, CUDA and the like."
+command: du --time {path} --sql "WHERE kind = 'dir' AND path REGEXP '(site|dist)-packages[/\\\\][^/]+\z' ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

@@ -1,0 +1,17 @@
+version: 1
+id: files.leftovers
+title: "Leftover and backup files"
+category: files
+help: "Broken downloads, editor backups and temporary files that programs left behind."
+command: find {path} -type f --sql "WHERE lower(name) REGEXP '([.](bak|old|orig|tmp|temp|part|crdownload|download|swp)|~)\z' ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 100
+    min: 1
+    max: 10000

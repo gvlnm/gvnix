@@ -1,0 +1,18 @@
+version: 1
+id: security.programs-in-temp
+title: "Programs in temporary folders"
+category: security
+platforms: [linux, macos]
+help: "Something that can run from /tmp was put there by a build, an installer, or someone you do not know."
+command: find {path} -xdev -type f -perm /111 --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,owner,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "/tmp"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

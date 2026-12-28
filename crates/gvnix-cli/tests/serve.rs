@@ -204,6 +204,10 @@ fn every_built_in_snippet_loads_and_runs() {
     // only: since 2026-12-13 a run that ends 1 with no rows and a message fails the check
     std::fs::write(d.path().join("home/.bashrc"), "export EDITOR=vi\n").unwrap();
     std::fs::write(d.path().join("home/docs/report-2026.txt"), "Q4\n").unwrap();
+    // the folders that the defaults name on Linux, macOS and Windows
+    for dir in ["Downloads", ".cache", "Library/Caches", "AppData/Local"] {
+        std::fs::create_dir_all(d.path().join("home").join(dir)).unwrap();
+    }
     let st = gvnix()
         .arg("updatedb")
         .arg("-U")

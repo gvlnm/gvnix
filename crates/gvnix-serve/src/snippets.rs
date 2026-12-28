@@ -285,6 +285,9 @@ pub const CATEGORIES: &[(&str, &str)] = &[
     ("text", "Text processing"),
     ("locate", "Locate"),
     ("network", "Network"),
+    ("logs", "Log files"),
+    ("code", "Projects & code"),
+    ("security", "Security checks"),
     ("system", "System"),
     ("other", "Other"),
 ];

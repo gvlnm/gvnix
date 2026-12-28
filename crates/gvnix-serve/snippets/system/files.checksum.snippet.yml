@@ -1,0 +1,15 @@
+version: 1
+id: files.checksum
+title: "Check a download"
+category: files
+help: "The SHA-256 of a file, and whether it is the one the website shows. Paste that one into the second field."
+command: sha256sum {file} --sql "SELECT file, CASE WHEN lower(hash) = lower(trim({expected:sql})) THEN 'the same' ELSE 'DIFFERENT' END AS result, hash"
+params:
+  - name: file
+    label: File
+    type: path
+    required: true
+  - name: expected
+    label: SHA-256 from the website
+    type: text
+    required: true

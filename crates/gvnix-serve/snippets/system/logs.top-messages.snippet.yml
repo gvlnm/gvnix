@@ -1,0 +1,27 @@
+version: 1
+id: logs.top-messages
+title: "Most frequent messages"
+category: logs
+help: "The same message counts once, whatever number is in it. Skip the time at the start of the lines."
+command: grep -iE -e {pattern} --sql "SELECT regexp_extract(substr(line, {skip} + 1), '^[^0-9]*') AS message, count(*) AS lines GROUP BY message ORDER BY lines DESC LIMIT {limit}" -- {file}
+params:
+  - name: pattern
+    label: Lines with
+    type: pattern
+    default: "."
+  - name: skip
+    label: Skip at the start (characters)
+    type: int
+    default: 20
+    min: 0
+    max: 200
+  - name: limit
+    label: How many
+    type: int
+    default: 30
+    min: 1
+    max: 10000
+  - name: file
+    label: Log file
+    type: path
+    required: true

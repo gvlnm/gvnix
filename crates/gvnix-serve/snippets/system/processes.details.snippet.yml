@@ -1,0 +1,13 @@
+version: 1
+id: processes.details
+title: "Everything about one process"
+category: processes
+help: "Its command line, program file, folder, memory and start time."
+command: ps -e --sql 'WHERE pid = {pid}' --select pid,ppid,user,comm,args,exe,cwd,start,cputime,rss,vsz,threads
+params:
+  - name: pid
+    label: Process number (PID)
+    type: int
+    default: 1
+    min: 0
+    max: 4194304

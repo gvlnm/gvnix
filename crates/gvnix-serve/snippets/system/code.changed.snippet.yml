@@ -1,0 +1,23 @@
+version: 1
+id: code.changed
+title: "Source files changed lately"
+category: code
+help: "What did I work on? Without downloaded packages and build results."
+command: find {path} -type f -mtime -{days} --sql "WHERE NOT (path REGEXP '[/\\\\](node_modules|[.]venv|venv|target|[.]git|__pycache__|dist|build)[/\\\\]') ORDER BY mtime DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Project
+    type: path
+    default: "~"
+  - name: days
+    label: Changed in the last (days)
+    type: int
+    default: 2
+    min: 1
+    max: 36500
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000

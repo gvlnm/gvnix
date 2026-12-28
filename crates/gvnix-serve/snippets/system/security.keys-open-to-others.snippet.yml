@@ -1,0 +1,18 @@
+version: 1
+id: security.keys-open-to-others
+title: "Keys that others can read"
+category: security
+platforms: [linux, macos]
+help: "Private keys and password files that other users of this computer can open. SSH refuses such keys."
+command: find {path} -type f --sql "WHERE has_mode(mode, '/o+r,g+r') AND (name REGEXP '^(id_(rsa|dsa|ecdsa|ed25519)|[.]netrc|[.]pgpass|credentials|[.]env)\z' OR lower(ext(name)) IN ('pem','key','p12','pfx','kdbx')) ORDER BY path LIMIT {limit}" --select path,owner,mode,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000

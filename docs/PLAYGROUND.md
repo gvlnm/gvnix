@@ -3,7 +3,7 @@
 No commands to learn: `gvnix serve` opens a page in your browser with ready-made tasks
 ("Biggest files", "Programs using the most memory", "Free space on each disk", …). Pick one,
 fill in its small form, press Run, and the answer comes back as a table you can sort, filter
-and download. **Everything it runs only reads**: nothing on your computer is changed.
+and download: for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copied. **Everything it runs only reads**: nothing on your computer is changed.
 
 ![The playground page](img/playground.png)
 

@@ -1,0 +1,13 @@
+version: 1
+id: network.by-program
+title: "Connections per program"
+category: network
+help: "How many connections each program has open."
+command: ss -tanp --sql "SELECT coalesce(program, '(not known)') AS program, state, count(*) AS connections WHERE state <> 'LISTEN' GROUP BY program, state ORDER BY connections DESC LIMIT {limit}"
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

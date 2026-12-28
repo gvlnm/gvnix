@@ -1,0 +1,21 @@
+version: 1
+id: code.build-folders
+title: "Build and package folders"
+category: code
+help: "node_modules, Python environments, target, build: they can be made again, and take the most space of a project."
+command: du --time {path} --sql "WHERE kind = 'dir' AND basename(path) IN ('node_modules','.venv','venv','target','build','dist','.gradle','.tox','.mypy_cache','.pytest_cache','__pycache__','.next','vendor') AND NOT (path REGEXP '[/\\\\]node_modules[/\\\\].*node_modules\z') AND size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: min
+    label: Larger than
+    type: size
+    default: "10M"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

@@ -1,0 +1,21 @@
+version: 1
+id: code.models
+title: "Downloaded AI models"
+category: code
+help: "Weights of language and picture models: a few files, many gigabytes."
+command: find {path} -type f --sql "WHERE lower(ext(name)) IN ('safetensors','gguf','pt','pth','onnx','ckpt','bin') AND size > {min} ORDER BY size DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: min
+    label: Larger than
+    type: size
+    default: "100M"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

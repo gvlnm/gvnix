@@ -1,0 +1,18 @@
+version: 1
+id: logs.web-visitors
+title: "Web server: who asks the most"
+category: logs
+help: "Requests per address. A robot or an attack stands out."
+command: grep -e . --sql "SELECT regexp_extract(line, '^[^ ]+') AS address, count(*) AS requests GROUP BY address ORDER BY requests DESC LIMIT {limit}" -- {file}
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 30
+    min: 1
+    max: 10000
+  - name: file
+    label: Access log of a web server
+    type: path
+    required: true
+    help: "/var/log/nginx/access.log"

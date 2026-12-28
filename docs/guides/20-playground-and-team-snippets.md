@@ -6,7 +6,8 @@
 
 `gvnix serve` opens a page with ready-made, **read-only** tasks: biggest files, programs using
 the most memory, free space, listening ports, recent changes. Pick one, fill in a small form, and
-the answer comes back as a table you can sort, filter and download.
+the answer comes back as a table you can sort, filter and download (Excel, CSV, TSV, JSON, Markdown,
+a web page).
 
 ![The playground page](../img/playground.png)
 
@@ -16,7 +17,7 @@ ssh -t -L 8090:127.0.0.1:8090 you@server gvnix serve # a server, through SSH; op
 ```
 
 Each task is a **snippet**: one gvnix command line with `{placeholders}` and a form for them.
-Forty-six come built in. This guide is about writing your own, so the commands your team runs
+More than a hundred come built in, also for log files, projects and code, and security checks. This guide is about writing your own, so the commands your team runs
 by hand from a wiki page become forms that anyone on call can run without typing them.
 
 ## 1. A snippet
@@ -60,7 +61,7 @@ output: rows
 ```
 
 The page shows them in its tree under *Files & folders* and *Text processing* (the categories
-are `disk`, `files`, `processes`, `text`, `locate`, `network`, `system`, `other`). In the page,
+are `disk`, `files`, `processes`, `text`, `locate`, `network`, `logs`, `code`, `security`, `system`, `other`). In the page,
 **Save as my snippet** writes the same file from a command you edited there.
 
 ## 2. Check them, and run each with its defaults

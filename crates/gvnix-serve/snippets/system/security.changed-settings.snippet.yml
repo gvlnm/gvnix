@@ -1,0 +1,24 @@
+version: 1
+id: security.changed-settings
+title: "System settings changed lately"
+category: security
+platforms: [linux, macos]
+help: "Files under /etc changed in the last days. Did you do that?"
+command: find {path} -xdev -type f -mtime -{days} --sql 'ORDER BY mtime DESC LIMIT {limit}' --select path,owner,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "/etc"
+  - name: days
+    label: Changed in the last (days)
+    type: int
+    default: 30
+    min: 1
+    max: 36500
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000

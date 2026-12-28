@@ -1,0 +1,18 @@
+version: 1
+id: security.no-owner
+title: "Files that belong to nobody"
+category: security
+platforms: [linux, macos]
+help: "Their user was deleted. The next new user may get them."
+command: find {path} -xdev '(' -nouser -o -nogroup ')' --sql 'ORDER BY path LIMIT {limit}' --select path,uid,gid,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000

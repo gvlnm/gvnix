@@ -329,3 +329,9 @@ table.grid.schema td { white-space: normal; }
 @media (max-width: 900px) {
   .statusbar .sb-item:nth-child(2) { display: none; }
 }
+
+/* a menu under its button */
+.menu-box { position: relative; display: inline-flex; align-items: center; gap: 0.5rem; }
+.menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 17rem; padding: 0.25rem; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #0003; }
+.menu button { all: unset; box-sizing: border-box; padding: 0.35rem 0.6rem; border-radius: 5px; cursor: pointer; font-size: 0.9rem; }
+.menu button:hover, .menu button:focus-visible { background: color-mix(in srgb, currentColor 10%, transparent); }

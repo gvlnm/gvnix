@@ -1,0 +1,23 @@
+version: 1
+id: files.documents
+title: "Recently changed documents"
+category: files
+help: "Office files, PDFs and texts you worked on lately. For when you forgot where you saved it."
+command: find {path} -type f -mtime -{days} --sql "WHERE lower(ext(name)) IN ('doc','docx','odt','pdf','xls','xlsx','ods','csv','ppt','pptx','odp','txt','md','rtf','pages','numbers','key') ORDER BY mtime DESC LIMIT {limit}" --select path,size,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: days
+    label: Changed in the last (days)
+    type: int
+    default: 14
+    min: 1
+    max: 36500
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

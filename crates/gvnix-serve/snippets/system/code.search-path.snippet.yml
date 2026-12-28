@@ -1,0 +1,6 @@
+version: 1
+id: code.search-path
+title: "Where the system looks for programs"
+category: code
+help: "The folders of PATH, for \"command not found\"."
+command: printenv PATH

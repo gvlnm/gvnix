@@ -1,0 +1,14 @@
+version: 1
+id: network.waiting-data
+title: "Connections with waiting data"
+category: network
+platforms: [linux, macos]
+help: "Data that a program has not read yet (recv) or the other side has not taken (send): where it is stuck."
+command: ss -tanp --sql "WHERE state <> 'LISTEN' AND (recv_q > 0 OR send_q > 0) ORDER BY recv_q + send_q DESC LIMIT {limit}" --select state,recv_q,send_q,local_port,remote_addr,remote_port,program
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

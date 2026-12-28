@@ -1,0 +1,11 @@
+version: 1
+id: disk.folder-by-type
+title: "What kinds of files fill this folder"
+category: disk
+help: "Space and number of files by kind: pictures, films, music, archives, programs' files."
+command: find {path} -type f --sql "SELECT CASE WHEN lower(ext(name)) IN ('jpg','jpeg','png','heic','gif','webp','svg','tif','tiff','raw') THEN 'pictures' WHEN lower(ext(name)) IN ('mp4','mov','avi','mkv','m4v','webm') THEN 'films' WHEN lower(ext(name)) IN ('mp3','flac','wav','m4a','ogg','opus') THEN 'music' WHEN lower(ext(name)) IN ('zip','gz','tgz','xz','zst','bz2','7z','rar','tar','whl','jar') THEN 'archives' WHEN lower(ext(name)) IN ('pdf','doc','docx','odt','xls','xlsx','ods','ppt','pptx','txt','md') THEN 'documents' WHEN lower(ext(name)) IN ('iso','img','vhd','vhdx','qcow2','vmdk','dmg') THEN 'disk images' WHEN lower(ext(name)) IN ('so','dll','dylib','a','o','exe','pyc','pyd','rlib','lib','class') THEN 'programs and libraries' WHEN lower(ext(name)) IN ('safetensors','gguf','bin','pt','onnx','parquet','sqlite','db') THEN 'models and data' ELSE 'other' END AS sort, count(*) AS files, sum(size) AS size GROUP BY sort ORDER BY size DESC"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"

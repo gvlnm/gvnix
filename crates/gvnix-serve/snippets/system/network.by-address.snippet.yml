@@ -1,0 +1,13 @@
+version: 1
+id: network.by-address
+title: "Connections per address"
+category: network
+help: "Which computers this one talks to the most."
+command: ss -tan --sql "SELECT remote_addr, count(*) AS connections WHERE state <> 'LISTEN' GROUP BY remote_addr ORDER BY connections DESC LIMIT {limit}"
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

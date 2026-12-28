@@ -1,0 +1,21 @@
+version: 1
+id: logs.find
+title: "Search in a log"
+category: logs
+help: "Lines with a word or pattern, with the lines around them."
+command: grep -in -C {context} -e {pattern} -- {file}
+params:
+  - name: pattern
+    label: Text
+    type: pattern
+    default: "error"
+  - name: file
+    label: Log file
+    type: path
+    required: true
+  - name: context
+    label: Lines around it
+    type: int
+    default: 2
+    min: 0
+    max: 50

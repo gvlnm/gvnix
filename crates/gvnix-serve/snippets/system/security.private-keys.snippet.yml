@@ -1,0 +1,11 @@
+version: 1
+id: security.private-keys
+title: "Files with a private key"
+category: security
+help: "Finds the text of a private key wherever it is, also in a project that will be published."
+command: grep -rIl --exclude-dir=node_modules -e 'BEGIN [A-Z ]*PRIVATE KEY' -- {path}
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"

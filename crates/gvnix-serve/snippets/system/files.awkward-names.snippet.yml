@@ -1,0 +1,23 @@
+version: 1
+id: files.awkward-names
+title: "Names other systems refuse"
+category: files
+help: "Names that Windows, OneDrive or a USB stick cannot store: forbidden signs, a space or point at the end, or a very long path."
+command: find {path} --sql "WHERE name REGEXP '[<>:|?*\"\\\\]' OR name REGEXP '[ .]\z' OR length(path) > {max} ORDER BY path LIMIT {limit}" --select path,kind,mtime
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: max
+    label: Path longer than (characters)
+    type: int
+    default: 240
+    min: 50
+    max: 4000
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000

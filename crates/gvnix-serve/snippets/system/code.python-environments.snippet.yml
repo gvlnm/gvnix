@@ -1,0 +1,17 @@
+version: 1
+id: code.python-environments
+title: "Python environments"
+category: code
+help: "Every virtual environment, with its Python version. Old ones can go."
+command: grep -rIi --include=pyvenv.cfg -e '^version' --sql 'SELECT dirname(file) AS environment, line AS python ORDER BY environment LIMIT {limit}' -- {path}
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 200
+    min: 1
+    max: 10000
+  - name: path
+    label: Folder
+    type: path
+    default: "~"

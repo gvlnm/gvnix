@@ -1,0 +1,14 @@
+version: 1
+id: processes.as-administrator
+title: "Programs running as root"
+category: processes
+platforms: [linux, macos]
+help: "Programs with all rights, those that use the most memory first."
+command: ps -e --sql 'WHERE euid = 0 AND rss > 0 ORDER BY rss DESC LIMIT {limit}' --select pid,comm,args,rss,start
+params:
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

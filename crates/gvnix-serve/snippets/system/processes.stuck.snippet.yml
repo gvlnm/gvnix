@@ -1,0 +1,7 @@
+version: 1
+id: processes.stuck
+title: "Stuck and dead processes"
+category: processes
+platforms: [linux]
+help: "D waits for a disk or the network and cannot be ended; Z has ended, but its parent did not notice."
+command: ps -e --sql "WHERE state IN ('D', 'Z') ORDER BY start" --select pid,ppid,state,user,comm,start,wchan

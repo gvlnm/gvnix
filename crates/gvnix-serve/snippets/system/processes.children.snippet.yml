@@ -1,0 +1,13 @@
+version: 1
+id: processes.children
+title: "What did this program start?"
+category: processes
+help: "The processes that a process started, by its number (PID)."
+command: ps -e --sql 'WHERE ppid = {pid} OR pid = {pid}' --select pid,ppid,user,comm,args,start,rss
+params:
+  - name: pid
+    label: Process number (PID)
+    type: int
+    default: 1
+    min: 0
+    max: 4194304

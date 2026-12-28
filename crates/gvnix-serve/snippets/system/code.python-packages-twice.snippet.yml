@@ -1,0 +1,17 @@
+version: 1
+id: code.python-packages-twice
+title: "Python packages installed several times"
+category: code
+help: "The same package in many environments, and the space all copies take."
+command: du {path} --sql "SELECT basename(path) AS package, count(*) AS copies, sum(size) AS size WHERE kind = 'dir' AND path REGEXP '(site|dist)-packages[/\\\\][^/]+\z' AND NOT (path LIKE '%-info') GROUP BY basename(path) HAVING count(*) > 1 ORDER BY size DESC LIMIT {limit}"
+params:
+  - name: path
+    label: Folder
+    type: path
+    default: "~"
+  - name: limit
+    label: How many
+    type: int
+    default: 50
+    min: 1
+    max: 10000

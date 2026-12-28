@@ -1,0 +1,13 @@
+version: 1
+id: network.who-has-port
+title: "Which program uses this port?"
+category: network
+help: "For \"address already in use\". Without administrator's rights you see the program only when it is yours."
+command: ss -tuanp --sql 'WHERE local_port = {port}' --select netid,state,local_addr,local_port,remote_addr,program,pid
+params:
+  - name: port
+    label: Port
+    type: int
+    default: 8080
+    min: 1
+    max: 65535

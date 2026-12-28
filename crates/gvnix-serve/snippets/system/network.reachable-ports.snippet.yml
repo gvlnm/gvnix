@@ -1,0 +1,6 @@
+version: 1
+id: network.reachable-ports
+title: "Ports that others can reach"
+category: network
+help: "Programs that wait for connections from other computers, not only from this one. A firewall may still block them."
+command: ss -tulnp --sql "WHERE local_addr NOT LIKE '127.%' AND local_addr <> '::1' ORDER BY local_port" --select netid,local_addr,local_port,program,pid
