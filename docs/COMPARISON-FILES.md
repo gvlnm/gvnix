@@ -6,8 +6,8 @@ Only plocate and `find` were measured here (§6). For BusyBox, GNU and uutils, s
 
 ## 1. In short
 
-**Use what you have** to find a file by its name, to look at pictures, or to move files around. Explorer, Finder,
-Everything and plocate find names faster than gvnix, and a file manager has previews.
+**Use what you have** to find a file by its name, to look at pictures, or to move files around. Explorer, Finder
+and Everything keep an index for you, plocate answered much faster than gvnix here (§6), and a file manager has previews.
 
 **gvnix is for the questions after that**, and not only about files:
 
@@ -22,7 +22,7 @@ Everything and plocate find names faster than gvnix, and a file manager has prev
 
 | Question | Explorer, Finder, GNOME Files, Dolphin | Search tools: Everything, plocate, FSearch | Disk tools: WizTree, WinDirStat, QDirStat | gvnix |
 |---|---|---|---|---|
-| Where is this file? | yes | **yes, the fastest** | some | yes |
+| Where is this file? | yes | **yes, at once** | some | yes |
 | Biggest files and folders | files; folders in Dolphin | files, in some | **yes, with a picture** | yes, as a table |
 | Total size by type or year | not found | not found | by type; by year in QDirStat | yes, by anything |
 | Which programs use the memory? | no | no | no | yes: `ps` |
@@ -156,7 +156,7 @@ lines in all four searches:
 | A name that does not exist | **2.8 ms** | 113 ms |
 | The 20 biggest files over 50 MB | not possible | **20 ms** (GNU `find` with `sort`: 623 ms) |
 
-**For names alone, take plocate or Everything.** The index of gvnix is bigger because it has sizes and dates, and that
+**For names alone, take plocate, or Everything on Windows.** The index of gvnix is bigger because it has sizes and dates, and that
 is what the last row needs.
 
 ## 7. The programs one by one
