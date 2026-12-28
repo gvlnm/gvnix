@@ -41,6 +41,7 @@ const TOGGLE: usize = 2;
 const AT_LOGIN: usize = 3;
 const ABOUT: usize = 4;
 const QUIT: usize = 5;
+const TERMINAL: usize = 6;
 
 #[derive(Default)]
 struct App {
@@ -283,6 +284,7 @@ fn menu(w: HWND) {
         }
         add(0, OPEN, "&Open gvnix");
         SetMenuDefaultItem(m, OPEN as u32, 0);
+        add(0, TERMINAL, "Open a &terminal");
         add(0, TOGGLE, if running { "&Stop" } else { "&Start" });
         add(MF_SEPARATOR, 0, "");
         if from_store() {
@@ -429,6 +431,11 @@ unsafe extern "system" fn on_message(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         }
         WM_COMMAND => match wp & 0xFFFF {
             OPEN => open(w),
+            TERMINAL => {
+                if let Err(e) = crate::server::terminal() {
+                    ask(&e, MB_ICONWARNING);
+                }
+            }
             TOGGLE if app(|a| a.server.is_some()) => {
                 stop();
                 stopped(w, None);

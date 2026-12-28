@@ -83,6 +83,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
         _ = add("Open gvnix", #selector(openPage))
+        _ = add("Open a Terminal", #selector(openTerminal))
         _ = add(server == nil ? "Start" : "Stop", #selector(toggle))
         menu.addItem(.separator())
         let login = add("Start When I Log In", #selector(toggleLogin))
@@ -94,6 +95,20 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openPage() {
         if let server { server.open() } else { start(open: true) }
+    }
+
+    /// `gvnix sh` in a window of the app that opens `.command` files: Terminal, unless the person
+    /// chose another. It stays when the icon goes.
+    @objc private func openTerminal() {
+        guard let file = Bundle.main.url(forResource: "gvnix sh", withExtension: "command") else {
+            return say("The terminal does not start", "A part of gvnix.app is missing.")
+        }
+        NSWorkspace.shared.open(file, configuration: .init()) { [weak self] _, error in
+            guard let error else { return }
+            DispatchQueue.main.async {
+                self?.say("The terminal does not start", error.localizedDescription)
+            }
+        }
     }
 
     @objc private func toggle() {

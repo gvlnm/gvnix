@@ -24,6 +24,7 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - `ls`, `stat` and `find` know the number of links, the file's number and its blocks on Windows.
 - `gvnix serve` works on Windows, for your own computer only (`127.0.0.1`). It refuses to start as
   administrator.
+- The icon's menu has "Open a terminal": a window with `gvnix sh`, on Windows and macOS.
 - An icon in the Windows taskbar, `gvnix-tray.exe`, for people who use no terminal. Its menu opens
   the page, stops and starts it, and starts it when you log in. Quit ends everything it started.
 - The same icon for the macOS menu bar: `gvnix.app`, made on a Mac with

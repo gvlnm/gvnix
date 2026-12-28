@@ -2,15 +2,51 @@
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::windows::process::CommandExt as _;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
 
 /// What the server tells, from another thread.
 pub enum News {
     Ready,
     /// It ended; its last words, when it had any.
     Ended(Option<String>),
+}
+
+fn gvnix() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let gvnix = exe.with_file_name("gvnix.exe");
+    if gvnix.is_file() {
+        return Ok(gvnix);
+    }
+    Err(
+        "gvnix.exe is not next to gvnix-tray.exe. Unpack the whole download into a folder and \
+         start gvnix-tray.exe there."
+            .into(),
+    )
+}
+
+/// A new terminal window with `gvnix sh`, in the user's folder; Windows shows it in the terminal
+/// the user has chosen. It is the user's: it stays when the icon goes. `gvnix` works in it, and
+/// in what is started from it, without its folder.
+pub fn terminal() -> Result<(), String> {
+    let gvnix = gvnix()?;
+    let mut path: Vec<PathBuf> = gvnix.parent().map(Into::into).into_iter().collect();
+    path.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    let mut c = Command::new(&gvnix);
+    c.arg("sh").creation_flags(CREATE_NEW_CONSOLE);
+    if let Ok(p) = std::env::join_paths(path) {
+        c.env("PATH", p);
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").filter(|h| Path::new(h).is_dir()) {
+        c.current_dir(home);
+    }
+    c.spawn()
+        .map(drop)
+        .map_err(|e| format!("The terminal does not start: {e}"))
 }
 
 pub struct Server {
@@ -22,16 +58,7 @@ pub struct Server {
 impl Server {
     /// `tell` is called from other threads, `Ended` last and once.
     pub fn start(open: bool, tell: impl Fn(News) + Send + 'static) -> Result<Server, String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let gvnix = exe.with_file_name("gvnix.exe");
-        if !gvnix.is_file() {
-            return Err(
-                "gvnix.exe is not next to gvnix-tray.exe. Unpack the whole download into a \
-                 folder and start gvnix-tray.exe there."
-                    .into(),
-            );
-        }
-        let mut c = Command::new(gvnix);
+        let mut c = Command::new(gvnix()?);
         c.args(["serve", "--tray"]);
         if crate::window::given(crate::window::ALLOW_ROOT) {
             c.arg(crate::window::ALLOW_ROOT);
