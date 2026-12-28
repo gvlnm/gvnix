@@ -28,7 +28,7 @@ The icon's menu (on Windows a right click):
 | Entry | What it does |
 |---|---|
 | Open gvnix | opens the page, and starts gvnix first when it is stopped |
-| Open a terminal | opens a terminal window with `gvnix sh`, a shell with all of gvnix's commands. You need no path and no `PATH`; `exit` ends it |
+| Open a terminal | opens a terminal window with `gvnix sh`, a shell with all of gvnix's commands. You need no path and no `PATH`; `exit` ends it. `type netstat` says whether gvnix's command or the system's runs |
 | Stop, Start | the icon is grey while gvnix is stopped |
 | Start when I log in | off until you tick it |
 | About gvnix | the version, and where to find releases |

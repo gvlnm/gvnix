@@ -125,6 +125,12 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
   and `wait` (all jobs) work, but `$!` is empty, so `kill $!` and `wait $!` cannot work
   (`wait $!` answers 0, not the job's status); `kill %1` fails (`failed to send signal`);
   `jobs -p` prints nothing and `jobs -l` is refused (`not yet implemented`).
+- **Which program runs: ask `type`, not `which`.** `type netstat` says "netstat is a gvnix applet" when
+  gvnix's runs, or the path of the system's program; `type -a netstat` lists both, the one that runs
+  first. gvnix has no `which`: that of Linux or macOS is a program of its own, knows only `PATH`, and
+  names the system's program though gvnix's runs. `command -v netstat` prints the
+  bare name for gvnix's. `hash` lists only programs found on `PATH`. To run the
+  system's program, give its path.
 - **A stage cut off by a closed pipe** (`seq 100000 | head -1`): when the pipeline's applets
   run together in one worker (the usual case) the cut-off stage's status is 0, so `yes |
   head` succeeds under `pipefail` (on by default in gvnix); when its stages run as separate
@@ -132,8 +138,6 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
   `>` last) it is 141, as in bash. Kept as designed (owner, 2026-12-06: option A; docs/02 §8: a stage
   whose reader closed stops and succeeds, so `cmd | head` works under gvnix's default
   `pipefail`).
-- **`type` and `command -v` name the `PATH` program** (`/usr/bin/sort`) for a name that
-  `gvnix sh` actually runs as the gvnix applet.
 - **Messages are brush's:** `error: command not found: nosuchcmd` (bash: `bash: line 1:
   nosuchcmd: command not found`); the status (127) is bash's. `$0` is `gvnix sh`.
 - An alias defined in a `-c` string takes effect in the same string (bash reads the whole
@@ -417,6 +421,8 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   `\` in quotes: `cd 'C:\Users'`. Its prompt needs Windows 10 (1809) or later.
   A program with windows of its own (`notepad`) does not hold up the prompt, as in `cmd`; a script
   waits for it.
+  `type` is the shell's own there (which program runs, §6), not the `type` of `cmd` that shows a file:
+  use `cat`. In PowerShell and `cmd`, `where.exe netstat` says what your `PATH` finds.
 - **Paths** go on with the separator they were typed with: `find C:\a` shows `C:\a\b`, `find C:/a` and
   `find a` show `/`.
 - **`https:`** needs the build with `--features desktop`. Windows checks the certificate. It refuses a

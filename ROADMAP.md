@@ -34,6 +34,8 @@ Wanted, not scheduled:
 - A condition on `path` in `--sql` that skips whole directories instead of filtering afterwards.
 - Snapshots signed with a key in the computer's security chip.
 - One web page for several computers.
+- `which`, as a small program beside `gvnix`: whether gvnix's command or the system's runs, and its version,
+  in `gvnix sh` and in other shells. Until then, `type` in `gvnix sh`.
 
 ## Not planned
 
