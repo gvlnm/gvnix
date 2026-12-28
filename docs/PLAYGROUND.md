@@ -137,7 +137,7 @@ you choose. It offers the terminals that this computer has:
 | System | Looked for |
 |---|---|
 | Windows | the one chosen in Windows, Windows Terminal, the old console window, Alacritty, WezTerm; with `gvnix sh`, Windows PowerShell, PowerShell 7 or the Command Prompt |
-| macOS | Terminal, iTerm, Warp (only with your usual shell), Ghostty, kitty, Alacritty, WezTerm |
+| macOS | Terminal, iTerm, xterm (of XQuartz), Ghostty, kitty, Alacritty, WezTerm |
 | Linux with a desktop | the system's choice, GNOME Terminal, Ptyxis, Konsole, Xfce, MATE, Terminator, Ghostty, kitty, Alacritty, WezTerm, foot, xterm |
 
 The window is an ordinary terminal: there, commands can change and delete files. It stays when gvnix ends. The page can

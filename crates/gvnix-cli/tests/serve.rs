@@ -1469,12 +1469,7 @@ fn a_terminal_opens_with_a_chosen_shell_and_folder() {
     let home = s._dir.path().join("home");
     std::fs::create_dir(home.join("my docs")).unwrap();
     let l = get_json(&s, "/api/terminals");
-    let names: Vec<_> = l["terminals"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| &t["name"])
-        .collect();
+    let names: Vec<_> = l["terminals"].as_array().unwrap().iter().collect();
     assert_eq!(names, ["kitty", "xterm"]);
     let open = |terminal: &str, shell: &str, dir: &str| {
         let _ = std::fs::remove_file(&said);

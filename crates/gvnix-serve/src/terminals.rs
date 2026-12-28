@@ -17,15 +17,15 @@ enum Way {
     /// Arguments; `{dir}` is the folder. The command comes at the end, after those of the second
     /// list, which is left out for the user's own shell.
     Args(&'static [&'static str], &'static [&'static str]),
-    /// macOS: a script that the app runs, or a folder that it opens.
+    /// macOS: the app runs a script, or opens a folder with the user's shell.
     #[cfg(target_os = "macos")]
     Script,
-    /// macOS: it opens a folder, and takes no command.
-    #[cfg(target_os = "macos")]
-    FolderOnly,
     /// A new console: Windows shows it in the terminal the user has chosen there.
     #[cfg(windows)]
     Console,
+    /// The console window of older Windows, whatever the user has chosen.
+    #[cfg(windows)]
+    OldConsole,
 }
 
 /// Its name on the page, the program (on macOS the app), how it is started. The first one that
@@ -36,7 +36,8 @@ type Known = (&'static str, &'static str, Way);
 const KNOWN: &[Known] = &[
     ("Terminal", "Terminal", Way::Script),
     ("iTerm", "iTerm", Way::Script),
-    ("Warp", "Warp", Way::FolderOnly),
+    // of XQuartz
+    ("xterm", "/opt/X11/bin/xterm", Way::Args(&[], &["-e"])),
     (
         "Ghostty",
         "Ghostty",
@@ -63,7 +64,7 @@ const KNOWN: &[Known] = &[
         "wt.exe",
         Way::Args(&["-w", "new", "new-tab", "-d", "{dir}"], &[]),
     ),
-    ("Old console window", "conhost.exe", Way::Args(&[], &[])),
+    ("Old console window", "conhost.exe", Way::OldConsole),
     (
         "Alacritty",
         "alacritty.exe",
@@ -157,6 +158,9 @@ fn on_path(program: &str) -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn program(name: &str) -> Option<PathBuf> {
+    if name.starts_with('/') {
+        return Some(PathBuf::from(name)).filter(|p| p.is_file());
+    }
     let own = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Applications"));
     let system = ["/Applications", "/System/Applications/Utilities"].map(PathBuf::from);
     system
@@ -181,20 +185,10 @@ fn program(name: &str) -> Option<PathBuf> {
     (set("DISPLAY") || set("WAYLAND_DISPLAY")).then(|| on_path(name))?
 }
 
-fn takes_command(w: Way) -> bool {
-    match w {
-        #[cfg(target_os = "macos")]
-        Way::FolderOnly => false,
-        _ => true,
-    }
-}
-
 /// `GET /api/terminals`: what there is to choose from, and the last choice.
 pub fn listing(last: Option<&Value>) -> Value {
     let found = KNOWN.iter().filter(|k| program(k.1).is_some());
-    let terminals: Vec<_> = found
-        .map(|k| json!({"name": k.0, "gvnix": takes_command(k.2)}))
-        .collect();
+    let terminals: Vec<_> = found.map(|k| k.0).collect();
     let there = |s: &&Shell| s.2.is_empty() || on_path(s.2).is_some();
     let shells: Vec<_> = SHELLS
         .iter()
@@ -254,11 +248,6 @@ pub fn open(
         .ok_or_else(|| bad("no such shell".into()))?;
     let dir = folder(asked["dir"].as_str().unwrap_or_default(), home).map_err(bad)?;
     let command: Option<Vec<PathBuf>> = if shell.0 == GVNIX {
-        if !takes_command(way) {
-            return Err(bad(format!(
-                "{name} does not take a command: choose your usual shell, and type gvnix sh in it"
-            )));
-        }
         Some(vec![gvnix.into(), "sh".into()])
     } else if shell.2.is_empty() {
         None
@@ -291,7 +280,7 @@ pub fn open(
             c
         }
         #[cfg(target_os = "macos")]
-        Way::Script | Way::FolderOnly => {
+        Way::Script => {
             let mut c = Command::new("/usr/bin/open");
             c.arg("-a").arg(&prog);
             match &command {
@@ -301,7 +290,10 @@ pub fn open(
             c
         }
         #[cfg(windows)]
-        Way::Console => console(command.as_deref().unwrap_or_default()),
+        Way::Console => console("", command.as_deref().unwrap_or_default()),
+        // started directly it hands our empty input on to the shell, which then ends at once
+        #[cfg(windows)]
+        Way::OldConsole => console("conhost.exe ", command.as_deref().unwrap_or_default()),
     };
     // `gvnix` works in the window by its name
     let mut path: Vec<PathBuf> = gvnix.parent().map(Into::into).into_iter().collect();
@@ -317,7 +309,9 @@ pub fn open(
         .stderr(Stdio::null());
     // `open` ends at once, and says why it cannot
     #[cfg(target_os = "macos")]
-    c.stderr(Stdio::piped());
+    if c.get_program() == "/usr/bin/open" {
+        c.stderr(Stdio::piped());
+    }
     // ^C for the server is not for the window
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
@@ -374,6 +368,13 @@ fn start(program: &Path) -> Command {
 /// A new window also when the app runs already.
 #[cfg(target_os = "macos")]
 fn start(app: &Path) -> Command {
+    if app.extension().is_none_or(|e| e != "app") {
+        let mut c = Command::new(app);
+        if std::env::var_os("DISPLAY").is_none() {
+            c.env("DISPLAY", ":0");
+        }
+        return c;
+    }
     let mut c = Command::new("/usr/bin/open");
     c.arg("-na").arg(app).arg("--args");
     c
@@ -391,12 +392,12 @@ fn for_terminal(program: &Path, dir: &Path) -> std::ffi::OsString {
 /// the pipe between this server and its icon. The program's path stays out of the command line,
 /// where `&` and `%` have a meaning.
 #[cfg(windows)]
-fn console(command: &[PathBuf]) -> Command {
+fn console(within: &str, command: &[PathBuf]) -> Command {
     use std::os::windows::process::CommandExt as _;
     let mut c = Command::new("cmd.exe");
     let args = if command.len() > 1 { " sh" } else { "" };
     c.raw_arg(format!(
-        "/d /v:off /s /c \"start \"\" \"%GVNIX_TERMINAL_SHELL%\"{args}\""
+        "/d /v:off /s /c \"start \"\" {within}\"%GVNIX_TERMINAL_SHELL%\"{args}\""
     ))
     .env("GVNIX_TERMINAL_SHELL", &command[0])
     .creation_flags(0x0800_0000);
