@@ -5,6 +5,7 @@ What changed for users of gvnix. Each command has its own version and a detailed
 
 ## 0.1.3 (not released yet)
 
+- [COMPARISON-FILES.md](docs/COMPARISON-FILES.md): gvnix beside file managers, `locate`, Everything and disk tools.
 - `PRIVACY.md` says what gvnix stores on your computer and when it uses the network. It sends nothing
   to its makers.
 - `gvnix serve` in a container stops at once on `docker stop`, `podman stop` and Ctrl-C. It ignored

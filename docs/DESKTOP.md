@@ -12,7 +12,8 @@ tick in a list to the Trash or Recycle Bin.
 ![The page after a click on "Biggest folders" and Run](img/desktop-page.png)
 
 Pick a question on the left, change its form if you like, and press **Run**.
-[PLAYGROUND.md](PLAYGROUND.md) says more about the page.
+[PLAYGROUND.md](PLAYGROUND.md) says more about the page, and [COMPARISON-FILES.md](COMPARISON-FILES.md) when
+Explorer, Finder, Everything or WizTree is the better choice.
 
 ## Start
 

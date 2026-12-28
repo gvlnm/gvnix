@@ -1,5 +1,7 @@
 # gvnix compared with BusyBox, GNU and uutils
 
+With Explorer, Finder, plocate, Everything, WizTree and the like: [COMPARISON-FILES.md](COMPARISON-FILES.md).
+
 *Release 0.1, December 2026. Every number below names its version, and the measurements come
 from one machine on 2026-12-07 (§6). Full, reproducible measurements of throughput are planned
 for a later release.*
