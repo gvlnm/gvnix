@@ -412,8 +412,8 @@ gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1
 ## 16. Windows is an experiment (0.1.2)
 
 There is no download for Windows. gvnix builds for it from source, and the everyday file and text
-commands work. Its tests do not run on Windows in CI, so do not use it on files you have no other
-copy of. For daily work on Windows, use the Linux binary in WSL (§14).
+commands work. It is tested by hand on one computer with Windows 11 Pro (25H2), not in CI, and not on
+Windows Home or Windows 10, so do not use it on files you have no other copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 
 - **Not there yet:** `vmstat`, `pmap`, `chown`, extended attributes, and watching files
   (`tail -f` looks again and again instead). `updatedb` and `locate` run, but have hardly been
