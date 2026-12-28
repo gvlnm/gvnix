@@ -9,7 +9,10 @@ use crate::run::{self, Limits, Sink};
 use crate::settings::{self, Values};
 use crate::snippets::{Output, Snippet};
 use crate::{Args, Env};
-use crate::{remove, snaps};
+use crate::{remove, snaps, terminals};
+
+/// Kept beside the settings, not one of them.
+const LAST_TERMINAL: &str = "terminal.last";
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 
@@ -759,7 +762,17 @@ fn route(
                 ),
                 ("GET", "/api/tree") => {
                     let c = state.catalog();
-                    http::json(s, 200, &c.tree(&state.db.counts(), &state.db.priorities()))
+                    let (runs, priorities) = (state.db.counts(), state.db.priorities());
+                    let mut t = c.tree(&runs, &priorities);
+                    if state.terminals() && terminals::any() {
+                        let n = |m: Option<&i64>| m.copied().unwrap_or(0);
+                        terminals::add_to(
+                            &mut t,
+                            runs.get(terminals::KEY).copied().unwrap_or(0),
+                            n(priorities.get(terminals::KEY)),
+                        );
+                    }
+                    http::json(s, 200, &t)
                 }
                 ("GET", "/api/snippet") => {
                     let q = query(&req.query);
@@ -823,12 +836,41 @@ fn route(
                         None => http::error(s, 404, "no such run (it has ended)"),
                     }
                 }
+                ("GET" | "POST", "/api/terminals") if !state.terminals() => http::error(
+                    s,
+                    403,
+                    "a terminal opens only from the page on this computer, without administrator \
+                     rights, and when Settings allow it",
+                ),
+                ("GET", "/api/terminals") => {
+                    let last = state.db.settings().remove(LAST_TERMINAL);
+                    http::json(s, 200, &terminals::listing(last.as_ref()))
+                }
+                ("POST", "/api/terminals") => {
+                    let v: serde_json::Value =
+                        serde_json::from_slice(&req.body).unwrap_or_default();
+                    let serve = state.env.gvnix_home.as_ref().map(|h| h.join("serve"));
+                    let home = state.env.home.as_deref().map(Path::new);
+                    let may = state.env.may_start;
+                    match terminals::open(&v, &state.exe, home, serve.as_deref(), &may) {
+                        Ok(()) => {
+                            let kept = serde_json::json!({"terminal": v["terminal"],
+                                "shell": v["shell"], "dir": v["dir"]});
+                            let _ = state.db.set(LAST_TERMINAL, Some(&kept));
+                            state.db.add_run(terminals::KEY, "sh", 0, Some(0));
+                            http::json(s, 200, &serde_json::json!({"opened": true}))
+                        }
+                        Err((code, e)) => http::error(s, code, &e),
+                    }
+                }
                 ("PUT", "/api/priority") => {
                     let v: serde_json::Value =
                         serde_json::from_slice(&req.body).unwrap_or_default();
                     let key = v["key"].as_str().unwrap_or_default();
                     match v["priority"].as_i64() {
-                        Some(p @ -1..=1) if state.catalog().get(key).is_some() => {
+                        Some(p @ -1..=1)
+                            if key == terminals::KEY || state.catalog().get(key).is_some() =>
+                        {
                             done(s, state.db.set_priority(key, p))
                         }
                         Some(-1..=1) => http::error(s, 404, "no such question"),
@@ -1404,6 +1446,11 @@ impl State<'_> {
             },
             ..Limits::default()
         }
+    }
+
+    /// Programs start only for the person at this computer: who may delete may do this.
+    fn terminals(&self) -> bool {
+        self.may_delete && self.settings.read().unwrap().get(settings::TERMINAL) == true
     }
 
     fn deleting(&self) -> bool {

@@ -129,6 +129,21 @@ All running questions together take at most half of the computer's processors, a
 Linux and macOS they pause for moments to keep to that; on Windows the system sees to it. The numbers are under Settings,
 Limits. Reading a slow disk is not limited.
 
+## Open a terminal
+
+**Open a terminal**, under System and "Frequently used", opens a window with `gvnix sh` or your usual shell, in a folder
+you choose. It offers the terminals that this computer has:
+
+| System | Looked for |
+|---|---|
+| Windows | the one chosen in Windows, Windows Terminal, the old console window, Alacritty, WezTerm; with `gvnix sh`, Windows PowerShell, PowerShell 7 or the Command Prompt |
+| macOS | Terminal, iTerm, Warp (only with your usual shell), Ghostty, kitty, Alacritty, WezTerm |
+| Linux with a desktop | the system's choice, GNOME Terminal, Ptyxis, Konsole, Xfce, MATE, Terminator, Ghostty, kitty, Alacritty, WezTerm, foot, xterm |
+
+The window is an ordinary terminal: there, commands can change and delete files. It stays when gvnix ends. The page can
+only name an entry of this list, a shell and a folder, never a command. It is not there when the page has a password or
+another address, and for root or an administrator. Settings can turn it off, and so can a policy (`gvnix.serve.terminal`).
+
 ## What is important to you
 
 Click a category, such as **Disk**, to see all its questions with what each one answers. Give one a **priority**: high
@@ -144,6 +159,7 @@ is wrong ("taken", "timed out"). A change counts at once; a dot marks what you c
 |---|---|
 | Colours | light, dark, or as the system |
 | Port | 8090. When another program has it, the page names that program. A new port is tried before it is kept, then the page goes there by itself |
+| The page can open a terminal | yes |
 | Files can be deleted from results | yes |
 | Protected folders | your own, besides the ones above |
 | Questions at the same time | 3, at most 4; more wait for their turn |
@@ -176,6 +192,7 @@ named `imported`.
 - The page listens only on your own computer (`127.0.0.1`) unless you say otherwise.
 - Every command it runs, also one you type, is read-only: anything that would write, delete, run another program
   or send a signal is refused.
+- It starts no other program, except a terminal window when you ask for one ([above](#open-a-terminal)).
 - It writes only what you ask for: snapshots, file indexes and your own snippets, in gvnix's own folder (`~/.gvnix`).
 - It deletes only files that you tick in a list and confirm ([above](#free-some-space)). It takes no
   path from anywhere else. This is off when the page has a password or another address, and for root

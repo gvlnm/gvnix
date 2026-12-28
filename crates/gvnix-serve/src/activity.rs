@@ -11,6 +11,7 @@ pub fn listing(db: &Db, c: &Catalog) -> Value {
         let key = v["key"].as_str().unwrap_or_default().to_string();
         let (title, category) = match (c.get(&key), key.as_str()) {
             (Some(e), _) => (e.snippet.title.clone(), e.snippet.category.clone()),
+            (None, crate::terminals::KEY) => ("Open a terminal".into(), "system".into()),
             (None, "free" | "edited") => ("A typed command".into(), "command".into()),
             (None, "snapshots") => ("Snapshots".into(), "snapshots".into()),
             (None, "indexes") => ("File indexes".into(), "locate".into()),

@@ -96,6 +96,11 @@ mod snaps;
     all(any(target_os = "macos", windows), feature = "desktop")
 ))]
 mod stored;
+#[cfg(any(
+    target_os = "linux",
+    all(any(target_os = "macos", windows), feature = "desktop")
+))]
+mod terminals;
 
 pub use snippets::Applets;
 
@@ -258,6 +263,8 @@ pub struct Env<'a> {
     pub applets: &'a (dyn Applets + Sync),
     /// The policies' word on deleting a file (`gvnix.serve.delete`), noted in the audit logs.
     pub may_delete: &'a (dyn Fn(&std::path::Path) -> Result<(), String> + Sync),
+    /// The same for a terminal that the page opens, and the shell in it (`gvnix.serve.terminal`).
+    pub may_start: &'a (dyn Fn(&std::path::Path) -> Result<(), String> + Sync),
 }
 
 /// `gvnix serve ARGS`; the exit status.

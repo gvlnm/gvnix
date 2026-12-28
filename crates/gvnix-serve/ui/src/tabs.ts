@@ -11,7 +11,7 @@ const KEY = "gvnix.playground.tabs";
 
 export interface Tab {
   id: string;
-  kind: "snippet" | "free" | "snapshots" | "indexes" | "activity" | "settings" | "category";
+  kind: "snippet" | "free" | "snapshots" | "indexes" | "activity" | "settings" | "category" | "terminal";
   /** snippet key, like system:files.biggest */
   key?: string;
   /** the tree group it was opened from (to show the selection there) */

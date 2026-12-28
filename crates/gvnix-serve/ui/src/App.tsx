@@ -15,6 +15,7 @@ import { SnapshotsForm } from "./Snapshots";
 import { IndexesForm } from "./Indexes";
 import { Activity } from "./Activity";
 import { Category } from "./Category";
+import { Terminal, TERMINAL } from "./Terminal";
 import { Notices, Settings, StoredLine } from "./Settings";
 import { Auto, Lock, Logo, Menu, Moon, Sun } from "./icons";
 
@@ -205,6 +206,12 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
 
   const openItem = (key: string, title: string, category: string, from: string) => {
     setTreeOpen(false);
+    if (key === TERMINAL) {
+      const have = saved.tabs.find((t) => t.kind === "terminal");
+      if (have) setSaved((s) => ({ active: have.id, tabs: s.tabs.map((t) => (t.id === have.id ? { ...t, from } : t)) }));
+      else addTab({ id: newId(), kind: "terminal", from, title, category: "command", values: {} });
+      return;
+    }
     const have = saved.tabs.find((t) => t.kind === "snippet" && t.key === key);
     if (have) {
       // most recent first: bring it to the front
@@ -401,7 +408,7 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
           error={tree.error ? (tree.error as Error).message : null}
           category={active?.kind === "category" ? (active.values.id ?? null) : null}
           onCategory={openCategory}
-          selected={active?.kind === "snippet" ? { key: active.key!, from: active.from } : null}
+          selected={active?.kind === "snippet" ? { key: active.key!, from: active.from } : active?.kind === "terminal" ? { key: TERMINAL, from: active.from } : null}
           freeActive={active?.kind === "free"}
           onOpen={openItem}
           onFree={openFree}
@@ -424,6 +431,10 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
                 categories={tree.data?.groups.find((g) => g.id === "system")?.categories ?? []}
                 onCategory={(category) => updateTab(active.id, (t) => ({ ...t, values: { category } }))}
               />
+            </section>
+          ) : active.kind === "terminal" ? (
+            <section className="h1 whole">
+              <Terminal onSettings={openSettings} />
             </section>
           ) : active.kind === "category" ? (
             <section className="h1 whole">

@@ -30,6 +30,7 @@ pub struct Setting {
     default: fn() -> Value,
 }
 
+pub const TERMINAL: &str = "terminal.allow";
 pub const PORT: &str = "server.port";
 pub const THEME: &str = "page.theme";
 pub const DELETE: &str = "delete.allow";
@@ -43,6 +44,7 @@ pub const CPU: &str = "limits.cpu";
 const BRANCHES: &[(&str, &str)] = &[
     ("page", "Page"),
     ("server", "Server"),
+    ("terminal", "Terminal"),
     ("delete", "Deleting files"),
     ("limits", "Limits"),
 ];
@@ -74,6 +76,16 @@ pub const ALL: &[Setting] = &[
             unit: "",
         },
         default: || json!(crate::DEFAULT_PORT),
+    },
+    Setting {
+        key: TERMINAL,
+        branch: "terminal",
+        title: "The page can open a terminal",
+        doc: "A window on this computer, under System, \u{201c}Open a terminal\u{201d}. Off: the page starts \
+              no program but gvnix's own commands that only read.",
+        words: "console shell window iterm xterm powershell cmd prompt safe",
+        kind: Kind::Bool,
+        default: || json!(true),
     },
     Setting {
         key: DELETE,

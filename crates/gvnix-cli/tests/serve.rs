@@ -1448,6 +1448,92 @@ fn get_json(s: &Server, path: &str) -> serde_json::Value {
     serde_json::from_str(&b).unwrap()
 }
 
+/// The page opens a terminal that is there, and nothing else (owner 2026-12-28).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_terminal_opens_with_a_chosen_shell_and_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = tempfile::tempdir().unwrap();
+    let said = bin.path().join("said");
+    for (name, end) in [("xterm", 0), ("kitty", 3)] {
+        let p = bin.path().join(name);
+        let text = format!(
+            "#!/bin/sh\nfor a in \"$PWD\" \"$@\"; do echo \"$a\"; done > {0}.new\n/bin/mv {0}.new {0}\nexit {end}\n",
+            said.display()
+        );
+        std::fs::write(&p, text).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = bin.path().to_str().unwrap();
+    let s = start_with(&[("PATH", path), ("DISPLAY", ":77")], None);
+    let home = s._dir.path().join("home");
+    std::fs::create_dir(home.join("my docs")).unwrap();
+    let l = get_json(&s, "/api/terminals");
+    let names: Vec<_> = l["terminals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["name"])
+        .collect();
+    assert_eq!(names, ["kitty", "xterm"]);
+    let open = |terminal: &str, shell: &str, dir: &str| {
+        let _ = std::fs::remove_file(&said);
+        let b = serde_json::json!({"terminal": terminal, "shell": shell, "dir": dir});
+        let r = post_json(&s, "/api/terminals", b);
+        (r.0, r.1["error"].as_str().unwrap_or_default().to_string())
+    };
+    let heard = || std::fs::read_to_string(&said).unwrap();
+    assert_eq!(open("xterm", "gvnix", "~/my docs"), (200, String::new()));
+    let docs = home.join("my docs");
+    let lines: Vec<String> = heard().lines().map(String::from).collect();
+    assert_eq!(
+        (&lines[0], &lines[1], &lines[3]),
+        (&docs.display().to_string(), &"-e".into(), &"sh".into())
+    );
+    assert!(
+        lines[2].starts_with('/') && lines[2].contains("gvnix"),
+        "{lines:?}"
+    );
+    assert_eq!(open("xterm", "own", ""), (200, String::new()));
+    assert_eq!(heard(), format!("{}\n", home.display()));
+    // the last choice is offered again, and the item counts as asked
+    assert_eq!(get_json(&s, "/api/terminals")["last"]["shell"], "own");
+    let tree = get_json(&s, "/api/tree").to_string();
+    assert!(tree.contains(r#""key":"page:terminal""#), "{tree}");
+    let log = get_json(&s, "/api/activity");
+    assert_eq!(log["runs"][0]["title"], "Open a terminal", "{log}");
+    // a terminal that fails says so; what is not in the list is not started
+    assert!(open("kitty", "own", "").1.contains("does not start"));
+    assert_eq!(open("/bin/sh", "own", "").0, 400);
+    assert_eq!(open("Konsole", "own", "").0, 400);
+    assert_eq!(open("xterm", "sh -c id", "").0, 400);
+    assert_eq!(open("xterm", "own", "/no/such").0, 400);
+    assert_eq!(open("xterm", "own", "-e").0, 400);
+    assert!(!said.exists());
+    let off = serde_json::json!({"key": "terminal.allow", "value": false});
+    assert_eq!(post_json(&s, "/api/settings", off).0, 200);
+    assert_eq!(open("xterm", "own", "").0, 403);
+    assert!(
+        !get_json(&s, "/api/tree")
+            .to_string()
+            .contains("page:terminal")
+    );
+    // an administrator's rule against starting programs counts here too
+    let policy = r#"{"version":1,"deny":[{"class":"exec"}]}"#;
+    let s = start_with(
+        &[
+            ("PATH", path),
+            ("DISPLAY", ":77"),
+            ("GVNIX_RESTRICT_POLICY", policy),
+        ],
+        None,
+    );
+    let b = serde_json::json!({"terminal": "xterm", "shell": "own", "dir": ""});
+    let r = post_json(&s, "/api/terminals", b);
+    assert_eq!(r.0, 403, "{}", r.1);
+    assert!(!said.exists());
+}
+
 /// `gvnix serve ARGS` in the folder of a server that runs.
 fn second(s: &Server, args: &[&str]) -> Command {
     let mut c = serve(args);

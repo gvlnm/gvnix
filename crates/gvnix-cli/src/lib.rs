@@ -377,6 +377,9 @@ fn serve_main(args: &[OsString]) -> u8 {
         may_delete: &|p| {
             sess.authorize_path("gvnix.serve.delete", gvnix_core::ActionClass::Delete, p)
         },
+        may_start: &|p| {
+            sess.authorize_path("gvnix.serve.terminal", gvnix_core::ActionClass::Exec, p)
+        },
     };
     gvnix_serve::main(&args, &env)
 }
