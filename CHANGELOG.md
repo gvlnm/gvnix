@@ -3,7 +3,7 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## Unreleased
+## 0.1.3 (not released yet)
 
 - `PRIVACY.md` says what gvnix stores on your computer and when it uses the network. It sends nothing
   to its makers.
