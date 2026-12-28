@@ -1,5 +1,11 @@
 # `netstat` changelog
 
+## 0.1.3 — Windows (api-0.161)
+
+- Works on Windows: TCP and UDP sockets, with their processes. A queue's size, which Windows does not
+  say, is `-`, and null in the rows. Names come from Windows' own `hosts` and `services` files.
+- Nothing changes on Linux.
+
 ## 0.1.2 — Windows (api-0.159)
 
 - Where sockets cannot be read, the message names the system it runs on; it always said "linux".

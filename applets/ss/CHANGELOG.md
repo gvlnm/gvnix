@@ -1,5 +1,12 @@
 # `ss` changelog
 
+## 0.1.2 — Windows (api-0.161)
+
+- Works on Windows: TCP and UDP sockets, with their processes. A queue's size, which Windows does not
+  say, is `-`, and null in the rows. Names come from Windows' own `hosts` and `services` files.
+- `-s` counts the sockets itself there; `-x` alone says that unix sockets cannot be listed.
+- Nothing changes on Linux.
+
 ## 0.1.1 — unreleased
 
 - Long-option abbreviations resolve against iproute2 6.1.0's whole `long_opts` table

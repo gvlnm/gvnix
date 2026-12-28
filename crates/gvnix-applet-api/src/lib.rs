@@ -61,8 +61,8 @@ pub use fs::{
 pub use gvnix_macros::define_schema;
 pub use gvnix_sys::{
     GroupEntry, MountEntry, Passwd, ProcHandle, ProcInfo, ProcRef, ProcessIds, SetTime, Signalled,
-    Snapshot, UtsName, Want, dev_major, dev_minor, errno_name, fs_type_name, grouplist, joint,
-    mount_for_path, parse_group, parse_mountinfo, parse_passwd, signal_name, signal_number,
+    Snapshot, UtsName, Want, dev_major, dev_minor, errno_name, etc_file, fs_type_name, grouplist,
+    joint, mount_for_path, parse_group, parse_mountinfo, parse_passwd, signal_name, signal_number,
     signals, slashes,
 };
 pub use input::{ChunkIter, Input, LineIter, RowIter};
@@ -84,7 +84,7 @@ pub use text::{RowRef, TextFormatter, TextWriter, render_value};
 pub use version::{gvnix_version_line, version_text, version_text_with};
 
 /// Version of the contract. Bumped on every change; tagged `api-X.Y` in git.
-pub const API_VERSION: &str = "0.160";
+pub const API_VERSION: &str = "0.161";
 
 /// Flow control after an emit (04 §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

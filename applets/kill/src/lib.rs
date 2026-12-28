@@ -26,7 +26,7 @@ impl AppletImpl for Kill {
 
     const META: AppletMeta = AppletMeta {
         name: "kill",
-        version: "0.1.1",
+        version: env!("CARGO_PKG_VERSION"),
         gnu_ref: "procps-ng 4.0.4",
         upstream: "fresh",
         kind: AppletKind::Effect,

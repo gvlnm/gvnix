@@ -26,12 +26,12 @@ impl AppletImpl for Ss {
 
     const META: AppletMeta = AppletMeta {
         name: "ss",
-        version: "0.1.1",
+        version: env!("CARGO_PKG_VERSION"),
         gnu_ref: "iproute2 6.1.0",
         upstream: "fresh",
         kind: AppletKind::Source,
         input: InputKind::None,
-        platforms: PlatformSet::LINUX,
+        platforms: PlatformSet(1 | 4),
         bounded_memory: false,
         inputs: &[],
         outputs: &[PortDef::OUT, PortDef::ERR],

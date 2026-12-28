@@ -201,13 +201,13 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | Command | What it does | Version |
 |---|---|---|
 | [`ip`](applets/ip/USAGE.md) | Shows interfaces, addresses, routes and neighbours (read-only) | 0.1.2 |
-| [`ss`](applets/ss/USAGE.md) | Lists the sockets of the running kernel (read-only) | 0.1.1 |
+| [`ss`](applets/ss/USAGE.md) | Lists the sockets of the running kernel (read-only) | 0.1.2 |
 
 ### net-tools
 
 | Command | What it does | Version |
 |---|---|---|
-| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.2 |
+| [`netstat`](applets/netstat/USAGE.md) | Prints network connections and socket tables | 0.1.3 |
 
 ### util-linux
 
@@ -243,7 +243,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`pidof`](applets/pidof/USAGE.md) | Finds the process IDs of running programs | 0.1.1 |
 | [`retry`](applets/retry/USAGE.md) | Runs a command again and again | 0.3.0 |
 | [`to`](applets/to/USAGE.md) | Writes rows as a file or byte stream: JSON lines, CSV, msgpack, … | 0.1.0 |
-| [`triage`](applets/triage/USAGE.md) | Passes rows through and routes them to ports by condition | 0.1.0 |
+| [`triage`](applets/triage/USAGE.md) | Passes rows through and routes them to ports by condition | 0.2.0 |
 
 ## Contributing
 

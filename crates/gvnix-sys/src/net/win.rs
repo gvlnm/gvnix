@@ -1,13 +1,19 @@
 //! Interfaces, addresses, routes and neighbours on Windows, in Linux's numbers ([`LinkInfo`] and
 //! the others say which), so that `ip` prints them as it does there. An interface has the name
-//! that Windows shows for it (`Ethernet 2`). Sockets are not there yet.
+//! that Windows shows for it (`Ethernet 2`).
+//!
+//! Sockets: TCP and UDP, everyone's, each with its process. Windows does not say how much waits in
+//! a queue, which descriptor it is or what a UDP socket is connected to, and it has no list of
+//! unix sockets.
 
 use super::*;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    FreeMibTable, GetIfTable2, GetIpForwardTable2, GetIpInterfaceTable, GetIpNetTable2,
-    GetUnicastIpAddressTable, MIB_IF_ROW2, MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW, MIB_IPNET_ROW2,
-    MIB_UNICASTIPADDRESS_ROW,
+    FreeMibTable, GetExtendedTcpTable, GetExtendedUdpTable, GetIfTable2, GetIpForwardTable2,
+    GetIpInterfaceTable, GetIpNetTable2, GetUnicastIpAddressTable, MIB_IF_ROW2, MIB_IPFORWARD_ROW2,
+    MIB_IPINTERFACE_ROW, MIB_IPNET_ROW2, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID,
+    MIB_UDP6ROW_OWNER_PID, MIB_UDPROW_OWNER_PID, MIB_UNICASTIPADDRESS_ROW, TCP_TABLE_OWNER_PID_ALL,
+    UDP_TABLE_OWNER_PID,
 };
 use windows_sys::Win32::Networking::WinSock::{
     AF_INET as WIN_INET, AF_INET6 as WIN_INET6, AF_UNSPEC, SOCKADDR_INET,
@@ -317,12 +323,277 @@ fn neighbour(r: &MIB_IPNET_ROW2) -> Option<NeighInfo> {
     })
 }
 
+/// The rows of a socket table: a count, then the rows.
+fn socket_table<T: Copy>(
+    get: impl Fn(*mut std::ffi::c_void, &mut u32) -> u32,
+) -> io::Result<Vec<T>> {
+    const TOO_SMALL: u32 = 122;
+    /// No IPv6 on this computer.
+    const NO_FAMILY: [u32; 2] = [50, 87];
+    /// Sockets come and go between the question for the size and the one for the table.
+    const TRIES: usize = 16;
+    let mut size = 16 << 10;
+    for _ in 0..TRIES {
+        let mut b = vec![0u32; (size as usize).div_ceil(4)];
+        size = (b.len() * 4) as u32;
+        match get(b.as_mut_ptr().cast(), &mut size) {
+            0 => {
+                let n = b[0] as usize;
+                let room = (b.len() * 4 - 4) / size_of::<T>();
+                // SAFETY: the rows start after the count and `n` of them are inside `b`; they are
+                // plain numbers of 4 bytes and bytes, so `b` is aligned for them.
+                return Ok(unsafe {
+                    std::slice::from_raw_parts(b.as_ptr().add(1).cast::<T>(), n.min(room))
+                }
+                .to_vec());
+            }
+            TOO_SMALL => size = size.saturating_add(4 << 10),
+            e if NO_FAMILY.contains(&e) => return Ok(Vec::new()),
+            e => return Err(io::Error::from_raw_os_error(e as i32)),
+        }
+    }
+    Err(io::Error::other(
+        "the list of sockets grows too fast to be read",
+    ))
+}
+
+fn tcp_table<T: Copy>(family: u16) -> io::Result<Vec<T>> {
+    // SAFETY: `n` is the size of the block at `p`.
+    socket_table(|p, n| unsafe {
+        GetExtendedTcpTable(p, n, 0, family.into(), TCP_TABLE_OWNER_PID_ALL, 0)
+    })
+}
+
+fn udp_table<T: Copy>(family: u16) -> io::Result<Vec<T>> {
+    // SAFETY: `n` is the size of the block at `p`.
+    socket_table(|p, n| unsafe {
+        GetExtendedUdpTable(p, n, 0, family.into(), UDP_TABLE_OWNER_PID, 0)
+    })
+}
+
+/// A port as Windows keeps it: the network's order, in the low half.
+fn port(p: u32) -> u16 {
+    u16::from_be(p as u16)
+}
+
+fn v4(a: u32) -> IpAddr {
+    IpAddr::V4(Ipv4Addr::from(a.to_ne_bytes()))
+}
+
+/// Windows's TCP state as Linux's number.
+fn tcp_state(s: u32) -> u8 {
+    match s {
+        2 => LISTEN,
+        3 => 2,  // SYN-SENT
+        4 => 3,  // SYN-RECV
+        5 => 1,  // ESTAB
+        6 => 4,  // FIN-WAIT-1
+        7 => 5,  // FIN-WAIT-2
+        8 => 8,  // CLOSE-WAIT
+        9 => 11, // CLOSING
+        10 => 9, // LAST-ACK
+        11 => TIME_WAIT,
+        _ => CLOSED,
+    }
+}
+
+const TIME_WAIT: u8 = 6;
+const CLOSED: u8 = 7;
+const LISTEN: u8 = 10;
+
+/// A number for a socket, which Windows has none of: FNV-1a over what tells it from the others,
+/// cut to 48 bits, and never 0.
+fn number(kind: SockKind, local: &SockAddr, remote: &SockAddr, scope: u32, pid: u32) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    for b in format!("{kind:?} {local:?} {remote:?} {scope} {pid}").bytes() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    ((h ^ (h >> 48)) & 0xffff_ffff_ffff).max(1)
+}
+
+fn socket(
+    kind: SockKind,
+    family: u8,
+    state: u8,
+    local: (IpAddr, u16),
+    remote: (IpAddr, u16),
+    scope: u32,
+    pid: u32,
+) -> (SockInfo, u32) {
+    let local = SockAddr::Inet(local.0, local.1);
+    let remote = SockAddr::Inet(remote.0, remote.1);
+    let s = SockInfo {
+        kind,
+        family,
+        state,
+        ifindex: scope,
+        inode: number(kind, &local, &remote, scope, pid),
+        local,
+        remote,
+        ..SockInfo::default()
+    };
+    (s, pid)
+}
+
+/// The sockets asked for, each with its process (0: none any more), in Linux's order.
+fn with_pids(want: &SockWant) -> io::Result<Vec<(SockInfo, u32)>> {
+    let both = !want.v4 && !want.v6;
+    let any4 = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+    let any6 = IpAddr::V6(Ipv6Addr::UNSPECIFIED);
+    let mut out = Vec::new();
+    // a listener's other end is not filled in
+    let end = |state, any, addr, p| match state {
+        LISTEN => (any, 0),
+        _ => (addr, port(p)),
+    };
+    if want.tcp && (want.v4 || both) {
+        for r in tcp_table::<MIB_TCPROW_OWNER_PID>(WIN_INET)? {
+            let state = tcp_state(r.dwState);
+            let local = (v4(r.dwLocalAddr), port(r.dwLocalPort));
+            let remote = end(state, any4, v4(r.dwRemoteAddr), r.dwRemotePort);
+            out.push(socket(
+                SockKind::Tcp,
+                INET,
+                state,
+                local,
+                remote,
+                0,
+                r.dwOwningPid,
+            ));
+        }
+    }
+    if want.tcp && (want.v6 || both) {
+        for r in tcp_table::<MIB_TCP6ROW_OWNER_PID>(WIN_INET6)? {
+            let state = tcp_state(r.dwState);
+            let local = (IpAddr::V6(r.ucLocalAddr.into()), port(r.dwLocalPort));
+            let remote = end(
+                state,
+                any6,
+                IpAddr::V6(r.ucRemoteAddr.into()),
+                r.dwRemotePort,
+            );
+            let (scope, pid) = (r.dwLocalScopeId, r.dwOwningPid);
+            out.push(socket(
+                SockKind::Tcp,
+                INET6,
+                state,
+                local,
+                remote,
+                scope,
+                pid,
+            ));
+        }
+    }
+    if want.udp && (want.v4 || both) {
+        for r in udp_table::<MIB_UDPROW_OWNER_PID>(WIN_INET)? {
+            let local = (v4(r.dwLocalAddr), port(r.dwLocalPort));
+            out.push(socket(
+                SockKind::Udp,
+                INET,
+                CLOSED,
+                local,
+                (any4, 0),
+                0,
+                r.dwOwningPid,
+            ));
+        }
+    }
+    if want.udp && (want.v6 || both) {
+        for r in udp_table::<MIB_UDP6ROW_OWNER_PID>(WIN_INET6)? {
+            let local = (IpAddr::V6(r.ucLocalAddr.into()), port(r.dwLocalPort));
+            let (scope, pid) = (r.dwLocalScopeId, r.dwOwningPid);
+            out.push(socket(
+                SockKind::Udp,
+                INET6,
+                CLOSED,
+                local,
+                (any6, 0),
+                scope,
+                pid,
+            ));
+        }
+    }
+    Ok(out)
+}
+
+const TCP_AND_UDP: SockWant = SockWant {
+    unix: false,
+    info: false,
+    mem: false,
+    extended: false,
+    ..SockWant::ALL
+};
+
+/// Every socket's number with the process that has it.
+pub(crate) fn held_sockets() -> io::Result<Vec<(u64, u32)>> {
+    let all = with_pids(&TCP_AND_UDP)?;
+    Ok(all
+        .into_iter()
+        .filter(|(_, p)| *p != 0)
+        .map(|(s, p)| (s.inode, p))
+        .collect())
+}
+
+/// What Linux counts in `/proc/net/sockstat`, counted from the tables, and the connections
+/// (`estab`), which Linux counts in `/proc/net/snmp`.
+pub(crate) fn socket_counts() -> io::Result<SockStat> {
+    let all = with_pids(&TCP_AND_UDP)?;
+    let count = |kind, family, waiting: bool| {
+        all.iter()
+            .filter(|(s, _)| {
+                s.kind == kind && s.family == family && (s.state == TIME_WAIT) == waiting
+            })
+            .count() as u64
+    };
+    let (tcp4, tcp6) = (
+        count(SockKind::Tcp, INET, false),
+        count(SockKind::Tcp, INET6, false),
+    );
+    let waiting = count(SockKind::Tcp, INET, true) + count(SockKind::Tcp, INET6, true);
+    let estab = all.iter().filter(|(s, _)| s.state == 1).count() as u64;
+    let line = |name: &str, v: &[(&str, u64)]| {
+        (
+            name.to_string(),
+            v.iter().map(|(k, n)| (k.to_string(), *n)).collect(),
+        )
+    };
+    Ok(vec![
+        line("sockets", &[("used", all.len() as u64)]),
+        line(
+            "TCP",
+            &[
+                ("inuse", tcp4),
+                ("tw", waiting),
+                ("alloc", tcp4 + tcp6),
+                ("estab", estab),
+            ],
+        ),
+        line("UDP", &[("inuse", count(SockKind::Udp, INET, false))]),
+        line("TCP6", &[("inuse", tcp6)]),
+        line("UDP6", &[("inuse", count(SockKind::Udp, INET6, false))]),
+    ])
+}
+
 impl NetSource for Windows {
-    fn sockets(&self, _: &SockWant) -> io::Result<Vec<SockInfo>> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "reading sockets",
-        ))
+    fn sockets(&self, want: &SockWant) -> io::Result<Vec<SockInfo>> {
+        if want.unix && !want.tcp && !want.udp {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "listing unix sockets",
+            ));
+        }
+        let mut users = std::collections::HashMap::new();
+        let all = with_pids(want)?;
+        Ok(all
+            .into_iter()
+            .map(|(mut s, pid)| {
+                s.uid = match pid {
+                    0 => None,
+                    p => *users.entry(p).or_insert_with(|| crate::process::user_of(p)),
+                };
+                s
+            })
+            .collect())
     }
 
     fn links(&self) -> io::Result<Vec<LinkInfo>> {

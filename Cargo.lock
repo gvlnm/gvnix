@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "applet-netstat"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "applet-ss"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
@@ -1032,7 +1032,7 @@ dependencies = [
 
 [[package]]
 name = "applet-triage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",

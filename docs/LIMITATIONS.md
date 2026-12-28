@@ -407,7 +407,7 @@ There is no download for Windows. gvnix builds for it from source, and the every
 commands work. Its tests do not run on Windows in CI, so do not use it on files you have no other
 copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 
-- **Not there yet:** `ss`, `netstat`, `vmstat`, `pmap`, `chown`, extended attributes, and watching files
+- **Not there yet:** `vmstat`, `pmap`, `chown`, extended attributes, and watching files
   (`tail -f` looks again and again instead). `updatedb` and `locate` run, but have hardly been
   tested. `stty`, `sysctl`, `pwdx`, `logname`, `mknod` and `mkfifo` have nothing alike on Windows.
 - **`kill` and `pkill`:** Windows has no signals. `TERM`, `INT`, `HUP` and `KILL` all end the program at once,
@@ -421,6 +421,10 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   revoked server certificate, but not when it cannot find out, and it does not ask about the
   authorities above it. To find out, and to get a root it does not have yet, Windows makes
   connections of its own, outside gvnix's policy, audit log and `curl -m`. `SSL_CERT_FILE` is not read; `curl --cacert` is.
+- **`ss` and `netstat`** show everyone's TCP and UDP sockets, each with its process. Windows does not
+  say how much waits in a queue (`-`), what a UDP socket is connected to, or anything for `ss -i`,
+  `-m` and `-o`, and it lists no unix sockets. `ino:` is a number that gvnix makes up. As an ordinary
+  user you do not see who owns the sockets of services.
 - **`ping`** takes an error message of a router on the way for no answer, and shows no `ttl` for IPv6.
 - **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only
   (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another
@@ -432,7 +436,7 @@ copy of. For daily work on Windows, use the Linux binary in WSL (§14).
   must be on the same drive as `gvnix.exe`. Windows does not delete a program that runs, so
   `--remove` moves them to your temporary folder (`gvnix-removed-…`), where they take no space of
   their own. A new `gvnix.exe` does not change them: run the command
-  again. `find`, `sort`, `expand`, `hostname`, `whoami`, `ping` and `curl` stay Windows' own programs, which come
+  again. `find`, `sort`, `expand`, `hostname`, `whoami`, `ping`, `netstat` and `curl` stay Windows' own programs, which come
   first on `PATH`; `gvnix find` or `gv-find` is ours.
 - **`ps`, `df`, `uptime`:** Windows has no process groups, terminals, process states, nice values
   or load averages; they are shown as missing. Without administrator rights, the users of other

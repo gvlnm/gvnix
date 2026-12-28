@@ -1,6 +1,6 @@
 [package]
 name = "applet-triage"
-version = "0.1.0"
+version = "0.2.0"
 description = "gvnix applet `triage` (spec card: docs/applets/triage.md)"
 edition.workspace = true
 rust-version.workspace = true

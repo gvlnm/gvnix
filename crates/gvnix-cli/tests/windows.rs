@@ -171,3 +171,65 @@ fn https_is_built_in() {
     assert!(!err.contains("not built in"), "{err}");
     assert_eq!(hello.join().unwrap(), 0x16, "a TLS handshake record");
 }
+
+/// A listener, a connection and a UDP socket of this process, with its name and number.
+#[test]
+fn sockets_and_who_has_them() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let c = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    let u = std::net::UdpSocket::bind("[::1]:0").unwrap();
+    let (lp, cp) = (
+        l.local_addr().unwrap().port(),
+        c.local_addr().unwrap().port(),
+    );
+    let up = u.local_addr().unwrap().port();
+    let pid = std::process::id();
+    let row = |out: &str, start: &str, ends: &[String]| {
+        out.lines()
+            .find(|l| l.starts_with(start) && ends.iter().all(|e| l.contains(e.as_str())))
+            .unwrap_or_else(|| panic!("no {start} {ends:?} in {out}"))
+            .to_string()
+    };
+    let (out, err, code) = gvnix(&["ss", "-tuanp"]);
+    assert_eq!((err.as_str(), code), ("", Some(0)));
+    for (start, port) in [("tcp", lp), ("udp", up)] {
+        let r = row(&out, start, &[format!(":{port} "), format!("pid={pid})")]);
+        assert!(!r.contains("fd="), "{r}");
+        assert_eq!(r.split_whitespace().nth(2), Some("-"), "{r}");
+    }
+    let r = row(
+        &out,
+        "tcp",
+        &[format!("127.0.0.1:{cp} "), format!("127.0.0.1:{lp} ")],
+    );
+    assert!(r.contains(" ESTAB "), "{r}");
+    let (out, err, code) = gvnix(&["netstat", "-tulnp"]);
+    assert_eq!((err.as_str(), code), ("", Some(0)));
+    row(
+        &out,
+        "tcp ",
+        &[
+            format!("127.0.0.1:{lp} "),
+            "LISTEN".into(),
+            format!("{pid}/"),
+        ],
+    );
+    row(&out, "udp6", &[format!("::1:{up} "), format!("{pid}/")]);
+    // the owner's name, and a question about a process
+    let sql = format!("WHERE pid = {pid} AND state = 'LISTEN'");
+    let (out, err, _) = gvnix(&["ss", "-tl", "--sql", &sql, "--select", "local_port,user,fd"]);
+    let me = std::env::var("USERNAME").unwrap().to_lowercase();
+    assert!(
+        out.contains(&format!("{lp}")) && out.to_lowercase().contains(&me),
+        "{out}{err}"
+    );
+    let (out, _, _) = gvnix(&["ss", "-s"]);
+    // this connection has two ends
+    let n = out
+        .split("(estab ")
+        .nth(1)
+        .and_then(|t| t.split(',').next());
+    assert!(n.unwrap().parse::<u32>().unwrap() >= 2, "{out}");
+    let (_, err, code) = gvnix(&["ss", "-x"]);
+    assert!(code != Some(0) && err.contains("unix sockets"), "{err}");
+}

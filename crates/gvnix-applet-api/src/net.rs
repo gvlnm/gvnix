@@ -151,8 +151,8 @@ crate::define_schema! {
         netid       : Str  [Free]   "ss's Netid: tcp, udp, raw, u_str, u_dgr, u_seq",
         family      : Str  [Free]   "inet, inet6, unix",
         state       : Str  [Free]   "ss's state: ESTAB, LISTEN, UNCONN, TIME-WAIT, SYN-SENT, …",
-        recv_q      : U64  [Free]   "bytes queued to read; for a listener, connections waiting to be accepted",
-        send_q      : U64  [Free]   "bytes queued to send; for a listener, its backlog",
+        recv_q      : U64  [Free]   "bytes queued to read; for a listener, connections waiting to be accepted; null on Windows, which does not say",
+        send_q      : U64  [Free]   "bytes queued to send; for a listener, its backlog; null on Windows",
         local_addr  : Str  [Free]   "local address (`*` for any), or a unix socket's path (`@name` abstract, null unnamed)",
         local_port  : U64  [Free]   "local port; null for unix sockets",
         remote_addr : Str  [Free]   "peer address (`*` for none); null for unix sockets",
@@ -160,13 +160,13 @@ crate::define_schema! {
         iface       : Str  [Lookup] "interface the socket is bound to (`%dev`), null when none",
         uid         : U64  [Free]   "owner's user id",
         user        : Str  [Lookup] "owner's user name, the number when it has none",
-        inode       : U64  [Free]   "socket inode",
-        cookie      : U64  [Free]   "kernel socket cookie (`ss -e` sk:)",
+        inode       : U64  [Free]   "socket inode; on Windows a number made from the addresses and the process",
+        cookie      : U64  [Free]   "kernel socket cookie (`ss -e` sk:); null on Windows",
         v6only      : Bool [Free]   "IPV6_V6ONLY of an inet6 socket; null otherwise",
         peer_inode  : U64  [Free]   "the unix socket at the other end; null otherwise",
         pid         : U64  [Lookup] "first process holding it (lowest pid); null when none is readable",
         program     : Str  [Lookup] "that process's command name",
-        fd          : U64  [Lookup] "that process's descriptor for it",
+        fd          : U64  [Lookup] "that process's descriptor for it; null on Windows",
         users       : List [Lookup] "every holder as `program,pid,fd` (ss -p's users:), in pid order",
         timer       : Str  [Lookup] "TCP timer: on, keepalive, timewait, persist; null without one",
         timer_left  : Dur  [Lookup] "time until the timer fires",
@@ -800,10 +800,13 @@ pub fn socket_values(x: &SockInfo, look: &SockLookups) -> Vec<Value> {
             Some(v) => (
                 Value::U64(v[0].pid.into()),
                 s(v[0].comm.clone()),
-                Value::U64(v[0].fd.into()),
+                opt_u(v[0].fd),
                 list(
                     v.iter()
-                        .map(|o| format!("{},{},{}", o.comm, o.pid, o.fd))
+                        .map(|o| {
+                            let fd = o.fd.map_or(String::new(), |n| n.to_string());
+                            format!("{},{},{fd}", o.comm, o.pid)
+                        })
                         .collect(),
                 ),
             ),
@@ -819,8 +822,8 @@ pub fn socket_values(x: &SockInfo, look: &SockLookups) -> Vec<Value> {
         s(netid(x.kind)),
         s(family_name(x.family)),
         s(sock_state_name(x.state)),
-        Value::U64(x.recv_q.into()),
-        Value::U64(x.send_q.into()),
+        opt_u(x.recv_q),
+        opt_u(x.send_q),
         laddr,
         lport,
         if unix { Value::Null } else { raddr },
@@ -829,7 +832,11 @@ pub fn socket_values(x: &SockInfo, look: &SockLookups) -> Vec<Value> {
         opt_u(x.uid),
         user,
         Value::U64(x.inode),
-        Value::U64(x.cookie),
+        if x.cookie == 0 {
+            Value::Null
+        } else {
+            Value::U64(x.cookie)
+        },
         if x.family == AF_INET6 {
             x.v6only.map_or(Value::Null, Value::Bool)
         } else {

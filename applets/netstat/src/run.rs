@@ -234,6 +234,11 @@ fn shown(a: &NetstatArgs, s: &SockInfo) -> bool {
     true
 }
 
+/// A queue's bytes, `-` where the system does not say.
+fn queue(n: Option<u32>) -> String {
+    n.map_or_else(|| "-".into(), |n| n.to_string())
+}
+
 /// `%-4s  %6ld %6ld` plus the two address columns, the state, and `finish_this_one`.
 fn inet_line(
     a: &NetstatArgs,
@@ -269,14 +274,14 @@ fn inet_line(
     // A LISTEN row's `send_q` is the accept backlog (`idiag_wqueue`), which `tcp_do_one`
     // never sees in `/proc/net/tcp`; net-tools prints 0 there. NOTES.md, CONTRACT_REQUEST.md.
     let send_q = match s.kind {
-        SockKind::Tcp if s.state == 10 => 0,
+        SockKind::Tcp if s.state == 10 => s.send_q.map(|_| 0),
         _ => s.send_q,
     };
     let mut l = format!(
         "{:<4}  {:>6} {:>6} {:<w$} {:<w2$} {:<11}",
         proto,
-        s.recv_q,
-        send_q,
+        queue(s.recv_q),
+        queue(send_q),
         local,
         remote,
         state,
@@ -620,6 +625,8 @@ mod tests {
             state: 1,
             local: SockAddr::Inet(IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1)), 22),
             remote: SockAddr::Inet(IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1)), 9009),
+            recv_q: Some(0),
+            send_q: Some(0),
             ..SockInfo::default()
         }
     }
@@ -702,13 +709,31 @@ mod tests {
                 inode: 5,
                 pid: 42,
                 comm: "sshd".into(),
-                fd: 3,
+                fd: Some(3),
             }],
         );
         let owners = Some(m);
         assert_eq!(prg_name(&owners, 5), "42/sshd");
         assert_eq!(prg_name(&owners, 6), "-");
         assert_eq!(prg_name(&None, 5), "-");
+    }
+
+    #[test]
+    fn a_queue_the_system_does_not_tell_is_a_dash() {
+        let none = SockInfo {
+            recv_q: None,
+            send_q: None,
+            ..sock()
+        };
+        for state in [1, 10] {
+            let s = SockInfo {
+                state,
+                ..none.clone()
+            };
+            let (sv, h) = (Services::default(), HostNames::default());
+            let l = String::from_utf8(inet_line(&base_args(), &s, &sv, &h, &None, &None)).unwrap();
+            assert!(l.starts_with("tcp        -      - 127.0.0.1:22 "), "{l}");
+        }
     }
 
     #[test]

@@ -118,12 +118,15 @@ pub struct SockInfo {
     pub remote: SockAddr,
     /// The interface a socket is bound to (0: none).
     pub ifindex: u32,
-    /// For a listener: the accept queue now and its limit; else the bytes queued.
-    pub recv_q: u32,
-    pub send_q: u32,
+    /// For a listener: the accept queue now and its limit; else the bytes queued. `None` where
+    /// the system does not say (Windows; api-0.161).
+    pub recv_q: Option<u32>,
+    pub send_q: Option<u32>,
     pub uid: Option<u32>,
+    /// The socket's number, which its owners name too. Windows has none: there it is made from
+    /// the addresses and the process, and stays the same while the socket does.
     pub inode: u64,
-    /// The kernel's socket cookie (`ss -e`'s `sk:`).
+    /// The kernel's socket cookie (`ss -e`'s `sk:`); 0 where there is none.
     pub cookie: u64,
     pub timer: Option<SockTimer>,
     /// `IPV6_V6ONLY` of an `AF_INET6` socket.
@@ -186,7 +189,8 @@ pub struct SockOwner {
     pub inode: u64,
     pub pid: u32,
     pub comm: String,
-    pub fd: u32,
+    /// `None` where the system does not say (Windows; api-0.161).
+    pub fd: Option<u32>,
 }
 
 /// The network state of one platform.
@@ -559,6 +563,8 @@ mod imp {
 #[cfg(windows)]
 #[path = "win.rs"]
 mod imp;
+#[cfg(windows)]
+pub(crate) use imp::{held_sockets, socket_counts};
 
 #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 mod imp {

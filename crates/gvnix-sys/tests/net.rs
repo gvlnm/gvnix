@@ -34,7 +34,8 @@ fn the_live_source_lists_this_process_sockets_with_their_owner() {
     assert_eq!(t.inode, inode_of(&tcp));
     assert_eq!(t.uid, Some(my_uid()));
     assert_eq!(
-        t.send_q, 128,
+        t.send_q,
+        Some(128),
         "a listener's Send-Q is its backlog (std's 128)"
     );
     let u = all

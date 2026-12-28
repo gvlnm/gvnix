@@ -31,7 +31,7 @@ impl AppletImpl for Pkill {
 
     const META: AppletMeta = AppletMeta {
         name: "pkill",
-        version: "0.1.0",
+        version: env!("CARGO_PKG_VERSION"),
         gnu_ref: "procps-ng 4.0.4",
         upstream: "uutils/procps@7d9faf8e9d47f3bcedfed857d14cc4d63dc5b61c",
         kind: AppletKind::Effect,

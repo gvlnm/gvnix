@@ -234,6 +234,28 @@ pub fn lint_dir(dir: &Path, name: &str, spec: Option<&Spec>) -> Result<Vec<Findi
     // Cargo.toml dependencies.
     match std::fs::read_to_string(dir.join("Cargo.toml")).map(|t| t.parse::<toml::Table>()) {
         Ok(Ok(t)) => {
+            // the version people are told is META's; a second copy of the number goes stale
+            let cargo = t
+                .get("package")
+                .and_then(|p| p.get("version"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if let Ok(lib) = std::fs::read_to_string(dir.join("src/lib.rs"))
+                && let Some((n, v)) = lib.lines().enumerate().find_map(|(i, l)| {
+                    let v = l.trim().strip_prefix("version: \"")?.strip_suffix("\",")?;
+                    Some((i + 1, v))
+                })
+                && v != cargo
+            {
+                add(
+                    "src/lib.rs".into(),
+                    n,
+                    "version",
+                    format!(
+                        "META says {v} and Cargo.toml {cargo}: write env!(\"CARGO_PKG_VERSION\")"
+                    ),
+                );
+            }
             let listed = spec.map(Spec::allowed_deps).unwrap_or_default();
             for (sect, allowed) in [
                 ("dependencies", None),
@@ -987,6 +1009,28 @@ mod tests {
         let spec = scaffold_into(t.path());
         let f = lint_dir(t.path(), "demo", Some(&spec)).unwrap();
         assert!(f.is_empty(), "{f:#?}");
+    }
+
+    #[test]
+    fn the_two_versions_agree() {
+        let t = tempfile::tempdir().unwrap();
+        let spec = scaffold_into(t.path());
+        let p = t.path().join("Cargo.toml");
+        let ct = std::fs::read_to_string(&p).unwrap();
+        let new = ct.replacen("version = \"0.1.0\"", "version = \"0.1.1\"", 1);
+        assert_ne!(ct, new);
+        std::fs::write(&p, new).unwrap();
+        let l = t.path().join("src/lib.rs");
+        let lib = std::fs::read_to_string(&l).unwrap();
+        let own = "version: env!(\"CARGO_PKG_VERSION\"),";
+        std::fs::write(&l, lib.replace(own, "version: \"0.1.0\",")).unwrap();
+        let rules = |spec| -> Vec<&str> {
+            let f = lint_dir(t.path(), "demo", Some(spec)).unwrap();
+            f.iter().map(|f| f.rule).collect()
+        };
+        assert_eq!(rules(&spec), ["version"]);
+        std::fs::write(&l, lib.replace("version: \"0.1.0\",", own)).unwrap();
+        assert_eq!(rules(&spec), [""; 0]);
     }
 
     /// 04 §1's last row: a dependency on a sibling applet's crate is approved by name in the

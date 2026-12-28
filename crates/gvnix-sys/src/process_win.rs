@@ -5,7 +5,7 @@
 //! Times are in Windows's 100 ns units since boot ([`TICKS`] per second). Process 0, "System
 //! Idle Process", is left out: its CPU time is the time nothing ran.
 //! What Windows does not have (process group, terminal, state, nice, …) is `platforms = UNIX` in
-//! the row's schema. Threads and sockets are not there yet.
+//! the row's schema. Threads are not there yet.
 //!
 //! Windows has no signals between processes: each that ends a Unix process unless it is handled
 //! ends this one at once ([`TerminateProcess`]), so `TERM` gives it no time to save anything.
@@ -233,6 +233,18 @@ fn boot() -> (i64, f64) {
     (at + EPOCH, (now - at) as f64 / TICKS as f64)
 }
 
+fn user(pid: u32, h: Option<&Owned>) -> Option<u32> {
+    h.and_then(|h| crate::windows::process_user(h.get()))
+        .or_else(|| crate::windows::process_owner(open(pid, READ_CONTROL)?.get()))
+        // what Windows itself runs as, though nobody may ask it
+        .or_else(|| (pid == 4).then(crate::windows::system_user).flatten())
+}
+
+/// The user of a process, as `ps` shows it.
+pub(crate) fn user_of(pid: u32) -> Option<u32> {
+    user(pid, open(pid, 0).as_ref())
+}
+
 fn info(e: &Entry, name: String, want: Want, boot: i64) -> ProcInfo {
     let pid = e.pid as u32;
     let h = open(pid, 0);
@@ -240,11 +252,7 @@ fn info(e: &Entry, name: String, want: Want, boot: i64) -> ProcInfo {
     let uid = if want.lean {
         0
     } else {
-        h.and_then(|h| crate::windows::process_user(h.get()))
-            .or_else(|| crate::windows::process_owner(open(pid, READ_CONTROL)?.get()))
-            // what Windows itself runs as, though nobody may ask it
-            .or_else(|| (pid == 4).then(crate::windows::system_user).flatten())
-            .unwrap_or(NO_ID)
+        user(pid, h).unwrap_or(NO_ID)
     };
     ProcInfo {
         pid,
@@ -385,12 +393,32 @@ impl ProcessSource for Windows {
         Ok(Signalled::Sent)
     }
 
+    /// Everyone's: Windows says it of every socket. Not the descriptor.
     fn socket_owners(&self) -> io::Result<Vec<crate::net::SockOwner>> {
-        Err(not_yet("sockets"))
+        let b = list()?;
+        let names: std::collections::HashMap<u32, String> = entries(&b)
+            .into_iter()
+            .map(|(e, n)| (e.pid as u32, n))
+            .collect();
+        let mut out: Vec<_> = crate::net::held_sockets()?
+            .into_iter()
+            .filter_map(|(inode, pid)| {
+                Some(crate::net::SockOwner {
+                    inode,
+                    pid,
+                    comm: names.get(&pid)?.clone(),
+                    fd: None,
+                })
+            })
+            .collect();
+        out.sort_by_key(|o| (o.pid, o.inode));
+        // two sockets that look alike have one number
+        out.dedup();
+        Ok(out)
     }
 
     fn sockstat(&self) -> io::Result<crate::net::SockStat> {
-        Err(not_yet("sockets"))
+        crate::net::socket_counts()
     }
 
     /// `uptime` and `meminfo` in `/proc`'s format. The idle time is not known here and is written as 0; no

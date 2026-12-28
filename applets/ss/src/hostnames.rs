@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::path::Path;
+use std::path::PathBuf;
 
 use gvnix_applet_api::RunCtx;
 
@@ -23,10 +23,10 @@ impl HostNames {
         // the run's cwd) stands in for `/etc/hosts`, so a golden resolves the same names the
         // recording was made with, on any host.
         let file = match ctx.env("GVNIX_TEST_ETC_HOSTS") {
-            Some(v) => Path::new(v),
-            None => Path::new("/etc/hosts"),
+            Some(v) => PathBuf::from(v),
+            None => gvnix_applet_api::etc_file("hosts"),
         };
-        let Some(text) = crate::services::read_text(ctx, file) else {
+        let Some(text) = crate::services::read_text(ctx, &file) else {
             return v;
         };
         for line in text.split('\n') {

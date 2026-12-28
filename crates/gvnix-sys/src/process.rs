@@ -751,7 +751,7 @@ mod imp_proc {
                         inode,
                         pid: p.pid as u32,
                         comm: comm.clone(),
-                        fd,
+                        fd: Some(fd),
                     });
                 }
             }
@@ -850,6 +850,8 @@ mod imp_proc;
 #[cfg(windows)]
 #[path = "process_win.rs"]
 mod imp_proc;
+#[cfg(windows)]
+pub(crate) use imp_proc::user_of;
 
 #[cfg(not(any(
     target_os = "linux",

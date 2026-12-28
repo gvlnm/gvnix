@@ -23,7 +23,7 @@ impl AppletImpl for Curl {
 
     const META: AppletMeta = AppletMeta {
         name: "curl",
-        version: "0.1.0",
+        version: env!("CARGO_PKG_VERSION"),
         gnu_ref: "n/a in the reference image: curl 8.5.0 (Ubuntu 24.04, the host's), compared by hand",
         upstream: "fresh",
         kind: AppletKind::Source,

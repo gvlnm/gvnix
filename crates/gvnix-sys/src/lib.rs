@@ -626,6 +626,18 @@ pub fn set_times_to(p: &Path, atime: SetTime, mtime: SetTime, follow: bool) -> i
     imp::set_times(p, atime, mtime, follow)
 }
 
+/// A file of the system's `/etc`: on Windows, which has `hosts`, `services` and a few others of
+/// them, `%SystemRoot%\System32\drivers\etc\NAME`.
+pub fn etc_file(name: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        Path::new(&root).join(r"System32\drivers\etc").join(name)
+    }
+    #[cfg(not(windows))]
+    Path::new("/etc").join(name)
+}
+
 /// What to put between a directory, as it is written, and a name in it: nothing when it ends with
 /// a separator, else `/`. On Windows, a directory written with `\` goes on with `\`: the last
 /// separator in it counts (api-0.160).

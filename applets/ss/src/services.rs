@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gvnix_applet_api::RunCtx;
 
@@ -51,10 +51,10 @@ impl Services {
         // cwd) stands in for `/etc/services`, so a golden names the same services as the
         // recording was made with, on any host.
         let file = match ctx.env("GVNIX_TEST_ETC_SERVICES") {
-            Some(v) => Path::new(v),
-            None => Path::new("/etc/services"),
+            Some(v) => PathBuf::from(v),
+            None => gvnix_applet_api::etc_file("services"),
         };
-        let Some(text) = read_text(ctx, file) else {
+        let Some(text) = read_text(ctx, &file) else {
             return v;
         };
         for line in text.split('\n') {

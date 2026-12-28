@@ -312,7 +312,7 @@ fn ephemeral(ctx: &RunCtx) -> (u16, u16) {
             return (x, y);
         }
     }
-    (1024, 4999)
+    crate::platform::LOCAL_PORTS
 }
 
 fn filter_ok(a: &SsArgs, s: &SockInfo, ctx: &RunCtx, services: &crate::services::Services) -> bool {
@@ -449,12 +449,17 @@ struct RowEnv<'a> {
     names: Option<&'a HostNames>,
 }
 
+/// A queue's bytes, `-` where the system does not say.
+fn queue(n: Option<u32>) -> String {
+    n.map_or_else(|| "-".into(), |n| n.to_string())
+}
+
 fn socket_line(a: &SsArgs, s: &SockInfo, look: &SockLookups<'_>, env: &RowEnv<'_>) -> Tokens {
     let mut t = Tokens::new();
     t.t[0] = gvnix_applet_api::net::netid(s.kind).to_string();
     t.t[1] = gvnix_applet_api::net::sock_state_name(s.state).to_string();
-    t.t[2] = format!("{:<6}", s.recv_q);
-    t.t[3] = format!("{:<6}", s.send_q);
+    t.t[2] = format!("{:<6}", queue(s.recv_q));
+    t.t[3] = format!("{:<6}", queue(s.send_q));
     match &s.local {
         SockAddr::Unix(name) => {
             t.t[4] = format!("{} ", unix_name(name).unwrap_or_else(|| "*".into()));
@@ -496,7 +501,10 @@ fn socket_line(a: &SsArgs, s: &SockInfo, look: &SockLookups<'_>, env: &RowEnv<'_
     {
         let inner: Vec<String> = v
             .iter()
-            .map(|o| format!("(\"{}\",pid={},fd={})", o.comm, o.pid, o.fd))
+            .map(|o| {
+                let fd = o.fd.map_or(String::new(), |n| format!(",fd={n}"));
+                format!("(\"{}\",pid={}{fd})", o.comm, o.pid)
+            })
             .collect();
         ext.push_str(&format!(" users:({})", inner.join(",")));
     }
@@ -963,9 +971,13 @@ fn summary(_: &SsArgs, ctx: &RunCtx, dumped: &[SockInfo]) -> Result<Vec<u8>, Run
     let raw6 = g0("RAW6", "inuse");
     let frag6 = g0("FRAG6", "inuse");
     // `get_snmp_int("Tcp:", "CurrEstab", ..)`: the netns counter from /proc/net/snmp,
-    // with the dump's own ESTAB sockets as the fallback (a platform or a fixture
-    // without the file).
-    let estab = snmp_curr_estab(ctx).unwrap_or_else(|| {
+    // else the count beside the others (Windows), else the dump's own ESTAB sockets (a
+    // fixture without the file).
+    let counted = stat
+        .iter()
+        .find(|(n, _)| n == "TCP")
+        .and_then(|(_, kv)| kv.iter().find(|(k, _)| k == "estab").map(|(_, v)| *v));
+    let estab = snmp_curr_estab(ctx).or(counted).unwrap_or_else(|| {
         dumped
             .iter()
             .filter(|s| matches!(s.kind, SockKind::Tcp) && s.state == 1)
@@ -1542,6 +1554,38 @@ mod tests {
         assert_eq!(t.t[7], "*");
     }
 
+    /// Windows does not say how much waits, nor which descriptor it is.
+    #[test]
+    fn what_the_system_does_not_tell_is_a_dash_or_left_out() {
+        let (c, svc, none) = (ctx(&[]), services(), no_iconns());
+        let env = row_env(&c, &svc, &none);
+        let owner = SockOwner {
+            inode: 500,
+            pid: 40,
+            comm: "sshd.exe".into(),
+            fd: None,
+        };
+        let owners = HashMap::from([(500u64, vec![owner])]);
+        let look = SockLookups {
+            owners: Some(&owners),
+            ..lookups()
+        };
+        let s = SockInfo {
+            inode: 500,
+            recv_q: None,
+            send_q: None,
+            ..tcp("127.0.0.1", 22, "0.0.0.0", 0)
+        };
+        let t = socket_line(&args(&["ss", "-p"]), &s, &look, &env);
+        assert_eq!((t.t[2].trim(), t.t[3].trim()), ("-", "-"));
+        assert!(
+            t.t.iter()
+                .any(|x| x.contains("users:((\"sshd.exe\",pid=40))")),
+            "{:?}",
+            t.t
+        );
+    }
+
     #[test]
     fn the_users_block_names_every_owner_of_the_inode() {
         let (c, svc, none) = (ctx(&[]), services(), no_iconns());
@@ -1553,13 +1597,13 @@ mod tests {
                     inode: 500,
                     pid: 40,
                     comm: "sshd".into(),
-                    fd: 3,
+                    fd: Some(3),
                 },
                 SockOwner {
                     inode: 500,
                     pid: 41,
                     comm: "ssh".into(),
-                    fd: 4,
+                    fd: Some(4),
                 },
             ],
         )]

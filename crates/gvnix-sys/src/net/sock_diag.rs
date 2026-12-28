@@ -162,8 +162,8 @@ pub(super) fn inet_reply(protocol: u8, b: &[u8]) -> Option<SockInfo> {
         local,
         remote,
         ifindex,
-        recv_q: u32_ne(b, 56)?,
-        send_q: u32_ne(b, 60)?,
+        recv_q: Some(u32_ne(b, 56)?),
+        send_q: Some(u32_ne(b, 60)?),
         uid: Some(u32_ne(b, 64)?),
         inode: u32_ne(b, 68)? as u64,
         cookie,
@@ -246,8 +246,8 @@ pub(super) fn unix_reply(b: &[u8]) -> Option<SockInfo> {
             }
             UNIX_DIAG_PEER => s.peer_inode = u32_ne(v, 0),
             UNIX_DIAG_RQLEN if v.len() >= 8 => {
-                s.recv_q = u32_ne(v, 0)?;
-                s.send_q = u32_ne(v, 4)?;
+                s.recv_q = u32_ne(v, 0);
+                s.send_q = u32_ne(v, 4);
             }
             UNIX_DIAG_MEMINFO => s.mem = skmem(v),
             UNIX_DIAG_SHUTDOWN => s.shutdown = v.first().copied(),
@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(s.remote, SockAddr::Inet(r.into(), 443));
         assert_eq!(
             (s.ifindex, s.cookie, s.recv_q, s.send_q, s.uid, s.inode),
-            (3, 0x7001, 1, 2, Some(1000), 4242)
+            (3, 0x7001, Some(1), Some(2), Some(1000), 4242)
         );
         assert_eq!(
             s.timer,
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(s.local, SockAddr::Unix(Some(b"/tmp/u.sock".to_vec())));
         assert_eq!(
             (s.peer_inode, s.recv_q, s.send_q, s.uid),
-            (Some(78), 0, 5, Some(1000))
+            (Some(78), Some(0), Some(5), Some(1000))
         );
         // an abstract name keeps its leading NUL
         let mut a = b[..16].to_vec();

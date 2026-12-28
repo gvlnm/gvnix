@@ -25,7 +25,7 @@ impl AppletImpl for Free {
 
     const META: AppletMeta = AppletMeta {
         name: "free",
-        version: "0.1.1",
+        version: env!("CARGO_PKG_VERSION"),
         gnu_ref: "procps-ng 4.0.4 (`free`)",
         upstream: "uutils/procps@7d9faf8e9d47f3bcedfed857d14cc4d63dc5b61c",
         kind: AppletKind::Source,
