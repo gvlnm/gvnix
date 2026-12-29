@@ -58,7 +58,11 @@ struct State<'a> {
     access: Access,
     /// Only for this computer.
     loopback: bool,
-    https: bool,
+    /// `None`: plain HTTP. A setting changes it while the server runs.
+    tls: RwLock<Option<Tls>>,
+    /// Whether that setting counts: the page is for this computer only, and neither an option nor
+    /// a certificate in config.yml has decided it.
+    https_open: bool,
     /// Where it listens; the port can change while it runs.
     bound: Mutex<SocketAddr>,
     /// The address comes from the settings, not from `--address`.
@@ -183,9 +187,15 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
     };
     // off this computer HTTPS always (owner 2026-12-12): serve.tls, else a self-signed
     // certificate made once; plain HTTP only with --insecure-http
+    let https_open = loopback && env.config.tls.is_none() && !a.https && !a.insecure_http;
     let tls = match &env.config.tls {
-        Some(t) => Some(tls_config(&t.cert, &t.key)?),
-        None if (!loopback || a.https) && !a.insecure_http => {
+        Some(t) => Some(Tls {
+            config: tls_config(&t.cert, &t.key)?,
+            fingerprint: None,
+        }),
+        None if (!loopback || a.https) && !a.insecure_http
+            || https_open && values.get(settings::HTTPS) == true =>
+        {
             Some(self_signed_tls(env, addr.ip())?)
         }
         None => None,
@@ -218,7 +228,8 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
         exe,
         access,
         loopback,
-        https: tls.is_some(),
+        tls: RwLock::new(tls),
+        https_open,
         bound: Mutex::new(bound),
         movable: !a.address_given,
         next: Mutex::new(None),
@@ -265,7 +276,7 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
                     d = crate::DEFAULT_PORT
                 );
             }
-            if tls.is_none() && !loopback {
+            if scheme == "http" && !loopback {
                 warn!(
                     "gvnix serve: WARNING: --insecure-http: the password and every result cross the network in clear"
                 );
@@ -321,7 +332,8 @@ fn serve(a: &Args, env: &Env) -> Result<(), String> {
                 continue;
             }
             active.fetch_add(1, Ordering::SeqCst);
-            let (state, tls, active) = (&state, tls.clone(), &active);
+            let (state, active) = (&state, &active);
+            let tls = state.tls.read().unwrap().as_ref().map(|t| t.config.clone());
             scope.spawn(move || {
                 handle(state, tcp, tls);
                 active.fetch_sub(1, Ordering::SeqCst);
@@ -555,7 +567,7 @@ fn start_opener(target: &str) -> Result<(), String> {
 /// `$GVNIX_HOME/serve/tls/{cert,key}.pem`: made on the first start off this computer, made
 /// again when it has expired (a year). Prints where it is and its fingerprint, which the
 /// browser's warning page lets the user compare before accepting it.
-fn self_signed_tls(env: &Env, ip: std::net::IpAddr) -> Result<Arc<rustls::ServerConfig>, String> {
+fn self_signed_tls(env: &Env, ip: std::net::IpAddr) -> Result<Tls, String> {
     let home = env
         .gvnix_home
         .as_ref()
@@ -617,12 +629,22 @@ fn self_signed_tls(env: &Env, ip: std::net::IpAddr) -> Result<Arc<rustls::Server
         use rustls::pki_types::pem::PemObject as _;
         CertificateDer::from_pem_file(&cert_p).map_err(|e| format!("{}: {e}", cert_p.display()))?
     };
+    let fingerprint = crate::crypto::fingerprint(cert_der.as_ref());
     say!(
-        "  HTTPS with a self-signed certificate: the browser warns once; before you accept,\n  \
-         check its SHA-256 fingerprint is {}",
-        crate::crypto::fingerprint(cert_der.as_ref())
+        "  HTTPS with a self-signed certificate: the browser warns; before you accept,\n  \
+         check its SHA-256 fingerprint is {fingerprint}"
     );
-    tls_config(&cert_p, &key_p)
+    Ok(Tls {
+        config: tls_config(&cert_p, &key_p)?,
+        fingerprint: Some(fingerprint),
+    })
+}
+
+/// What HTTPS needs.
+struct Tls {
+    config: Arc<rustls::ServerConfig>,
+    /// Of gvnix's own certificate, which no browser knows.
+    fingerprint: Option<String>,
 }
 
 fn tls_config(cert: &Path, key: &Path) -> Result<Arc<rustls::ServerConfig>, String> {
@@ -655,6 +677,8 @@ fn handle(state: &State, tcp: TcpStream, tls: Option<Arc<rustls::ServerConfig>>)
     let fd = run::peer_fd(&tcp);
     let _ = tcp.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = tcp.set_write_timeout(Some(Duration::from_secs(60)));
+    let tls = tls.filter(|_| !(state.loopback && plain(&tcp)));
+    let redirect = tls.is_none() && state.scheme() == "https";
     let mut stream: Box<dyn Stream> = match tls {
         Some(cfg) => match rustls::ServerConnection::new(cfg) {
             Ok(c) => Box::new(rustls::StreamOwned::new(c, tcp)),
@@ -671,7 +695,39 @@ fn handle(state: &State, tcp: TcpStream, tls: Option<Arc<rustls::ServerConfig>>)
             return;
         }
     };
-    let _ = route(state, s, &req, peer, fd, port);
+    let _ = if redirect {
+        to_https(s, &req, port)
+    } else {
+        route(state, s, &req, peer, fd, port)
+    };
+}
+
+/// Whether the browser speaks plain HTTP: a TLS connection begins with byte 22.
+fn plain(tcp: &TcpStream) -> bool {
+    let mut b = [0];
+    matches!(tcp.peek(&mut b), Ok(1) if b[0] != 22)
+}
+
+/// The answer to a bookmark or a window from the time before HTTPS was turned on. The browser
+/// takes the page's key along by itself: it is behind the `#`, which is never sent.
+fn to_https(s: &mut dyn Stream, req: &Request, port: u16) -> std::io::Result<()> {
+    let host = req.header("host").filter(|h| this_computer(h, port));
+    match host {
+        Some(h) if req.method == "GET" && !req.path.starts_with("/api/") => http::respond(
+            s,
+            307,
+            "text/plain",
+            &[("Location", format!("https://{h}/"))],
+            b"This page is at https:// now.\n",
+        ),
+        _ => http::error(s, 421, "this server uses https now: open its page again"),
+    }
+}
+
+fn this_computer(host: &str, port: u16) -> bool {
+    ["127.0.0.1", "localhost", "[::1]"]
+        .iter()
+        .any(|x| host.eq_ignore_ascii_case(&format!("{x}:{port}")))
 }
 
 fn route(
@@ -690,19 +746,12 @@ fn route(
         req.path
     );
     // DNS rebinding: on loopback only the names of this computer
-    if state.loopback {
-        let ok = req.header("host").is_some_and(|h| {
-            ["127.0.0.1", "localhost", "[::1]"]
-                .iter()
-                .any(|x| h.eq_ignore_ascii_case(&format!("{x}:{port}")))
-        });
-        if !ok {
-            return http::error(
-                s,
-                421,
-                "this server answers only to 127.0.0.1, localhost and [::1]",
-            );
-        }
+    if state.loopback && !req.header("host").is_some_and(|h| this_computer(h, port)) {
+        return http::error(
+            s,
+            421,
+            "this server answers only to 127.0.0.1, localhost and [::1]",
+        );
     }
     // a request from a page of another site is refused (no CORS)
     if let (Some(o), Some(h)) = (req.header("origin"), req.header("host")) {
@@ -896,6 +945,7 @@ fn route(
                 }
                 ("GET", "/api/settings") => http::json(s, 200, &settings_page(state)),
                 ("POST", "/api/settings") => change_setting(state, s, req),
+                ("POST", "/api/certificate") => certificate(state, s),
                 ("GET", "/api/stored") => http::json(
                     s,
                     200,
@@ -1371,7 +1421,10 @@ fn log_own(state: &State, what: &str, name: &str) {
 
 impl State<'_> {
     fn scheme(&self) -> &'static str {
-        if self.https { "https" } else { "http" }
+        match *self.tls.read().unwrap() {
+            Some(_) => "https",
+            None => "http",
+        }
     }
 
     /// The page's address for a browser on this computer.
@@ -1864,10 +1917,23 @@ fn settings_page(state: &State) -> serde_json::Value {
     let bound = *state.bound.lock().unwrap();
     v["server"] = serde_json::json!({"address": format!("{}://{bound}/", state.scheme()),
         "port": bound.port(), "movable": state.movable, "started": state.started,
+        "https": state.scheme() == "https", "https_open": state.https_open,
+        "fingerprint": state.tls.read().unwrap().as_ref().and_then(|t| t.fingerprint.clone()),
         "pid": std::process::id(), "icon": state.icon, "version": env!("CARGO_PKG_VERSION")});
     v["protected"] = state.protected.read().unwrap().reasons();
     v["may_delete"] = state.may_delete.into();
     v
+}
+
+/// `POST /api/certificate`: makes gvnix's own certificate when there is none yet, and gives its
+/// fingerprint, so that a person has seen it before the browser's warning.
+fn certificate(state: &State, s: &mut dyn Stream) -> std::io::Result<()> {
+    let _one = state.changing.lock().unwrap_or_else(|p| p.into_inner());
+    let ip = state.bound.lock().unwrap().ip();
+    match self_signed_tls(state.env, ip) {
+        Ok(t) => http::json(s, 200, &serde_json::json!({"fingerprint": t.fingerprint})),
+        Err(e) => http::error(s, 500, &e),
+    }
 }
 
 /// `POST /api/settings {key, value}`; `null` is the default again.
@@ -1910,6 +1976,16 @@ fn change_setting(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::
             Err(e) => return http::error(s, 409, &format!("port {}: {e}", to.port())),
         };
     }
+    let https = new.get(settings::HTTPS) == true;
+    let secures =
+        key == settings::HTTPS && state.https_open && https != (state.scheme() == "https");
+    let tls = match (secures && https)
+        .then(|| self_signed_tls(state.env, old.ip()))
+        .transpose()
+    {
+        Ok(t) => t,
+        Err(e) => return http::error(s, 500, &e),
+    };
     if let Err(e) = state.db.set(key, value.as_ref()) {
         return http::error(s, 500, &e);
     }
@@ -1924,7 +2000,15 @@ fn change_setting(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::
     if key == settings::PORT {
         *state.notice.lock().unwrap() = None;
     }
-    let mut answer = serde_json::json!({"later": key == settings::PORT && !state.movable});
+    let later =
+        key == settings::PORT && !state.movable || key == settings::HTTPS && !state.https_open;
+    let mut answer = serde_json::json!({"later": later});
+    if secures {
+        *state.tls.write().unwrap() = tls;
+        state.tell();
+        answer["goto"] = format!("{}://{old}/", state.scheme()).into();
+        return http::json(s, 200, &answer);
+    }
     let Some((l, to)) = moves else {
         return http::json(s, 200, &answer);
     };

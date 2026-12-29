@@ -16,7 +16,7 @@ import { IndexesForm } from "./Indexes";
 import { Activity } from "./Activity";
 import { Category } from "./Category";
 import { Terminal, TERMINAL } from "./Terminal";
-import { Notices, Settings, StoredLine } from "./Settings";
+import { Notices, Settings, StoredLine, showWhyHttp } from "./Settings";
 import { Auto, Lock, Logo, Menu, Moon, Sun } from "./icons";
 
 /** Signed in or not: the token from the address, or a password sign-in. */
@@ -513,7 +513,7 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
           )}
         </main>
       </div>
-      <StatusBar mode={mode} who={who.data} tree={tree.data} result={result} all={saved.tabs.map((t) => results[t.id])} />
+      <StatusBar mode={mode} who={who.data} tree={tree.data} result={result} all={saved.tabs.map((t) => results[t.id])} onWhy={() => { openSettings(); showWhyHttp(); }} />
       {closing && (
         <SaveDialog
           question="Save your changed command as your own snippet?"
@@ -533,18 +533,19 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
   );
 }
 
-function StatusBar({ mode, who, tree, result, all }: { mode: Info["mode"]; who?: WhoAmI; tree?: Tree; result?: RunState; all: (RunState | undefined)[] }) {
+function StatusBar({ mode, who, tree, result, all, onWhy }: { mode: Info["mode"]; who?: WhoAmI; tree?: Tree; result?: RunState; all: (RunState | undefined)[]; onWhy: () => void }) {
   const lights = all.map(lightOf);
   const [busy, wait] = (["running", "waiting"] as const).map((l) => lights.filter((x) => x === l).length);
   const [showProblems, setShowProblems] = useState(false);
   const https = location.protocol === "https:";
+  const here = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
   const n = tree ? snippetCount(tree) : null;
   const problems = tree?.problems ?? [];
   return (
     <footer className="statusbar">
-      <span className={"sb-item" + (https ? "" : " warn")} title={https ? "The connection is encrypted" : "Plain http: fine on this computer, not across a network"}>
-        <Lock size={12} open={!https} /> {https ? "https" : "http"} · {mode === "token" ? "token" : "password"}
-      </span>
+      <button type="button" className={"sb-item sb-link" + (https ? "" : " warn")} onClick={onWhy} title={https ? "The connection is encrypted" : here ? "It never leaves this computer. Click: why http, and how to change it" : "Plain http: the password and every result cross the network in clear"}>
+        {(https || !here) && <Lock size={12} open={!https} />} {https ? "https" : "http"} · {!https && here ? "only this computer" : mode === "token" ? "token" : "password"}
+      </button>
       {who && <span className="sb-item">{`${who.user ?? "?"}@${who.host}`}</span>}
       <span className="sb-mid">{runSummary(result)}</span>
       {busy + wait > 0 && (

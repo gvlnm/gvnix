@@ -336,6 +336,8 @@ table.grid.schema td { white-space: normal; }
   background: var(--panel-2); border-top: 1px solid var(--line); color: var(--muted); font-size: 0.76rem; white-space: nowrap; overflow: hidden;
 }
 .sb-item { display: inline-flex; align-items: center; gap: 0.3rem; }
+.sb-link { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.sb-link:hover { text-decoration: underline; }
 .sb-item.warn svg { color: var(--muted); }
 .sb-mid { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .sb-problems { border: 0; background: none; padding: 0; color: var(--bad); text-decoration: underline; font-size: inherit; cursor: pointer; }
@@ -389,6 +391,8 @@ tr.gone td { color: var(--muted); text-decoration: line-through; }
 .settings h2 { font-size: 1rem; margin: 0 0 0.4rem; }
 .set-list section + section { margin-top: 1.4rem; }
 .set-row { display: grid; grid-template-columns: minmax(9rem, 15rem) 1fr; gap: 0.15rem 1rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.set-https { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 6px; padding: 0.6rem 0.8rem; display: grid; gap: 0.4rem; }
+.set-https code { overflow-wrap: anywhere; }
 .set-row > p, .set-row > details { grid-column: 1 / -1; margin: 0.1rem 0; }
 .set-name { font-weight: 600; }
 .set-value { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }

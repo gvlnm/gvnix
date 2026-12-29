@@ -32,6 +32,7 @@ pub struct Setting {
 
 pub const TERMINAL: &str = "terminal.allow";
 pub const PORT: &str = "server.port";
+pub const HTTPS: &str = "server.https";
 pub const THEME: &str = "page.theme";
 pub const DELETE: &str = "delete.allow";
 pub const PROTECTED: &str = "delete.protected";
@@ -76,6 +77,16 @@ pub const ALL: &[Setting] = &[
             unit: "",
         },
         default: || json!(crate::DEFAULT_PORT),
+    },
+    Setting {
+        key: HTTPS,
+        branch: "server",
+        title: "Use HTTPS on this computer",
+        doc: "Encrypts what goes between your browser and gvnix, which stays on this computer \
+              either way. Your browser will warn, because nobody has signed gvnix's certificate.",
+        words: "http not secure lock tls ssl certificate encrypted self-signed fingerprint key token",
+        kind: Kind::Bool,
+        default: || json!(false),
     },
     Setting {
         key: TERMINAL,

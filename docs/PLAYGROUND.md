@@ -161,6 +161,7 @@ is wrong ("taken", "timed out"). A change counts at once; a dot marks what you c
 |---|---|
 | Colours | light, dark, or as the system |
 | Port | 8090. When another program has it, the page names that program. A new port is tried before it is kept, then the page goes there by itself |
+| Use HTTPS on this computer | no: [why, and what changes](#why-does-the-address-say-http) |
 | The page can open a terminal | yes |
 | Files can be deleted from results | yes |
 | Protected folders | your own, besides the ones above |
@@ -170,8 +171,8 @@ is wrong ("taken", "timed out"). A change counts at once; a dot marks what you c
 | Longest time for a question | 5 minutes, at most 60 |
 | Most rows in a result | 10,000 |
 
-`gvnix serve --address …` counts more than the port there. A password, certificates and other addresses are not
-settings of the page: it must not be able to open itself to a network.
+`gvnix serve --address …` counts more than the port there. A password, a certificate of your own and other
+addresses are not settings of the page: it must not be able to open itself to a network.
 
 **Stored here** shows how much room snapshots, file indexes and the page's own data take. Indexes and snapshots
 whose making was stopped can leave large files behind; they are listed as "Unfinished", to delete them. The
@@ -191,7 +192,8 @@ named `imported`.
 
 ## Is it safe?
 
-- The page listens only on your own computer (`127.0.0.1`) unless you say otherwise.
+- The page listens only on your own computer (`127.0.0.1`) unless you say otherwise. What goes there never reaches
+  a network ([more](#why-does-the-address-say-http)).
 - Every command it runs, also one you type, is read-only: anything that would write, delete, run another program
   or send a signal is refused.
 - It starts no other program, except a terminal window when you ask for one ([above](#open-a-terminal)).
@@ -200,6 +202,26 @@ named `imported`.
   path from anywhere else. This is off when the page has a password or another address, and for root
   or an administrator. Through an SSH tunnel it works, on the computer you signed in to.
 - It refuses to run as root unless you give `--allow-root`.
+
+## Why does the address say http?
+
+Because the address is `http://127.0.0.1`: this computer itself. HTTPS protects what crosses a network, and this
+crosses none.
+
+| Who | Could they read the page's key or its results? |
+|---|---|
+| Others on your network or Wi-Fi | no: it never gets there |
+| Other users of this computer | not by listening, which needs an administrator's rights. The key is new at each start, and only your user can read where it is kept |
+| An administrator, or a harmful program that runs as you | yes, and your files too, with HTTPS as well |
+
+For another computer it is different, so there gvnix always uses HTTPS and a password, unless you give `--insecure-http`.
+
+**You can have HTTPS here too:** Settings, "Use HTTPS on this computer", or `gvnix serve --https` for one start. It is off at first because
+your browser will warn that the connection is not private: gvnix makes its certificate itself, and
+nobody that the browser trusts has signed it. The page shows the certificate's SHA-256 fingerprint before it changes, so that you can compare
+it with the one in the warning. Some browsers ask again after some days, and all do after a year, when gvnix makes a new
+certificate. Old bookmarks with `http://` still find the page. gvnix does not install a certificate authority of its
+own to avoid the warning: whoever stole its key could pretend to be any website to you.
 
 ## More
 

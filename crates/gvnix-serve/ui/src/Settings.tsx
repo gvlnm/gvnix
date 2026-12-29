@@ -12,7 +12,7 @@ import { Search } from "./icons";
 interface SettingsPage {
   branches: Branch[];
   settings: Setting[];
-  server: { address: string; port: number; movable: boolean; started: number; pid: number; icon: boolean; version: string };
+  server: { address: string; port: number; movable: boolean; https: boolean; https_open: boolean; fingerprint: string | null; started: number; pid: number; icon: boolean; version: string };
   /** folder, and why it is protected */
   protected: [string, string][];
   may_delete: boolean;
@@ -119,7 +119,18 @@ function Row({ s, page }: { s: Setting; page: SettingsPage }) {
   const qc = useQueryClient();
   const [text, setText] = useState(shown(s.kind, s.value));
   const [state, setState] = useState<{ busy?: boolean; error?: string; note?: string }>({});
+  // HTTPS is turned on: the certificate's fingerprint, to compare with the browser's warning
+  const [finger, setFinger] = useState<string | null>(null);
   const id = `set-${s.key}`;
+  const secure = async () => {
+    setState({ busy: true });
+    try {
+      setFinger((await api<{ fingerprint: string }>("POST", "/api/certificate", {})).fingerprint);
+      setState({});
+    } catch (x) {
+      setState({ error: (x as Error).message });
+    }
+  };
   const save = async (value: unknown) => {
     setState({ busy: true });
     try {
@@ -130,7 +141,7 @@ function Row({ s, page }: { s: Setting; page: SettingsPage }) {
         return;
       }
       if (s.key === "page.theme") showTheme((value ?? s.default) as Theme);
-      setState({ note: r.later ? "Saved. This server was started with --address; the next start uses it." : "Saved." });
+      setState({ note: !r.later ? "Saved." : s.key === "server.https" ? "Saved. An option or config.yml decides it for this server; a start without them uses it." : "Saved. This server was started with --address; the next start uses it." });
       await Promise.all(["settings", "whoami"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
     } catch (x) {
       setState({ error: (x as Error).message });
@@ -142,7 +153,7 @@ function Row({ s, page }: { s: Setting; page: SettingsPage }) {
   if (s.kind.type === "bool")
     input = (
       <label className="switch">
-        <input id={id} type="checkbox" checked={s.value === true} disabled={state.busy} onChange={(e) => save(e.target.checked)} /> {s.value === true ? "Yes" : "No"}
+        <input id={id} type="checkbox" checked={s.value === true || finger !== null} disabled={state.busy || finger !== null} onChange={(e) => (s.key === "server.https" && e.target.checked && page.server.https_open ? secure() : save(e.target.checked))} /> {s.value === true ? "Yes" : "No"}
       </label>
     );
   else if (s.kind.type === "choice")
@@ -196,6 +207,26 @@ function Row({ s, page }: { s: Setting; page: SettingsPage }) {
           </button>
         )}
       </div>
+      {finger && (
+        <div className="set-https" role="group" aria-label="Before you change to HTTPS">
+          <p>
+            <b>Your browser will warn next.</b> It says that the connection is not private, because gvnix made its certificate itself. To be sure
+            that it is this one, open the certificate from the warning and compare its SHA-256 fingerprint:
+          </p>
+          <p>
+            <code>{finger}</code>
+          </p>
+          <p className="muted small">Copy it first: this page moves to the new address. Then choose “Advanced” and go on. Some browsers ask again after some days, and all do after a year, when gvnix makes a new certificate.</p>
+          <div className="set-value">
+            <button type="button" className="primary small" disabled={state.busy} onClick={() => save(true)}>
+              Change to HTTPS
+            </button>
+            <button type="button" className="link-btn small" onClick={() => setFinger(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {state.error && <p className="error small">Not changed: {state.error}</p>}
       {state.note && <p className="ok small">{state.note}</p>}
       {dirty && value === null && s.kind.type === "int" && (
@@ -211,9 +242,40 @@ function Row({ s, page }: { s: Setting; page: SettingsPage }) {
           Now at <code>{page.server.address}</code>, since {humanTime(page.server.started * 1e9)}; process {page.server.pid}, started {page.server.icon ? "by the icon" : "in a terminal"}.
         </p>
       )}
+      {s.key === "server.https" && <WhyHttp server={page.server} />}
       {s.key === "delete.allow" && !page.may_delete && <p className="muted small">It does not count now: files are deleted only from the page on this computer, without administrator rights.</p>}
       {s.key === "delete.protected" && <AlwaysProtected list={page.protected} />}
     </form>
+  );
+}
+
+/** After the settings were opened: goes to HTTPS there, with its explanation open. */
+export function showWhyHttp(tries = 40) {
+  const row = document.getElementById("set-server.https")?.closest("form");
+  if (row) {
+    row.querySelector("details")?.setAttribute("open", "");
+    row.scrollIntoView({ block: "center" });
+  } else if (tries > 0) setTimeout(() => showWhyHttp(tries - 1), 50);
+}
+
+function WhyHttp({ server }: { server: SettingsPage["server"] }) {
+  return (
+    <>
+      {server.https && server.fingerprint && (
+        <p className="muted small">
+          On now. The certificate's SHA-256 fingerprint: <code>{server.fingerprint}</code>
+        </p>
+      )}
+      <details className="small">
+        <summary>{server.https ? "Would plain http be less safe here?" : "Why does the address say http, and is that safe?"}</summary>
+        <ul className="problem-list">
+          <li>The address 127.0.0.1 is this computer itself. What goes there never reaches your network or Wi-Fi, so nobody there can read it.</li>
+          <li>On this computer, listening to it needs an administrator's rights, and whoever has those can read your files as well. HTTPS does not keep them out.</li>
+          <li>The page needs a key, which is new each time gvnix starts. Other users of this computer do not have it.</li>
+          <li>For other computers, gvnix uses HTTPS and a password, unless it is told not to.</li>
+        </ul>
+      </details>
+    </>
   );
 }
 

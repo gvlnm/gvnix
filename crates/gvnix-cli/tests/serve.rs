@@ -683,6 +683,121 @@ fn https_with_a_self_signed_certificate() {
     let _ = child.wait();
 }
 
+/// The setting for HTTPS counts at once and at the next start, and windows and bookmarks of the
+/// old address find the page. Without the page's key nobody changes it.
+#[test]
+fn https_is_a_setting() {
+    let mut s = start();
+    let gv = s._dir.path().join("gv");
+    let on = r#"{"key":"server.https","value":true}"#;
+    assert_eq!(s.req("POST", "/api/settings", on, false, "").0, 401);
+    assert_eq!(s.req("POST", "/api/certificate", "{}", false, "").0, 401);
+    assert!(!gv.join("serve/tls").exists());
+    // the fingerprint is known before the browser asks
+    let (code, body) = s.req("POST", "/api/certificate", "{}", true, "");
+    assert_eq!(code, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let finger = v["fingerprint"].as_str().unwrap().to_string();
+    assert_eq!(finger.len(), 95, "{finger}");
+    let (_, page) = s.req("GET", "/api/settings", "", true, "");
+    assert!(page.contains(r#""https":false"#), "{page}");
+
+    let (code, body) = s.req("POST", "/api/settings", on, true, "");
+    assert_eq!(code, 200, "{body}");
+    let to = format!("https://127.0.0.1:{}/", s.port);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["goto"], to.as_str());
+    let cert = gv.join("serve/tls/cert.pem");
+    let curl = |url: &str, key: &str, data: Option<&str>| {
+        let exe = std::env::var_os("GVNIX_TEST_EXE");
+        let mut c = Command::new(exe.unwrap_or_else(|| env!("CARGO_BIN_EXE_gvnix").into()));
+        c.args([
+            "curl",
+            "-sS",
+            "-m",
+            "20",
+            "--cacert",
+            cert.to_str().unwrap(),
+        ]);
+        c.args([
+            "--allow-inline-secrets",
+            "-H",
+            &format!("Authorization: Bearer {key}"),
+        ]);
+        if let Some(d) = data {
+            c.args(["-d", d]);
+        }
+        let o = c.arg(url).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let page = curl(&format!("{to}api/settings"), &s.token, None);
+    assert!(
+        page.contains(&finger) && page.contains(r#""https":true"#),
+        "{page}"
+    );
+    // a second start and the icon learn the new address
+    let known = std::fs::read_to_string(gv.join("serve/server.json")).unwrap();
+    assert!(known.contains(&to), "{known}");
+
+    // plain HTTP: the page is sent on, and nothing else is answered
+    let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    write!(c, "GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", s.port).unwrap();
+    let mut out = String::new();
+    c.read_to_string(&mut out).unwrap();
+    assert!(out.starts_with("HTTP/1.1 307"), "{out}");
+    assert!(out.contains(&format!("\r\nLocation: {to}\r\n")), "{out}");
+    let (code, body) = s.req("GET", "/api/settings", "", true, "");
+    assert!(code == 421 && !body.contains("branches"), "{code} {body}");
+    let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    write!(c, "GET / HTTP/1.1\r\nHost: evil.example:{}\r\n\r\n", s.port).unwrap();
+    let mut out = String::new();
+    c.read_to_string(&mut out).unwrap();
+    assert!(out.starts_with("HTTP/1.1 421"), "{out}");
+
+    // the next start has it too
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let again = |opts: &[&str]| {
+        let mut child = serve(&["--address", "127.0.0.1:0"])
+            .args(opts)
+            .env("HOME", s._dir.path().join("home"))
+            .env("GVNIX_HOME", &gv)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let url = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|l| l.strip_prefix("gvnix serve: open ").map(str::to_string));
+        (child, url.unwrap())
+    };
+    let (mut child, url) = again(&[]);
+    let (base, key) = url.split_once("#token=").unwrap();
+    assert!(base.starts_with("https://"), "{url}");
+    // off again
+    let off = r#"{"key":"server.https","value":null}"#;
+    let body = curl(&format!("{base}api/settings"), key, Some(off));
+    let plain = base.replacen("https", "http", 1);
+    assert!(body.contains(&plain), "{body}");
+    assert!(curl(&format!("{plain}api/info"), key, None).contains("token"));
+    // an option decides over the setting, which is only kept then
+    let _ = curl(&format!("{plain}api/settings"), key, Some(on));
+    let _ = child.kill();
+    let _ = child.wait();
+    let (mut child, url) = again(&["--insecure-http"]);
+    let (base, key) = url.split_once("#token=").unwrap();
+    assert!(base.starts_with("http://"), "{url}");
+    let body = curl(&format!("{base}api/settings"), key, Some(off));
+    assert!(
+        body.contains(r#""later":true"#) && !body.contains("goto"),
+        "{body}"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// The page's edit box: a changed command is checked as you type and runs unsaved, under
 /// the same rules as a saved snippet; the examples of the `help_for` applets.
 #[test]

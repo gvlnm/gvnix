@@ -3,6 +3,13 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
+## 0.1.4 (not released yet)
+
+- The page of `gvnix serve` has a setting "Use HTTPS on this computer". It counts at once, shows the certificate's
+  fingerprint before your browser warns, and sends old `http://` bookmarks on. It is off at first; `--https` still does it for one start.
+- The page and [PLAYGROUND.md](docs/PLAYGROUND.md#why-does-the-address-say-http) say why the address on your own computer is
+  `http`, who could read what goes there, and who could not.
+
 ## 0.1.3 (2026-12-29)
 
 A preview for the desktop. Windows has a download for the first time, with an icon near the clock that opens the page;

@@ -46,6 +46,8 @@ When gvnix stops by itself, the first line of the menu says why.
   Control is on, Windows does not start it at all.
 - **macOS: "gvnix would like to access files in your Documents folder".** You ran a command that looks
   there. If you say no, that folder is missing from the results; everything else works.
+- **The browser says "Not secure", or the address begins with `http`.** The address `127.0.0.1` is your own computer, and what
+  goes there never reaches a network. [Why, and how to have HTTPS](PLAYGROUND.md#why-does-the-address-say-http).
 - **It does not run as administrator** on Windows: the page would then have an administrator's rights.
 
 ## Remove it
