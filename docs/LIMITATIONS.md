@@ -416,10 +416,10 @@ gvnix must pass. Version 0.1.0 has no such tests; the first ones come with 0.1.1
 - **Known difference:** `printf` with an absurd width (`%999999999999999999999999d`) fails with
   "write error" and exit 1; GNU 9.4 says "xvsnprintf failed" and exits 2. Neither crashes.
 
-## 16. Windows is an experiment (0.1.2)
+## 16. Windows is a preview (0.1.3)
 
-There is no download for Windows. gvnix builds for it from source, and the everyday file and text
-commands work. It is tested by hand on one computer with Windows 11 Pro (25H2), not in CI, and not on
+The download for Windows (x86-64) is a `.zip`, and it is not signed: [DESKTOP.md](DESKTOP.md). The everyday
+file and text commands work. It is tested by hand on one computer with Windows 11 Pro (25H2), not in CI, and not on
 Windows Home or Windows 10, so do not use it on files you have no other copy of. For daily work on Windows, use the Linux binary in WSL (§14).
 
 - **Not there yet:** `vmstat`, `pmap`, `chown`, extended attributes, and watching files
@@ -436,7 +436,7 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
   use `cat`. In PowerShell and `cmd`, `where.exe netstat` says what your `PATH` finds.
 - **Paths** go on with the separator they were typed with: `find C:\a` shows `C:\a\b`, `find C:/a` and
   `find a` show `/`.
-- **`https:`** needs the build with `--features desktop`. Windows checks the certificate. It refuses a
+- **`https:`** is in the download; your own build needs `--features desktop`. Windows checks the certificate. It refuses a
   revoked server certificate, but not when it cannot find out, and it does not ask about the
   authorities above it. To find out, and to get a root it does not have yet, Windows makes
   connections of its own, outside gvnix's policy, audit log and `curl -m`. `SSL_CERT_FILE` is not read; `curl --cacert` is.
@@ -445,10 +445,10 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
   `-m` and `-o`, and it lists no unix sockets. `ino:` is a number that gvnix makes up. As an ordinary
   user you do not see who owns the sockets of services.
 - **`ping`** takes an error message of a router on the way for no answer, and shows no `ttl` for IPv6.
-- **`gvnix serve`** is in the build with `--features desktop`. It listens on this computer only
+- **`gvnix serve`** is in the download; your own build needs `--features desktop`. It listens on this computer only
   (`127.0.0.1`), and as administrator it starts only with `--allow-root`. Files that another
   program has locked cannot be read; the page shows the message and the other results.
-- **The icon** (`gvnix-tray.exe`, built from `crates/gvnix-tray`) needs `gvnix.exe` in its folder.
+- **The icon** (`gvnix-tray.exe`) needs `gvnix.exe` in its folder.
   Windows may put a new icon behind the arrow (`^`) of the taskbar. It does not start the page as
   administrator, unless it was itself started with `--allow-root`.
 - **`gvnix install-links`** writes hard links (`ls.exe`), for the commands that work on Windows. They
@@ -465,7 +465,7 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
 - **Columns without values** stay in the tables (`TTY`, `STAT`, owner and group), so that a table looks
   the same everywhere. On a terminal a note after the table names them; `GVNIX_NOTES=off` turns
   notes off, `on` writes them always. The same holds on macOS (`psr`, `wchan`).
-- **Snapshots need the build with `--features desktop`.** They are in `%LOCALAPPDATA%\gvnix`.
+- **Snapshots** are in the download; your own build needs `--features desktop`. They are in `%LOCALAPPDATA%\gvnix`.
   There is no system-wide configuration, policy or snapshot folder on Windows.
 - **Time zone:** the computer's rule for this year is used for all years, so an old time can be an
   hour off where the dates of summer time have changed.

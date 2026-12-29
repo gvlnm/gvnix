@@ -1,7 +1,9 @@
 # gvnix without a terminal: Windows and macOS
 
-**A preview, not released yet.** There is no download so far; this page says how it will work and how
-to build it.
+**A preview.** For Windows 11 (x86-64) there is a download:
+[gvnix-0.1.3-windows-x86_64.zip](https://github.com/gvlnm/gvnix/releases/download/v0.1.3/gvnix-0.1.3-windows-x86_64.zip).
+The app for macOS is no download yet, because Apple has not checked it: [build it](#build-it), or use the page
+from a terminal ([PLAYGROUND.md](PLAYGROUND.md)).
 
 gvnix is a set of Unix commands, and a page in your browser from which you can use them without
 typing: which folders are biggest, which programs use the most memory, what changed since

@@ -4,12 +4,15 @@ What we plan, in the order we expect to do it. There are no dates: a release com
 items pass their tests. Ideas and priorities are welcome in
 [Discussions](https://github.com/gvlnm/gvnix/discussions).
 
-## Next: a preview for the desktop
+## Next: the desktop, after its first preview (0.1.3)
 
 | | Item | State |
 |---|---|---|
-| Windows | A preview to download. The everyday file commands work since 0.1.2, built from source | started |
-| Windows, macOS, Linux | A small icon in the system tray or menu bar: start and stop `gvnix serve`, open the page | to be designed |
+| Windows | In the Microsoft Store, which signs it | started |
+| macOS | The app as a download, checked by Apple | planned |
+| Page | Build a filter by clicking, without writing SQL | planned |
+| Page | Other languages than English | planned |
+| Linux | The icon in the system tray | to be designed |
 
 ## After that
 

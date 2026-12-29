@@ -10,21 +10,23 @@ nothing unless you ask**: commands only read, and files go only when you select 
 
 ## Start it (pick one)
 
-**Linux or WSL** (x86-64; for arm64 use `gvnix-0.1.2-linux-arm64`):
+**Linux or WSL** (x86-64; for arm64 use `gvnix-0.1.3-linux-arm64`):
 
 ```sh
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.2/gvnix-0.1.2-linux-x86_64.tar.gz
-tar xzf gvnix-0.1.2-linux-x86_64.tar.gz
-./gvnix-0.1.2-linux-x86_64/gvnix serve --open
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.3/gvnix-0.1.3-linux-x86_64.tar.gz
+tar xzf gvnix-0.1.3-linux-x86_64.tar.gz
+./gvnix-0.1.3-linux-x86_64/gvnix serve --open
 ```
 
 **macOS** (Apple silicon and Intel; a preview, see [LIMITATIONS §13](LIMITATIONS.md)):
 
 ```sh
-curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.2/gvnix-0.1.2-macos-universal.tar.gz
-tar xzf gvnix-0.1.2-macos-universal.tar.gz
-./gvnix-0.1.2-macos-universal/gvnix serve --open
+curl -LO https://github.com/gvlnm/gvnix/releases/download/v0.1.3/gvnix-0.1.3-macos-universal.tar.gz
+tar xzf gvnix-0.1.3-macos-universal.tar.gz
+./gvnix-0.1.3-macos-universal/gvnix serve --open
 ```
+
+**Windows** (a preview): the `.zip` with an icon, [DESKTOP.md](DESKTOP.md).
 
 **Docker or Podman on Linux** (your files are mounted read-only under `/host`):
 

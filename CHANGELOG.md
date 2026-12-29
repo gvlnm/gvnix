@@ -3,23 +3,18 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## 0.1.3 (not released yet)
+## 0.1.3 (2026-12-29)
 
-- `tail -F` always says when a followed name is deleted. It could miss that when a link stood there. (`tail` 0.2.5)
-- [COMPARISON-FILES.md](docs/COMPARISON-FILES.md): gvnix beside file managers, `locate`, Everything and disk tools.
-- `PRIVACY.md` says what gvnix stores on your computer and when it uses the network. It sends nothing
-  to its makers.
+A preview for the desktop. Windows has a download for the first time, with an icon near the clock that opens the page;
+on every system the page answers many more questions.
+
+### The page (`gvnix serve`)
+
 - `gvnix serve` in a container stops at once on `docker stop`, `podman stop` and Ctrl-C. It ignored
   them, and was killed after 10 seconds. The commands of the page now end with it, also when it is
   stopped by `kill` or Ctrl-C.
-
-- `ps -w`, `ps -ef ww`, `ps auxww` and `ps --cols N` work. On a terminal `ps` cuts a line at the window's
-  edge, as on Linux; `ww` shows all of it.
-- `id` and group names on macOS: a list was read in a way that is not allowed for its address.
-- `ss` and `netstat` work on macOS, for the sockets of your own programs; with `sudo`, for everyone's.
 - The page of `gvnix serve` has its questions about ports and connections on macOS, and those about
   ports, connections, addresses, adapters and memory on Windows.
-
 - The page of `gvnix serve` answers "what changed?": save a snapshot under a name, later choose it from a
   list, and see which folders grew, what `pip install` added, which files, programs and ports are new.
   All snapshots are on one page, to compare, look at, rename and delete.
@@ -28,8 +23,6 @@ What changed for users of gvnix. Each command has its own version and a detailed
   (`gvnix snapshot diff locate/OLD locate/NEW`).
 - Commands on the page have their SQL in double quotes, so that a text can be added as it is:
   `--sql "WHERE name LIKE '%report%'"`. They also work pasted into Windows' own terminal.
-- `updatedb` 0.1.2: an index of the whole computer has `/etc`, not `//etc`, and leaves out the folders and file
-  systems it is told to. If you made one, run `updatedb` again.
 - The page has settings, in a tree with a search, also from the icon's menu: port, colours, protected folders, limits. When
   another program has the port, the page names it.
 - One server for each user: a second `gvnix serve --open` opens the page of the first. Without `--open` it prints the
@@ -46,8 +39,6 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - On the page, a column such as `sum(rss) AS memory` is shown like the field it is made of: 1.7 GiB, not 1809350656.
 - A click on a category shows its questions with their descriptions. You can give each a priority, and sort by it, by name
   and by how often it was asked.
-- A file index is half as large: `updatedb`'s databases no longer hold lookup tables for sizes, times and
-  owners, which saved almost no time. Indexes that you have still work; update them to have small ones.
 - Activity: a log on the page of everything deleted there and of the questions asked, for each category.
 - A command's messages are above its rows on the page: a few lines, and all of them on a click.
 - Free some space: tick files in a result and move them to the Trash (Windows: the Recycle Bin), or
@@ -55,16 +46,46 @@ What changed for users of gvnix. Each command has its own version and a detailed
   `config.yml` adds yours. Commands on the page still only read.
 - The page has 70 new questions, in four new groups too: what changed, log files, projects and code
   (Python environments and their packages, build folders, caches), and security checks.
+- The page saves a result for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copies it: the
+  rows you see, in their order.
+- A parameter of a `gvnix serve` snippet can have another default on some systems
+  (`default_on: {windows: SYSTEM}`), and a snippet another command (`command_on`).
+
+### An icon, for people who use no terminal
+
+- The icon's menu has "Open a terminal": a window with `gvnix sh`, on Windows and macOS.
+- An icon in the Windows taskbar, `gvnix-tray.exe`, for people who use no terminal. Its menu opens
+  the page, stops and starts it, and starts it when you log in. Quit ends everything it started.
+- The same icon for the macOS menu bar: `gvnix.app`, made on a Mac with
+  `crates/gvnix-tray/macos/build.sh`. `docs/DESKTOP.md` tells about both. The app itself is
+  no download yet, because Apple has not checked it.
+
+### Commands and documents
+
+- `tail -F` always says when a followed name is deleted. It could miss that when a link stood there. (`tail` 0.2.5)
+- [COMPARISON-FILES.md](docs/COMPARISON-FILES.md): gvnix beside file managers, `locate`, Everything and disk tools.
+- `PRIVACY.md` says what gvnix stores on your computer and when it uses the network. It sends nothing
+  to its makers.
+- `ps -w`, `ps -ef ww`, `ps auxww` and `ps --cols N` work. On a terminal `ps` cuts a line at the window's
+  edge, as on Linux; `ww` shows all of it.
+- `updatedb` 0.1.2: an index of the whole computer has `/etc`, not `//etc`, and leaves out the folders and file
+  systems it is told to. If you made one, run `updatedb` again.
+- A file index is half as large: `updatedb`'s databases no longer hold lookup tables for sizes, times and
+  owners, which saved almost no time. Indexes that you have still work; update them to have small ones.
 - `--diff NAME`: a query may name the row's own fields, also for added and removed rows
   (`gvnix ps -e --diff procs --select change,pid,comm,args`). `gvnix snapshot diff` takes `--sql`,
   `--select` and `--emit`, and `gvnix snapshot rows NAME` prints a snapshot's rows. A parent process
   that changes now counts as another process in `ps`.
 - A policy rule can leave actions alone: `except_actions`.
-- The page saves a result for Excel, as CSV, TSV, JSON, JSON Lines, Markdown or a web page, or copies it: the
-  rows you see, in their order.
+- `--gvnix-version` of `curl`, `free`, `kill`, `pkill` and `netstat` prints their version; it printed an older one.
 
-Steps towards a Windows preview, for now only for people who build gvnix for Windows themselves
-(`cargo zigbuild --features desktop`).
+### macOS
+
+- `id` and group names on macOS: a list was read in a way that is not allowed for its address.
+- `ss` and `netstat` work on macOS, for the sockets of your own programs; with `sudo`, for everyone's.
+- `ps` on macOS: `--select psr` and `--select wchan` are errors now; they were always empty there.
+
+### Windows (a preview)
 
 - `ps`, `df` and `uptime` work on Windows. What Windows does not have is shown as missing, not as 0.
 - As administrator, `ps` on Windows shows the user, program and arguments of other people's
@@ -76,11 +97,6 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - `ls`, `stat` and `find` know the number of links, the file's number and its blocks on Windows.
 - `gvnix serve` works on Windows, for your own computer only (`127.0.0.1`). It refuses to start as
   administrator.
-- The icon's menu has "Open a terminal": a window with `gvnix sh`, on Windows and macOS.
-- An icon in the Windows taskbar, `gvnix-tray.exe`, for people who use no terminal. Its menu opens
-  the page, stops and starts it, and starts it when you log in. Quit ends everything it started.
-- The same icon for the macOS menu bar: `gvnix.app`, made on a Mac with
-  `crates/gvnix-tray/macos/build.sh`. `docs/DESKTOP.md` tells about both. No download yet.
 - On Windows the commands of the page end with `gvnix serve`, also when it is killed, and each may
   use 2 GiB of memory at most.
 - `gvnix sh` works on Windows: a command lost its name there (`cat x` ran `gvnix x`), and no pipeline
@@ -95,7 +111,6 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - `curl` and the ports take `https:` on Windows. Windows itself checks the certificate.
 - `free` on Windows shows what is really free; it was often 0. `uname -a` says `Windows` and the number
   of the last update, and `Darwin` on macOS, where it said `unknown`.
-- `--gvnix-version` of `curl`, `free`, `kill`, `pkill` and `netstat` prints their version; it printed an older one.
 - A link of `gvnix install-links` runs on Windows also when it is typed in full: `gv-ls.exe`, `LS.EXE`.
 - `mv`, `ln` and `install` work with paths such as `C:\a\f.txt` on Windows; `mv C:\a\f.txt C:\b` failed.
 - `kill`, `pkill`, `free`, `ip` and `ping` work on Windows. `kill` ends a process at once, whatever the signal,
@@ -106,9 +121,6 @@ Steps towards a Windows preview, for now only for people who build gvnix for Win
 - On Windows and macOS a command that shows a column the system has no values for says so after its
   table: `ps: note: not known on windows: tty`. Only on a terminal; `GVNIX_NOTES=off` turns it off.
   The page's list of a command's fields says `(not on Windows)` or `(not on macOS)`.
-- `ps` on macOS: `--select psr` and `--select wchan` are errors now; they were always empty there.
-- A parameter of a `gvnix serve` snippet can have another default on some systems
-  (`default_on: {windows: SYSTEM}`), and a snippet another command (`command_on`).
 
 ## 0.1.2 (2026-12-26)
 

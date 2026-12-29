@@ -56,7 +56,7 @@ cargo build --release -p gvnix-cli    # target/release/gvnix
 - [Guides](docs/guides/README.md): ls, find, du, ps, snapshots, ports, policies, images, one topic each, with real outputs
 - [gvnix in action](docs/DEMO.md): short recordings of real runs
 - [The playground page](docs/PLAYGROUND.md): gvnix in your browser, no commands to learn
-- [Without a terminal](docs/DESKTOP.md): an icon for Windows and macOS (a preview, no download yet)
+- [Without a terminal](docs/DESKTOP.md): an icon for Windows and macOS (a preview)
 - [What every command can do](applets/USAGE.md): rows, `--sql`, `--select`, `--emit`, ports, snapshots and diffs, `explain`
 - [Try gvnix on your own files](docs/TRY.md): read-only mounts on Linux, WSL, Windows and macOS
 - [Known differences from the tools gvnix replaces](docs/LIMITATIONS.md)
