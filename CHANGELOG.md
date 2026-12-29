@@ -3,7 +3,7 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## 0.1.4 (not released yet)
+## 0.1.4 (2026-12-29)
 
 - The page of `gvnix serve` has a setting "Use HTTPS on this computer". It counts at once, shows the certificate's
   fingerprint before your browser warns, and sends old `http://` bookmarks on. It is off at first; `--https` still does it for one start.
