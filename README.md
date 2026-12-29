@@ -146,7 +146,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`sum`](applets/sum/USAGE.md) | Prints the BSD (16-bit, 1 KiB blocks) or System V | 0.1.0 |
 | [`sync`](applets/sync/USAGE.md) | Flushes cached writes to storage | 0.1.0 |
 | [`tac`](applets/tac/USAGE.md) | Writes each FILE to standard output, last record first | 0.1.1 |
-| [`tail`](applets/tail/USAGE.md) | Prints the last part of files | 0.2.4 |
+| [`tail`](applets/tail/USAGE.md) | Prints the last part of files | 0.2.5 |
 | [`tee`](applets/tee/USAGE.md) | Copies standard input to standard output and to files | 0.1.0 |
 | [`test`](applets/test/USAGE.md) | Evaluates a POSIX `test` expression | 0.1.0 |
 | [`touch`](applets/touch/USAGE.md) | Changes file timestamps | 0.1.3 |

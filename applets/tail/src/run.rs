@@ -907,7 +907,15 @@ fn recheck(a: &TailArgs, io: &mut StageIo, ctx: &RunCtx, sp: &mut Spec, no_links
         if matches!(&standing, Ok(m) if m.kind == FileKind::Symlink) {
             // GNU sets `ignore` too, but its next event for the name looks again: the name is
             // followed once more when a file is back (measured, `-F` and `--follow=name`).
-            sp.tailable = !(a.retry && ctx.fs().metadata(sp.path(), true).is_err());
+            let dangling = a.retry && ctx.fs().metadata(sp.path(), true).is_err();
+            if dangling
+                && !matches!(ctx.fs().metadata(sp.path(), false), Ok(m) if m.kind == FileKind::Symlink)
+            {
+                // The link went away between the two calls, so it was not its target that is
+                // missing. The next round looks once more, and says what became of the name.
+                return;
+            }
+            sp.tailable = !dangling;
             sp.errnum = Some(-1);
             sp.err_gone = false;
             sp.input = None;

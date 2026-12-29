@@ -1,6 +1,12 @@
 # `tail` changelog
 
-## 0.2.4 — unreleased
+## 0.2.5 — a file deleted at the wrong moment
+
+- `tail -F`: when a link stood at the name and was deleted just while `tail` looked at it, `tail` took it for a link to
+  a missing file and did not say `'NAME' has become inaccessible`. Nothing of a file was lost.
+- `tests/uutils.rs`: that, with the link deleted at random moments after it appears.
+
+## 0.2.4 — links and FIFOs put in place of a followed file
 
 - Security: `tail -F` and `--follow=name` no longer follow a symbolic link that replaces the file
   (CVE-2026-35345 is uutils' version of this). They say `'NAME' has been replaced with an

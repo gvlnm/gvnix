@@ -2629,3 +2629,47 @@ fn test_dir_follow_retry() {
                 tail: no files remaining\n",
         );
 }
+
+/// A link stands at the name for a moment and is deleted while `tail` may be looking at it. Each time
+/// `tail` says that the name is gone, whichever of its two calls the deletion fell between.
+#[test]
+#[cfg(target_os = "linux")]
+fn test_follow_name_link_deleted_at_any_moment() {
+    use std::time::{Duration, Instant};
+    let ts = TestScenario::new(util_name!());
+    let at = &ts.fixtures;
+    at.write("target", "V\n");
+    at.write("f", "one\n");
+    let mut p = ts
+        .ucmd()
+        .args(&["-s", "0.1", "-F", "f"])
+        .set_stdout(Stdio::null())
+        .set_stderr(at.make_file("err"))
+        .run_no_wait();
+    let wait_for = |words: &str, count: usize| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while at.read("err").matches(words).count() < count {
+            assert!(
+                Instant::now() < end,
+                "{count}. {words:?} is missing: {}",
+                at.read("err")
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    p.delay(300);
+    for i in 1..=200u32 {
+        at.symlink_file("target", "l");
+        at.rename("l", "f");
+        let end = Instant::now() + Duration::from_micros(u64::from(i % 50) * 4);
+        while Instant::now() < end {
+            std::hint::spin_loop();
+        }
+        at.remove("f");
+        wait_for("has become inaccessible", i as usize);
+        at.write("g", "x\n");
+        at.rename("g", "f");
+        wait_for("following new file", i as usize);
+    }
+    p.kill();
+}

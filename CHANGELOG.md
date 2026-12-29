@@ -5,6 +5,7 @@ What changed for users of gvnix. Each command has its own version and a detailed
 
 ## 0.1.3 (not released yet)
 
+- `tail -F` always says when a followed name is deleted. It could miss that when a link stood there. (`tail` 0.2.5)
 - [COMPARISON-FILES.md](docs/COMPARISON-FILES.md): gvnix beside file managers, `locate`, Everything and disk tools.
 - `PRIVACY.md` says what gvnix stores on your computer and when it uses the network. It sends nothing
   to its makers.
