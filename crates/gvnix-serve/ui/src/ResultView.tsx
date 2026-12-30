@@ -1,6 +1,7 @@
 // R1/H2: the result: a sortable, filterable table (rows or text lines), its status, the
 // command's messages (stderr), and the result as a file in several formats.
 
+import { maybe, t } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -25,38 +26,8 @@ import { DeleteDialog, DeletedNotice } from "./DeleteDialog";
 const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel(), sortFns });
 const PAGE = 2000;
 
-/** Friendlier column titles for the common fields (the field name stays in the tooltip). */
-const LABEL: Record<string, string> = {
-  pcpu: "CPU %",
-  pmem: "Memory %",
-  use_pct: "Used %",
-  iuse_pct: "Inodes used %",
-  rss: "Memory",
-  vsz: "Virtual memory",
-  comm: "Program",
-  args: "Command line",
-  mtime: "Modified",
-  atime: "Last read",
-  ctime: "Status changed",
-  btime: "Created",
-  avail: "Available",
-  grew: "Grew by",
-  old: "Before",
-  new: "Now",
-  fstype: "Type",
-  mode_str: "Permissions",
-  cputime: "CPU time",
-  start: "Started",
-  pid: "PID",
-  ppid: "Parent PID",
-  local_addr: "Address",
-  local_port: "Port",
-  netid: "Protocol",
-  buff_cache: "Buffers + cache",
-  up_secs: "Up (seconds)",
-  line: "Line",
-};
-const label = (name: string) => LABEL[name] ?? name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
+/** A column's title: the field's name in the page's words (it stays in the tooltip). */
+const label = (name: string, applet: string) => maybe(`field.${applet}.${name}`) ?? maybe(`field.${name}`) ?? name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
 
 function useFields(tab: Tab, r: RunState | undefined): Map<string, Field> {
   // the start event carries the fields; before a run (or from an older server), the snippet's
@@ -127,7 +98,7 @@ export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes
           id: c,
           accessorFn: (row: Row) => row[c],
           header: () => (
-            <span title={f?.doc ? `${c}: ${f.doc}` : c}>{text ? "Line" : label(c)}</span>
+            <span title={f?.doc ? `${c}: ${f.doc}` : c}>{text ? "Line" : label(c, r?.argv[0] ?? "")}</span>
           ),
           cell: (info: { getValue: () => unknown }) => formatValue(info.getValue(), k),
           sortFn: (a: { getValue: (id: string) => unknown }, b: { getValue: (id: string) => unknown }, id: string) =>
@@ -187,12 +158,13 @@ export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes
     <section className="h2">
       <div className="result-bar">
         <Status r={r} />
+        {tab.kind === "snippet" && r.from !== undefined && r.from !== (tab.edited ?? "") && <span className="muted small">{t("filter.stale")}</span>}
         <span className="spacer" />
         {rows.length > 0 && (
           <>
             <label className="search small">
               <Search size={13} />
-              <input type="search" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show only rows containing" />
+              <input type="search" placeholder="Search the result" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show only rows containing" />
             </label>
             <span className="muted small">{needle ? `${count(shown.length)} of ${count(rows.length)} match` : ""}</span>
             <DownloadMenu formats={formats} onPick={download} onCopy={copy} />

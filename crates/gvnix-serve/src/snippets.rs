@@ -319,14 +319,14 @@ pub trait Applets {
 
 /// A `{name}` or `{name:sql}` placeholder in an argv element.
 #[derive(Debug, PartialEq, Eq)]
-enum Piece<'a> {
+pub(crate) enum Piece<'a> {
     Lit(&'a str),
     Var { name: &'a str, sql: bool },
 }
 
 /// Splits an argv element into literal text and placeholders. `{{` and `}}` are literal
 /// braces (SQL and find patterns may need them).
-fn pieces(s: &str) -> Result<Vec<Piece<'_>>, String> {
+pub(crate) fn pieces(s: &str) -> Result<Vec<Piece<'_>>, String> {
     let mut out = Vec::new();
     let b = s.as_bytes();
     let (mut i, mut lit) = (0, 0);

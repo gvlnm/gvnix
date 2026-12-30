@@ -121,6 +121,24 @@ serve:
 
 **Activity** has a line for each file: when, its path, its size, and how.
 
+## Filter without SQL
+
+**Filter…**, beside Run, opens the conditions of a question, or of a command you typed, as a form:
+
+- **+ Condition** asks one thing: *Name contains report*, *Size is more than 100 MiB*, *Modified in the last 30 days*,
+  *Type of file is one of iso, zip*. The choices fit the field: texts, numbers, sizes, dates, or a list of words.
+- **+ Group** puts conditions together: *all*, *any* or *none* of them must be true. A group can hold groups.
+- **Advanced**, at the end of a text's choices: *matches a regular expression*, such as `^a.*b[0-9]+`. It looks anywhere in the
+  text unless `^` and `$` hold it. When it cannot be read, the page says why.
+- **Sort by** and **show at most**. The limit counts after the filter: you get 50 that match, not the matches among 50.
+
+"This means" says the whole filter in a sentence, and "The same as SQL" shows what gvnix runs. **Count matches** tells
+how many there are; it reads as much as Run does. **Undo all** goes back, and **Save as my snippet** keeps it.
+
+"Is not" and "none" also show results that do not have the value at all, such as a process whose program file you may not
+see; the box beside it turns that off. A day begins and ends by your computer's clock. A condition that the form does not
+know is shown as SQL and stays as it is.
+
 ## Many questions at once
 
 The light on a tab says how its question stands: yellow, it waits for its turn; blue, it runs; green, it is

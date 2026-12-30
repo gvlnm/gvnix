@@ -324,7 +324,7 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
     runs.current.set(tab.id, ctl);
     setResults((all) => ({
       ...all,
-      [tab.id]: { running: true, started: Date.now(), argv: [], output, columns: output === "text" ? ["line"] : [], rows: [], saving: body.save, indexing: "index" in body ? body.index.name : undefined },
+      [tab.id]: { running: true, started: Date.now(), argv: [], output, columns: output === "text" ? ["line"] : [], rows: [], from: tab.edited ?? "", saving: body.save, indexing: "index" in body ? body.index.name : undefined },
     }));
     try {
       await runStream(body, ctl.signal, (e) => {

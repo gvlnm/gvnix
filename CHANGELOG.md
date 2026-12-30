@@ -3,6 +3,13 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
+## Not released yet
+
+- The page of `gvnix serve` has a filter builder: **Filter…** beside Run. Conditions, groups (all, any, none), regular
+  expressions, sorting and counting, without writing SQL; built-in questions and typed commands open in it too.
+  See [PLAYGROUND.md](docs/PLAYGROUND.md#filter-without-sql).
+- SQL: `LIKE`, `ILIKE` and `REGEXP` also search lists, such as the command line of `ps`: `args ILIKE '%--port 80%'`.
+
 ## 0.1.4 (2026-12-29)
 
 - The page of `gvnix serve` has a setting "Use HTTPS on this computer". It counts at once, shows the certificate's

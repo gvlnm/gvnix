@@ -101,6 +101,8 @@ export interface RunState {
   protected?: Folders | null;
   /** what became of files deleted from the result, by path */
   deleted?: Record<string, Deleted & { forGood: boolean }>;
+  /** the changed command it is from ("": the snippet as it is) */
+  from?: string;
   /** the snapshot this run saves */
   saving?: string;
   /** the file index this run makes */

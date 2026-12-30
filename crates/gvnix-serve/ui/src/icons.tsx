@@ -194,6 +194,11 @@ export const Book = (p: P) => (
     <path d="M4 20a2 2 0 0 0 2 1h13" />
   </Svg>
 );
+export const Funnel = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" />
+  </Svg>
+);
 export const Columns = (p: P) => (
   <Svg {...p}>
     <rect x="3" y="4" width="18" height="16" rx="2" />

@@ -2338,7 +2338,9 @@ dependencies = [
 name = "gvnix-serve"
 version = "0.1.4"
 dependencies = [
+ "gvnix-core",
  "gvnix-runner",
+ "gvnix-sql",
  "gvnix-sys",
  "httparse",
  "libc",

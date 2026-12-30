@@ -1,19 +1,60 @@
 // R1/H1: the item's form, the command it will run, Run and Cancel; the free command box.
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, get, snippetUrl, ApiError, type Param, type RunBody, type Snippet, type SnippetInfo, type SnapshotOptions } from "./api";
 import { newestSame, SnapshotActions, SnapshotSelect, useSnapshots, type Choice } from "./Snapshots";
 import { IndexSelect } from "./Indexes";
 import { previewArgv, showCommand, splitCommand } from "./format";
 import type { Tab } from "./tabs";
-import { Book, Columns, Pencil, Play, Save, Stop, Trash } from "./icons";
+import { FilterBuilder } from "./Filter";
+import { t } from "./i18n";
+import { Book, Columns, Funnel, Pencil, Play, Save, Stop, Trash } from "./icons";
 import { formValues, ownCopy, saveOwn, suggestedName } from "./snippetSave";
 import { ExamplesDialog, SchemaDialog } from "./HelpDialogs";
 import { SaveDialog } from "./Dialog";
 import { saveAsFile, VersionsDialog } from "./Versions";
 
 const PLACEHOLDER: Record<string, string> = { size: "for example 500M or 2G", duration: "for example 30d, 12h or 2w", path: "a folder, like ~/Documents" };
+
+/** The filter panel of a form: whether it is open, and a Run that waits for its last change, or
+ *  until the server has looked at the changed command (`blocked`). */
+function useFilter(blocked: boolean, run: () => void) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<"ready" | "pending" | "wrong">("ready");
+  const [soon, setSoon] = useState(false);
+  const busy = open && state !== "ready";
+  useEffect(() => {
+    if (!soon) return;
+    if (open && state === "wrong") return setSoon(false);
+    if (busy || blocked) return;
+    setSoon(false);
+    run();
+  }, [soon, busy, blocked, state]);
+  return {
+    open,
+    setState,
+    toggle: () => {
+      setState("ready");
+      setOpen((o) => !o);
+    },
+    wrong: open && state === "wrong",
+    /** true: the change is not in the command yet; it runs as soon as it is */
+    wait: () => {
+      if (!busy && !blocked) return false;
+      setSoon(!(open && state === "wrong"));
+      return true;
+    },
+  };
+}
+
+function FilterButton({ open, onClick, disabled }: { open: boolean; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className={"secondary" + (open ? " on" : "")} aria-expanded={open} onClick={onClick} disabled={disabled} title={t("filter.open.title")}>
+      <Funnel size={14} /> {t("filter.open")}
+    </button>
+  );
+}
 
 // Run and Cancel are two elements (their keys), never one that changes type: a Cancel click
 // re-renders while the browser still handles it, and a button turned into Run (submit) then
@@ -68,6 +109,8 @@ export function SnippetForm(p: {
         ? { key, values: typed }
         : { snippet: { ...q.data.snippet, command: edited }, values: typed };
   const snaps = useSnapshots(body);
+  const filter = useFilter(edited !== undefined && check.pending, () => runNow.current());
+  const runNow = useRef(() => {});
 
   useEffect(() => {
     if (q.data) p.onTitle(q.data.snippet.title);
@@ -106,6 +149,9 @@ export function SnippetForm(p: {
   const setCommand = (c: string) => p.onEdited(c === s.command ? undefined : c);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (!filter.wait()) runNow.current();
+  };
+  runNow.current = () => {
     setTried(true);
     if (missing.length || p.running || invalid) return;
     setNote(null);
@@ -225,8 +271,24 @@ export function SnippetForm(p: {
           </button>
         </div>
       )}
+      {filter.open && (
+        <FilterBuilder
+          command={edited ?? s.command}
+          applet={words[0]}
+          body={(command) => ({ snippet: { ...s, command, output: "rows" }, values: all })}
+          form={(name) => {
+            const pa = params.find((x) => x.name === name);
+            return pa && { label: pa.label, value: all[name] };
+          }}
+          onCommand={setCommand}
+          onUndo={edited === undefined ? undefined : () => p.onEdited(undefined)}
+          onState={filter.setState}
+          onClose={filter.toggle}
+        />
+      )}
       <div className="actions">
-        <RunButtons running={p.running} onCancel={p.onCancel} disabled={invalid} />
+        <RunButtons running={p.running} onCancel={p.onCancel} disabled={(invalid && !check.pending) || filter.wrong} />
+        <FilterButton open={filter.open} onClick={filter.toggle} />
         <button
           type="button"
           className="secondary"
@@ -401,8 +463,14 @@ export function FreeForm(p: {
   const [tried, setTried] = useState(false);
   const ready = !split.error && split.argv.length > 0;
   const snaps = useSnapshots(ready ? { argv: split.argv, output: "rows" } : null);
+  const runNow = useRef(() => {});
+  const filter = useFilter(false, () => runNow.current());
+  const [before, setBefore] = useState(line);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (!filter.wait()) runNow.current();
+  };
+  runNow.current = () => {
     setTried(true);
     if (split.error || split.argv.length === 0 || p.running) return;
     p.onRun(split.argv, output);
@@ -440,8 +508,32 @@ export function FreeForm(p: {
           <code>{showCommand(["gvnix", ...split.argv])}</code>
         </div>
       )}
+      {filter.open && ready && (
+        <FilterBuilder
+          key={split.argv[0]}
+          command={line}
+          applet={split.argv[0]}
+          body={(command) => {
+            const w = splitCommand(command);
+            return w.error || w.argv.length === 0 ? null : { argv: w.argv, output: "rows" };
+          }}
+          form={() => undefined}
+          onCommand={(c) => p.onChange(c, "rows")}
+          onUndo={line === before ? undefined : () => p.onChange(before, output)}
+          onState={filter.setState}
+          onClose={filter.toggle}
+        />
+      )}
       <div className="actions">
-        <RunButtons running={p.running} onCancel={p.onCancel} />
+        <RunButtons running={p.running} onCancel={p.onCancel} disabled={filter.wrong} />
+        <FilterButton
+          open={filter.open && ready}
+          disabled={!ready}
+          onClick={() => {
+            setBefore(line);
+            filter.toggle();
+          }}
+        />
         <SnapshotActions
           from={ready ? snaps : { can: false, snapshots: [] }}
           disabled={p.running}

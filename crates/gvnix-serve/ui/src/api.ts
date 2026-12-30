@@ -42,7 +42,7 @@ function signedOut() {
 }
 
 const REPEATABLE = (method: string, path: string) =>
-  method === "GET" || path === "/api/run" || path === "/api/check" || path === "/api/tabs";
+  method === "GET" || path === "/api/run" || path === "/api/check" || path.startsWith("/api/filter/") || path === "/api/tabs";
 
 async function call(method: string, path: string, body?: unknown, signal?: AbortSignal, keepalive?: boolean): Promise<Response> {
   const t = session.get();

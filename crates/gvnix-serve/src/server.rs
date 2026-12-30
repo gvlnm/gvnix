@@ -857,6 +857,8 @@ fn route(
                 }
                 ("POST", "/api/run") => run_route(state, s, req, fd, peer),
                 ("POST", "/api/check") => check_route(state, s, req),
+                ("POST", "/api/filter/read") => filter_route(state, s, req, false),
+                ("POST", "/api/filter/write") => filter_route(state, s, req, true),
                 ("POST", "/api/cancel") => {
                     // Cancel: the run stops now, whatever the connection does
                     let id = serde_json::from_slice::<serde_json::Value>(&req.body)
@@ -1173,6 +1175,89 @@ fn check_route(state: &State, s: &mut dyn Stream, req: &Request) -> std::io::Res
     match checked_snippet(state, &body["snippet"]) {
         Ok(sn) => http::json(s, 200, &serde_json::json!({"argv": sn.argv})),
         Err(msg) => http::error(s, 400, &msg),
+    }
+}
+
+/// `POST /api/filter/read` with a command as for a run: its filter for the builder, or why it
+/// cannot be opened. `POST /api/filter/write` with a `filter` too: the command that has it.
+/// Neither runs the command.
+fn filter_route(
+    state: &State,
+    s: &mut dyn Stream,
+    req: &Request,
+    write: bool,
+) -> std::io::Result<()> {
+    use crate::filter;
+    let body: serde_json::Value = match serde_json::from_slice(&req.body) {
+        Ok(v) => v,
+        Err(_) => return http::error(s, 400, "the body is not JSON"),
+    };
+    let snippet = match body.get("snippet") {
+        None => None,
+        Some(v) => match checked_snippet(state, v) {
+            Ok(sn) => Some(sn),
+            Err(msg) => return http::error(s, 400, &msg),
+        },
+    };
+    // the fields depend on the command; a value that is not typed yet does not matter
+    let filled = match command_of(state, &body, true) {
+        Ok((_, argv, _)) => argv,
+        Err((_, _)) if snippet.is_some() => Vec::new(),
+        Err((code, msg)) => return http::error(s, code, &msg),
+    };
+    let argv = match &snippet {
+        Some(sn) => sn.argv.clone(),
+        None => filled.clone(),
+    };
+    let params = snippet.as_ref().map(|sn| sn.params.as_slice());
+    let no = |why: &str| serde_json::json!({"can": false, "why": why});
+    if matches!(argv[0].as_str(), "sql" | "sh" | "snapshot") {
+        return http::json(s, 200, &no("it is not one command with rows"));
+    }
+    let mut described = serde_json::Value::Null;
+    for a in [
+        filled,
+        argv[..1].to_vec(),
+        vec![argv[0].clone(), "x".into()],
+    ] {
+        if described.is_null() && !a.is_empty() {
+            described = fields_of(state, &a);
+        }
+    }
+    let fields = filter::fields(&described, std::env::consts::OS);
+    if described["output"] != "Rows" || fields.is_empty() {
+        return http::json(s, 200, &no("its result has no fields"));
+    }
+    if !write {
+        return match filter::read(&argv, params, &fields) {
+            Ok(r) => http::json(
+                s,
+                200,
+                &serde_json::json!({"can": true, "filter": r.filter, "sql": r.sql,
+                    "fields": r.fields, "sorts": r.sorts}),
+            ),
+            Err(why) => http::json(s, 200, &no(&why)),
+        };
+    }
+    let new: filter::Filter = match serde_json::from_value(body["filter"].clone()) {
+        Ok(f) => f,
+        Err(e) => return http::error(s, 400, &format!("not a filter: {e}")),
+    };
+    match filter::write(&argv, params, &fields, &new) {
+        Ok(w) => {
+            // an untouched filter leaves the command as the person typed it
+            let command = match &snippet {
+                Some(sn) if w.argv == argv => sn.command.clone(),
+                _ => crate::snippets::join_command(&w.argv),
+            };
+            http::json(
+                s,
+                200,
+                &serde_json::json!({"command": command, "sql": w.sql,
+                    "count": crate::snippets::join_command(&w.count), "count_argv": w.count}),
+            )
+        }
+        Err(wrong) => http::json(s, 200, &serde_json::json!({"wrong": wrong})),
     }
 }
 

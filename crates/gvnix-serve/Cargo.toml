@@ -8,7 +8,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+gvnix-core.workspace = true
 gvnix-runner.workspace = true
+gvnix-sql.workspace = true
 gvnix-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true

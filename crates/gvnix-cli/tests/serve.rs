@@ -1908,3 +1908,108 @@ fn own_snippets_have_versions_and_files_stay_files() {
     assert_eq!(s.req("PUT", "/api/tabs", tabs, true, "").0, 200);
     assert_eq!(get_json(&s, "/api/tabs")["active"], "a");
 }
+
+/// The filter builder: every built-in question opens or says why, an untouched filter leaves
+/// the command as it is, and a changed one runs.
+#[test]
+fn filters_are_read_and_written() {
+    let s = start();
+    let tree = get_json(&s, "/api/tree");
+    let (mut opened, mut kept, mut not) = (0, Vec::new(), Vec::new());
+    let mut keys = std::collections::BTreeSet::new();
+    for g in tree["groups"].as_array().unwrap() {
+        for c in g["categories"].as_array().unwrap() {
+            for i in c["items"].as_array().unwrap() {
+                keys.insert(i["key"].as_str().unwrap().to_string());
+            }
+        }
+    }
+    // "Open a terminal" is a page, not a question
+    keys.retain(|k| !k.starts_with("page:"));
+    assert!(keys.len() > 50, "{keys:?}");
+    for k in &keys {
+        let info = get_json(&s, &format!("/api/snippet?key={}", k.replace(':', "%3A")));
+        let sn = &info["snippet"];
+        let (code, r) = post_json(&s, "/api/filter/read", serde_json::json!({"snippet": sn}));
+        assert_eq!(code, 200, "{k}: {r}");
+        if r["can"] == false {
+            not.push(format!("{k}: {}", r["why"]));
+            continue;
+        }
+        opened += 1;
+        if r["filter"].to_string().contains(r#""kind":"sql""#) {
+            kept.push(format!("{k}: {}", r["sql"]));
+        }
+        let (code, w) = post_json(
+            &s,
+            "/api/filter/write",
+            serde_json::json!({"snippet": sn, "filter": r["filter"]}),
+        );
+        assert_eq!((code, &w["command"]), (200, &sn["command"]), "{k}: {w}");
+        // and with one condition more it is still a command
+        let mut f = r["filter"].clone();
+        let field = r["fields"][0]["name"].clone();
+        f["root"] = serde_json::json!({"kind": "group", "join": "all", "items": [f["root"],
+            {"kind": "cond", "field": field, "op": "has_value"}]});
+        let (_, w) = post_json(
+            &s,
+            "/api/filter/write",
+            serde_json::json!({"snippet": sn, "filter": f}),
+        );
+        assert!(
+            w["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("IS NOT NULL")),
+            "{k}: {w}"
+        );
+    }
+    eprintln!("opened {opened}\nwith kept parts: {kept:#?}\nnot opened: {not:#?}");
+    assert!(opened >= keys.len() * 3 / 4, "{not:#?}");
+
+    // a typed command, its rows and their number
+    let dir = tempfile::tempdir().unwrap();
+    for n in ["report 1.txt", "Report_2.txt", "note.txt"] {
+        std::fs::write(dir.path().join(n), "x").unwrap();
+    }
+    let argv = serde_json::json!(["find", dir.path().to_str().unwrap(), "-type", "f"]);
+    let filter = serde_json::json!({
+        "root": {"kind": "group", "join": "all", "items": [
+            {"kind": "cond", "field": "name", "op": "contains", "any_case": true, "values": [{"text": "report"}]},
+            {"kind": "group", "join": "none", "unknown": true, "items": [
+                {"kind": "cond", "field": "name", "op": "contains", "values": [{"text": "_"}]}]}]},
+        "sort": [{"by": {"field": "name", "desc": false}}],
+        "limit": {"number": "5"}});
+    let (_, w) = post_json(
+        &s,
+        "/api/filter/write",
+        serde_json::json!({"argv": argv, "filter": filter}),
+    );
+    let run = |line: &serde_json::Value| {
+        let out = gvnix()
+            .args(gvnix_serve::snippets::split_command(line.as_str().unwrap()).unwrap())
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap() + &String::from_utf8_lossy(&out.stderr)
+    };
+    assert!(
+        run(&w["command"]).trim_end().ends_with("report 1.txt"),
+        "{w}"
+    );
+    assert_eq!(run(&w["count"]).trim(), "1", "{w}");
+    let mut bad = filter;
+    bad["root"]["items"][0]["values"] = serde_json::json!([{"text": ""}]);
+    let (_, w) = post_json(
+        &s,
+        "/api/filter/write",
+        serde_json::json!({"argv": argv, "filter": bad}),
+    );
+    assert_eq!(w["wrong"]["code"], "empty", "{w}");
+    assert_eq!(w["wrong"]["at"], serde_json::json!([0]), "{w}");
+    // commands that change things are refused here too
+    let (code, _) = post_json(
+        &s,
+        "/api/filter/read",
+        serde_json::json!({"argv": ["rm", "x"]}),
+    );
+    assert_eq!(code, 400);
+}
