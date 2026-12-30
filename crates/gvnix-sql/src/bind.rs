@@ -383,7 +383,7 @@ fn bind_inner(e: &Expr, scope: &Scope<'_>) -> Result<Bound, SqlError> {
             let b = bind_inner(expr, scope)?;
             let p = fold(bind_inner(pattern, scope)?);
             let name = if *case_insensitive { "ILIKE" } else { "LIKE" };
-            if !matches!(b.ty, Ty::Text | Ty::Null | Ty::Any) {
+            if !matches!(b.ty, Ty::Text | Ty::List | Ty::Null | Ty::Any) {
                 return Err(type_err(name, expr, b.ty, "text"));
             }
             if !matches!(p.ty, Ty::Text | Ty::Null | Ty::Any) {
@@ -422,7 +422,7 @@ fn bind_inner(e: &Expr, scope: &Scope<'_>) -> Result<Bound, SqlError> {
         } => {
             let b = bind_inner(expr, scope)?;
             let p = fold(bind_inner(pattern, scope)?);
-            if !matches!(b.ty, Ty::Text | Ty::Null | Ty::Any) {
+            if !matches!(b.ty, Ty::Text | Ty::List | Ty::Null | Ty::Any) {
                 return Err(type_err("REGEXP", expr, b.ty, "text"));
             }
             if !matches!(p.ty, Ty::Text | Ty::Null | Ty::Any) {
@@ -925,7 +925,7 @@ impl BExpr {
             BExpr::Arith(op, l, r) => value_ops::arith(*op, &l.eval(row, env), &r.eval(row, env)),
             BExpr::Concat(l, r) => value_ops::concat(&l.eval(row, env), &r.eval(row, env)),
             BExpr::Like { expr, pat, negated } => {
-                let v = expr.eval(row, env);
+                let v = searched(expr.eval(row, env));
                 let Some(text) = v.as_bytes() else {
                     return Value::Null;
                 };
@@ -949,7 +949,7 @@ impl BExpr {
                 Value::Bool(m != *negated)
             }
             BExpr::Regexp { expr, pat, negated } => {
-                let v = expr.eval(row, env);
+                let v = searched(expr.eval(row, env));
                 let Some(text) = v.as_bytes() else {
                     return Value::Null;
                 };
@@ -1122,4 +1122,20 @@ fn fold(b: Bound) -> Bound {
         expr: BExpr::Const(v),
         ty: b.ty,
     }
+}
+
+/// What a text test looks at: of a list (`ps`'s args), its parts joined by spaces.
+fn searched(v: Value) -> Value {
+    let Value::List(l) = &v else { return v };
+    let mut out = Vec::new();
+    for (i, x) in l.iter().enumerate() {
+        if i > 0 {
+            out.push(b' ');
+        }
+        match x.as_bytes() {
+            Some(b) => out.extend_from_slice(b),
+            None => out.extend(value_ops::to_text(x).unwrap_or_default()),
+        }
+    }
+    Value::Bytes(out.into())
 }

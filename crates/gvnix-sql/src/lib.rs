@@ -27,6 +27,7 @@ mod like;
 pub mod literal;
 mod parse;
 pub mod pattern;
+pub mod split;
 pub mod timetext;
 mod types;
 pub mod value_ops;

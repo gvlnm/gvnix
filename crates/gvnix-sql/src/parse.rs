@@ -38,7 +38,7 @@ fn pos_of(span: sqlparser::tokenizer::Span) -> Pos {
     Pos::new(span.start.line, span.start.column)
 }
 
-fn tokenize(src: &str) -> Result<Vec<TokenWithSpan>, SqlError> {
+pub(crate) fn tokenize(src: &str) -> Result<Vec<TokenWithSpan>, SqlError> {
     Tokenizer::new(&GenericDialect {}, src)
         .tokenize_with_location()
         .map_err(|e| {
@@ -53,7 +53,7 @@ fn is_ws(t: &Token) -> bool {
     matches!(t, Token::Whitespace(_))
 }
 
-fn keyword(t: &Token) -> Option<Keyword> {
+pub(crate) fn keyword(t: &Token) -> Option<Keyword> {
     match t {
         Token::Word(w) if w.quote_style.is_none() => Some(w.keyword),
         _ => None,

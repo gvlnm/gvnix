@@ -174,6 +174,10 @@ const CONDITIONS: &[(&str, Option<bool>)] = &[
     ("FALSE OR nul = 1", None),
     ("TRUE AND nul = 1", None),
     // LIKE / ILIKE
+    ("tags LIKE 'a b 3'", Some(true)),
+    ("tags ILIKE '%B 3'", Some(true)),
+    ("tags REGEXP '^a.*3$'", Some(true)),
+    ("tags NOT LIKE '%c%'", Some(true)),
     ("name LIKE '%.log'", Some(true)),
     ("name LIKE \"%.log\"", Some(true)),
     ("name LIKE '%.LOG'", Some(false)),

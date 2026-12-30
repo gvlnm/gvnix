@@ -137,6 +137,9 @@ From the tightest to the loosest; use parentheses when in doubt.
     gvnix cat app.log --sql "WHERE regexp_like(line, 'timeout|refused', 'i')"
     gvnix ls -R --sql "WHERE regexp_expr(name, '/\.log$/ and not /^tmp/i')"
 
+`LIKE`, `ILIKE` and `REGEXP` also search a list, as its parts joined by spaces:
+`ps -e --sql "WHERE args ILIKE '%--port 80%'"`.
+
 `regexp_expr` combines regular expressions between slashes (`/…/imsx`) with `not`, `and`,
 `or` (or `!`, `&`, `|`) and parentheses; each is matched alone, so nothing backtracks.
 
