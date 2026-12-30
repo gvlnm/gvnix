@@ -179,6 +179,8 @@ fn tcp_info_of_a_live_connection_reads_plausibly() {
     let mut buf = [0u8; 5];
     a.read_exact(&mut buf).unwrap();
     let port = c.local_addr().unwrap().port();
+    let to = l.local_addr().unwrap().port();
+    let here = |port| SockAddr::Inet(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
     let socks = net_source()
         .sockets(&SockWant {
             tcp: true,
@@ -189,7 +191,8 @@ fn tcp_info_of_a_live_connection_reads_plausibly() {
         .unwrap();
     let s = socks
         .iter()
-        .find(|s| s.local == SockAddr::Inet(IpAddr::V4(Ipv4Addr::LOCALHOST), port))
+        // both ends: a closed connection to elsewhere may still hold the same port
+        .find(|s| s.local == here(port) && s.remote == here(to))
         .expect("the client end");
     assert_eq!(s.state, 1, "ESTABLISHED");
     let raw = s.tcp_info.as_deref().expect("asked for: sent");
