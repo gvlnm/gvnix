@@ -3,7 +3,7 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## Not released yet
+## 0.1.5 (2026-12-30)
 
 - The page of `gvnix serve` has a filter builder: **Filter…** beside Run. Conditions, groups (all, any, none), regular
   expressions, sorting and counting, without writing SQL; built-in questions and typed commands open in it too.

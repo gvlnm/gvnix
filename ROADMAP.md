@@ -10,7 +10,7 @@ items pass their tests. Ideas and priorities are welcome in
 |---|---|---|
 | Windows | In the Microsoft Store, which signs it | started |
 | macOS | The app as a download, checked by Apple | planned |
-| Page | Build a filter by clicking, without writing SQL | planned |
+| Page | Build a filter by clicking, without writing SQL | in 0.1.5; next, choosing columns and adding up |
 | Page | Other languages than English | planned |
 | Linux | The icon in the system tray | to be designed |
 
