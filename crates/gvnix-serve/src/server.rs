@@ -1107,7 +1107,7 @@ fn content_type(p: &str) -> &'static str {
 /// gvnix: it parses the arguments, so the fields are those this command reports.
 fn describe(state: &State, argv: &[String]) -> serde_json::Value {
     std::process::Command::new(&state.exe)
-        .arg("describe")
+        .args(["describe", "--unavailable"])
         .args(argv)
         .stdin(std::process::Stdio::null())
         .output()

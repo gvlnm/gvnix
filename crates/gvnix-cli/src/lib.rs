@@ -544,7 +544,8 @@ fn usage(w: &mut dyn Write) {
          \x20      gvnix snapshot list|show|rm ...   (APPLET ... --snapshot NAME, --diff NAME)\n\
          \x20      gvnix install-links --prefixed|--plain [--with-sh]|--remove DIR [--dry-run]\n\
          \x20      gvnix serve [--address HOST[:PORT]] | --set-password   (the playground page)\n\
-         \x20      gvnix actions|describe <applet> [ARG]...\n\
+         \x20      gvnix actions <applet> [ARG]...\n\
+         \x20      gvnix describe [--unavailable] <applet> [ARG]...\n\
          \x20      gvnix help [sql | functions | <applet> [--schema [ARGS...]|--actions]]\n\
          \x20      gvnix --list | --version | --help"
     );

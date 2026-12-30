@@ -176,6 +176,11 @@ fn run(cmd: &str, args: &[OsString]) -> Result<String, (String, u8)> {
             _ => {}
         }
     }
+    // describe --unavailable APPLET …: also the fields that no query can read with these arguments
+    let (ask, args) = match args.split_first() {
+        Some((o, rest)) if cmd == "describe" && o == "--unavailable" => (true, rest),
+        _ => (false, args),
+    };
     let a = applet_of(cmd, args)?;
     let name = a.meta().name;
     let plan = PlanCtx {
@@ -201,24 +206,27 @@ fn run(cmd: &str, args: &[OsString]) -> Result<String, (String, u8)> {
                 fields: Some(d.schema.fields.iter().map(|f| f.path.to_string()).collect()),
                 ..Default::default()
             };
-            let unavailable: Vec<String> = match a.describe(&p, &[Schema::text()], &all, &plan) {
-                Ok(full) => {
+            let full = ask.then(|| a.describe(&p, &[Schema::text()], &all, &plan));
+            let unavailable: Vec<String> = match full {
+                Some(Ok(full)) => {
                     let can = full.schema.present_names();
                     let names = full.schema.fields.iter().map(|f| f.path.to_string());
                     names.filter(|n| !can.iter().any(|c| *c == n)).collect()
                 }
-                Err(_) => Vec::new(),
+                _ => Vec::new(),
             };
-            Ok(serde_json::to_string_pretty(&json!({
+            let mut out = json!({
                 "applet": name,
                 "schema": schema_json(&d.schema),
                 "present": d.schema.present_names(),
-                "unavailable": unavailable,
                 "output": d.output,
                 "lowering": d.lowering,
                 "supports": d.supports,
-            }))
-            .unwrap_or_default())
+            });
+            if ask {
+                out["unavailable"] = json!(unavailable);
+            }
+            Ok(serde_json::to_string_pretty(&out).unwrap_or_default())
         }
         _ => help(a, &args[1..]),
     }

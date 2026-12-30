@@ -11,7 +11,7 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - SQL: `LIKE`, `ILIKE` and `REGEXP` also search lists, such as the command line of `ps`: `args ILIKE '%--port 80%'`.
 - SQL: a `--sql` with thousands of conditions ended gvnix with "stack overflow". Up to 6000 operators now work, also where a
   program has little stack, and more are refused with a message.
-- `gvnix describe` lists the fields that a command cannot give with these options (`unavailable`).
+- `gvnix describe --unavailable COMMAND …` also lists the fields that the command cannot give with these options.
 
 ## 0.1.4 (2026-12-29)
 
