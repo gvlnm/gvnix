@@ -196,10 +196,24 @@ fn run(cmd: &str, args: &[OsString]) -> Result<String, (String, u8)> {
             let d = a
                 .describe(&p, &[Schema::text()], &Requirements::default(), &plan)
                 .map_err(|e| (format!("{name}: {e}"), 1))?;
+            // asked for everything, what is still absent is what no query can read here
+            let all = Requirements {
+                fields: Some(d.schema.fields.iter().map(|f| f.path.to_string()).collect()),
+                ..Default::default()
+            };
+            let unavailable: Vec<String> = match a.describe(&p, &[Schema::text()], &all, &plan) {
+                Ok(full) => {
+                    let can = full.schema.present_names();
+                    let names = full.schema.fields.iter().map(|f| f.path.to_string());
+                    names.filter(|n| !can.iter().any(|c| *c == n)).collect()
+                }
+                Err(_) => Vec::new(),
+            };
             Ok(serde_json::to_string_pretty(&json!({
                 "applet": name,
                 "schema": schema_json(&d.schema),
                 "present": d.schema.present_names(),
+                "unavailable": unavailable,
                 "output": d.output,
                 "lowering": d.lowering,
                 "supports": d.supports,

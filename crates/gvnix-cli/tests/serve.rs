@@ -2013,3 +2013,140 @@ fn filters_are_read_and_written() {
     );
     assert_eq!(code, 400);
 }
+
+/// Every choice of the filter builder, on every field of the commands with many of them, is SQL
+/// that the command itself takes: alone, and all together.
+#[test]
+fn every_choice_of_a_filter_runs() {
+    use serde_json::{Value, json};
+    let s = start();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a b.txt"), "x\ny\n").unwrap();
+    let d = dir.path().to_str().unwrap();
+    let mut commands = vec![
+        json!(["find", d]),
+        json!(["ls", d]),
+        json!(["du", "-a", d]),
+        json!(["df"]),
+        json!(["ps", "-e"]),
+        json!(["du", "--time", "--inodes", d]),
+        json!(["stat", d]),
+        json!(["wc", dir.path().join("a b.txt").to_str().unwrap()]),
+    ];
+    if cfg!(target_os = "linux") {
+        commands.push(json!(["ss", "-tuan"]));
+        commands.push(json!(["free"]));
+    }
+    let mut tried = 0;
+    for argv in commands {
+        let (_, r) = post_json(&s, "/api/filter/read", json!({"argv": argv}));
+        assert_eq!(r["can"], true, "{argv}: {r}");
+        let mut all = Vec::new();
+        for f in r["fields"].as_array().unwrap() {
+            let texts = [
+                "contains",
+                "not_contains",
+                "starts",
+                "not_starts",
+                "ends",
+                "not_ends",
+                "is",
+                "is_not",
+                "one_of",
+                "not_one_of",
+                "matches",
+                "not_matches",
+            ];
+            let order = ["more", "at_least", "less", "at_most", "between"];
+            let number = |n: &str| json!({"number": n});
+            let mut choices: Vec<(&str, Value)> =
+                vec![("has_value", json!([])), ("has_none", json!([]))];
+            match f["kind"].as_str().unwrap() {
+                k @ ("text" | "list") => {
+                    let list = ["is", "is_not", "one_of", "not_one_of"];
+                    for op in texts.iter().filter(|o| k == "text" || !list.contains(o)) {
+                        choices.push((op, json!([{"text": "it's 5%_!"}])));
+                    }
+                }
+                "time" => {
+                    for op in ["in_last", "not_in_last"] {
+                        choices.push((op, json!([number("7d")])));
+                    }
+                    let t = |t: &str| json!({"time": t});
+                    let (a, b) = (
+                        t("2025-12-01 00:00+05:30"),
+                        t("2025-12-24 23:59:59.999999999-08:00"),
+                    );
+                    choices.push(("since", json!([a])));
+                    choices.push(("before", json!([a])));
+                    choices.push(("between", json!([a, b])));
+                }
+                "yes_no" => choices.extend([("yes", json!([])), ("no", json!([]))]),
+                k => {
+                    let (a, b) = match k {
+                        "duration" => ("90m", "2d"),
+                        "real" => ("-2.5", "99.9"),
+                        _ => ("0", "100M"),
+                    };
+                    let more: &[&str] = match k {
+                        "duration" => &[],
+                        "real" => &["is", "is_not"],
+                        _ => &["is", "is_not", "one_of", "not_one_of"],
+                    };
+                    for op in order.iter().chain(more) {
+                        let two = matches!(*op, "between" | "one_of" | "not_one_of");
+                        let v = if two {
+                            json!([number(a), number(b)])
+                        } else {
+                            json!([number(a)])
+                        };
+                        choices.push((op, v));
+                    }
+                }
+            }
+            for (op, values) in choices {
+                all.push(
+                    json!({"kind": "cond", "field": f["name"], "op": op, "values": values,
+                    "any_case": tried % 2 == 0, "unknown": tried % 3 == 0}),
+                );
+                tried += 1;
+            }
+        }
+        for join in ["any", "all", "none"] {
+            let filter = json!({"root": {"kind": "group", "join": join, "items": all},
+                "sort": [], "limit": null});
+            let (_, w) = post_json(
+                &s,
+                "/api/filter/write",
+                json!({"argv": argv, "filter": filter}),
+            );
+            assert!(
+                w["wrong"].is_null(),
+                "{argv} {join}: {} is {}",
+                w["wrong"],
+                all[w["wrong"]["at"][0].as_u64().unwrap_or(0) as usize]
+            );
+            for line in [&w["command"], &w["count"]] {
+                let line = line.as_str().unwrap();
+                let out = gvnix()
+                    .args(gvnix_serve::snippets::split_command(line).unwrap())
+                    .output()
+                    .unwrap();
+                let err = String::from_utf8_lossy(&out.stderr);
+                // 1: a file system or a process that cannot be read
+                assert!(
+                    matches!(out.status.code(), Some(0 | 1))
+                        && !err.contains("SQL")
+                        && !err.contains("--sql"),
+                    "{line}\n{:?} {err}",
+                    out.status
+                );
+                if !err.is_empty() {
+                    eprintln!("{argv} {join}: {err}");
+                }
+            }
+        }
+    }
+    eprintln!("{tried} choices");
+    assert!(tried > 500);
+}

@@ -771,3 +771,49 @@ fn intervals() {
         Ok(Some(true))
     );
 }
+
+/// A long filter is answered, or refused in words: never by the end of the stack.
+#[test]
+fn long_and_deep() {
+    let join = |n: usize, part: &str, op: &str| vec![part; n].join(op);
+    // as little room as a program may have left (a thread of the page, the main one of Windows)
+    let small = |f: Box<dyn FnOnce() + Send>| {
+        std::thread::Builder::new()
+            .stack_size(1024 * 1024)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .unwrap();
+    };
+    for op in [" AND ", " OR "] {
+        for (n, part) in [(1900, "size > 1"), (5900, "gone")] {
+            let s = join(n, part, op);
+            small(Box::new(move || {
+                let e = parse_condition(&s).unwrap();
+                assert_eq!(e.to_string(), s);
+                assert_eq!(parse_condition(&e.to_string()).unwrap(), e);
+            }));
+        }
+    }
+    for (s, why) in [
+        (join(5000, "size > 1", " AND "), "too long"),
+        (format!("size > {}", join(5900, "1", " + ")), "too deeply"),
+        (format!("size {}", join(1000, "IS NULL", " ")), "too deeply"),
+        (
+            format!("{}size > 1{}", "(".repeat(1500), ")".repeat(1500)),
+            "too deeply",
+        ),
+    ] {
+        small(Box::new(move || {
+            let e = parse_condition(&s).unwrap_err().to_string();
+            assert!(
+                e.contains(why),
+                "{why}: {}",
+                &e[e.len().saturating_sub(200)..]
+            );
+        }));
+    }
+    // a long list of values is not deep
+    let list = format!("size IN ({})", join(20_000, "1", ", "));
+    small(Box::new(move || drop(parse_condition(&list).unwrap())));
+}

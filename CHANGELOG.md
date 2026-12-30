@@ -9,6 +9,9 @@ What changed for users of gvnix. Each command has its own version and a detailed
   expressions, sorting and counting, without writing SQL; built-in questions and typed commands open in it too.
   See [PLAYGROUND.md](docs/PLAYGROUND.md#filter-without-sql).
 - SQL: `LIKE`, `ILIKE` and `REGEXP` also search lists, such as the command line of `ps`: `args ILIKE '%--port 80%'`.
+- SQL: a `--sql` with thousands of conditions ended gvnix with "stack overflow". Up to 6000 operators now work, also where a
+  program has little stack, and more are refused with a message.
+- `gvnix describe` lists the fields that a command cannot give with these options (`unavailable`).
 
 ## 0.1.4 (2026-12-29)
 

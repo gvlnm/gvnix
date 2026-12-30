@@ -170,9 +170,11 @@ pub struct Written {
 }
 
 /// The fields a filter can use, from a command's description; those that this system does not
-/// have, and permissions (numbers that mean something else), are left out.
+/// have or the command does not compute with its options, and permissions (numbers that mean
+/// something else), are left out.
 pub fn fields(described: &serde_json::Value, os: &str) -> Vec<Field> {
     let mut out = Vec::new();
+    let never = described["unavailable"].as_array();
     for f in described
         .pointer("/schema/fields")
         .and_then(|f| f.as_array())
@@ -181,7 +183,8 @@ pub fn fields(described: &serde_json::Value, os: &str) -> Vec<Field> {
     {
         let here = f["platforms"]
             .as_array()
-            .is_none_or(|p| p.iter().any(|x| x == os));
+            .is_none_or(|p| p.iter().any(|x| x == os))
+            && never.is_none_or(|n| !n.contains(&f["name"]));
         let kind = match f["type"].as_str().unwrap_or_default() {
             "Str" | "Path" | "StrOrBytes" | "Bytes" => Kind::Text,
             "U64" | "I64" => Kind::Number,
@@ -1673,7 +1676,7 @@ mod tests {
     ];
     const DAYS: [i64; 4] = [0, 1, 7, 30];
 
-    /// text, list, number, time (days ago), yes or no
+    /// text, list, number, time (days ago), yes or no, length of time (minutes), decimals
     #[derive(Clone, Debug)]
     struct Row(
         Option<String>,
@@ -1681,6 +1684,8 @@ mod tests {
         Option<u64>,
         Option<i64>,
         Option<bool>,
+        Option<i64>,
+        Option<f64>,
     );
 
     fn pick<'a, X>(r: &Rng, v: &'a [X]) -> &'a X {
@@ -1691,7 +1696,35 @@ mod tests {
         (r.below(4) > 0).then_some(x)
     }
 
+    /// A regular expression, and the same said without one.
+    type Same = fn(&str) -> bool;
+    const PATTERNS: [(&str, Same); 10] = [
+        ("^a", |s| s.starts_with('a')),
+        ("b$", |s| s.ends_with('b')),
+        ("a.*b", |s| {
+            s.split('\n')
+                .any(|l| l.find('a').is_some_and(|i| l[i + 1..].contains('b')))
+        }),
+        ("[0-9]+%", |s| {
+            s.chars()
+                .zip(s.chars().skip(1))
+                .any(|(a, b)| a.is_ascii_digit() && b == '%')
+        }),
+        ("report|!", |s| s.contains("report") || s.contains('!')),
+        ("^(a|a_b)$", |s| s == "a" || s == "a_b"),
+        (r"\\", |s| s.contains('\\')),
+        ("'", |s| s.contains('\'')),
+        (r"^\{x\}", |s| s.starts_with("{x}")),
+        ("a{2}", |s| s.contains("aa")),
+    ];
+    /// Days as a person chooses them, and their beginning by a clock 5 hours 30 before UTC.
+    const DATES: [(&str, i64); 3] = [("2025-12-01", 30), ("2025-12-24", 7), ("2025-12-31", 0)];
+    const HOUR: i64 = 3_600 * 1_000_000_000;
+
     fn random_cond(r: &Rng) -> Node {
+        if r.below(3) == 0 {
+            return random_other(r);
+        }
         use Op::*;
         let t = |r: &Rng| text(pick::<&str>(r, &TEXTS));
         let n = |r: &Rng| number(pick(r, &NUMBERS).0);
@@ -1744,6 +1777,56 @@ mod tests {
                 )
             }
             _ => ("is_total", *pick(r, &[Yes, No]), vec![]),
+        };
+        Node::Cond {
+            field: field.into(),
+            op,
+            values,
+            any_case: r.below(2) == 0,
+            unknown: r.below(2) == 0,
+        }
+    }
+
+    fn random_other(r: &Rng) -> Node {
+        use Op::*;
+        let (field, op, values) = match r.below(4) {
+            0 => (
+                *pick(r, &["group", "args"]),
+                *pick(r, &[Matches, NotMatches]),
+                vec![text(pick(r, &PATTERNS).0)],
+            ),
+            1 => {
+                let op = *pick(r, &[Since, Before, Between]);
+                let day = |r: &Rng, end: bool| {
+                    let clock = if end { "23:59:59.999999999" } else { "00:00" };
+                    Val::Time(format!("{} {clock}+05:30", pick(r, &DATES).0))
+                };
+                let values = match op {
+                    Between => vec![day(r, false), day(r, true)],
+                    _ => vec![day(r, false)],
+                };
+                ("mtime", op, values)
+            }
+            2 => {
+                let op = *pick(r, &[More, AtLeast, Less, AtMost, Between]);
+                let n = |r: &Rng| number(pick::<&str>(r, &["1h", "90m", "2d", "30s"]));
+                let values = if op == Between {
+                    vec![n(r), n(r)]
+                } else {
+                    vec![n(r)]
+                };
+                ("cputime", op, values)
+            }
+            _ => {
+                let op = *pick(r, &[Is, IsNot, More, AtLeast, Less, AtMost, Between]);
+                let n = |r: &Rng| number(pick::<&str>(r, &["0", "2.5", "50", "-1", "99.9"]));
+                let values = if op == Between {
+                    vec![n(r), n(r)]
+                } else {
+                    vec![n(r)]
+                };
+                ("pcpu", op, values)
+            }
         };
         Node::Cond {
             field: field.into(),
@@ -1813,6 +1896,8 @@ mod tests {
                     "args" => row.1.is_some(),
                     "size" => row.2.is_some(),
                     "mtime" => row.3.is_some(),
+                    "cputime" => row.5.is_some(),
+                    "pcpu" => row.6.is_some(),
                     _ => row.4.is_some(),
                 };
                 match op {
@@ -1846,6 +1931,54 @@ mod tests {
                         _ => None,
                     })
                     .collect();
+                if matches!(op, Op::Matches | Op::NotMatches) {
+                    let Val::Text(p) = &values[0] else { panic!() };
+                    let same = PATTERNS.iter().find(|x| x.0 == p).unwrap().1;
+                    return Some(Some(same(&hay) == (*op == Op::Matches)));
+                }
+                if let Val::Time(_) = values.first().unwrap_or(&Val::Text(String::new())) {
+                    // the hours from the start of a day in India to the row's time
+                    let from = |v: &Val| {
+                        let Val::Time(t) = v else { panic!() };
+                        let ago = DATES.iter().find(|d| t.starts_with(d.0)).unwrap().1;
+                        // NOW is 05:30 on 1 January there; the row is an hour older than its days
+                        (ago + 1) * 24 * 60 + 330 - (row.3.unwrap() * 24 + 1) * 60
+                    };
+                    let a = from(&values[0]);
+                    return Some(Some(match op {
+                        Op::Since => a >= 0,
+                        Op::Before => a < 0,
+                        _ => a >= 0 && from(&values[1]) < 24 * 60,
+                    }));
+                }
+                if matches!(field.as_str(), "cputime" | "pcpu") {
+                    let of = |v: &Val| {
+                        let Val::Number(t) = v else { panic!() };
+                        match t.as_str() {
+                            "1h" => 60.0,
+                            "90m" => 90.0,
+                            "2d" => 2880.0,
+                            "30s" => 0.5,
+                            t => t.parse::<f64>().unwrap(),
+                        }
+                    };
+                    #[expect(clippy::cast_precision_loss, reason = "small numbers")]
+                    let x = match field.as_str() {
+                        "pcpu" => row.6.unwrap(),
+                        _ => row.5.unwrap() as f64,
+                    };
+                    let a = of(&values[0]);
+                    #[expect(clippy::float_cmp, reason = "the same literals")]
+                    return Some(Some(match op {
+                        Op::Is => x == a,
+                        Op::IsNot => x != a,
+                        Op::More => x > a,
+                        Op::AtLeast => x >= a,
+                        Op::Less => x < a,
+                        Op::AtMost => x <= a,
+                        _ => a <= x && x <= of(&values[1]),
+                    }));
+                }
                 let size = row.2.unwrap_or_default();
                 let is_size = field == "size";
                 let days = || match &values[0] {
@@ -1895,6 +2028,8 @@ mod tests {
                 f("size", T::U64),
                 f("mtime", T::Time),
                 f("is_total", T::Bool),
+                f("cputime", T::Dur),
+                f("pcpu", T::F64),
             ],
         );
         let word = |r: &Rng| {
@@ -1945,6 +2080,8 @@ mod tests {
                     some(&r, pick(&r, &NUMBERS).1),
                     some(&r, *pick(&r, &DAYS)),
                     some(&r, r.below(2) == 0),
+                    some(&r, *pick(&r, &[0, 1, 60, 90, 2880, 5000])),
+                    some(&r, *pick(&r, &[0.0, 2.5, 50.0, -1.0, 99.9, 100.0])),
                 );
                 let v = |x: Option<Value>| x.unwrap_or(Value::Null);
                 let strs = |l: &Vec<String>| {
@@ -1957,6 +2094,8 @@ mod tests {
                     v(row.2.map(Value::U64)),
                     v(row.3.map(|d| Value::Time(NOW - d * day - day / 24))),
                     v(row.4.map(Value::Bool)),
+                    v(row.5.map(|m| Value::Dur(m * HOUR / 60))),
+                    v(row.6.map(Value::F64)),
                 ];
                 let got = p.eval(&cells, &Env::new(NOW)) == Value::Bool(true);
                 let want = oracle(&filter.root, &row) == Some(Some(true));

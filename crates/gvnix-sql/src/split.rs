@@ -4,6 +4,7 @@
 
 use crate::parse::{keyword, tokenize};
 use crate::{Expr, Pos, SqlError, parse_condition, parse_fragment};
+use gvnix_core::Value;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Whitespace};
 
@@ -332,15 +333,34 @@ fn one(src: &str, toks: &[Tok]) -> Cond {
     Cond::Leaf(text(src, toks).to_string())
 }
 
-/// A number of `src` as it is written there, with its unit: `100M`, `7d`.
+/// A number of `src` as it is written there, with its sign and unit: `100M`, `-5`, `7d`.
 pub fn number_text(src: &str, e: &Expr) -> Option<String> {
     let p = e.pos();
     let rest = src.get(offset(src, p.line.into(), p.col.into())?..)?;
-    let end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.'))
-        .unwrap_or(rest.len());
-    (end > 0 && rest.starts_with(|c: char| c.is_ascii_digit() || c == '.'))
-        .then(|| rest[..end].to_string())
+    // the parser makes one literal of -5, and its place is that of the 5
+    let minus = match e {
+        Expr::Lit(Value::I64(n) | Value::Dur(n), _) => *n < 0,
+        Expr::Lit(Value::F64(n), _) => n.is_sign_negative(),
+        _ => false,
+    };
+    let b = rest.as_bytes();
+    let mut end = 0;
+    while let Some(c) = b.get(end) {
+        // 1e-5: a sign belongs to the number only after the e of an exponent
+        let sign = matches!(c, b'+' | b'-')
+            && end > 1
+            && matches!(b[end - 1], b'e' | b'E')
+            && b[..end - 1]
+                .iter()
+                .all(|c| c.is_ascii_digit() || *c == b'.')
+            && b.get(end + 1).is_some_and(u8::is_ascii_digit);
+        if !(c.is_ascii_alphanumeric() || *c == b'.' || sign) {
+            break;
+        }
+        end += 1;
+    }
+    rest.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+        .then(|| format!("{}{}", if minus { "-" } else { "" }, &rest[..end]))
 }
 
 #[cfg(test)]
@@ -434,5 +454,18 @@ mod tests {
             panic!()
         };
         assert_eq!(number_text(s, &r).as_deref(), Some("100M"));
+        for (s, n) in [
+            ("x > -5", "-5"),
+            ("x > - 5K", "-5K"),
+            ("x > .5", ".5"),
+            ("x > 1e-5", "1e-5"),
+            ("x > -2.5e+3", "-2.5e+3"),
+            ("x > -90m", "-90m"),
+        ] {
+            let Expr::Binary { r, .. } = parse_condition(s).unwrap() else {
+                panic!()
+            };
+            assert_eq!(number_text(s, &r).as_deref(), Some(n), "{s}");
+        }
     }
 }

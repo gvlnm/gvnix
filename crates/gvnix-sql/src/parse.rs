@@ -26,6 +26,10 @@ const INPUT: &str = "__input";
 const DUR: &str = "$__gvnix_dur:";
 /// Deepest nesting the parser accepts (its own default is 50).
 const RECURSION_LIMIT: usize = 64;
+/// Operators and keywords in one fragment: more would be a list of values, for `IN (…)`.
+const MAX_OPERATORS: usize = 6000;
+/// Deepest tree after parsing. `AND` and `OR` hardly count (see [`chain`]); `a + b + c …` does.
+const MAX_DEPTH: usize = 128;
 
 fn err(message: impl Into<String>, pos: Pos) -> SqlError {
     SqlError {
@@ -289,16 +293,14 @@ fn parser_error(e: ParserError) -> SqlError {
 
 /// Parses one `--sql` fragment.
 pub fn parse_fragment(src: &str) -> Result<Query, SqlError> {
-    let q = parse_tokens(src, false)?;
-    let mut out = convert_query(*q)?;
+    let mut out = parse_query(src, false)?;
     out.source = src.to_string();
     Ok(out)
 }
 
 /// Parses a condition (a route rule, 02 §6): an expression, optionally after `WHERE`.
 pub fn parse_condition(src: &str) -> Result<Expr, SqlError> {
-    let q = parse_tokens(src, true)?;
-    let out = convert_query(*q)?;
+    let out = parse_query(src, true)?;
     if out.select.is_some()
         || !out.group_by.is_empty()
         || !out.order_by.is_empty()
@@ -313,8 +315,92 @@ pub fn parse_condition(src: &str) -> Result<Expr, SqlError> {
     out.filter.ok_or_else(|| err("empty condition", Pos::NONE))
 }
 
-fn parse_tokens(src: &str, condition_only: bool) -> Result<Box<sp::Query>, SqlError> {
-    let toks = rewrite_literals(tokenize(src)?)?;
+/// Parses with a stack that fits: `sqlparser` makes `a AND b AND c …` a tree as deep as it is
+/// long, and walks it by recursion. What leaves here is at most [`MAX_DEPTH`] deep.
+fn parse_query(src: &str, condition_only: bool) -> Result<Query, SqlError> {
+    let toks = tokenize(src)?;
+    let operators = toks
+        .iter()
+        .filter(|t| match &t.token {
+            Token::Word(w) => w.quote_style.is_none() && w.keyword != Keyword::NoKeyword,
+            Token::Comma | Token::Number(..) | Token::SingleQuotedString(_) => false,
+            t => !is_ws(t),
+        })
+        .count();
+    if operators > MAX_OPERATORS {
+        return Err(err(
+            format!(
+                "too long: more than {MAX_OPERATORS} operators (a list of values can be \
+                 written as name IN ('a', 'b', …))"
+            ),
+            Pos::NONE,
+        ));
+    }
+    let run = || {
+        let out = convert_query(*parse_tokens(toks, condition_only)?)?;
+        let items = out.select.iter().flatten().filter_map(|i| match i {
+            SelectItem::Expr { expr, .. } => Some(expr),
+            SelectItem::Wildcard => None,
+        });
+        let deep = items
+            .chain(&out.filter)
+            .chain(&out.group_by)
+            .chain(&out.having)
+            .chain(out.order_by.iter().map(|o| &o.expr))
+            .any(|e| deeper(e, MAX_DEPTH));
+        if deep {
+            return Err(err("expression nested too deeply", Pos::NONE));
+        }
+        Ok(out)
+    };
+    if operators < 40 {
+        return run();
+    }
+    std::thread::scope(|s| {
+        // only what is used becomes memory
+        let t = std::thread::Builder::new()
+            .stack_size(1024 * 1024 + operators * 32 * 1024)
+            .spawn_scoped(s, run)
+            .map_err(|e| {
+                err(
+                    format!("cannot start a thread to parse this: {e}"),
+                    Pos::NONE,
+                )
+            })?;
+        t.join()
+            .unwrap_or_else(|_| Err(err("this cannot be parsed", Pos::NONE)))
+    })
+}
+
+fn deeper(e: &Expr, than: usize) -> bool {
+    than == 0 || e.children().into_iter().any(|c| deeper(c, than - 1))
+}
+
+/// `a AND b AND c …` (or `OR`), in order, as a tree that is as low as it can be: the same
+/// answer, and no recursion as deep as a filter is long.
+fn chain(op: BinOp, mut parts: Vec<Expr>) -> Expr {
+    let right = parts.split_off(parts.len() / 2);
+    let half = |mut v: Vec<Expr>| match (v.len(), v.pop()) {
+        (1, Some(one)) => one,
+        (_, last) => {
+            v.extend(last);
+            chain(op, v)
+        }
+    };
+    let pos = parts.first().map_or(Pos::NONE, Expr::pos);
+    Expr::Binary {
+        op,
+        l: Box::new(half(parts)),
+        r: Box::new(half(right)),
+        pos,
+    }
+}
+
+fn parse_tokens(
+    toks: Vec<TokenWithSpan>,
+    condition_only: bool,
+) -> Result<Box<sp::Query>, SqlError> {
+    let toks = rewrite_literals(toks)?;
     let toks = wrap(toks, condition_only)?;
     let dialect = GenericDialect {};
     let mut p = Parser::new(&dialect)
@@ -795,6 +881,27 @@ pub(crate) fn expr(e: sp::Expr) -> Result<Expr, SqlError> {
             },
             other => return Err(unsupported(&format!("the operator {other}"), pos)),
         },
+        sp::Expr::BinaryOp {
+            left,
+            op: op @ (sp::BinaryOperator::And | sp::BinaryOperator::Or),
+            right,
+        } => {
+            let (mut parts, mut rest) = (vec![expr(*right)?], *left);
+            loop {
+                match rest {
+                    sp::Expr::BinaryOp { left, op: o, right } if o == op => {
+                        parts.push(expr(*right)?);
+                        rest = *left;
+                    }
+                    first => {
+                        parts.push(expr(first)?);
+                        break;
+                    }
+                }
+            }
+            parts.reverse();
+            chain(binop(&op, pos)?, parts)
+        }
         sp::Expr::BinaryOp { left, op, right } => Expr::Binary {
             op: binop(&op, pos)?,
             l: bx(*left)?,

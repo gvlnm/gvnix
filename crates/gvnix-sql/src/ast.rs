@@ -421,7 +421,10 @@ impl fmt::Display for Expr {
                 };
                 sub(f, l, if mixed(l) { p + 1 } else { p })?;
                 write!(f, " {} ", op.symbol())?;
-                sub(f, r, p + 1)
+                // a AND (b AND c) is a AND b AND c
+                let same = matches!(op, BinOp::And | BinOp::Or)
+                    && matches!(&**r, Expr::Binary { op: rop, .. } if rop == op);
+                sub(f, r, if same { p } else { p + 1 })
             }
             Expr::Like {
                 expr,
