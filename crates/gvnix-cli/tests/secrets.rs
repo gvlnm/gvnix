@@ -145,3 +145,248 @@ fn config_allow_inline_takes_a_password_in_a_uri() {
     assert!(!out.contains("has a password in it"), "{out}");
     assert!(out.contains("postgres://app:***@db/x"), "{out}");
 }
+
+/// `gvnix secret` without a TPM: what is refused, and that nothing is written then.
+#[test]
+fn setting_needs_a_master_key_and_a_value_off_the_command_line() {
+    let t = T::new();
+    for (args, code, want) in [
+        (
+            &["secret", "set", "db", "password"][..],
+            1,
+            "gvnix secret init",
+        ),
+        (
+            &["secret", "set", "db", "password", CANARY_ARG],
+            2,
+            "not an argument",
+        ),
+        (&["secret", "set", "db", "hosts"], 2, "not a secret"),
+        (
+            &["secret", "set", "../db", "password"],
+            2,
+            "name is letters",
+        ),
+        (&["secret", "set", "db", "a:b"], 2, "name is letters"),
+        (&["secret", "init", "--profile", "x"], 2, "belongs to"),
+        (&["secret", "list", "--pin"], 2, "belong to init"),
+    ] {
+        let (out, c) = t.run(args, &[]);
+        assert_eq!(c, code, "{args:?}: {out}");
+        assert!(out.contains(want), "{args:?}: {out}");
+    }
+    let n = std::fs::read_dir(t.d.path().join("home/creds"))
+        .unwrap()
+        .count();
+    assert_eq!(n, 0);
+    // an encrypted value without its key says so, and is not taken for the value
+    t.put("db.yml", "user: u\npassword: enc:v1:AAAA\n", 0o600);
+    let (out, c) = t.run(&["secret", "check", "db"], &[]);
+    assert_eq!(c, 1, "{out}");
+    assert!(
+        out.contains("field password") && out.contains("no master key"),
+        "{out}"
+    );
+}
+
+const CANARY_ARG: &str = "typed-by-mistake";
+
+/// A TPM in software (`swtpm`), stopped at the end.
+#[cfg(target_os = "linux")]
+struct Swtpm(std::process::Child, u16);
+
+#[cfg(target_os = "linux")]
+impl Swtpm {
+    fn start(state: &std::path::Path) -> Swtpm {
+        std::fs::create_dir_all(state).unwrap();
+        for _ in 0..20 {
+            // the tools take the control port to be the next one
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            drop(l);
+            if port == u16::MAX {
+                continue;
+            }
+            let mut c = Command::new("swtpm")
+                .args(["socket", "--tpm2", "--flags", "not-need-init,startup-clear"])
+                .args(["--tpmstate", &format!("dir={}", state.display())])
+                .args(["--server", &format!("type=tcp,port={port}")])
+                .args(["--ctrl", &format!("type=tcp,port={}", port + 1)])
+                .spawn()
+                .unwrap();
+            for _ in 0..100 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                if c.try_wait().unwrap().is_some() {
+                    break;
+                }
+                if std::net::TcpStream::connect(("127.0.0.1", port + 1)).is_ok() {
+                    return Swtpm(c, port);
+                }
+            }
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        panic!("swtpm does not start");
+    }
+    fn tcti(&self) -> String {
+        format!("swtpm:host=127.0.0.1,port={}", self.1)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Swtpm {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// With the real tools and a software TPM. `GVNIX_TEST_TPM=1` makes a missing one a failure.
+#[cfg(target_os = "linux")]
+#[test]
+fn values_are_sealed_by_the_tpm() {
+    use std::io::Write as _;
+    let there = |p: &str| std::path::Path::new(p).exists();
+    if !(there("/usr/bin/tpm2_create") && there("/usr/bin/swtpm")) {
+        assert!(
+            std::env::var_os("GVNIX_TEST_TPM").is_none(),
+            "no tpm2-tools or swtpm"
+        );
+        eprintln!("SKIPPED: tpm2-tools and swtpm are not installed");
+        return;
+    }
+    let t = T::new();
+    let creds = t.d.path().join("home/creds");
+    let tpm = Swtpm::start(&t.d.path().join("tpm1"));
+    let tcti = tpm.tcti();
+    let run = t.d.path().join("run");
+    std::fs::create_dir(&run).unwrap();
+    let run_dir = run.to_str().unwrap();
+    let env = [
+        ("TPM2TOOLS_TCTI", tcti.as_str()),
+        ("XDG_RUNTIME_DIR", run_dir),
+    ];
+    let set = |args: &[&str], value: &str| {
+        let mut c = Command::new(GVNIX)
+            .args(["secret", "set"])
+            .args(args)
+            .env("GVNIX_HOME", t.d.path().join("home"))
+            .envs(env)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(value.as_bytes()).unwrap();
+        let o = c.wait_with_output().unwrap();
+        let all = String::from_utf8([o.stdout, o.stderr].concat()).unwrap();
+        assert!(!all.contains(CANARY), "{all}");
+        assert!(o.status.success(), "{args:?}: {all}");
+    };
+    let (out, c) = t.run(&["secret", "init"], &env);
+    assert_eq!(c, 0, "{out}");
+    let master = std::fs::read(creds.join(".master")).unwrap();
+    let mode = std::fs::metadata(creds.join(".master"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    // a second one only when told
+    let (out, c) = t.run(&["secret", "init"], &env);
+    assert!(c == 1 && out.contains("--force"), "{out}");
+    assert_eq!(std::fs::read(creds.join(".master")).unwrap(), master);
+
+    t.put(
+        "api.yml",
+        "# the API\nuser: joe # me\ntoken: old\nhosts: [127.0.0.1]\n",
+        0o600,
+    );
+    set(&["api", "token"], &format!("{CANARY}\n"));
+    let text = std::fs::read_to_string(creds.join("api.yml")).unwrap();
+    assert!(
+        text.starts_with("# the API\nuser: joe # me\ntoken: enc:v1:"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("\nhosts: [127.0.0.1]\n") && !text.contains(CANARY),
+        "{text}"
+    );
+    set(&["api", "token", "--profile", "prod"], "prod-token");
+    assert_eq!(
+        t.run(&["secret", "check", "api"], &env),
+        ("api: fields token (encrypted), user\n".into(), 0)
+    );
+    let (out, _) = t.run(&["secret", "list"], &env);
+    assert_eq!(out, "file\tapi\nfile\tprod/api\n");
+
+    // the value itself arrives where a command sends it
+    let sent = |profile: &[&str], env: &[(&str, &str)]| {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", l.local_addr().unwrap());
+        let mut c = Command::new(GVNIX)
+            .args(["curl", "-s", "-H", "X-Token: {@cred:api.token}", &url])
+            .args(profile)
+            .env("GVNIX_HOME", t.d.path().join("home"))
+            .envs(env.iter().copied())
+            .spawn()
+            .unwrap();
+        let (mut s, _) = l.accept().unwrap();
+        let mut b = [0; 4096];
+        let n = std::io::Read::read(&mut s, &mut b).unwrap();
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+        c.wait().unwrap();
+        String::from_utf8_lossy(&b[..n]).into_owned()
+    };
+    assert!(sent(&[], &env).contains(&format!("X-Token: {CANARY}\r\n")));
+    assert!(sent(&["--profile", "prod"], &env).contains("X-Token: prod-token\r\n"));
+
+    // a value moved to another secret is not read there
+    std::fs::copy(creds.join("api.yml"), creds.join("other.yml")).unwrap();
+    let (out, c) = t.run(&["secret", "check", "other"], &env);
+    assert!(c == 1 && out.contains("cannot be decrypted"), "{out}");
+    // nor any on another computer
+    let second = Swtpm::start(&t.d.path().join("tpm2"));
+    let tcti2 = second.tcti();
+    let env2 = [
+        ("TPM2TOOLS_TCTI", tcti2.as_str()),
+        ("XDG_RUNTIME_DIR", run_dir),
+    ];
+    let (out, c) = t.run(&["secret", "check", "api"], &env2);
+    assert!(c == 1 && out.contains("another TPM"), "{out}");
+    // a new master key cannot read the old values, and says what to do
+    let (out, c) = t.run(&["secret", "init", "--force"], &env);
+    assert_eq!(c, 0, "{out}");
+    let (out, c) = t.run(&["secret", "check", "api"], &env);
+    assert!(c == 1 && out.contains("another master key"), "{out}");
+    set(&["api", "token"], "new");
+    assert_eq!(t.run(&["secret", "check", "api"], &env).1, 0);
+    // Wrong PINs of another program lock the TPM; a key without a PIN still works then.
+    let tool = |args: &[&str]| {
+        let run = |a: &[&str]| {
+            Command::new(format!("/usr/bin/tpm2_{}", a[0]))
+                .args(&a[1..])
+                .current_dir(t.d.path())
+                .env("TPM2TOOLS_TCTI", &tcti)
+                .output()
+                .unwrap()
+        };
+        let o = run(args);
+        run(&["flushcontext", "-t"]);
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    std::fs::write(t.d.path().join("data"), "x").unwrap();
+    tool(&["createprimary", "-Q", "-C", "o", "-c", "p.ctx"]);
+    tool(&[
+        "create", "-Q", "-C", "p.ctx", "-i", "data", "-p", "right", "-u", "u", "-r", "r",
+    ]);
+    tool(&[
+        "load", "-Q", "-C", "p.ctx", "-u", "u", "-r", "r", "-c", "o.ctx",
+    ]);
+    let locked = (0..50).any(|_| tool(&["unseal", "-c", "o.ctx", "-p", "wrong"]).contains("0x921"));
+    assert!(locked, "the software TPM does not lock");
+    let (out, c) = t.run(&["secret", "check", "api"], &env);
+    assert_eq!(c, 0, "{out}");
+    // nothing of ours is left behind
+    assert_eq!(std::fs::read_dir(&run).unwrap().count(), 0);
+}

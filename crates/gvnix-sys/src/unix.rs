@@ -1652,6 +1652,64 @@ pub fn create_private(p: &std::path::Path, contents: &[u8]) -> io::Result<()> {
     f.write_all(contents)
 }
 
+#[cfg(target_os = "linux")]
+pub fn memory_file(contents: &[u8]) -> io::Result<File> {
+    use std::io::{Seek as _, Write as _};
+    let fd = rustix::fs::memfd_create("gvnix", rustix::fs::MemfdFlags::CLOEXEC)?;
+    let mut f = File::from(fd);
+    f.write_all(contents)?;
+    f.rewind()?;
+    Ok(f)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn memory_file(_: &[u8]) -> io::Result<File> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+pub fn pass_to_child(cmd: &mut std::process::Command, f: &File) -> io::Result<String> {
+    use std::os::fd::AsRawFd as _;
+    use std::os::unix::process::CommandExt as _;
+    let fd = f.as_raw_fd();
+    // SAFETY: runs in the child between fork and exec, where only async-signal-safe calls are
+    // allowed: fcntl is one, and it changes a flag of the child's own copy of the descriptor.
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(format!("/dev/fd/{fd}"))
+}
+
+pub fn ask_unseen(prompt: &str) -> io::Result<Option<String>> {
+    use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
+    use std::io::{BufRead as _, Write as _};
+    let Ok(mut tty) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+    else {
+        return Ok(None);
+    };
+    let old = tcgetattr(&tty)?;
+    let mut quiet = old.clone();
+    quiet.local_flags.remove(LocalFlags::ECHO);
+    tcsetattr(&tty, SetArg::TCSAFLUSH, &quiet)?;
+    let mut line = String::new();
+    let r = tty
+        .write_all(prompt.as_bytes())
+        .and_then(|()| io::BufReader::new(&tty).read_line(&mut line));
+    let back = tcsetattr(&tty, SetArg::TCSANOW, &old);
+    let _ = tty.write_all(b"\n");
+    r?;
+    back?;
+    line.truncate(line.trim_end_matches(['\n', '\r']).len());
+    Ok(Some(line))
+}
+
 /// Only its owner may use it: 0600, a directory 0700.
 pub fn make_private(p: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;

@@ -32,6 +32,7 @@ gvnix-nats = { path = "crates/gvnix-nats" }
 gvnix-s3 = { path = "crates/gvnix-s3" }
 gvnix-http = { path = "crates/gvnix-http" }
 gvnix-serve = { path = "crates/gvnix-serve" }
+gvnix-seal = { path = "crates/gvnix-seal" }
 gvnix-secrets = { path = "crates/gvnix-secrets" }
 gvnix-macros = { path = "crates/gvnix-macros" }
 gvnix-sql = { path = "crates/gvnix-sql" }
@@ -67,6 +68,11 @@ sqlparser = { version = "0.64", default-features = false, features = ["std"] }
 anyhow = "1"
 serde_norway = "0.9"
 secrecy = "0.10"
+# encrypted secret values (gvnix-seal): pure Rust, on every platform
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
+base64 = "0.22"
+getrandom = "0.4"
+zeroize = "1"
 toml = "0.9"
 syn = { version = "2", features = ["full", "visit", "extra-traits"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
@@ -96,7 +102,7 @@ libc = "0.2"
 nix = { version = "0.31", features = ["fs", "term", "signal", "process", "user"] }
 # M5.5 processes (docs/03 §8.5): /proc on Linux and Android, pidfd signals
 procfs = { version = "0.18", default-features = false }
-rustix = { version = "1.1", features = ["process", "event"] }
+rustix = { version = "1.1", features = ["process", "event", "fs"] }
 netlink-sys = { version = "0.9", default-features = false }
 netlink-packet-core = "0.9"
 netlink-packet-route = "0.34"

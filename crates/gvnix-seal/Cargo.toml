@@ -1,0 +1,17 @@
+[package]
+name = "gvnix-seal"
+description = "Encrypted values under a master key that a device's own chip keeps: the format and the interface, no operating system code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

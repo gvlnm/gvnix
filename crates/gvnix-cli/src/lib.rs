@@ -18,6 +18,7 @@ mod linked;
 mod links;
 mod ports;
 mod query;
+mod secret;
 mod snapshots;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod startup;
@@ -281,7 +282,7 @@ pub fn main() -> ExitCode {
         // the stages as one JSON array of argv arrays, statuses on fd 3.
         "--gvnix-worker" => worker(&argv[1..]),
         "run" => run_cmd(&argv[1..]),
-        "secret" => secret_cmd(&argv[1..]),
+        "secret" => secret::main(&argv[1..]),
         // the shell (M7, ADR 0007): brush forked in third_party/brush
         "sh" => code(gvnix_shell::main(
             &argv[1..]
@@ -658,81 +659,6 @@ fn worker(args: &[OsString]) -> ExitCode {
         ..Default::default()
     };
     code(gvnix_runner::run(&session(), specs, opts))
-}
-
-/// `gvnix secret list` / `gvnix secret check NAME [--profile P]` (02 §10, C6.5 minimal): the
-/// secrets the providers hold, by name and field name. A value is never printed.
-fn secret_cmd(args: &[OsString]) -> ExitCode {
-    let words: Vec<String> = args
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned()) // lint: allow(lossy) names, checked below
-        .collect();
-    let sess = session();
-    let home = gvnix_sys::gvnix_home(&|k| sess.env.get(&OsString::from(k)).cloned());
-    match words
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        ["list"] => {
-            let Some(home) = home else {
-                eprintln!("gvnix secret: no home directory (set GVNIX_HOME or HOME)");
-                return ExitCode::from(1);
-            };
-            let mut status = 0;
-            for p in gvnix_secrets::default_chain(&home) {
-                match p.list() {
-                    Ok(v) => {
-                        for r in v {
-                            println!("{}\t{}", p.scheme(), r.resource());
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("gvnix secret: {}: {e}", p.scheme());
-                        status = 1;
-                    }
-                }
-            }
-            ExitCode::from(status)
-        }
-        ["check", name, rest @ ..] => {
-            let profile = match rest {
-                [] => None,
-                ["--profile", p] => Some(*p),
-                _ => {
-                    eprintln!("Usage: gvnix secret check NAME [--profile P]");
-                    return ExitCode::from(2);
-                }
-            };
-            let r = match gvnix_secrets::SecretRef::parse(name, profile) {
-                Ok(r) => r,
-                Err(e) => {
-                    eprintln!("gvnix secret: {e}");
-                    return ExitCode::from(2);
-                }
-            };
-            match gvnix_runner::read_secret(&sess, &r) {
-                Ok(Some(s)) => {
-                    let fields: Vec<&str> = s.fields.keys().map(String::as_str).collect();
-                    println!("{}: fields {}", r.resource(), fields.join(", "));
-                    ExitCode::from(0)
-                }
-                Ok(None) => {
-                    eprintln!("gvnix secret: {}: not found", r.resource());
-                    ExitCode::from(1)
-                }
-                Err(e) => {
-                    eprintln!("gvnix secret: {e}");
-                    ExitCode::from(1)
-                }
-            }
-        }
-        _ => {
-            eprintln!("Usage: gvnix secret list | gvnix secret check NAME [--profile P]");
-            ExitCode::from(2)
-        }
-    }
 }
 
 #[cfg(test)]

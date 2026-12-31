@@ -553,7 +553,7 @@ options: { format: jsonl }
 
 - **Credentials:** `@cred:NAME` from the secrets chain (§10): the 0600 secrets file or
   `GVNIX_CRED_*` env, bound to the endpoint's host (`hosts:`), never inline in a profile or URI
-  (refused). Encrypted (TPM-sealed) secrets come with F4's first sinks, after the release.
+  (refused). Encrypted secrets: §10.
 - **Read:** a streamed GET (ranged retries after a dropped connection; the object's ETag pinned
   so a changed object is an error, not a mixed read). **Write:** a multipart upload streamed from
   the stage (part size grows with the stream), completed at end of stream, **aborted** on error
@@ -1126,8 +1126,23 @@ the inline-URI refusal with the password redacted from every message, and `gvnix
 names may hold single ones; names compare case-insensitively), taken out of the environment
 first thing in `main` (`gvnix_sys::take_env_prefix`). Files: `$GVNIX_HOME/creds/` must be 0700,
 each `<name>.yml` and `<name>.<profile>.yml` 0600, both yours and regular (a link is refused);
-fields are a flat YAML map. Values may also be TPM-encrypted (`enc:v1:…`, a per-user master key sealed by the TPM; owner 2026-12-03, designed; in a container without a TPM: a draft, F31). Later (with F4, the first user): `config.yml`'s provider list,
+fields are a flat YAML map. Values may also be encrypted (below). Later (with F4, the first user): `config.yml`'s provider list,
 `password_file`, `password_ref` in port profiles, then stronger stores (F2) as more providers.
+
+**Encrypted values (after 0.1.5).** `enc:v1:` and the base64 of nonce, ciphertext and tag: AES-256-GCM
+under a per-user master key, with `FILE/FIELD` authenticated, so a value moved elsewhere does not open.
+Two crates:
+
+- `gvnix-seal`: the value format, `MasterKey`, the stored text of a sealed key, and the trait `KeyKeeper`
+  (`kind`, `seal`, `unseal`). No operating system code: for servers, desktops, phones and TVs alike. A
+  platform adds a keeper (Windows' key store, Secure Enclave, Android Keystore: later).
+- `gvnix-secrets`: the files, and the first keeper, `tpm2-v1`: the `tpm2-tools` programs by absolute path,
+  with an empty environment. Key and PIN go to them in memory files (memfd), not as arguments. The
+  sealed key is `creds/.master`. The parent key is derived in the TPM each time, nothing stays in it.
+  Parent and PIN-less keys are `noda`, so they work while the TPM is locked by wrong PINs.
+
+The TPM is asked once per process, and the PIN too, on `/dev/tty`; a failure is not tried again.
+`gvnix secret init` and `set` are the actions `secret.init` and `secret.write`.
 
 - Providers are a chain, configured in `config.yml` (`secrets: { providers: [env, file] }`). The first hit wins.
 - **Env**: `GVNIX_CRED_<PROFILE>_<NAME>_<FIELD>`. These are read at the very start of `main` and removed before any thread starts.

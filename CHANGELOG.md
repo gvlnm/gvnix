@@ -3,6 +3,12 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
+## Not released yet
+
+- Secrets can be stored encrypted (Linux with a TPM 2.0): `gvnix secret init` makes a key that only this computer's
+  TPM gives back, with a PIN if you want one, and `gvnix secret set NAME FIELD` stores a value with it. Commands use such a
+  secret as before; plain files keep working. See [guide 15](docs/guides/15-secrets.md#8-store-it-encrypted-linux-with-a-tpm).
+
 ## 0.1.5 (2026-12-30)
 
 - The page of `gvnix serve` has a filter builder: **Filter…** beside Run. Conditions, groups (all, any, none), regular

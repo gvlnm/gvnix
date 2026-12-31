@@ -172,25 +172,34 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
   at most once to the subscribers present; `js=true`/`kv=` are stored once (duplicate window).
   Error records cannot go to a NATS port. The bigger build with the official client is F37
   (gvnix-gw, after 0.1).
-- **None** is reached by `gvnix ports test`. Credentials come from `@cred:NAME` only; the
-  encrypted (TPM-sealed) secrets come after the release.
+- **None** is reached by `gvnix ports test`. Credentials come from `@cred:NAME` only.
 
-## 8. Secrets are plain-text files in 0.1 (owner, 2026-12-07)
+## 8. Secrets are plain text unless you encrypt them (owner, 2026-12-07)
 
-**gvnix 0.1 does not encrypt secrets.** A credential is either an environment variable
-(`GVNIX_CRED_<NAME>__<FIELD>`) or a plain-text YAML file, `~/.gvnix/creds/<name>.yml`. The only
-protection is that file's permissions: gvnix refuses to read it unless the directory is
-`0700`, the file is `0600`, both are yours, and neither is a symbolic link. Anyone who can
-read your files as you (root, a backup, a copied home directory, a disk taken out of the
-machine) can read the secrets. Keep `~/.gvnix/creds` out of backups and dotfile
-repositories, or use the environment variables.
+A credential is an environment variable (`GVNIX_CRED_<NAME>__<FIELD>`) or a field in a YAML file,
+`~/.gvnix/creds/<name>.yml`. **What you write there yourself is plain text.** Its only protection is the
+file's permissions: gvnix refuses to read it unless the directory is `0700`, the file is `0600`, both
+are yours, and neither is a symbolic link. Anyone who can read your files as you (root, a backup, a
+copied home directory, a disk taken out of the machine) can read it.
 
-What 0.1 does do: a command names a secret (`@cred:NAME`), never contains it; a secret bound
-to `hosts:` is sent to those hosts only; every read is the action `secret.read`, which
-`gvnix explain` shows; values never appear in output, errors or `-v`. A policy file can refuse
-it, and the audit log, when one is configured, records it (02 §9.4a; neither is on by
-default). Encrypted (TPM-sealed)
-values and other stores (a keyring, Vault) come after the release.
+**`gvnix secret set` stores a value encrypted** (after 0.1.5; Linux with a TPM 2.0 and the package
+`tpm2-tools`). A copy of the file is then of no use on another computer. What it does not do:
+
+- **It does not stop a program that runs as you**, or root: they can ask the TPM as gvnix does. With
+  `--pin` they also need the PIN, but could still watch you type it.
+- **There is no way back without that TPM.** When it is cleared or the board is replaced, the values are
+  lost. Keep the originals elsewhere.
+- **Wrong PINs lock the TPM** for a while, for every program that uses it with a PIN. How many and how
+  long is the TPM's own setting. A key without a PIN keeps working.
+- In a virtual machine the TPM is a file on its host: who owns the host, or has a copy of the whole
+  machine, can read the values.
+- The plain value that a file held before may still be on the disk, in a backup or a file system's history.
+- Not on Windows and macOS yet, and not in a container that has no TPM.
+
+A command names a secret (`@cred:NAME`), never contains it; a secret bound to `hosts:` is sent to those
+hosts only; every read is the action `secret.read`, which `gvnix explain` shows; values never appear in
+output, errors or `-v`. A policy file can refuse it, and the audit log, when one is configured, records
+it (02 §9.4a; neither is on by default). Other stores (a keyring, Vault) come later.
 
 ## 9. Smaller known differences
 

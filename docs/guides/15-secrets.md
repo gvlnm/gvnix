@@ -141,7 +141,47 @@ $ gvnix actions curl -H 'Authorization: Bearer {@cred:api.token}' http://localho
 secrets), and with an audit log each use is one JSON line, with the command (secrets as `***`)
 and the decision: [guide 16](16-policies.md).
 
-## 8. Cheat sheet
+## 8. Store it encrypted (Linux with a TPM)
+
+Most computers have a TPM, a chip that keeps keys. With it, a copy of your secrets files (a backup, a
+stolen disk, a dotfile repository) is of no use on another computer. Once per computer, as root:
+
+```sh
+sudo apt-get install tpm2-tools       # Debian and Ubuntu; other systems have the same name
+sudo usermod -aG tss "$USER"          # may use the TPM; then log in again
+```
+
+Once per user:
+
+```
+$ gvnix secret init
+/home/you/.gvnix/creds/.master: a new master key, sealed by this computer's TPM
+Values that `gvnix secret set` encrypts can be read on this computer only. Keep their originals: if the TPM is cleared or the board replaced, they are lost.
+```
+
+Then store a value. It is asked for and not shown, or read from standard input, so it is never in your
+shell's history:
+
+```
+$ gvnix secret set api token
+api token: 
+/home/you/.gvnix/creds/api.yml: token is stored encrypted
+$ gvnix secret check api
+api: fields token (encrypted)
+```
+
+Only that field changes in the file; plain and encrypted fields may stand side by side, and every
+command uses them as before. With `--profile prod` it goes into `api.prod.yml`.
+
+**A PIN as well:** `gvnix secret init --pin`. gvnix then asks for it on the terminal each time a command
+reads an encrypted value. Without the PIN, other programs that run as you could ask the TPM too. Leave it
+out for services and timers, where nobody is there to type. After several wrong PINs the TPM accepts
+none for a while.
+
+**A new computer, or a cleared TPM:** `gvnix secret init --force`, then set each value again from where
+you keep the originals (a password manager).
+
+## 9. Cheat sheet
 
 | You want | How |
 |---|---|
@@ -151,14 +191,15 @@ and the decision: [guide 16](16-policies.md).
 | in a container | `GVNIX_CRED_API__TOKEN=…` in the environment |
 | per environment | `api.prod.yml` + `--profile prod` |
 | what exists | `gvnix secret list`, `gvnix secret check NAME` |
+| store it encrypted | `gvnix secret init` once, then `gvnix secret set NAME FIELD` |
 | ports | `?cred=NAME` on `s3://`, `mqtt(s)://`, `nats://` |
 
 ## What it does not do (yet)
 
-- **Secrets are plain text in 0.1**, in a `0600` file or the environment. Anyone who can read your
-  files as you (root, a backup, a copied home directory) can read them. Keep `~/.gvnix/creds` out
-  of backups and dotfile repositories. Encrypted (TPM-sealed) values and stores such as Vault
-  come after 0.1.
+- **A field you write by hand is plain text**, and so is the environment. Anyone who can read your files
+  as you (root, a backup, a copied home directory) can read it. Encrypt it (section 8), or keep
+  `~/.gvnix/creds` out of backups and dotfile repositories.
+- No encryption on Windows and macOS yet, and no other stores such as Vault.
 - No `password_file:` field yet (pointing at a mounted Docker or Kubernetes secret file); use the
   environment form.
 - Full list: [LIMITATIONS.md](../LIMITATIONS.md) §8.

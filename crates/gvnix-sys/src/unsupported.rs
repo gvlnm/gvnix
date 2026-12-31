@@ -341,6 +341,18 @@ pub fn make_private(_p: &Path) -> io::Result<()> {
     Err(unsupported("a private file"))
 }
 
+pub fn memory_file(_: &[u8]) -> io::Result<File> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+pub fn pass_to_child(_: &mut std::process::Command, _: &File) -> io::Result<String> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+pub fn ask_unseen(_: &str) -> io::Result<Option<String>> {
+    Ok(None)
+}
+
 pub fn create_private_dir(p: &Path) -> io::Result<()> {
     #[cfg(windows)]
     return crate::windows::create_private_dir(p);

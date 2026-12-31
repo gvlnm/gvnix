@@ -10,7 +10,9 @@
 //!   process inherits them ([`capture_env`]).
 //! - [`FileProvider`]: `$GVNIX_HOME/creds/<name>.yml` (fields as a flat YAML map), with
 //!   `<name>.<profile>.yml` laid over it. The directory must be 0700 and each file 0600, both
-//!   the user's own, regular files and not links; anything else is refused unread.
+//!   the user's own, regular files and not links; anything else is refused unread. A value may
+//!   be encrypted (`enc:v1:…`, `gvnix secret set`) with a master key that only this computer's
+//!   TPM gives back (`creds/.master`, `gvnix secret init`).
 //!
 //! Reading a secret is the action `secret.read` on `Resource::Secret(<profile>/<name>)`: the
 //! runner authorizes it before calling [`resolve`] (`gvnix_runner::read_secret`).
@@ -18,6 +20,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+mod store;
+mod tpm;
+
+pub use store::check_field;
 
 pub use secrecy::{ExposeSecret, SecretString};
 
@@ -341,17 +348,21 @@ impl SecretProvider for FileProvider {
         if !self.check_dir()? {
             return Ok(None);
         }
-        let base = self.read(&self.dir.join(format!("{}.yml", r.name)))?;
-        let over = match &r.profile {
-            Some(p) => self.read(&self.dir.join(format!("{}.{p}.yml", r.name)))?,
-            None => None,
-        };
-        if base.is_none() && over.is_none() {
+        let mut files = Vec::new();
+        for stem in store::stems(r) {
+            if let Some(f) = self.read(&self.path(&stem))? {
+                files.push((stem, f));
+            }
+        }
+        if files.is_empty() {
             return Ok(None);
         }
         let mut s = Secret::default();
-        for (k, v) in base.into_iter().flatten().chain(over.into_iter().flatten()) {
-            s.fields.insert(k, SecretString::from(v));
+        for (stem, mut fields) in files {
+            self.open_fields(&stem, &mut fields)?;
+            for (k, v) in fields {
+                s.fields.insert(k, SecretString::from(v));
+            }
         }
         Ok(Some(s))
     }

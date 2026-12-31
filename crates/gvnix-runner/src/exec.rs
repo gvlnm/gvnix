@@ -1977,6 +1977,25 @@ pub fn read_secret(
     gvnix_secrets::resolve(&gvnix_secrets::default_chain(&home), r)
 }
 
+/// `gvnix secret init` and `set`: `secret.init` or `secret.write`, before anything is written.
+pub fn authorize_secret_write(
+    sess: &Session,
+    name: &'static str,
+    resource: &str,
+) -> Result<(), String> {
+    let a = Action::new(name)
+        .class(ActionClass::Write)
+        .resource(Resource::Secret(resource.to_string()));
+    sess.hooks()
+        .authorize(
+            &Credential::None,
+            &format!("secret {name} {resource}"),
+            &[a],
+        )
+        .map(|_| ())
+        .map_err(|m| format!("secret {resource}: {m}"))
+}
+
 /// The shell's launch check (M7, ADR 0007 rev 2): before `gvnix sh` starts an external
 /// program it asks the session's policy for `gvnix.exec` on it, the same action `gvnix run`
 /// asks for an external stage. `command` is the command line, for the audit record.

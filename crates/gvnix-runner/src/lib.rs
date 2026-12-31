@@ -18,8 +18,8 @@ pub mod split;
 mod table;
 
 pub use exec::{
-    Refusal, RunOpts, Session, authorize_exec, authorize_install_links, read_secret, run,
-    set_startup_only, shell_path_check, worker_process_name,
+    Refusal, RunOpts, Session, authorize_exec, authorize_install_links, authorize_secret_write,
+    read_secret, run, set_startup_only, shell_path_check, worker_process_name,
 };
 pub use pipeline::{PIPE_WORD, StageSpec, parse, pipe_word, split_argv};
 

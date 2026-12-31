@@ -951,6 +951,23 @@ pub fn create_private(p: &Path, contents: &[u8]) -> io::Result<()> {
     imp::create_private(p, contents)
 }
 
+/// A file that exists in memory only, holding `contents`, for a program that wants a secret in
+/// a file ([`pass_to_child`]). Linux; `Unsupported` elsewhere.
+pub fn memory_file(contents: &[u8]) -> io::Result<File> {
+    imp::memory_file(contents)
+}
+
+/// Lets the program that `cmd` starts, and no other, inherit `f`. The name it opens it by.
+pub fn pass_to_child(cmd: &mut std::process::Command, f: &File) -> io::Result<String> {
+    imp::pass_to_child(cmd, f)
+}
+
+/// Asks on the terminal itself, whatever the standard streams are, for a line that is not
+/// shown while it is typed. `None`: this process has no terminal.
+pub fn ask_unseen(prompt: &str) -> io::Result<Option<String>> {
+    imp::ask_unseen(prompt)
+}
+
 /// Makes the folders of `p` that do not exist, each for this user only (0700; on Windows an
 /// access list with this user and the system). Those that exist stay as they are.
 pub fn create_private_dirs(p: &Path) -> io::Result<()> {

@@ -8,9 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+getrandom.workspace = true
+gvnix-seal.workspace = true
 gvnix-sys.workspace = true
 serde_norway.workspace = true
 secrecy.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

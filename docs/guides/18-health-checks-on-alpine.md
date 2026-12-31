@@ -522,8 +522,8 @@ Plainly, because these matter when you decide:
 - **The NATS and MQTT ports are previews.** NATS: user/password or token only (no NKEY or JWT
   `.creds` files), no cluster failover, TLS on Linux only; core publishes are at most once,
   `js=true` and `kv=` are stored once. MQTT: publish only, QoS 0 or 1.
-- **Secrets are plain-text files or environment variables in 0.1**, protected only by permissions;
-  encrypted (TPM-sealed) secrets come later.
+- **Secrets are plain-text files or environment variables**, protected only by permissions;
+  on a computer with a TPM they can be encrypted ([guide 15](15-secrets.md)).
 - `retry`'s routing is first-match only (`--mode all` is planned), and the command's own output
   is discarded in 0.1 (success is its exit status).
 
