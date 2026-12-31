@@ -1159,7 +1159,7 @@ with `--profile`/`GVNIX_PROFILE`), `secret.read` authorized before any read
 the inline-URI refusal with the password redacted from every message, and `gvnix secret list` /
 `gvnix secret check NAME` (names and field names, never values). The environment form is
 `GVNIX_CRED_<NAME>__<FIELD>` and `GVNIX_CRED_<PROFILE>__<NAME>__<FIELD>` (double underscores:
-names may hold single ones; names compare case-insensitively), taken out of the environment
+names may hold single ones; names compare case-insensitively, and a `-` in a name is `_` here), taken out of the environment
 first thing in `main` (`gvnix_sys::take_env_prefix`). Files: `$GVNIX_HOME/creds/` must be 0700,
 each `<name>.yml` and `<name>.<profile>.yml` 0600, both yours and regular (a link is refused);
 fields are a flat YAML map. Values may also be encrypted (below). Later (with F4, the first user): `config.yml`'s provider list,

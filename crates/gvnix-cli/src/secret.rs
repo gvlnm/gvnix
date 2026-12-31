@@ -100,11 +100,32 @@ fn run(cmd: &Cmd) -> Result<(), String> {
     match cmd {
         Cmd::List => {
             let mut failed = false;
+            // the names so far, as the environment has them: the first place of a name wins
+            let mut seen: Vec<(Option<String>, String)> = Vec::new();
+            let mut show = |from: &str, r: &SecretRef, encrypted: bool| {
+                let key = (
+                    r.profile.as_deref().map(gvnix_secrets::env_word),
+                    gvnix_secrets::env_word(&r.name),
+                );
+                let hidden = seen.contains(&key);
+                let notes: Vec<&str> = [(encrypted, "encrypted"), (hidden, "not used")]
+                    .iter()
+                    .filter_map(|(yes, t)| yes.then_some(*t))
+                    .collect();
+                let tab = if notes.is_empty() { "" } else { "\t" };
+                println!("{from}\t{}{tab}{}", r.resource(), notes.join(", "));
+                if !hidden {
+                    seen.push(key);
+                }
+            };
             for p in gvnix_secrets::default_chain(&home) {
                 match p.list() {
                     Ok(v) => {
                         for r in v {
-                            println!("{}\t{}", p.scheme(), r.resource());
+                            // a file that cannot be read is listed; `check` says why
+                            let encrypted =
+                                p.scheme() == "file" && files.encrypted_here(&r).unwrap_or(false);
+                            show(p.scheme(), &r, encrypted);
                         }
                     }
                     Err(e) => {
@@ -116,7 +137,13 @@ fn run(cmd: &Cmd) -> Result<(), String> {
             match vault(&home) {
                 Ok(v) => {
                     for n in v.iter().flat_map(|v| v.names()) {
-                        println!("vault\t{n}");
+                        // `prod-db.staging` is `prod-db` under the profile `staging`
+                        let (name, profile) = match n.split_once('.') {
+                            Some((a, b)) => (a, Some(b.to_string())),
+                            None => (n, None),
+                        };
+                        let name = name.to_string();
+                        show("vault", &SecretRef { profile, name }, false);
                     }
                 }
                 Err(e) => {
@@ -141,7 +168,11 @@ fn run(cmd: &Cmd) -> Result<(), String> {
                     false => f.clone(),
                 })
                 .collect();
-            let from = if from == "vault" { " (from Vault)" } else { "" };
+            let from = match from {
+                "env" => " (from the environment)",
+                "vault" => " (from Vault)",
+                _ => " (from the file)",
+            };
             println!("{}: fields {}{from}", r.resource(), fields.join(", "));
             Ok(())
         }

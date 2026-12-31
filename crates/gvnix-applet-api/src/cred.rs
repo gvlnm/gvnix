@@ -30,7 +30,7 @@ pub fn lookup(
             RunError::Other(format!(
                 "secret {}: not found (GVNIX_CRED_{}__FIELD, or {})",
                 r.resource(),
-                r.name.to_ascii_uppercase(),
+                gvnix_secrets::env_word(&r.name).to_ascii_uppercase(),
                 home.join("creds").join(format!("{}.yml", r.name)).display()
             ))
         })?;

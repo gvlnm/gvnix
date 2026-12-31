@@ -179,6 +179,13 @@ impl FileProvider {
         Ok(out)
     }
 
+    /// Whether `r`'s own file, not the plain one beside a profile's, has an encrypted field.
+    pub fn encrypted_here(&self, r: &SecretRef) -> Result<bool, String> {
+        let stem = stems(r).pop().unwrap_or_default();
+        let fields = self.read(&self.path(&stem))?.unwrap_or_default();
+        Ok(fields.iter().any(|(_, v)| v.starts_with(MARK)))
+    }
+
     pub(crate) fn path(&self, stem: &str) -> PathBuf {
         self.dir.join(format!("{stem}.yml"))
     }

@@ -48,7 +48,7 @@ $ mkdir -p ~/.gvnix/creds && chmod 700 ~/.gvnix/creds
 $ printf 'access_key_id: demoaccess\nsecret_access_key: demosecret123\nhosts: [localhost]\n' > ~/.gvnix/creds/s3.yml
 $ chmod 600 ~/.gvnix/creds/s3.yml
 $ gvnix secret check s3
-s3: fields access_key_id, secret_access_key
+s3: fields access_key_id, secret_access_key (from the file)
 ```
 
 Every file's disk usage, as JSON lines, straight into an object; then read back and queried:

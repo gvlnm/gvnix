@@ -21,7 +21,7 @@ $ chmod 600 ~/.gvnix/creds/api.yml
 $ gvnix secret list
 file	api
 $ gvnix secret check api
-api: fields token
+api: fields token (from the file)
 ```
 
 `secret list` and `secret check` show names and field names, never values. A file with the wrong
@@ -89,7 +89,8 @@ one-line change.
 
 ## 5. Containers and CI: environment variables
 
-`GVNIX_CRED_<NAME>__<FIELD>` (two underscores) is the same credential, from the environment:
+`GVNIX_CRED_<NAME>__<FIELD>` (two underscores) is the same credential, from the environment. A `-` in the name
+is `_` there: `ops-bot` is `GVNIX_CRED_OPS_BOT__TOKEN`.
 
 ```
 $ GVNIX_CRED_API__TOKEN=from-env-token gvnix curl -s -H "Authorization: Bearer {@cred:api.token}" http://localhost:8082/
@@ -167,7 +168,7 @@ $ gvnix secret set api token
 api token: 
 /home/you/.gvnix/creds/api.yml: token is stored encrypted
 $ gvnix secret check api
-api: fields token (encrypted)
+api: fields token (encrypted) (from the file)
 ```
 
 Only that field changes in the file; plain and encrypted fields may stand side by side, and every
@@ -227,7 +228,74 @@ E
 bao write auth/approle/role/web1 token_policies=web1 token_type=batch token_ttl=5m
 ```
 
-## 10. Cheat sheet
+## 10. Where a secret comes from, and mixing the places
+
+A command only says `@cred:NAME`. Nothing in it tells where the value is, so you can move a secret without touching
+a script. gvnix looks in three places, in this order, and **the first one that has the name is used, whole**:
+
+| | Place | How you recognise it | Good for |
+|---|---|---|---|
+| 1 | the environment | `GVNIX_CRED_OPS_BOT__TOKEN` | containers, CI |
+| 2 | a file | `~/.gvnix/creds/ops-bot.yml` | one computer |
+| 2 | a file, encrypted by the TPM | the value in that file starts with `enc:v1:` | one computer, safe in backups |
+| 3 | Vault or OpenBao | the name is in `~/.gvnix/vault.yml`, under `secrets:` | many computers |
+
+So this is what `~/.gvnix` looks like with one of each:
+
+```
+~/.gvnix/
+  creds/
+    .master          the key for enc:v1: values; only this computer's TPM can open it
+    ops-bot.yml      token: 4242:AAE...              plain
+    mail.yml         user: app                       plain and encrypted side by side
+                     password: enc:v1:/y73tWix...
+    vault-login.yml  role_id: enc:v1:...             the login to the server, encrypted here
+                     secret_id: enc:v1:...
+  vault.yml          secrets:
+                       prod-db: { path: secret/apps/prod-db }
+```
+
+`gvnix secret list` shows the places, never a value. The third column says `encrypted` when a field of the file is, and
+`not used` when an earlier place has the same name:
+
+```
+$ gvnix secret list
+env	ops_bot
+file	mail	encrypted
+file	ops-bot	not used
+file	vault-login	encrypted
+vault	prod-db
+```
+
+`gvnix secret check NAME` reads the secret, as a command would, and says where it came from:
+
+```
+$ gvnix secret check mail
+mail: fields password (encrypted), user (from the file)
+```
+
+**What you can mix:**
+
+- *Different secrets from different places* in one command: `curl -u @cred:mail` with a port that has
+  `cred=prod-db` reads one from the file and one from the server.
+- *Plain and encrypted fields* in one file: `gvnix secret set NAME FIELD` changes that field only.
+- *A profile's file over the plain one*: `api.prod.yml` may hold only `token:`; the other fields come from `api.yml`
+  (section 6).
+- *A stand-in:* when the server is down, write `creds/prod-db.yml` and commands use it at once. Delete it afterwards:
+  `secret list` shows `vault prod-db not used` as long as it is there.
+
+**What you cannot mix:** the fields of one secret between two places. With `GVNIX_CRED_MAIL__PASSWORD` set, all of `mail`
+comes from the environment, and `user` from the file is not added. Set every field there, or none.
+
+**Moving a secret** needs no change in any command:
+
+| From → to | Do |
+|---|---|
+| plain → encrypted | `gvnix secret set NAME FIELD` for each secret field |
+| file → server | put it on the server, add NAME to `vault.yml`, delete `creds/NAME.yml`, `gvnix secret check NAME` |
+| server → file | write `creds/NAME.yml` (`chmod 600`); it wins from then on |
+
+## 11. Cheat sheet
 
 | You want | How |
 |---|---|
@@ -245,6 +313,7 @@ bao write auth/approle/role/web1 token_policies=web1 token_type=batch token_ttl=
 - **A field you write by hand is plain text**, and so is the environment. Anyone who can read your files
   as you (root, a backup, a copied home directory) can read it. Encrypt it (section 8), or keep
   `~/.gvnix/creds` out of backups and dotfile repositories.
+- **On Windows, secret files are refused:** gvnix cannot check there who may read them. Use the environment (section 5).
 - No encryption on Windows and macOS yet, and no keyring.
 - No `password_file:` field yet (pointing at a mounted Docker or Kubernetes secret file); use the
   environment form.

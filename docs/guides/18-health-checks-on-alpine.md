@@ -208,7 +208,7 @@ image. gvnix looks it up in two places, in this order:
 
 ```
 $ gvnix secret check nats
-nats: fields password, username
+nats: fields password, username (from the file)
 
 $ chmod 644 ~/.gvnix/creds/nats.yml && gvnix secret check nats
 gvnix secret: /root/.gvnix/creds/nats.yml: holds secrets, so it must be mode 0600 and yours (chmod 600 /root/.gvnix/creds/nats.yml)

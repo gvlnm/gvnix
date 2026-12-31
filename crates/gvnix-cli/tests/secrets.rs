@@ -50,7 +50,7 @@ fn env_secrets_resolve_and_leave_the_environment() {
     let env = [("GVNIX_CRED_API__TOKEN", CANARY)];
     assert_eq!(
         t.run(&["secret", "check", "api"], &env),
-        ("api: fields token\n".into(), 0)
+        ("api: fields token (from the environment)\n".into(), 0)
     );
     // a child of gvnix never inherits them
     let (out, _) = t.run(&["sh", "-c", "env | grep -c GVNIX_CRED_ || true"], &env);
@@ -67,7 +67,7 @@ fn a_file_secret_must_be_0600() {
     t.put("pg.yml", &format!("user: app\npassword: {CANARY}\n"), 0o600);
     assert_eq!(
         t.run(&["secret", "check", "pg"], &[]),
-        ("pg: fields password, user\n".into(), 0)
+        ("pg: fields password, user (from the file)\n".into(), 0)
     );
     let (out, code) = t.run(&["secret", "list"], &[]);
     assert_eq!((out.as_str(), code), ("file\tpg\n", 0));
@@ -316,10 +316,13 @@ fn values_are_sealed_by_the_tpm() {
     set(&["api", "token", "--profile", "prod"], "prod-token");
     assert_eq!(
         t.run(&["secret", "check", "api"], &env),
-        ("api: fields token (encrypted), user\n".into(), 0)
+        (
+            "api: fields token (encrypted), user (from the file)\n".into(),
+            0
+        )
     );
     let (out, _) = t.run(&["secret", "list"], &env);
-    assert_eq!(out, "file\tapi\nfile\tprod/api\n");
+    assert_eq!(out, "file\tapi\tencrypted\nfile\tprod/api\tencrypted\n");
 
     // the value itself arrives where a command sends it
     let sent = |profile: &[&str], env: &[(&str, &str)]| {
@@ -444,11 +447,49 @@ fn a_secret_from_vault() {
     assert_eq!(asked.load(SeqCst), 1);
     // none of these asks the server
     let (out, rc) = t.run(&["secret", "check", "db"], &[("GVNIX_CRED_DB__TOKEN", "x")]);
-    assert_eq!((out.trim(), rc), ("db: fields token", 0));
+    assert_eq!(
+        (out.trim(), rc),
+        ("db: fields token (from the environment)", 0)
+    );
+    let (out, _) = t.run(&["secret", "list"], &[("GVNIX_CRED_DB__TOKEN", "x")]);
+    assert_eq!(out, "env\tdb\nfile\tboot\nvault\tdb\tnot used\n");
     let (out, rc) = t.run(&["secret", "check", "typo"], &[]);
     assert!(rc == 1 && out.contains("typo: not found"), "{out}");
     let policy = [("GVNIX_TEST_POLICY", "deny-net:loopback")];
     let (out, rc) = t.run(&["secret", "check", "db"], &policy);
     assert!(rc == 1 && out.contains("refused by policy"), "{out}");
     assert_eq!(asked.load(SeqCst), 1);
+}
+
+/// `ops-bot` is `OPS_BOT` in the environment; `list` and `check` say which place is used.
+#[test]
+fn the_place_a_secret_comes_from() {
+    let t = T::new();
+    t.put("ops-bot.yml", "token: from-file\n", 0o600);
+    t.put("ops-bot.prod.yml", "token: from-file\n", 0o600);
+    let (out, rc) = t.run(&["secret", "check", "ops-bot"], &[]);
+    assert_eq!(
+        (out.trim(), rc),
+        ("ops-bot: fields token (from the file)", 0)
+    );
+    assert_eq!(
+        t.run(&["secret", "list"], &[]).0,
+        "file\tops-bot\nfile\tprod/ops-bot\n"
+    );
+    let env = [("GVNIX_CRED_OPS_BOT__TOKEN", "x")];
+    let (out, rc) = t.run(&["secret", "check", "ops-bot"], &env);
+    assert_eq!(
+        (out.trim(), rc),
+        ("ops-bot: fields token (from the environment)", 0)
+    );
+    assert_eq!(
+        t.run(&["secret", "list"], &env).0,
+        "env\tops_bot\nfile\tops-bot\tnot used\nfile\tprod/ops-bot\n"
+    );
+    let prod = ["secret", "check", "ops-bot", "--profile", "prod"];
+    let (out, _) = t.run(&prod, &env);
+    assert!(out.contains("(from the file)"), "{out}");
+    let env = [("GVNIX_CRED_PROD__OPS_BOT__TOKEN", "x")];
+    let (out, _) = t.run(&prod, &env);
+    assert!(out.contains("(from the environment)"), "{out}");
 }

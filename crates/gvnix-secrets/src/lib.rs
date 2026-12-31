@@ -192,6 +192,12 @@ impl EnvProvider {
     }
 }
 
+/// A secret's or profile's name as the environment has it, in lower case: `ops-bot` is
+/// `OPS_BOT`, because a variable's name has only letters, digits and `_`.
+pub fn env_word(s: &str) -> String {
+    low(s).replace(|c: char| !c.is_ascii_alphanumeric(), "_")
+}
+
 fn low(s: &str) -> String {
     s.to_ascii_lowercase()
 }
@@ -205,8 +211,8 @@ impl SecretProvider for EnvProvider {
         let mut s = Secret::default();
         for (k, v) in &self.vars {
             if let Some((p, name, field)) = Self::split(k)
-                && name == low(&r.name)
-                && p == r.profile.as_deref().map(low)
+                && name == env_word(&r.name)
+                && p == r.profile.as_deref().map(env_word)
             {
                 s.fields.insert(field, SecretString::from(v.clone()));
             }

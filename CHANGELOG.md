@@ -3,6 +3,13 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
+## Not released yet
+
+- `gvnix secret list` says which files have encrypted values, and which secrets are not used because an earlier place has the
+  same name; `gvnix secret check` says where a secret came from: the environment, the file or Vault. See
+  [guide 15](docs/guides/15-secrets.md#10-where-a-secret-comes-from-and-mixing-the-places).
+- A secret with a `-` in its name can come from the environment: `ops-bot` is `GVNIX_CRED_OPS_BOT__TOKEN`.
+
 ## 0.1.6 (2026-12-31)
 
 - Secrets can be stored encrypted (Linux with a TPM 2.0): `gvnix secret init` makes a key that only this computer's
