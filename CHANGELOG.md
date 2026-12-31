@@ -3,11 +3,15 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## Not released yet
+## 0.1.7 (2026-12-31)
 
 - `gvnix secret list` says which files have encrypted values, and which secrets are not used because an earlier place has the
   same name; `gvnix secret check` says where a secret came from: the environment, the file or Vault. See
   [guide 15](docs/guides/15-secrets.md#10-where-a-secret-comes-from-and-mixing-the-places).
+- One secret can have its fields in several places: in a file, `password: "@cred:db-server.password"` takes the field of
+  another secret, from Vault, the environment or another file. The `hosts:` of both count.
+- Windows: secrets can be in files, as on Linux. gvnix looks at who has rights to the file and its folder, refuses it when others
+  than you, SYSTEM and Administrators do, and prints the command that puts it right. Before, it refused every file.
 - A secret with a `-` in its name can come from the environment: `ops-bot` is `GVNIX_CRED_OPS_BOT__TOKEN`.
 
 ## 0.1.6 (2026-12-31)
