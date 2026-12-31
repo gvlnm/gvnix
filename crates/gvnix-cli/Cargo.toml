@@ -26,6 +26,7 @@ memchr.workspace = true
 gvnix-ports.workspace = true
 gvnix-shell.workspace = true
 gvnix-secrets.workspace = true
+gvnix-vault.workspace = true
 gvnix-serve.workspace = true
 serde_json.workspace = true
 time.workspace = true

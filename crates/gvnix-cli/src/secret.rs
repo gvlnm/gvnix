@@ -113,16 +113,25 @@ fn run(cmd: &Cmd) -> Result<(), String> {
                     }
                 }
             }
+            match vault(&home) {
+                Ok(v) => {
+                    for n in v.iter().flat_map(|v| v.names()) {
+                        println!("vault\t{n}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("gvnix secret: {e}");
+                    failed = true;
+                }
+            }
             if failed { Err(String::new()) } else { Ok(()) }
         }
         Cmd::Check(r) => {
-            let s = gvnix_runner::read_secret(&sess, r)?
+            let (s, from) = gvnix_runner::read_secret(&sess, r)?
                 .ok_or_else(|| format!("{}: not found", r.resource()))?;
-            // only where the fields came from the files: the environment comes first
-            let from_env = gvnix_secrets::EnvProvider::captured();
-            let encrypted = match gvnix_secrets::SecretProvider::get(&from_env, r)? {
-                Some(_) => Vec::new(),
-                None => files.encrypted(r)?,
+            let encrypted = match from {
+                "file" => files.encrypted(r)?,
+                _ => Vec::new(),
             };
             let fields: Vec<String> = s
                 .fields
@@ -132,7 +141,8 @@ fn run(cmd: &Cmd) -> Result<(), String> {
                     false => f.clone(),
                 })
                 .collect();
-            println!("{}: fields {}", r.resource(), fields.join(", "));
+            let from = if from == "vault" { " (from Vault)" } else { "" };
+            println!("{}: fields {}{from}", r.resource(), fields.join(", "));
             Ok(())
         }
         Cmd::Init { pin, force } => {
@@ -165,6 +175,13 @@ fn run(cmd: &Cmd) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+/// `vault.yml`, if there is one.
+pub fn vault(home: &std::path::Path) -> Result<Option<gvnix_vault::Config>, String> {
+    let env = |k: &str| std::env::var_os(k);
+    let user = gvnix_sys::user_home(&env).map(std::path::PathBuf::from);
+    gvnix_vault::Config::load(home, user.as_deref())
 }
 
 fn new_pin() -> Result<String, String> {

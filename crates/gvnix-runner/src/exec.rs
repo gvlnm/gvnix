@@ -1960,11 +1960,12 @@ mod explain;
 pub fn read_secret(
     sess: &Session,
     r: &gvnix_secrets::SecretRef,
-) -> Result<Option<gvnix_secrets::Secret>, String> {
+) -> Result<Option<(gvnix_secrets::Secret, &'static str)>, String> {
     let action = Action::new("secret.read")
         .class(ActionClass::Read)
         .resource(Resource::Secret(r.resource()));
-    sess.hooks()
+    let hooks = sess.hooks();
+    let grant = hooks
         .authorize(
             &Credential::None,
             &format!("secret {}", r.resource()),
@@ -1974,7 +1975,9 @@ pub fn read_secret(
     let home = sess
         .gvnix_home()
         .ok_or_else(|| "secrets: no home directory (set GVNIX_HOME or HOME)".to_string())?;
-    gvnix_secrets::resolve(&gvnix_secrets::default_chain(&home), r)
+    let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
+    let authz = Authz::new(hooks, grant);
+    gvnix_applet_api::cred::find(&authz, &env, "gvnix secret.read", &home, r)
 }
 
 /// `gvnix secret init` and `set`: `secret.init` or `secret.write`, before anything is written.

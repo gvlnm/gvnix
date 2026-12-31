@@ -200,7 +200,10 @@ copied home directory, a disk taken out of the machine) can read it.
 A command names a secret (`@cred:NAME`), never contains it; a secret bound to `hosts:` is sent to those
 hosts only; every read is the action `secret.read`, which `gvnix explain` shows; values never appear in
 output, errors or `-v`. A policy file can refuse it, and the audit log, when one is configured, records
-it (02 §9.4a; neither is on by default). Other stores (a keyring, Vault) come later.
+it (02 §9.4a; neither is on by default).
+
+From Vault and OpenBao gvnix reads the key-value stores (versions 1 and 2). Not yet: short-lived database
+passwords, logins by certificate, Kubernetes or OIDC, and namespaces. A keyring comes later.
 
 ## 9. Smaller known differences
 

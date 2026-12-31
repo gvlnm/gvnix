@@ -23,8 +23,9 @@ pub fn lookup(
     let home = gvnix_sys::gvnix_home(&|k| env(k)).ok_or_else(|| {
         RunError::Other("secrets: no home directory (set GVNIX_HOME or HOME)".into())
     })?;
-    let s = gvnix_secrets::resolve(&gvnix_secrets::default_chain(&home), &r)
+    let s = find(authz, env, command, &home, &r)
         .map_err(RunError::Other)?
+        .map(|(s, _)| s)
         .ok_or_else(|| {
             RunError::Other(format!(
                 "secret {}: not found (GVNIX_CRED_{}__FIELD, or {})",
@@ -43,6 +44,49 @@ pub fn lookup(
         )));
     }
     Ok(s)
+}
+
+/// The secret and what holds it (`env`, `file`, `vault`): the environment, then the files, then
+/// the server of `$GVNIX_HOME/vault.yml` for the names in there (api-0.165). The caller has
+/// authorized `secret.read` for `r` as `command` (`"<stage> secret.read"`); reading the login
+/// for the server and connecting to it are authorized here.
+pub fn find(
+    authz: &crate::Authz,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    command: &str,
+    home: &std::path::Path,
+    r: &gvnix_secrets::SecretRef,
+) -> Result<Option<(Secret, &'static str)>, String> {
+    let chain = gvnix_secrets::default_chain(home);
+    for p in &chain {
+        if let Some(s) = p.get(r)? {
+            return Ok(Some((s.take_hosts(), p.scheme())));
+        }
+    }
+    let user = gvnix_sys::user_home(&|k| env(k)).map(std::path::PathBuf::from);
+    let Some(vault) = gvnix_vault::Config::load(home, user.as_deref())? else {
+        return Ok(None);
+    };
+    let local = |name: &str| {
+        let r = gvnix_secrets::SecretRef::parse(name, None)?;
+        authz
+            .check_secret(command, &r.resource())
+            .map_err(|m| format!("login: secret {name}: {m}"))?;
+        gvnix_secrets::resolve(&chain, &r)?
+            .ok_or_else(|| format!("login: secret {name}: not found"))
+    };
+    let stage = command.strip_suffix(" secret.read").unwrap_or(command);
+    let connect = |scheme: &str, host: &str, port: u16, time| {
+        let d = crate::net::Dest {
+            scheme: if scheme == "https" { "https" } else { "http" },
+            host,
+            port,
+            via_proxy: false,
+        };
+        let command = format!("{stage} net.connect");
+        crate::net::connect(authz, env, &command, d, Some(time)).map(|c| c.stream)
+    };
+    Ok(gvnix_vault::get(&vault, r, &connect, &local)?.map(|s| (s, "vault")))
 }
 
 /// Whether an argument is a secret reference (`@cred:NAME`).

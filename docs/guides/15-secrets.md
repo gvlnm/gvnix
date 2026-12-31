@@ -181,7 +181,49 @@ none for a while.
 **A new computer, or a cleared TPM:** `gvnix secret init --force`, then set each value again from where
 you keep the originals (a password manager).
 
-## 9. Cheat sheet
+## 9. From Vault or OpenBao
+
+One place for all computers: change a password there, and every command uses the new one at its next run.
+`~/.gvnix/vault.yml` (`chmod 600`) says where the server is, how to log in, and which secrets come from it:
+
+```yaml
+version: 1
+address: https://vault.example.net:8200
+ca: company-ca.pem                       # only for a CA of your own; beside this file
+login: { kind: approle, credential: vault-login }
+secrets:
+  prod-db: { path: secret/apps/prod-db }
+  ops:     { path: secret/alarms/telegram, fields: { token: bot_token } }   # name here: name there
+```
+
+The login itself is an ordinary secret of this computer, so the TPM can protect it (section 8):
+
+```sh
+gvnix secret set vault-login role_id
+gvnix secret set vault-login secret_id
+gvnix secret check prod-db              # prod-db: fields password, username (from Vault)
+```
+
+Commands do not change: `@cred:prod-db` works as before. The environment and your files come first, so a file
+with the same name is a way out in an emergency. Names that are not in `vault.yml` are never sent there. When
+the server does not answer within 5 seconds (`timeout:`), the command fails and says so.
+
+- `kv: 1`, for the file or one secret, for a version 1 store; `mount: a/b` when the mount has a `/` in its name.
+- `login: { kind: token, credential: NAME }` (field `token`), or `{ kind: token, file: PATH }` for the token
+  file of an agent. `{ kind: agent }` with `address: http://127.0.0.1:8100`: an agent that adds the login.
+- `prod-db.staging:` in the list is `prod-db` under `--profile staging`.
+- `hosts: [db.example.net]` in an entry works as in section 3.
+
+On the server, give each computer its own role that reads only what it needs, with tokens that end soon:
+
+```sh
+bao policy write web1 - <<'E'
+path "secret/data/apps/*" { capabilities = ["read"] }
+E
+bao write auth/approle/role/web1 token_policies=web1 token_type=batch token_ttl=5m
+```
+
+## 10. Cheat sheet
 
 | You want | How |
 |---|---|
@@ -199,7 +241,7 @@ you keep the originals (a password manager).
 - **A field you write by hand is plain text**, and so is the environment. Anyone who can read your files
   as you (root, a backup, a copied home directory) can read it. Encrypt it (section 8), or keep
   `~/.gvnix/creds` out of backups and dotfile repositories.
-- No encryption on Windows and macOS yet, and no other stores such as Vault.
+- No encryption on Windows and macOS yet, and no keyring.
 - No `password_file:` field yet (pointing at a mounted Docker or Kubernetes secret file); use the
   environment form.
 - Full list: [LIMITATIONS.md](../LIMITATIONS.md) §8.

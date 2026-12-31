@@ -8,6 +8,9 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - Secrets can be stored encrypted (Linux with a TPM 2.0): `gvnix secret init` makes a key that only this computer's
   TPM gives back, with a PIN if you want one, and `gvnix secret set NAME FIELD` stores a value with it. Commands use such a
   secret as before; plain files keep working. See [guide 15](docs/guides/15-secrets.md#8-store-it-encrypted-linux-with-a-tpm).
+- Secrets from Vault or OpenBao: `~/.gvnix/vault.yml` names the server and the secrets that come from it, and `@cred:NAME`
+  reads them there. Login with AppRole or a token, which can itself be stored encrypted.
+  See [guide 15](docs/guides/15-secrets.md#9-from-vault-or-openbao).
 - The Tab key completes gvnix's commands, their options and values, the fields in `--sql` and `--select`, stored ports and
   snapshots. `gvnix sh` does it by itself; for bash, zsh and fish add `source <(gvnix completion bash)` (or `zsh`; fish:
   `gvnix completion fish | source`) to the shell's start file. `--plain` also does it for `ls`, `cp` and the others.

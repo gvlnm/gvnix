@@ -120,7 +120,7 @@ impl Secret {
     }
 
     /// Moves a `hosts` field into [`Secret::hosts`].
-    fn take_hosts(mut self) -> Self {
+    pub fn take_hosts(mut self) -> Self {
         if let Some(h) = self.fields.remove("hosts") {
             self.hosts = Some(
                 h.expose_secret()

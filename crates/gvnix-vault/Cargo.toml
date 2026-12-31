@@ -1,0 +1,23 @@
+[package]
+name = "gvnix-vault"
+description = "Secrets read from a Vault or OpenBao server (02 §10.2): $GVNIX_HOME/vault.yml, AppRole or token login"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-http.workspace = true
+gvnix-secrets.workspace = true
+gvnix-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

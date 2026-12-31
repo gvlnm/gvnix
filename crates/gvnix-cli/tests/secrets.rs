@@ -390,3 +390,63 @@ fn values_are_sealed_by_the_tpm() {
     // nothing of ours is left behind
     assert_eq!(std::fs::read_dir(&run).unwrap().count(), 0);
 }
+
+/// A name in `vault.yml` is read from the server, after the environment and the files; a policy
+/// against the network refuses it, and other names never reach the server.
+#[test]
+fn a_secret_from_vault() {
+    use std::io::{BufRead, BufReader, Write as _};
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let n = asked.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let mut s = s.unwrap();
+            n.fetch_add(1, SeqCst);
+            let mut head = BufReader::new(s.try_clone().unwrap()).lines();
+            let first = head.next().unwrap().unwrap();
+            let token = head
+                .map_while(|l| l.ok().filter(|l| !l.is_empty()))
+                .any(|l| l == "x-vault-token: tok-local");
+            let (status, body) = match token && first.starts_with("GET /v1/secret/data/apps/db ") {
+                true => (200, r#"{"data":{"data":{"password":"from-vault"}}}"#),
+                false => (403, r#"{"errors":["permission denied"]}"#),
+            };
+            let len = body.len();
+            let _ = write!(
+                s,
+                "HTTP/1.1 {status} X\r\ncontent-length: {len}\r\n\r\n{body}"
+            );
+        }
+    });
+    let t = T::new();
+    t.put("boot.yml", "token: tok-local\n", 0o600);
+    let yml = t.d.path().join("home/vault.yml");
+    let text = format!(
+        "version: 1\naddress: http://{at}\nlogin: {{kind: token, credential: boot}}\n\
+         secrets: {{db: {{path: secret/apps/db}}}}\n"
+    );
+    std::fs::write(&yml, text).unwrap();
+    std::fs::set_permissions(&yml, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let (out, rc) = t.run(&["secret", "check", "db"], &[]);
+    assert_eq!((out.trim(), rc), ("db: fields password (from Vault)", 0));
+    let (out, _) = t.run(&["secret", "list"], &[]);
+    assert!(
+        out.contains("file\tboot") && out.contains("vault\tdb"),
+        "{out}"
+    );
+    assert_eq!(asked.load(SeqCst), 1);
+    // none of these asks the server
+    let (out, rc) = t.run(&["secret", "check", "db"], &[("GVNIX_CRED_DB__TOKEN", "x")]);
+    assert_eq!((out.trim(), rc), ("db: fields token", 0));
+    let (out, rc) = t.run(&["secret", "check", "typo"], &[]);
+    assert!(rc == 1 && out.contains("typo: not found"), "{out}");
+    let policy = [("GVNIX_TEST_POLICY", "deny-net:loopback")];
+    let (out, rc) = t.run(&["secret", "check", "db"], &policy);
+    assert!(rc == 1 && out.contains("refused by policy"), "{out}");
+    assert_eq!(asked.load(SeqCst), 1);
+}

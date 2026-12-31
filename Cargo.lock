@@ -2141,6 +2141,7 @@ dependencies = [
  "gvnix-sql",
  "gvnix-store",
  "gvnix-sys",
+ "gvnix-vault",
  "icu_collator",
  "icu_locale_core",
  "icu_properties",
@@ -2306,6 +2307,7 @@ dependencies = [
  "gvnix-shell",
  "gvnix-sql",
  "gvnix-sys",
+ "gvnix-vault",
  "libc",
  "memchr",
  "rustls",
@@ -2547,6 +2549,20 @@ version = "0.1.5"
 dependencies = [
  "gvnix-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "gvnix-vault"
+version = "0.1.5"
+dependencies = [
+ "gvnix-http",
+ "gvnix-secrets",
+ "gvnix-sys",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]

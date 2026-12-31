@@ -283,6 +283,10 @@ fn secrets() -> Vec<String> {
     };
     let l = gvnix_secrets::FileProvider::new(h.join("creds")).list();
     let mut v: Vec<String> = l.unwrap_or_default().into_iter().map(|r| r.name).collect();
+    if let Ok(Some(c)) = crate::secret::vault(&h) {
+        v.extend(c.names().map(str::to_string));
+    }
+    v.sort();
     v.dedup();
     v
 }

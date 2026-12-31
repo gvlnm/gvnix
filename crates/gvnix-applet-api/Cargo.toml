@@ -15,6 +15,7 @@ gvnix-ports.workspace = true
 gvnix-sys.workspace = true
 gvnix-auth.workspace = true
 gvnix-secrets.workspace = true
+gvnix-vault.workspace = true
 # IANA 2026f (the release vendor/tzdata pins), compiled in: the zones when the host has no
 # /usr/share/zoneinfo (a scratch image; owner 2026-12-05)
 jiff-tzdb.workspace = true

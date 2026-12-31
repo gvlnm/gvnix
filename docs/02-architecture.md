@@ -1148,6 +1148,20 @@ Two crates:
 The TPM is asked once per process, and the PIN too, on `/dev/tty`; a failure is not tried again.
 `gvnix secret init` and `set` are the actions `secret.init` and `secret.write`.
 
+**Vault and OpenBao (after 0.1.5; `crates/gvnix-vault`).** `$GVNIX_HOME/vault.yml` names the server, the
+login and the secrets that come from it. The order is environment, files, then this server, and only for
+names in that file: a typing error never leaves the computer. `gvnix_applet_api::cred::find` is the one
+place that does it.
+
+- Logins: AppRole, a token (from a secret or a file), or an agent on this computer. The login secret comes
+  from the environment or the files, so the TPM can seal it. Its reading is `secret.read`, the connection
+  is `net.connect`; both are authorized and audited as the command that needs the secret.
+- Reading only; KV versions 1 and 2. A value is asked for each time and never stored on the disk; a login is
+  kept in memory for 4/5 of its time.
+- `https` only, except to this computer. No redirects are followed. The server has `timeout:` (5 s). No
+  answer is an error, never an older value.
+- `vault.yml` must be the user's (or root's) and writable by nobody else: it says where the login goes.
+
 - Providers are a chain, configured in `config.yml` (`secrets: { providers: [env, file] }`). The first hit wins.
 - **Env**: `GVNIX_CRED_<PROFILE>_<NAME>_<FIELD>`. These are read at the very start of `main` and removed before any thread starts.
 - **File**: `$GVNIX_HOME/creds/<name>.yml` (+ `<name>.<profile>.yml` overlay), and inline secret keys inside port profiles (§7.1). Every such file must be mode 0600 and owned by the user, otherwise gvnix refuses to read it. Fields: `kind`, connection details if any, and `password`/`token`/… or `password_file` (Docker/Kubernetes secret mounts).
@@ -1156,7 +1170,7 @@ The TPM is asked once per process, and the PIN too, on `/dev/tty`; a failure is 
 - Applets take secrets by reference (api-0.119): `@cred:NAME` (`RunCtx::cred`) or `{@cred:NAME.FIELD}` inside a value (`RunCtx::expand_creds`). Each read is `secret.read`, authorized and audited; a secret with `hosts: [..]` is sent only to those hosts (`*.suffix` for names below one).
 - Reading a secret is an action, `secret.read` (Resource::Secret("prod/pg_analytics")).
 - Values use `secrecy::SecretString` and are zeroized on drop. They never appear in arguments, URIs, logs, errors, `explain` output, caches, or child environments.
-- F2: Vault via JWT/OIDC sign-in exchanged from the OAuth token, with dynamic database credentials and lease renewal through `expires`.
+- F2: Vault also via JWT/OIDC sign-in exchanged from the OAuth token, with dynamic database credentials and lease renewal through `expires`.
 
 ---
 
