@@ -1221,6 +1221,20 @@ pub(crate) async fn complete(
         return Err(error::ErrorKind::InvalidCompletionPosition(cursor).into());
     }
 
+    // The host's own commands (brush patch 9).
+    if let Some(done) = crate::native::completed(&input[..cursor]) {
+        return Ok(Completions {
+            insertion_index: done.start,
+            delete_count: cursor - done.start,
+            candidates: done.words,
+            options: ProcessingOptions {
+                treat_as_filenames: false,
+                no_autoquote_filenames: true,
+                no_trailing_space_at_end_of_line: done.open,
+            },
+        });
+    }
+
     let word_breaks = word_break_chars(shell);
     let word = find_completion_word(input, &word_breaks, cursor);
     let line_words = find_line_words(input, &word_breaks, cursor);

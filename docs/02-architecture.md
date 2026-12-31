@@ -308,7 +308,7 @@ gvnix install-links --remove DIR [--dry-run]            # only links that point 
   same. The container images keep plain names in `/usr/bin` (they have no GNU tools to
   clash with).
 
-#### 3.5.3 Completions from the schemas (planned)
+#### 3.5.3 Completions from the schemas
 
 One source for every shell: the registry. It knows each applet's option table (short and
 long names, which take a value, `--opt=` forms, abbreviation rules), the core options
@@ -321,19 +321,23 @@ typed so far. Completion never runs an applet.
   `--format=`, `--emit=`), field names after `--sql`/`--select`/`--out_FIELD=`, port names and
   URI schemes after `--port`, profile names under `~/.gvnix/ports/`. Files and directories
   fall back to brush's own path completion.
-- **bash, zsh, fish: `gvnix completion bash|zsh|fish [--plain]`** prints a small script that
-  registers the names and calls back `gvnix __complete SHELL CWORD WORDS…` for the answer
-  (the way clap's and cobra's dynamic completions work). The script stays valid across
-  upgrades because the answers come from the installed binary, not from text frozen into
-  the script.
+- **bash (4 or newer), zsh, fish: `gvnix completion bash|zsh|fish [--plain]`** prints a small
+  script that registers the names and calls back `gvnix __complete SHELL LINE` with the line up
+  to the cursor. gvnix reads the line itself, so an open quote (`--sql "WHERE si`), `=` and `:`
+  mean the same in every shell. The script stays valid across upgrades because the answers come
+  from the installed binary.
+- The answer: a first line `:files`, `:dirs` or `:none` (what the shell adds itself), with
+  ` open` when no space follows; then the words, with a tab and their help for zsh and fish.
+- An option that the applet knows only to say "not supported by gvnix yet" is not offered.
 - Names the script registers: `gvnix` and every `gv-NAME`. Plain names (`ls`, `cp`) **only
   with `--plain`**, because registering them replaces bash-completion's completions for the
   GNU tools of a user who did not switch. `gvnix install-links --plain` mentions it.
-- Install: `gvnix completion bash > ~/.local/share/bash-completion/completions/gvnix` (and
-  one symlink per registered name, which `install-links` can write with `--completions`),
-  zsh `fpath`, fish `~/.config/fish/completions/`.
-- Tests: snapshot tests of `__complete` answers (one per kind above) and of each shell's
-  script; a check that every applet's option table yields its options (no applet forgotten).
+- Install: one line in the shell's start file (`source <(gvnix completion bash)`); no files or
+  links per name.
+- The shells' own habits stay: bash and fish close the quote after a single match, and fish adds
+  a space after a field of `--select`.
+- Tests: every kind of word; every option of every applet; every value is one that the applet's
+  parser takes; the reading of lines.
 
 ## 4. Logical plan
 

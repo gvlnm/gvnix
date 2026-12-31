@@ -447,6 +447,17 @@ mod imp {
             }
         );
         path_advice(&mut out, sess, &dir, &want, a.mode);
+        if !cfg!(windows) {
+            let plain = if a.mode == Mode::Plain {
+                " --plain"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                out,
+                "Tab completion: see gvnix completion bash|zsh|fish{plain}"
+            );
+        }
         if skipped > 0 || failed > 0 { 1 } else { 0 }
     }
 

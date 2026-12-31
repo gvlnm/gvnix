@@ -108,6 +108,8 @@ impl brush_core::extensions::ProcessLauncher for Launcher {
 }
 type Shell = brush_core::Shell<Ext>;
 
+pub use brush_core::native::Completed;
+
 /// What `gvnix sh` was asked to run.
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
@@ -208,8 +210,10 @@ pub fn main(
     check: ExecCheck,
     path_check: PathCheck,
     pipefail: bool,
+    complete: brush_core::native::Completer,
 ) -> u8 {
     let _ = EXEC_CHECK.set(check);
+    brush_core::native::set_completer(complete);
     brush_core::native::set_path_check(path_check);
     if let Ok(exe) = std::env::current_exe() {
         let _ = SELF_EXE.set(exe.clone());

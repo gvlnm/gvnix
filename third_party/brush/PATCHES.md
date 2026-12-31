@@ -12,6 +12,7 @@
 | 6 | `brush-core/src/native.rs` (`name_as_argument`, `Batch::launch`), `sys/tokio_process.rs` | not on Unix: the host's binary gets the command's name as its first argument, and a pipeline of host commands starts one process for each stage instead of the worker | Windows has no `argv[0]` of its own and no fd 3 for a child (2026-12-27): `cat x` in `gvnix sh` ran `gvnix x`, and every pipeline failed |
 | 7 | `brush-core/src/sys/{windows,unix,stubs}/fs.rs` (`shell_path`; `normalize_path_separators` drops `\\?\`), `shell.rs`, `shell/fs.rs`, `sys/windows/env.rs`, `brush-builtins/src/pwd.rs` | the working directory, `PWD`, `OLDPWD`, `~` and `HOME` have `/` between their parts on Windows | globs and completion had `/` already, so that paths were a mix: `C:\Users\me/x` (2026-12-27); `\` is the shell's escape |
 | 8 | `brush-core/src/results.rs` | the status of a Windows program that Ctrl-C ended (`0xC000013A`) is 130 | bash's status; its last byte is 58, which says nothing (2026-12-27) |
+| 9 | `brush-core/src/native.rs` (`Completed`, `set_completer`), `completion.rs` (`complete`) | the host is asked first what may stand at the cursor; it answers for its own commands only | options, values, fields and port names of gvnix's commands on Tab (02 §3.5.3) |
 
 `deny.toml`: `uucore` (banned for applets) is allowed only through `brush-builtins`, whose
 `printf` uses its `format` module.

@@ -15,7 +15,7 @@ const USAGE: &str = "usage: gvnix ports list\n\
      \x20      gvnix ports test SCHEME/NAME [--profile P]\n\
      \x20      gvnix ports new SCHEME/NAME [--here]";
 
-fn dirs(sess: &Session) -> Vec<PathBuf> {
+pub fn dirs(sess: &Session) -> Vec<PathBuf> {
     gvnix_runner::config::search_path(&sess.cwd, &|k| sess.env.get(&OsString::from(k)).cloned())
 }
 

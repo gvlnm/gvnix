@@ -156,3 +156,12 @@ export PATH="$HOME/.local/lib/gvnix/bin:$PATH"       # in your shell's profile
 `--dry-run` lists what it would do. It never replaces a file that is not a link to gvnix
 (it lists it as skipped), and `gvnix install-links --remove DIR` takes its links away again.
 The plain folder has no `sh` unless you add `--with-sh`.
+
+The Tab key completes commands, options, their values and the fields of `--sql` and `--select`. `gvnix sh` does it by
+itself; for your own shell add one line to its start file (with `--plain` also for `ls`, `sort` and the rest):
+
+```sh
+source <(gvnix completion bash)      # ~/.bashrc, bash 4 or newer
+source <(gvnix completion zsh)       # ~/.zshrc, after compinit
+gvnix completion fish | source       # ~/.config/fish/config.fish
+```

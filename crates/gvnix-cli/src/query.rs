@@ -15,7 +15,7 @@ fn applet_of(cmd: &str, args: &[OsString]) -> Result<&'static dyn DynApplet, (St
     find(name).ok_or_else(|| (format!("gvnix {cmd}: unknown applet '{name}'"), 127))
 }
 
-fn parse(a: &'static dyn DynApplet, args: &[OsString]) -> Result<ParsedArgs, (String, u8)> {
+pub fn parse(a: &'static dyn DynApplet, args: &[OsString]) -> Result<ParsedArgs, (String, u8)> {
     let name = a.meta().name;
     let (rest, _gvnix) = gvnix_runner::split::split_for(
         &args[1..],

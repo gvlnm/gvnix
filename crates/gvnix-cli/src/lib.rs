@@ -13,6 +13,7 @@
 //! Internal: `--gvnix-legacy <applet> …` (a stage run as a child process),
 //! `--gvnix-capabilities`, `--gvnix-introspect`, `--gvnix-selftest-unwind`.
 
+mod complete;
 mod introspect;
 mod linked;
 mod links;
@@ -283,6 +284,8 @@ pub fn main() -> ExitCode {
         "--gvnix-worker" => worker(&argv[1..]),
         "run" => run_cmd(&argv[1..]),
         "secret" => secret::main(&argv[1..]),
+        "completion" => code(complete::script(&argv[1..])),
+        "__complete" => code(complete::callback(&argv[1..])),
         // the shell (M7, ADR 0007): brush forked in third_party/brush
         "sh" => code(gvnix_shell::main(
             &argv[1..]
@@ -309,6 +312,7 @@ pub fn main() -> ExitCode {
                 })
             },
             default_pipefail(&session()),
+            complete::in_shell,
         )),
         "explain" => run_or_explain(&argv[1..], true),
         "ports" => code(ports::main(&session(), &argv[1..])),
@@ -544,6 +548,7 @@ fn usage(w: &mut dyn Write) {
          \x20      gvnix ports list|show|check|test|new ...\n\
          \x20      gvnix snapshot list|show|rm ...   (APPLET ... --snapshot NAME, --diff NAME)\n\
          \x20      gvnix install-links --prefixed|--plain [--with-sh]|--remove DIR [--dry-run]\n\
+         \x20      gvnix completion bash|zsh|fish [--plain]   (Tab for commands, options and fields)\n\
          \x20      gvnix serve [--address HOST[:PORT]] | --set-password   (the playground page)\n\
          \x20      gvnix actions <applet> [ARG]...\n\
          \x20      gvnix describe [--unavailable] <applet> [ARG]...\n\

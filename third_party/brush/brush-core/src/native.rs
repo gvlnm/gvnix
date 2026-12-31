@@ -57,6 +57,32 @@ pub(crate) fn check_path(p: &Path, u: PathUse) -> std::io::Result<()> {
 }
 static IS_HOST_COMMAND: OnceLock<fn(&str) -> bool> = OnceLock::new();
 
+/// The host's completion of a line (brush patch 9): what may replace the text from `start` to
+/// the cursor.
+#[derive(Debug, Default)]
+pub struct Completed {
+    /// A byte offset in the text given.
+    pub start: usize,
+    /// The replacements, as they are written on the line.
+    pub words: Vec<String>,
+    /// No space follows a word.
+    pub open: bool,
+}
+
+/// The line up to the cursor; `None` leaves it to the shell.
+pub type Completer = fn(&str) -> Option<Completed>;
+
+static COMPLETER: OnceLock<Completer> = OnceLock::new();
+
+/// Installs the host's completion. Only the first call has an effect.
+pub fn set_completer(f: Completer) {
+    let _ = COMPLETER.set(f);
+}
+
+pub(crate) fn completed(text: &str) -> Option<Completed> {
+    COMPLETER.get().and_then(|f| f(text))
+}
+
 /// Installs the host: its binary and which command names it implements. Only the first
 /// call has an effect.
 pub fn set_host(exe: PathBuf, implements: fn(&str) -> bool) {

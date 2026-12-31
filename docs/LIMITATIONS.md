@@ -145,9 +145,10 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
 - **No memory limit or watchdog per pipeline worker yet** (docs/07 §6.2): a runaway stage is
   bounded only by the limits the shell itself runs under. A worker that crashes or is killed
   is reported, and every stage gets its status (128 + N); the shell goes on.
-- **Not in 0.1:** completions from schemas (B10; designed in docs/02 §3.5.3, for a later release:
-  built into `gvnix sh`, `gvnix completion bash|zsh|fish` for the others), the pipe handshake between separate
+- **Not in 0.1:** the pipe handshake between separate
   `gvnix` processes under plain bash, the schema cache; the `GVNIX_THREADS=0` golden run.
+- **Completion:** `gvnix completion bash` needs bash 4 or newer (macOS has 3.2; its default shell is zsh). bash and fish
+  close the quote after a single match in `--sql "…`, and fish adds a space after a field of `--select`.
 
 ## 7. Network ports are previews (s3, mqtt, nats; owner 2026-12-06, nats 2026-12-09)
 
