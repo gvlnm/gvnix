@@ -40,7 +40,7 @@ pub fn lookup(
         return Err(RunError::Denied(format!(
             "secret {}: bound to {}; not sent to {h}",
             r.resource(),
-            s.hosts.as_deref().unwrap_or_default().join(", ")
+            s.bound_to()
         )));
     }
     Ok(s)
@@ -50,7 +50,51 @@ pub fn lookup(
 /// the server of `$GVNIX_HOME/vault.yml` for the names in there (api-0.165). The caller has
 /// authorized `secret.read` for `r` as `command` (`"<stage> secret.read"`); reading the login
 /// for the server and connecting to it are authorized here.
+///
+/// A field of a file may be another secret's (`@cred:NAME.FIELD`, api-0.167): that one is looked
+/// for in the same way under the same profile, after the policy allowed reading it too.
 pub fn find(
+    authz: &crate::Authz,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    command: &str,
+    home: &std::path::Path,
+    r: &gvnix_secrets::SecretRef,
+) -> Result<Option<(Secret, &'static str)>, String> {
+    let Some((mut s, from)) = place(authz, env, command, home, r)? else {
+        return Ok(None);
+    };
+    let mut seen = std::collections::BTreeMap::new();
+    for (field, name, there) in s.take_refs() {
+        let o = gvnix_secrets::SecretRef::parse(&name, r.profile.as_deref())?;
+        let bad = |m: String| {
+            let (r, o) = (r.resource(), format!("secret {}: ", o.resource()));
+            let m = m.strip_prefix(&o).unwrap_or(&m); // the server's errors name it already
+            format!("secret {r}: field {field}: {o}{m}")
+        };
+        if !seen.contains_key(&name) {
+            authz.check_secret(command, &o.resource()).map_err(bad)?;
+            let found = place(authz, env, command, home, &o)
+                .map_err(bad)?
+                .ok_or_else(|| bad("not found".into()))?;
+            seen.insert(name.clone(), found);
+        }
+        let (other, at) = &seen[&name];
+        let origin = format!("{}, as {}", place_text(at), o.resource());
+        s.fill(field.clone(), other, &there, origin).map_err(bad)?;
+    }
+    Ok(Some((s, from)))
+}
+
+/// [`find`]'s place in words: `from the file`.
+pub fn place_text(place: &str) -> &'static str {
+    match place {
+        "env" => "from the environment",
+        "vault" => "from Vault",
+        _ => "from the file",
+    }
+}
+
+fn place(
     authz: &crate::Authz,
     env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
     command: &str,

@@ -453,12 +453,27 @@ fn a_secret_from_vault() {
     );
     let (out, _) = t.run(&["secret", "list"], &[("GVNIX_CRED_DB__TOKEN", "x")]);
     assert_eq!(out, "env\tdb\nfile\tboot\nvault\tdb\tnot used\n");
+    t.put(
+        "mixed.yml",
+        "user: app\npassword: \"@cred:db.password\"\n",
+        0o600,
+    );
+    let (out, rc) = t.run(&["secret", "check", "mixed"], &[]);
+    assert_eq!(
+        (out.trim(), rc),
+        (
+            "mixed: fields password (from Vault, as db), user (from the file)",
+            0
+        )
+    );
+    assert_eq!(asked.load(SeqCst), 2);
+    std::fs::remove_file(t.d.path().join("home/creds/mixed.yml")).unwrap();
     let (out, rc) = t.run(&["secret", "check", "typo"], &[]);
     assert!(rc == 1 && out.contains("typo: not found"), "{out}");
     let policy = [("GVNIX_TEST_POLICY", "deny-net:loopback")];
     let (out, rc) = t.run(&["secret", "check", "db"], &policy);
     assert!(rc == 1 && out.contains("refused by policy"), "{out}");
-    assert_eq!(asked.load(SeqCst), 1);
+    assert_eq!(asked.load(SeqCst), 2);
 }
 
 /// `ops-bot` is `OPS_BOT` in the environment; `list` and `check` say which place is used.
@@ -492,4 +507,126 @@ fn the_place_a_secret_comes_from() {
     let env = [("GVNIX_CRED_PROD__OPS_BOT__TOKEN", "x")];
     let (out, _) = t.run(&prod, &env);
     assert!(out.contains("(from the environment)"), "{out}");
+}
+
+/// A field of a file that is another secret's: from a file, the environment or the server.
+#[test]
+fn a_field_from_another_secret() {
+    let t = T::new();
+    t.put(
+        "db.yml",
+        "user: app\npassword: \"@cred:store.pw\"\nhosts: [127.0.0.1]\n",
+        0o600,
+    );
+    t.put("store.yml", &format!("pw: {CANARY}\n"), 0o600);
+    let check = |n: &str, env: &[(&str, &str)]| t.run(&["secret", "check", n], env);
+    assert_eq!(
+        check("db", &[]),
+        (
+            "db: fields password (from the file, as store), user (from the file)\n".into(),
+            0
+        )
+    );
+    let env = [("GVNIX_CRED_STORE__PW", CANARY)];
+    assert!(
+        check("db", &env)
+            .0
+            .contains("password (from the environment, as store)")
+    );
+
+    // the value arrives, and only where both secrets may go
+    let sent = |url_host: &str| {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{url_host}:{}/", l.local_addr().unwrap().port());
+        let mut c = Command::new(GVNIX)
+            .args([
+                "curl",
+                "-sS",
+                "-m",
+                "5",
+                "-H",
+                "X-P: {@cred:db.password}",
+                &url,
+            ])
+            .env("GVNIX_HOME", t.d.path().join("home"))
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        l.set_nonblocking(true).unwrap();
+        let mut got = String::new();
+        loop {
+            if let Ok((mut s, _)) = l.accept() {
+                use std::io::{Read as _, Write as _};
+                s.set_nonblocking(false).unwrap();
+                let mut b = [0; 4096];
+                let n = s.read(&mut b).unwrap();
+                got = String::from_utf8_lossy(&b[..n]).into_owned();
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
+            }
+            if c.try_wait().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let o = c.wait_with_output().unwrap();
+        (got, String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    assert!(sent("127.0.0.1").0.contains(&format!("X-P: {CANARY}\r\n")));
+    t.put(
+        "store.yml",
+        &format!("pw: {CANARY}\nhosts: [db.example.net]\n"),
+        0o600,
+    );
+    let (got, err) = sent("127.0.0.1");
+    assert!(
+        got.is_empty() && err.contains("bound to 127.0.0.1; and to db.example.net"),
+        "{got}{err}"
+    );
+
+    // what is refused, and never with the value
+    let bad = |file: &str, text: &str, why: &str| {
+        t.put(file, text, 0o600);
+        let (out, rc) = check("db", &[]);
+        assert!(rc == 1 && out.contains(why), "{text}: {out}");
+    };
+    bad(
+        "store.yml",
+        "other: x\n",
+        "secret store: it has no field pw",
+    );
+    bad(
+        "store.yml",
+        "pw: \"@cred:db.password\"\n",
+        "only one step is allowed",
+    );
+    bad(
+        "db.yml",
+        "password: \"@cred:gone.pw\"\n",
+        "field password: secret gone: not found",
+    );
+    for v in [format!("@cred:{CANARY}"), format!("@cred:{CANARY}/x.y")] {
+        bad(
+            "db.yml",
+            &format!("password: \"{v}\"\n"),
+            "is not @cred:NAME.FIELD",
+        );
+    }
+    bad(
+        "db.yml",
+        "p: x\nhosts: \"@cred:store.pw\"\n",
+        "field hosts: begins with @cred:",
+    );
+
+    // the profile's file over the plain one, in both directions
+    t.put("db.yml", "a: \"@cred:store.pw\"\nb: plain\n", 0o600);
+    t.put("db.prod.yml", "a: plain\nb: \"@cred:store.pw\"\n", 0o600);
+    t.put("store.yml", "pw: x\n", 0o600);
+    let (out, rc) = t.run(&["secret", "check", "db", "--profile", "prod"], &[]);
+    assert_eq!(
+        (out.as_str(), rc),
+        (
+            "prod/db: fields a, b (from the file, as prod/store) (from the file)\n",
+            0
+        )
+    );
 }

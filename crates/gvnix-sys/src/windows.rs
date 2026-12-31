@@ -20,17 +20,17 @@ use std::time::{Duration, SystemTime};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree, SYSTEMTIME};
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
-    SE_KERNEL_OBJECT,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    GetNamedSecurityInfoW, GetSecurityInfo, SE_FILE_OBJECT, SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    AdjustTokenPrivileges, CreateWellKnownSid, DACL_SECURITY_INFORMATION, GetSidSubAuthority,
-    GetSidSubAuthorityCount, GetTokenInformation, IsWellKnownSid, LookupAccountSidW,
-    LookupPrivilegeValueW, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, SE_PRIVILEGE_ENABLED, SECURITY_ATTRIBUTES, SetFileSecurityW,
-    TOKEN_ADJUST_PRIVILEGES, TOKEN_INFORMATION_CLASS, TOKEN_PRIMARY_GROUP, TOKEN_PRIVILEGES,
-    TOKEN_QUERY, TOKEN_USER, TokenPrimaryGroup, TokenUser, WinBuiltinAdministratorsSid,
-    WinLocalSystemSid,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, AdjustTokenPrivileges, CreateWellKnownSid,
+    DACL_SECURITY_INFORMATION, GetAce, GetSidSubAuthority, GetSidSubAuthorityCount,
+    GetTokenInformation, IsWellKnownSid, LookupAccountSidW, LookupPrivilegeValueW,
+    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SE_PRIVILEGE_ENABLED, SECURITY_ATTRIBUTES, SetFileSecurityW, TOKEN_ADJUST_PRIVILEGES,
+    TOKEN_INFORMATION_CLASS, TOKEN_PRIMARY_GROUP, TOKEN_PRIVILEGES, TOKEN_QUERY, TOKEN_USER,
+    TokenPrimaryGroup, TokenUser, WinBuiltinAdministratorsSid, WinLocalSystemSid,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, FILE_FLAG_BACKUP_SEMANTICS,
@@ -546,15 +546,150 @@ pub fn signed_in() -> io::Result<u64> {
     Ok(users)
 }
 
-/// An access list for this user and the system only, in Windows's own words. `P`: nothing comes
-/// from the folder above; `OICI`: what is made inside gets the same.
-fn private_list() -> io::Result<Vec<u16>> {
+/// This process's user as `S-1-5-…`.
+fn my_sid() -> io::Result<String> {
     // SAFETY: the pseudo-handle of this process.
     let u = ask(&token(unsafe { GetCurrentProcess() })?, TokenUser)?;
     // SAFETY: the call wrote this structure to `u`, whose ID is in `u` too.
-    let sid = unsafe { sid_text((*u.as_ptr().cast::<TOKEN_USER>()).User.Sid) };
-    let sid = sid.ok_or_else(last)?;
+    unsafe { sid_text((*u.as_ptr().cast::<TOKEN_USER>()).User.Sid) }.ok_or_else(last)
+}
+
+/// An access list for this user and the system only, in Windows's own words. `P`: nothing comes
+/// from the folder above; `OICI`: what is made inside gets the same.
+fn private_list() -> io::Result<Vec<u16>> {
+    let sid = my_sid()?;
     Ok(wide(format!("D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)")))
+}
+
+/// Who owns a file or folder, and who has a right to it.
+pub struct Rights {
+    /// Another owner than this user, the system or the administrators.
+    owner: Option<String>,
+    /// The others with such a right, but not the system and the administrators.
+    others: Vec<String>,
+    /// The command that leaves the rights to this user only.
+    fix: String,
+}
+
+impl Rights {
+    /// What is wrong with it and how to put it right; `None`: it is private.
+    pub fn wrong(&self) -> Option<String> {
+        match (&self.owner, self.others.as_slice()) {
+            (Some(o), _) => Some(format!("it belongs to {o}; make your own")),
+            (None, []) => None,
+            (None, o) => Some(format!(
+                "others have rights to it: {} ({})",
+                o.join(", "),
+                self.fix
+            )),
+        }
+    }
+}
+
+/// Who has a right to what is at `p`: any right to its content, or, with `writers`, one to
+/// change it. Denials are not counted, so the answer is never too good.
+pub fn who_may(p: &Path, writers: bool) -> io::Result<Rights> {
+    /// Rights that tell nothing of the content: its attributes, who has rights, waiting for it.
+    const HARMLESS: u32 = 0x0012_0088;
+    /// Reading and running, by their single names and by the general ones.
+    const READING: u32 = 0xA000_0021;
+    const INHERIT_ONLY: u8 = 0x08;
+    let harmless = if writers {
+        HARMLESS | READING
+    } else {
+        HARMLESS
+    };
+    let path = std::path::absolute(p)?;
+    let w = wide(&path);
+    let me = my_sid()?;
+    // the system, the administrators, and two that stand for the owner
+    let mine = |s: &str| s == me || ["S-1-5-18", "S-1-5-32-544", "S-1-3-0", "S-1-3-4"].contains(&s);
+    let (mut owner, mut list, mut all) = (
+        std::ptr::null_mut(),
+        std::ptr::null_mut::<ACL>(),
+        std::ptr::null_mut(),
+    );
+    // SAFETY: `w` ends with a NUL; `owner` and `list` are set to point into `all`, ours to free.
+    let e = unsafe {
+        GetNamedSecurityInfoW(
+            w.as_ptr(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            &mut list,
+            std::ptr::null_mut(),
+            &mut all,
+        )
+    };
+    if e != 0 {
+        return Err(io::Error::from_raw_os_error(e as i32));
+    }
+    // SAFETY: a valid ID, checked for null first.
+    let named = |sid: PSID| unsafe {
+        let id = sid_text(sid).unwrap_or_else(|| "somebody unknown".into());
+        let name = account(sid).unwrap_or_else(|| id.clone());
+        (id, name)
+    };
+    let mut a = Rights {
+        owner: None,
+        others: Vec::new(),
+        fix: String::new(),
+    };
+    let mut remove = String::new();
+    if owner.is_null() {
+        a.owner = Some("nobody".into());
+    } else {
+        let (id, name) = named(owner);
+        a.owner = (!mine(&id)).then_some(name);
+    }
+    if list.is_null() {
+        // no list at all, as on a disk that keeps none: everybody may do everything
+        a.others.push("everybody".into());
+    } else {
+        // SAFETY: the list is valid while `all` is; each entry is looked at only when the call
+        // gave it, and as one with an ID only when its kind has it at that place.
+        unsafe {
+            for i in 0..u32::from((*list).AceCount) {
+                let mut ace = std::ptr::null_mut();
+                if GetAce(list, i, &mut ace) == 0 {
+                    a.others.push("an entry that cannot be read".into());
+                    continue;
+                }
+                let h = *ace.cast::<ACE_HEADER>();
+                if h.AceFlags & INHERIT_ONLY != 0 {
+                    continue; // for what is made below it, which is looked at by itself
+                }
+                match h.AceType {
+                    0 => {
+                        let one = ace.cast::<ACCESS_ALLOWED_ACE>();
+                        let (id, name) = named((&raw mut (*one).SidStart).cast());
+                        if (*one).Mask & !harmless != 0 && !mine(&id) && !a.others.contains(&name) {
+                            remove.push_str(&format!(" \"*{id}\""));
+                            a.others.push(name);
+                        }
+                    }
+                    // kinds that deny
+                    1 | 6 | 10 | 12 => {}
+                    _ => a
+                        .others
+                        .push("an entry of a kind that gvnix does not know".into()),
+                }
+            }
+        }
+    }
+    // SAFETY: from the call above; nothing points into it any more.
+    unsafe { LocalFree(all.cast()) };
+    let deep = if path.is_dir() { "(OI)(CI)" } else { "" };
+    let remove = match remove.as_str() {
+        "" => String::new(),
+        r => format!(" /remove:g{r}"),
+    };
+    a.fix = format!(
+        "icacls \"{}\" /inheritance:r /grant:r \"*{me}:{deep}F\"{remove}",
+        path.display()
+    );
+    Ok(a)
 }
 
 /// Calls `f` with that access list in the form the system takes.

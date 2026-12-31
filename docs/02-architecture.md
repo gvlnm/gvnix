@@ -1162,7 +1162,8 @@ the inline-URI refusal with the password redacted from every message, and `gvnix
 names may hold single ones; names compare case-insensitively, and a `-` in a name is `_` here), taken out of the environment
 first thing in `main` (`gvnix_sys::take_env_prefix`). Files: `$GVNIX_HOME/creds/` must be 0700,
 each `<name>.yml` and `<name>.<profile>.yml` 0600, both yours and regular (a link is refused);
-fields are a flat YAML map. Values may also be encrypted (below). Later (with F4, the first user): `config.yml`'s provider list,
+fields are a flat YAML map. Values may also be encrypted (below), or be another secret's field, `@cred:NAME.FIELD` (since 0.1.7: one step, both
+`secret.read` authorized, both `hosts:` count). Windows: instead of modes, the owner and the access list (`gvnix_sys::who_may`). Later (with F4, the first user): `config.yml`'s provider list,
 `password_file`, `password_ref` in port profiles, then stronger stores (F2) as more providers.
 
 **Encrypted values (since 0.1.6).** `enc:v1:` and the base64 of nonce, ciphertext and tag: AES-256-GCM

@@ -493,8 +493,9 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
   flag and the times, not the access list.
 - **Listings:** `ls -l` shows `?` for owner and group, and `stat` shows 0 for them. `stat -f` has no
   numbers; use `df`.
-- **Secrets** come from the environment only (`GVNIX_CRED_<NAME>__<FIELD>`): files in `creds/` are refused, because gvnix
-  cannot check who may read them. `vault.yml` is not tried on Windows yet.
+- **Secrets** in files are plain text (no encryption with the TPM yet). gvnix refuses a file or folder that others than you,
+  SYSTEM and Administrators have rights to. A right that Windows takes away by a denial still counts, so gvnix may refuse
+  a file that is private in effect.
 - **Links:** `ln -s` needs Developer Mode or an administrator, as every symbolic link on Windows.
 - **Directories that change while a command runs:** paths are looked up by name at each step, so
   the protection of §15 against another user who swaps a directory for a link does not exist here.

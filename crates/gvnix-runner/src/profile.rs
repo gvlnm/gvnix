@@ -768,7 +768,24 @@ fn merge(base: &mut Mapping, over: Mapping) {
     }
 }
 
+/// A file holding a secret: only this user, the system and the administrators may read it.
+#[cfg(windows)]
+fn private(p: &Path) -> Result<(), String> {
+    let r = gvnix_sys::who_may(p, false).map_err(|e| {
+        format!(
+            "{}: who may read it: {}",
+            p.display(),
+            gvnix_sys::error_text(&e)
+        )
+    })?;
+    match r.wrong() {
+        None => Ok(()),
+        Some(w) => Err(format!("{}: holds a secret, but {w}", p.display())),
+    }
+}
+
 /// A file holding a secret must be 0600 (no group or other bits) and the user's own.
+#[cfg(not(windows))]
 fn private(p: &Path) -> Result<(), String> {
     let m = gvnix_sys::sys()
         .metadata(p, true)

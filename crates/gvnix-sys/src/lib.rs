@@ -859,6 +859,8 @@ pub struct OpenAt {
 /// `fstatat`, `unlinkat`); elsewhere a path, without that guarantee.
 pub use imp::DirFd;
 pub use imp::{Pin, file_clock, link, pin, rename_into};
+#[cfg(windows)]
+pub use windows::{Rights, who_may};
 
 /// Opens directory `p` for a descriptor-relative walk. `follow == false` refuses a symbolic
 /// link as the last component.

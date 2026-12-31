@@ -319,10 +319,8 @@ fn fields(e: &Entry, a: &Answer) -> Result<Secret, String> {
     if let Some(h) = &e.hosts {
         out.insert("hosts".into(), SecretString::from(h.join(",")));
     }
-    let s = Secret {
-        fields: out,
-        hosts: None,
-    };
+    let mut s = Secret::default();
+    s.fields = out;
     Ok(s.take_hosts())
 }
 

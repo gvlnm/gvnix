@@ -163,17 +163,18 @@ fn run(cmd: &Cmd) -> Result<(), String> {
             let fields: Vec<String> = s
                 .fields
                 .keys()
-                .map(|f| match encrypted.contains(f) {
-                    true => format!("{f} (encrypted)"),
-                    false => f.clone(),
+                .map(|f| match (s.origin(f), encrypted.contains(f)) {
+                    (Some(o), _) => format!("{f} ({o})"),
+                    (None, true) => format!("{f} (encrypted)"),
+                    (None, false) => f.clone(),
                 })
                 .collect();
-            let from = match from {
-                "env" => " (from the environment)",
-                "vault" => " (from Vault)",
-                _ => " (from the file)",
-            };
-            println!("{}: fields {}{from}", r.resource(), fields.join(", "));
+            println!(
+                "{}: fields {} ({})",
+                r.resource(),
+                fields.join(", "),
+                gvnix_applet_api::cred::place_text(from)
+            );
             Ok(())
         }
         Cmd::Init { pin, force } => {

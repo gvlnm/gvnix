@@ -32,6 +32,18 @@ $ chmod 644 ~/.gvnix/creds/api.yml; gvnix secret check api
 gvnix secret: /home/you/.gvnix/creds/api.yml: holds secrets, so it must be mode 0600 and yours (chmod 600 /home/you/.gvnix/creds/api.yml)
 ```
 
+**On Windows** there are no modes. gvnix looks at who has rights to the folder and the file instead: only you, SYSTEM and
+Administrators may have any, and nobody else may own them. A folder that you make in your home is often open to
+another account, so make it like this in PowerShell:
+
+```powershell
+mkdir $env:USERPROFILE\.gvnix\creds
+icacls $env:USERPROFILE\.gvnix\creds /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"
+```
+
+Files you make in it afterwards are private too. If something is wrong, the message names who has rights, and the `icacls`
+command that takes them away.
+
 ## 2. Use it: curl
 
 ```
@@ -284,8 +296,34 @@ mail: fields password (encrypted), user (from the file)
 - *A stand-in:* when the server is down, write `creds/prod-db.yml` and commands use it at once. Delete it afterwards:
   `secret list` shows `vault prod-db not used` as long as it is there.
 
-**What you cannot mix:** the fields of one secret between two places. With `GVNIX_CRED_MAIL__PASSWORD` set, all of `mail`
-comes from the environment, and `user` from the file is not added. Set every field there, or none.
+**One secret from several places.** In a file, a field may be the field of another secret, `"@cred:NAME.FIELD"`, and that
+one may be anywhere: another file, the environment, or the server. For example the user name here, the password there:
+
+```yaml
+# ~/.gvnix/creds/shop-db.yml
+user: app
+password: "@cred:db-server.password"      # db-server is in vault.yml
+hosts: [db1.example.net]
+```
+
+```
+$ gvnix secret check shop-db
+shop-db: fields password (from Vault, as db-server), user (from the file)
+```
+
+Commands use `@cred:shop-db` as any other. The rules:
+
+- The quotes are needed (YAML does not allow a bare `@` there), and the reference is the whole value.
+- `hosts:` of both secrets count: a value goes only where both allow it.
+- A policy must allow reading both. Under `--profile prod`, both are looked for under `prod`.
+- One step only: `db-server` may not refer further, so there are no circles. The login in `vault.yml` may not refer at all.
+- If the other secret or its field is missing, or the server is down, the command fails and names both.
+- Is your password itself text that begins with `@cred:`? Store it encrypted, or in the environment: only plain values in files are
+  read as references.
+
+**What is not mixed by itself:** when two places have the same name, their fields are not added up. With
+`GVNIX_CRED_MAIL__PASSWORD` set, all of `mail` comes from the environment, and `user` from the file is not added. Set every
+field there, or none. A forgotten old value can so never slip in between new ones.
 
 **Moving a secret** needs no change in any command:
 
@@ -313,7 +351,6 @@ comes from the environment, and `user` from the file is not added. Set every fie
 - **A field you write by hand is plain text**, and so is the environment. Anyone who can read your files
   as you (root, a backup, a copied home directory) can read it. Encrypt it (section 8), or keep
   `~/.gvnix/creds` out of backups and dotfile repositories.
-- **On Windows, secret files are refused:** gvnix cannot check there who may read them. Use the environment (section 5).
 - No encryption on Windows and macOS yet, and no keyring.
 - No `password_file:` field yet (pointing at a mounted Docker or Kubernetes secret file); use the
   environment form.

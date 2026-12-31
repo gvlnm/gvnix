@@ -83,13 +83,24 @@ impl Config {
             Err(e) => return Err(bad(gvnix_sys::error_text(&e))),
             Ok(m) => m,
         };
-        let mine = m
-            .uid
-            .is_some_and(|u| u == 0 || gvnix_sys::euid() == Some(u));
-        if !mine || m.mode.is_none_or(|m| m & 0o022 != 0) {
-            return Err(bad(
-                "says where your login is sent, so it must be yours and writable by you only (chmod 600)".into(),
-            ));
+        #[cfg(windows)]
+        {
+            let _ = m;
+            let a = gvnix_sys::who_may(&file, true).map_err(|e| bad(gvnix_sys::error_text(&e)))?;
+            if let Some(w) = a.wrong() {
+                return Err(bad(format!("says where your login is sent, but {w}")));
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let mine = m
+                .uid
+                .is_some_and(|u| u == 0 || gvnix_sys::euid() == Some(u));
+            if !mine || m.mode.is_none_or(|m| m & 0o022 != 0) {
+                return Err(bad(
+                    "says where your login is sent, so it must be yours and writable by you only (chmod 600)".into(),
+                ));
+            }
         }
         let text = std::fs::read_to_string(&file).map_err(|e| bad(gvnix_sys::error_text(&e)))?;
         Self::parse(&text, gvnix_home, user_home)

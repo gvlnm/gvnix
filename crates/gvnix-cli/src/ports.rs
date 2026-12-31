@@ -317,7 +317,12 @@ fn new(sess: &Session, dirs: &[PathBuf], name: &str, here: bool, out: &mut dyn W
     };
     let dir = base.join("ports").join(scheme);
     let file = dir.join(format!("{n}.yml"));
-    if let Err(e) = std::fs::create_dir_all(&dir) {
+    let made = if here {
+        std::fs::create_dir_all(&dir)
+    } else {
+        gvnix_sys::create_private_dirs(&dir)
+    };
+    if let Err(e) = made {
         eprintln!(
             "gvnix ports: {}: {}",
             dir.display(),
