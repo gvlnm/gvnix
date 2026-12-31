@@ -138,31 +138,98 @@ subscriber that sorts alarms into files) is in [guide 18](18-health-checks-on-al
 
 ## 5. Telegram: a message to the people on duty
 
-Once: write to @BotFather in Telegram, send `/newbot`, and keep the token it gives you as a secret. Then write
-something to your new bot, or add it to a group and write `/start@YOUR_BOT` there, and ask for the numbers:
+Two files: who sends (the bot's token, a secret) and who receives (numbers, no secret).
+
+| File | Holds |
+|---|---|
+| `~/.gvnix/creds/ops-bot.yml` | `token:` of the bot |
+| `~/.gvnix/ports/telegram/ops.yml` | `chats:`, the people and groups; another file for another audience |
+
+### Make the bot
+
+In Telegram, open **@BotFather** (with the blue check mark), send `/newbot`, and give it a name and a username
+that ends in `bot`. The answer has the token, like `123456789:AAE…`. Store it:
 
 ```sh
-gvnix secret set ops-bot token          # encrypted (guide 15, section 8), or creds/ops-bot.yml
-gvnix ports chats ops-bot               # -1001234567890   supergroup   Operations
+gvnix secret set ops-bot token      # asks for it and stores it encrypted (guide 15, section 8)
 ```
 
-From then on any command can write to that chat:
+Without a TPM, write `token: "123456789:AAE…"` into `~/.gvnix/creds/ops-bot.yml` and `chmod 600` that file.
+Who has the token can write as your bot. `/revoke` at @BotFather gives a new one and ends the old.
+
+### Find the numbers of people and groups
+
+A bot reaches only chats that know it, so the first step is always on their side:
+
+| Who | What to do in Telegram | The number looks like |
+|---|---|---|
+| **a person** (user ID) | they open `https://t.me/YOUR_BOT`, press **Start** and write "hi" | `55501234` |
+| **a group** (group ID) | group → Add members → your bot; then write `/start@YOUR_BOT` in the group | `-1001234567890`, or a short `-4567890` |
+| **a channel** | channel → Administrators → add your bot, allowed to post; then post something | `-1001234567890` |
+| a public group or channel | the same, but no number is needed: its `@name` will do | `@our_alarms` |
+
+Within 24 hours, ask gvnix which chats wrote to the bot:
+
+```
+$ gvnix ports chats ops-bot
+-1001234567890	supergroup	Operations
+55501234	private	@ana
+```
+
+Copy the numbers as they are, with the minus sign. They belong into the profile:
+
+```yaml
+# ~/.gvnix/ports/telegram/ops.yml      (gvnix ports new telegram/ops writes a start)
+kind: telegram
+version: 1
+chats:
+  - 55501234            # Ana
+  - -1001234567890      # the group Operations
+credential: "@cred:ops-bot"
+```
+
+```sh
+gvnix ports test telegram/ops                                    # is the token right? sends nothing
+gvnix echo "hello from $(hostname)" --gvnix --port out=@telegram/ops   # a real message
+```
+
+**A topic of a group:** right-click the topic → Copy link. In `https://t.me/c/1234567890/5` the group is
+`-1001234567890` (`-100` and the first number) and the topic is `5`: `thread: 5` in the profile. The link of a
+message in a private group shows the group's number in the same way.
+
+**When a number does not show up:**
+
+- *Nobody wrote:* a bot sees only what came after it joined, and Telegram keeps it for 24 hours. Write again. In a group,
+  bots normally see only commands, so write `/start@YOUR_BOT`, not "hi".
+- *`Conflict: …`*: another program uses the same bot (a webhook, or one that also asks for its messages). Make a
+  bot of its own for gvnix.
+- *`Bad Request: chat not found`* when sending: a wrong number, or the person has not pressed Start.
+- *`Forbidden: bot was blocked by the user`*, or *kicked from the group*: they removed it; add it again.
+- *The group has another number now:* it grew into a supergroup. gvnix still delivers, and a note tells you the new one.
+
+There are bots in Telegram that tell you your number. You do not need them, and they are not ours: do not add them to a
+group with colleagues.
+
+### Send
 
 ```sh
 # only when a disk is over 90 %: no rows, no message
 gvnix df --sql "SELECT hostname() AS host, target, use_pct WHERE use_pct > 90" \
-  --port 'out=telegram://-1001234567890?cred=ops-bot&format=fmt:{host}: {target} is {use_pct}% full'
+  --port 'out=@telegram/ops?format=fmt:{host}: {target} is {use_pct}% full'
 
 # a service: one message when it fails and one when it is back
 gvnix retry --every 30s --sql "SELECT hostname() AS host, state" \
-  --port 'out=telegram://-1001234567890?cred=ops-bot&format=fmt:web shop on {host}: {state}' \
+  --port 'out=@telegram/ops?format=fmt:web shop on {host}: {state}' \
   'curl -fsS http://localhost:8080/health'
+
+# without a profile
+gvnix uptime --port 'out=telegram://55501234,-1001234567890?cred=ops-bot'
 ```
 
 - All rows of one run are one message. After 10 messages in a run (`max=`) the last one says how many lines were
-  left out, so a bad night is not a thousand messages. `silent=true` sends without a sound.
-- Several chats: `telegram://-1001234567890,55501234`, or a list in a profile (`gvnix ports new telegram/ops`).
-  `gvnix ports test telegram/ops` checks the token and sends nothing.
+  left out, so a bad night is not a thousand messages; a command that keeps running may send 10 more each hour.
+  `silent=true` sends without a sound.
+- gvnix only sends. What people write to the bot is not answered, and never runs anything.
 - Telegram can read what you send. Send "disk 93% on db1", not log lines with customer data.
 - Do not make it the only alarm of a critical system: without internet no message arrives, and a computer that is
   off sends none. Something elsewhere should notice silence (section 4, `heartbeat`).

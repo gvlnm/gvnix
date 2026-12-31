@@ -716,7 +716,7 @@ pub fn template(scheme: &str) -> Option<String> {
             "options: { format: jsonl }\n",
         ),
         "telegram" => concat!(
-            "chats: [-1001234567890]            # groups and people; gvnix ports chats shows the numbers\n",
+            "chats: [-1001234567890]            # groups and people; gvnix ports chats my-bot shows the numbers\n",
             "credential: \"@cred:my-bot\"        # gvnix secret set my-bot token (from @BotFather)\n",
             "# silent: true                     # without a sound\n",
             "# max: 10                          # messages in a run, then \"and N more\"\n",

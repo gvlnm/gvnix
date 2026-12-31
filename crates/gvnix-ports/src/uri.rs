@@ -179,6 +179,9 @@ impl TelegramTarget {
     }
 
     pub fn uri(&self) -> String {
+        if self.chats.is_empty() {
+            return "telegram".into(); // `gvnix ports chats CRED`: which chats is the question
+        }
         format!("telegram://{}", self.chats.join(","))
     }
 
