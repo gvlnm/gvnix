@@ -3,7 +3,7 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## Not released yet
+## 0.1.6 (2026-12-31)
 
 - Secrets can be stored encrypted (Linux with a TPM 2.0): `gvnix secret init` makes a key that only this computer's
   TPM gives back, with a PIN if you want one, and `gvnix secret set NAME FIELD` stores a value with it. Commands use such a

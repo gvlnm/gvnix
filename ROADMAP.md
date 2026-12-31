@@ -21,7 +21,6 @@ items pass their tests. Ideas and priorities are welcome in
 | Security | The race tests on macOS | planned |
 | NATS | A reader continues where it stopped, and says so when events were lost meanwhile | designed |
 | NATS | Read and watch keys of the key-value store | designed |
-| Shell | Completion for bash, zsh and fish, and in `gvnix sh` | designed |
 | Commands | `basenc --num` and `--alphabet` | designed |
 | macOS | `free`, `vmstat`, `sysctl`, `pmap`, `pwdx`, `ip`, and threads in `ps`, as far as macOS lets a normal user read them | planned |
 | `gvnix serve` | A certificate per user when the page is opened from another computer | to be designed |

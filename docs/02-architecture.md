@@ -783,7 +783,7 @@ options: { format: jsonl }
 
 ---
 
-#### 7.1.4 Telegram ports (after 0.1.5)
+#### 7.1.4 Telegram ports (since 0.1.6)
 
 Owner 2026-12-31: messages to developers, DevOps and system administrators of critical systems, with only the
 bot's token among our secrets. An out-port; gvnix takes no commands from a chat.
@@ -1165,7 +1165,7 @@ each `<name>.yml` and `<name>.<profile>.yml` 0600, both yours and regular (a lin
 fields are a flat YAML map. Values may also be encrypted (below). Later (with F4, the first user): `config.yml`'s provider list,
 `password_file`, `password_ref` in port profiles, then stronger stores (F2) as more providers.
 
-**Encrypted values (after 0.1.5).** `enc:v1:` and the base64 of nonce, ciphertext and tag: AES-256-GCM
+**Encrypted values (since 0.1.6).** `enc:v1:` and the base64 of nonce, ciphertext and tag: AES-256-GCM
 under a per-user master key, with `FILE/FIELD` authenticated, so a value moved elsewhere does not open.
 Two crates:
 
@@ -1180,7 +1180,7 @@ Two crates:
 The TPM is asked once per process, and the PIN too, on `/dev/tty`; a failure is not tried again.
 `gvnix secret init` and `set` are the actions `secret.init` and `secret.write`.
 
-**Vault and OpenBao (after 0.1.5; `crates/gvnix-vault`).** `$GVNIX_HOME/vault.yml` names the server, the
+**Vault and OpenBao (since 0.1.6; `crates/gvnix-vault`).** `$GVNIX_HOME/vault.yml` names the server, the
 login and the secrets that come from it. The order is environment, files, then this server, and only for
 names in that file: a typing error never leaves the computer. `gvnix_applet_api::cred::find` is the one
 place that does it.

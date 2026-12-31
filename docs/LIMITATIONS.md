@@ -173,7 +173,7 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
   at most once to the subscribers present; `js=true`/`kv=` are stored once (duplicate window).
   Error records cannot go to a NATS port. The bigger build with the official client is F37
   (gvnix-gw, after 0.1).
-- **Telegram** (after 0.1.5): sending only. Telegram can read the messages (a bot's chats are not end-to-end
+- **Telegram** (since 0.1.6): sending only. Telegram can read the messages (a bot's chats are not end-to-end
   encrypted), and is not reachable when your internet is not: do not make it the only alarm of a critical
   system. A computer that is off sends nothing. A message may arrive twice after a lost answer. Error records
   cannot go to a Telegram port.
@@ -187,7 +187,7 @@ file's permissions: gvnix refuses to read it unless the directory is `0700`, the
 are yours, and neither is a symbolic link. Anyone who can read your files as you (root, a backup, a
 copied home directory, a disk taken out of the machine) can read it.
 
-**`gvnix secret set` stores a value encrypted** (after 0.1.5; Linux with a TPM 2.0 and the package
+**`gvnix secret set` stores a value encrypted** (since 0.1.6; Linux with a TPM 2.0 and the package
 `tpm2-tools`). A copy of the file is then of no use on another computer. What it does not do:
 
 - **It does not stop a program that runs as you**, or root: they can ask the TPM as gvnix does. With
