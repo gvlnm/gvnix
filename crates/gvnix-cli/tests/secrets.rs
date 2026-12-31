@@ -257,7 +257,9 @@ fn values_are_sealed_by_the_tpm() {
     }
     let t = T::new();
     let creds = t.d.path().join("home/creds");
-    let tpm = Swtpm::start(&t.d.path().join("tpm1"));
+    // not $TMPDIR: Ubuntu's AppArmor profile lets swtpm write in /tmp and the home only
+    let soft = tempfile::tempdir_in("/tmp").unwrap();
+    let tpm = Swtpm::start(&soft.path().join("tpm1"));
     let tcti = tpm.tcti();
     let run = t.d.path().join("run");
     std::fs::create_dir(&run).unwrap();
@@ -346,7 +348,7 @@ fn values_are_sealed_by_the_tpm() {
     let (out, c) = t.run(&["secret", "check", "other"], &env);
     assert!(c == 1 && out.contains("cannot be decrypted"), "{out}");
     // nor any on another computer
-    let second = Swtpm::start(&t.d.path().join("tpm2"));
+    let second = Swtpm::start(&soft.path().join("tpm2"));
     let tcti2 = second.tcti();
     let env2 = [
         ("TPM2TOOLS_TCTI", tcti2.as_str()),

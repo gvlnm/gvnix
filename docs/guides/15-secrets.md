@@ -181,6 +181,10 @@ none for a while.
 **A new computer, or a cleared TPM:** `gvnix secret init --force`, then set each value again from where
 you keep the originals (a password manager).
 
+The TPM is a slow chip: the first encrypted value of a command takes a moment (2 seconds on one AMD computer), the
+others nothing. How many wrong PINs it takes shows `tpm2_getcap properties-variable`
+(`MAX_AUTH_FAIL`; it can be as few as 3).
+
 ## 9. From Vault or OpenBao
 
 One place for all computers: change a password there, and every command uses the new one at its next run.
