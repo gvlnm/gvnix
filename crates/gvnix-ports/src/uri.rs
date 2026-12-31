@@ -8,7 +8,9 @@
 //! `keepalive=S` (api-0.135); the topic is a template over the row's fields (`{field}`).
 //! `nats://HOST[:PORT]/SUBJECT` (02 §7.1.3, a preview in 0.1; out and in) takes `subject=`,
 //! `cred=`, `ca=`, `tls=`, `name=`, `js=`, `expect_stream=`, `kv=`, `heartbeat=`, `timeout=`
-//! and, read, `queue=`, `max=`, `idle=`, `for=`. Other network schemes are F4.
+//! and, read, `queue=`, `max=`, `idle=`, `for=`.
+//! `telegram://CHAT[,CHAT]` (02 §7.1.4; output only) takes `cred=`, `chat=`, `silent=`, `each=`,
+//! `max=`, `timeout=`, `thread=` and `api=`. Other network schemes are F4.
 
 use std::path::PathBuf;
 
@@ -21,6 +23,8 @@ pub enum PortTarget {
     Mqtt(Box<MqttTarget>),
     /// A NATS server and subject (02 §7.1.3, api-0.139).
     Nats(Box<NatsTarget>),
+    /// People and groups that a Telegram bot writes to (02 §7.1.4, api-0.166).
+    Telegram(Box<TelegramTarget>),
     File(PathBuf),
     Fd(i32),
     Null,
@@ -142,6 +146,58 @@ pub struct NatsTarget {
     pub idle: Option<u32>,
     /// In-port: end after this many seconds (`for=`).
     pub run_for: Option<u32>,
+}
+
+/// Telegram chats and how a bot writes to them (02 §7.1.4).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TelegramTarget {
+    /// Numbers (a group's is negative) or `@name`s of public channels and groups.
+    pub chats: Vec<String>,
+    /// The credential's name (field `token`).
+    pub cred: Option<String>,
+    /// Without a sound.
+    pub silent: bool,
+    /// A message for each row or line.
+    pub each: bool,
+    /// Messages in one run (and one hour of a long one); `None`: 10.
+    pub max: Option<u64>,
+    /// Seconds to keep trying; `None`: 60.
+    pub timeout: Option<u32>,
+    /// A topic of a group that has them.
+    pub thread: Option<i64>,
+    /// Another Bot API server; `None`: Telegram's.
+    pub api: Option<String>,
+}
+
+impl TelegramTarget {
+    pub fn max(&self) -> u64 {
+        self.max.unwrap_or(10)
+    }
+
+    pub fn timeout(&self) -> u32 {
+        self.timeout.unwrap_or(60)
+    }
+
+    pub fn uri(&self) -> String {
+        format!("telegram://{}", self.chats.join(","))
+    }
+
+    /// `A,B` as chats.
+    pub fn set_chats(&mut self, list: &str) {
+        self.chats = list
+            .split(',')
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+    }
+}
+
+/// `-1001234`, `5550123` or `@some_channel`.
+fn is_chat(c: &str) -> bool {
+    match c.strip_prefix('@') {
+        Some(n) => n.len() >= 4 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+        None => c.parse::<i64>().is_ok_and(|n| n != 0),
+    }
 }
 
 impl NatsTarget {
@@ -322,13 +378,22 @@ pub fn parse_port_uri(uri: &str) -> Result<PortSpec, String> {
                         ..NatsTarget::default()
                     }))
                 }
+                "telegram" => {
+                    let Some(rest) = rest.strip_prefix("//") else {
+                        return Err(format!("'{uri}': telegram: wants telegram://CHAT[,CHAT]"));
+                    };
+                    let mut t = TelegramTarget::default();
+                    let list = pct_decode(rest).map_err(|m| format!("'{uri}': {m}"))?;
+                    t.set_chats(list.trim_end_matches('/'));
+                    PortTarget::Telegram(Box::new(t))
+                }
                 "null" => PortTarget::Null,
                 "stdout" => PortTarget::Stdout,
                 "stderr" => PortTarget::Stderr,
                 other => {
                     return Err(format!(
                         "'{uri}': scheme '{other}' is not available yet (schemes: file:, fd:, \
-                         null:, stdout:, stderr:, s3:, mqtt:, mqtts:, nats:; write file:{body} for a path with a colon)"
+                         null:, stdout:, stderr:, s3:, mqtt:, mqtts:, nats:, telegram:; write file:{body} for a path with a colon)"
                     ));
                 }
             }
@@ -517,6 +582,55 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                 _ => {}
             }
         }
+        if let PortTarget::Telegram(t) = &mut spec.target
+            && let Some((k, v)) = kv.split_once('=')
+            && [
+                "chat", "cred", "silent", "each", "max", "timeout", "thread", "api",
+            ]
+            .contains(&k)
+        {
+            let v = pct_decode(v)?;
+            let flag = v == "true" || v == "false";
+            let count = v.parse::<u32>().ok().filter(|n| *n > 0);
+            let known = match k {
+                "chat" => {
+                    t.set_chats(&v);
+                    true
+                }
+                "cred" if !v.is_empty() => {
+                    t.cred = Some(v.strip_prefix("@cred:").unwrap_or(&v).to_string());
+                    true
+                }
+                "api" if !v.is_empty() => {
+                    t.api = Some(v);
+                    true
+                }
+                "silent" if flag => {
+                    t.silent = v == "true";
+                    true
+                }
+                "each" if flag => {
+                    t.each = v == "true";
+                    true
+                }
+                "max" if count.is_some() => {
+                    t.max = count.map(u64::from);
+                    true
+                }
+                "timeout" if count.is_some() => {
+                    t.timeout = count;
+                    true
+                }
+                "thread" if count.is_some() => {
+                    t.thread = count.map(i64::from);
+                    true
+                }
+                _ => false,
+            };
+            if known {
+                continue;
+            }
+        }
         match kv.split_once('=') {
             Some(("format", f)) if !f.is_empty() => spec.format = Some(f.to_string()),
             Some(("append", "true")) => spec.append = true,
@@ -540,6 +654,10 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                         ", subject=S, cred=NAME, ca=PATH, tls=true|false, name=N, js=true|false, \
                          expect_stream=NAME, kv=BUCKET, heartbeat=SECONDS, timeout=SECONDS, \
                          queue=GROUP, max=N, idle=SECONDS, for=SECONDS"
+                    }
+                    PortTarget::Telegram(_) => {
+                        ", chat=NUMBER, cred=NAME, silent=true|false, each=true|false, max=N, \
+                         timeout=SECONDS, thread=N, api=URL"
                     }
                     _ => "",
                 };
@@ -574,6 +692,38 @@ pub fn check(spec: &PortSpec) -> Result<(), String> {
         }
         if t.ca.is_some() && !t.tls {
             return Err(format!("{}: ca= is for mqtts://", t.uri()));
+        }
+    }
+    if let PortTarget::Telegram(t) = &spec.target {
+        if t.chats.is_empty() {
+            return Err(
+                "telegram: a chat is needed (telegram://NUMBER; gvnix ports chats \
+                        lists those that wrote to your bot)"
+                    .into(),
+            );
+        }
+        if let Some(c) = t.chats.iter().find(|c| !is_chat(c)) {
+            return Err(format!(
+                "telegram: chat '{c}' is not a number or an @name (a person's number: gvnix \
+                 ports chats)"
+            ));
+        }
+        if spec.append {
+            return Err(format!("{}: append= is for files", t.uri()));
+        }
+        if let Some(a) = &t.api {
+            // the token is part of every request
+            let local = ["http://127.0.0.1", "http://[::1]", "http://localhost"];
+            let here = local.iter().any(|l| {
+                let rest = a.strip_prefix(l);
+                rest.is_some_and(|r| r.is_empty() || r.starts_with(':') || r == "/")
+            });
+            if !a.starts_with("https://") && !here {
+                return Err(format!(
+                    "{}: api={a}: only https (http on this computer)",
+                    t.uri()
+                ));
+            }
         }
     }
     if let PortTarget::Nats(t) = &spec.target {
@@ -715,6 +865,41 @@ mod tests {
             let e = parse_port_uri(u).unwrap_err();
             assert!(e.contains(why), "{u}: {e}");
         }
+    }
+
+    #[test]
+    fn telegram_uris() {
+        let PortTarget::Telegram(g) =
+            t("telegram://-1001234,@our_alarms?cred=@cred:ops&silent=true&max=3")
+        else {
+            panic!()
+        };
+        assert_eq!(g.chats, ["-1001234", "@our_alarms"]);
+        assert_eq!(
+            (g.cred.as_deref(), g.silent, g.each),
+            (Some("ops"), true, false)
+        );
+        assert_eq!((g.max(), g.timeout()), (3, 60));
+        assert_eq!(g.uri(), "telegram://-1001234,@our_alarms");
+        for (u, why) in [
+            ("telegram://", "a chat is needed"),
+            ("telegram:5", "wants telegram://"),
+            ("telegram://bob", "chat 'bob' is not a number"),
+            ("telegram://5?token=1:A", "unknown parameter"),
+            ("telegram://5?max=0", "unknown parameter"),
+            ("telegram://5?append=true", "append= is for files"),
+            ("telegram://5?api=http://bots.lan", "only https"),
+            (
+                "telegram://5?api=http://127.0.0.1.evil.example",
+                "only https",
+            ),
+        ] {
+            let e = parse_port_uri(u).unwrap_err();
+            assert!(e.contains(why), "{u}: {e}");
+        }
+        t("telegram://5?api=http://127.0.0.1:8081");
+        let s = parse_port_uri("telegram://5?format=fmt:{t} is {p}% full&cred=a").unwrap();
+        assert_eq!(s.format.as_deref(), Some("fmt:{t} is {p}% full"));
     }
 
     #[test]

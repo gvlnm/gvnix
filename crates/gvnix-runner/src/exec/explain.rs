@@ -124,6 +124,7 @@ fn port(name: &str, spec: &gvnix_ports::PortSpec) -> String {
         T::S3(t) => format!("{name}={}", t.uri()),
         T::Mqtt(t) => format!("{name}={}", t.uri()),
         T::Nats(t) => format!("{name}={}/{}", t.server(), t.subject),
+        T::Telegram(t) => format!("{name}={}", t.uri()),
     };
     let mut q = Vec::new();
     if let Some(f) = &spec.format {
@@ -183,6 +184,24 @@ fn port(name: &str, spec: &gvnix_ports::PortSpec) -> String {
             if let Some(v) = v {
                 q.push(format!("{k}={v}"));
             }
+        }
+    }
+    if let T::Telegram(t) = &spec.target {
+        if let Some(c) = &t.cred {
+            q.push(format!("cred={c}"));
+        }
+        if t.silent {
+            q.push("silent=true".into());
+        }
+        if t.each {
+            q.push("each=true".into());
+        }
+        q.push(format!("max={}", t.max()));
+        if let Some(n) = t.thread {
+            q.push(format!("thread={n}"));
+        }
+        if let Some(a) = &t.api {
+            q.push(format!("api={a}"));
         }
     }
     if spec.append {

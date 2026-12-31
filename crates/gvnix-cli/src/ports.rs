@@ -13,6 +13,7 @@ const USAGE: &str = "usage: gvnix ports list\n\
      \x20      gvnix ports show SCHEME/NAME [--profile P]\n\
      \x20      gvnix ports check\n\
      \x20      gvnix ports test SCHEME/NAME [--profile P]\n\
+     \x20      gvnix ports chats telegram/NAME|CRED   (the chats that wrote to your bot)\n\
      \x20      gvnix ports new SCHEME/NAME [--here]";
 
 pub fn dirs(sess: &Session) -> Vec<PathBuf> {
@@ -37,6 +38,7 @@ fn target(t: &PortTarget) -> String {
         PortTarget::S3(t) => t.uri(),
         PortTarget::Mqtt(t) => t.uri(),
         PortTarget::Nats(t) => t.uri(),
+        PortTarget::Telegram(t) => t.uri(),
     }
 }
 
@@ -161,7 +163,7 @@ pub fn main(sess: &Session, args: &[OsString]) -> u8 {
             u8::from(bad > 0)
         }
         ["test", name] => match profile::resolve(&format!("@{name}"), prof.as_deref(), &dirs) {
-            Ok(r) => match try_port(sess, &r.spec.target) {
+            Ok(r) => match try_port(sess, &r.spec.target, prof.as_deref()) {
                 Ok(m) => {
                     let _ = writeln!(out, "ok: {} {m}", target(&r.spec.target));
                     0
@@ -176,6 +178,7 @@ pub fn main(sess: &Session, args: &[OsString]) -> u8 {
                 1
             }
         },
+        ["chats", name] => chats(sess, name, prof.as_deref(), &dirs, &mut out),
         ["new", name] => new(sess, &dirs, name, here, &mut out),
         _ => {
             eprintln!("{USAGE}");
@@ -193,7 +196,7 @@ fn show_dirs(dirs: &[PathBuf]) -> String {
 
 /// Opens and closes the port without writing to it: an existing file is opened for appending
 /// (nothing truncated); a new one is not created, its directory must exist.
-fn try_port(sess: &Session, t: &PortTarget) -> Result<String, String> {
+fn try_port(sess: &Session, t: &PortTarget, prof: Option<&str>) -> Result<String, String> {
     match t {
         PortTarget::File(p) => {
             let abs = gvnix_sys::absolutize(&sess.cwd, p);
@@ -230,6 +233,53 @@ fn try_port(sess: &Session, t: &PortTarget) -> Result<String, String> {
         }
         PortTarget::Nats(_) => {
             Ok("(not reached: gvnix ports test does not contact NATS servers yet)".into())
+        }
+        PortTarget::Telegram(t) => gvnix_runner::telegram_ask(sess, t, prof, false)
+            .map(|(bot, _)| format!("(the bot is {bot}; nothing sent)")),
+    }
+}
+
+/// The chats that wrote to a bot, and their numbers: for `chats:` of a profile. Before there is
+/// a profile, the bot is named by its credential.
+fn chats(
+    sess: &Session,
+    name: &str,
+    prof: Option<&str>,
+    dirs: &[PathBuf],
+    out: &mut dyn Write,
+) -> u8 {
+    let target = if name.contains('/') {
+        // a new profile has no chats yet: any stands in
+        let r = profile::resolve(&format!("@{name}"), prof, dirs)
+            .or_else(|_| profile::resolve(&format!("@{name}?chat=1"), prof, dirs));
+        match r.map(|r| r.spec.target) {
+            Ok(PortTarget::Telegram(t)) => Ok(*t),
+            Ok(_) => Err(format!("{name}: only telegram ports have chats")),
+            Err(e) => Err(e),
+        }
+    } else {
+        Ok(gvnix_ports::TelegramTarget {
+            cred: Some(name.strip_prefix("@cred:").unwrap_or(name).to_string()),
+            ..Default::default()
+        })
+    };
+    match target.and_then(|t| gvnix_runner::telegram_ask(sess, &t, prof, true)) {
+        Ok((bot, list)) => {
+            for c in &list {
+                let _ = writeln!(out, "{}\t{}\t{}", c.id, c.kind, c.name);
+            }
+            if list.is_empty() {
+                eprintln!(
+                    "gvnix ports: nobody wrote to {bot} in the last 24 hours: write to it, or \
+                     add it to a group and write /start@{} there",
+                    bot.trim_start_matches('@')
+                );
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("gvnix ports: {e}");
+            1
         }
     }
 }

@@ -112,8 +112,9 @@ impl Sink for NatsSink {
         self.publ.publish(&out)
     }
 
-    fn end(&mut self) {
+    fn end(&mut self) -> std::io::Result<()> {
         self.publ.close();
+        Ok(())
     }
 }
 

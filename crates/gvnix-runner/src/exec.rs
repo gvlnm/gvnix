@@ -1656,6 +1656,16 @@ fn route_plan(
                     .resource(Resource::Host(t.uri())),
             );
         }
+        if let gvnix_ports::PortTarget::Telegram(t) = &spec.target {
+            // 02 §7.1.4: each chat; the connection a net.connect
+            for c in &t.chats {
+                actions.push(
+                    Action::new("telegram.send")
+                        .class(ActionClass::Write)
+                        .resource(Resource::Host(format!("telegram://{c}"))),
+                );
+            }
+        }
         bound.push((p.clone(), spec));
     }
     let uses = |rules: &[gvnix_plan::RouteCond], p: &str| rules.iter().any(|r| r.port == p);
@@ -1806,6 +1816,16 @@ fn port_writer(
                 2,
             ));
         }
+        T::Telegram(t) => {
+            return Err(refuse(
+                format!(
+                    "gvnix: --port {}: a Telegram port takes a stage's rows, not its error \
+                     records (in this release)",
+                    t.uri()
+                ),
+                2,
+            ));
+        }
     })
 }
 
@@ -1865,6 +1885,20 @@ fn open_port(
         return Ok(OutputTarget::Port {
             port: Box::new(crate::nats::port(sink, t, spec.format.clone())),
             rows,
+        });
+    }
+    if let gvnix_ports::PortTarget::Telegram(t) = &spec.target {
+        let sink =
+            crate::telegram::sink(s3, t).map_err(|m| refuse(format!("{}: {m}", s3.name), 1))?;
+        return Ok(OutputTarget::Port {
+            port: Box::new(crate::mqtt::MsgPort::new(
+                Box::new(sink),
+                String::new(),
+                "chat",
+                t.uri(),
+                spec.format.clone(),
+            )),
+            rows: false,
         });
     }
     Ok(match port_writer(authz, cwd, spec)? {
@@ -1978,6 +2012,42 @@ pub fn read_secret(
     let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
     let authz = Authz::new(hooks, grant);
     gvnix_applet_api::cred::find(&authz, &env, "gvnix secret.read", &home, r)
+}
+
+pub use crate::telegram::TelegramChat;
+
+/// `gvnix ports test` and `ports chats` of a Telegram port (02 §7.1.4), as the action
+/// `telegram.read`: the bot's name, and the chats that wrote to it when `chats`.
+pub fn telegram_ask(
+    sess: &Session,
+    t: &gvnix_ports::TelegramTarget,
+    profile: Option<&str>,
+    chats: bool,
+) -> Result<(String, Vec<TelegramChat>), String> {
+    let a = Action::new("telegram.read")
+        .class(ActionClass::Read)
+        .resource(Resource::Host(t.uri()));
+    let hooks = sess.hooks();
+    let grant = hooks.authorize(&Credential::None, "gvnix ports", &[a])?;
+    let authz = Arc::new(Authz::new(hooks, grant));
+    let secrets = gvnix_applet_api::SecretOpts {
+        profile: profile.map(str::to_string),
+        allow_inline: false,
+    };
+    let bot = crate::telegram::Bot::new(
+        &crate::s3::Stage {
+            authz: &authz,
+            env: &sess.env,
+            name: "gvnix ports",
+            secrets: &secrets,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            cwd: &sess.cwd,
+        },
+        t,
+    )?;
+    let name = bot.name()?;
+    let list = if chats { bot.chats()? } else { Vec::new() };
+    Ok((name, list))
 }
 
 /// `gvnix secret init` and `set`: `secret.init` or `secret.write`, before anything is written.

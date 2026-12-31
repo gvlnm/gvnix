@@ -2403,6 +2403,7 @@ dependencies = [
  "gvnix-auth",
  "gvnix-core",
  "gvnix-formats",
+ "gvnix-http",
  "gvnix-mqtt",
  "gvnix-nats",
  "gvnix-plan",
@@ -2413,6 +2414,7 @@ dependencies = [
  "gvnix-sys",
  "secrecy",
  "serde",
+ "serde_json",
  "serde_norway",
  "tempfile",
 ]

@@ -783,6 +783,38 @@ options: { format: jsonl }
 
 ---
 
+#### 7.1.4 Telegram ports (after 0.1.5)
+
+Owner 2026-12-31: messages to developers, DevOps and system administrators of critical systems, with only the
+bot's token among our secrets. An out-port; gvnix takes no commands from a chat.
+
+```yaml
+# ~/.gvnix/ports/telegram/ops.yml
+kind: telegram
+version: 1
+chats: [-1001234567890, 55501234]     # a group and a person; or one
+credential: "@cred:ops-bot"           # field token
+options: { format: "fmt:{host}: {target} is {use_pct}% full" }
+```
+
+- **URI.** `telegram://CHAT[,CHAT]`: a number, or the `@name` of a public group or channel. Parameters:
+  `cred=`, `chat=`, `silent=`, `each=`, `max=` (10), `timeout=` (60 s), `thread=` (a topic of a group) and
+  `api=` (one's own Bot API server; https, or http on this computer).
+- **One message for what comes at one time**, cut at line ends at 4096 UTF-16 units; `each=true` for one a
+  line. Nothing or only white space sends nothing. Plain text without link previews: names and log lines come
+  from others, and must not become formatting or a hidden link.
+- **At most `max` messages a run**, then "… and N more lines, not sent". In a command that keeps running the
+  count begins again after an hour: a watcher must not fall silent for good.
+- **Delivery.** At most one message a second to a chat. 429 is waited out as long as Telegram says, no answer
+  and 5xx are tried again, all within `timeout`. A message whose answer was lost may arrive twice. A chat
+  that fails does not keep the message from the others; the stage then exits 1. A group that got a new number
+  (it grew into a supergroup) is followed, with a note.
+- **The token** is part of each request's path, so no message shows a path. Its form is checked before use.
+- **Actions.** `telegram.send` on each `telegram://CHAT`, `net.connect`, `secret.read`; `telegram.read` for
+  `gvnix ports test` (the bot's name) and `gvnix ports chats` (numbers of the chats that wrote to the bot in
+  the last day; the messages are left where they are).
+- **Tests:** a fake Bot API server (`crates/gvnix-cli/tests/telegram.rs`).
+
 ## 8. Transport
 
 ```rust

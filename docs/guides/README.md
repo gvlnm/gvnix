@@ -31,7 +31,7 @@ a real run of gvnix (0.1.0, or the version the guide names).
 
 | # | Guide | In one line |
 |---|---|---|
-| 13 | [Ports](13-ports.md) | any command's rows to a file, S3, MQTT or NATS |
+| 13 | [Ports](13-ports.md) | any command's rows to a file, S3, MQTT, NATS or Telegram |
 | 14 | [Triage](14-triage.md) | one pass, rows sorted into destinations by SQL conditions |
 | 15 | [Secrets](15-secrets.md) | commands name secrets, never contain them |
 | 16 | [Policies](16-policies.md) | what commands may do, and an audit log of what they did |

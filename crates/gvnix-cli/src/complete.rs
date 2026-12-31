@@ -63,7 +63,7 @@ const COMMANDS: &[(&str, &str, &[&str])] = &[
     (
         "ports",
         "stored output and input ports",
-        &["list", "show", "check", "test", "new"],
+        &["list", "show", "check", "test", "chats", "new"],
     ),
     (
         "snapshot",
@@ -116,7 +116,10 @@ const COMMON: &[(&str, &str)] = &[
     ("select", "only these fields"),
     ("emit", "output format"),
     ("in", "input format"),
-    ("port", "send rows or text to a file, S3, MQTT or NATS"),
+    (
+        "port",
+        "send rows or text to a file, S3, MQTT, NATS or Telegram",
+    ),
     ("profile", "profile of ports and secrets"),
     ("routes", "file with rules for output ports"),
     ("crlf", "line ends of the input"),

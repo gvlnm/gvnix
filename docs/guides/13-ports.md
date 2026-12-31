@@ -1,4 +1,4 @@
-# 13. Ports: send any command's rows to a file, S3, MQTT or NATS, without glue scripts
+# 13. Ports: send any command's rows to a file, S3, MQTT, NATS or Telegram, without glue scripts
 
 > gvnix 0.1.0 · [all guides](README.md) · real runs against local test servers: NATS 2.11 with
 > JetStream, Eclipse Mosquitto 2, and RustFS (an S3-compatible store), on the
@@ -17,7 +17,8 @@ has **ports**: `--port out=URI` sends its rows to that URI instead of standard o
 | `s3://bucket/key?endpoint=URL&cred=NAME` | an S3 object, written or read |
 | `mqtt://host/topic`, `mqtts://…` | MQTT messages, one per row (out only) |
 | `nats://host/subject` | NATS messages, out and in; `js=true` JetStream, `kv=BUCKET` key-value |
-| `@scheme/name` | a saved profile (section 5) |
+| `telegram://chat?cred=NAME` | messages from your bot to people and groups (out only) |
+| `@scheme/name` | a saved profile (section 6) |
 
 Common parameters: `?format=jsonl` (any `--emit` format), `?append=true`,
 `?on_error=fail|drop|port:Y`. A topic or subject may contain `{field}`: one message per row, to a
@@ -135,7 +136,38 @@ exit 1
 A complete, tested setup (NATS with a password, a stream, a key-value bucket, a watcher and a
 subscriber that sorts alarms into files) is in [guide 18](18-health-checks-on-alpine.md).
 
-## 5. Profiles: keep the settings in a file
+## 5. Telegram: a message to the people on duty
+
+Once: write to @BotFather in Telegram, send `/newbot`, and keep the token it gives you as a secret. Then write
+something to your new bot, or add it to a group and write `/start@YOUR_BOT` there, and ask for the numbers:
+
+```sh
+gvnix secret set ops-bot token          # encrypted (guide 15, section 8), or creds/ops-bot.yml
+gvnix ports chats ops-bot               # -1001234567890   supergroup   Operations
+```
+
+From then on any command can write to that chat:
+
+```sh
+# only when a disk is over 90 %: no rows, no message
+gvnix df --sql "SELECT hostname() AS host, target, use_pct WHERE use_pct > 90" \
+  --port 'out=telegram://-1001234567890?cred=ops-bot&format=fmt:{host}: {target} is {use_pct}% full'
+
+# a service: one message when it fails and one when it is back
+gvnix retry --every 30s --sql "SELECT hostname() AS host, state" \
+  --port 'out=telegram://-1001234567890?cred=ops-bot&format=fmt:web shop on {host}: {state}' \
+  'curl -fsS http://localhost:8080/health'
+```
+
+- All rows of one run are one message. After 10 messages in a run (`max=`) the last one says how many lines were
+  left out, so a bad night is not a thousand messages. `silent=true` sends without a sound.
+- Several chats: `telegram://-1001234567890,55501234`, or a list in a profile (`gvnix ports new telegram/ops`).
+  `gvnix ports test telegram/ops` checks the token and sends nothing.
+- Telegram can read what you send. Send "disk 93% on db1", not log lines with customer data.
+- Do not make it the only alarm of a critical system: without internet no message arrives, and a computer that is
+  off sends none. Something elsewhere should notice silence (section 4, `heartbeat`).
+
+## 6. Profiles: keep the settings in a file
 
 ```
 $ gvnix ports new s3/backup
@@ -175,7 +207,7 @@ overlays are chosen with `--profile prod` or `GVNIX_PROFILE`. A typo in a profil
 (`endpoitn:`) is an error, not a silently ignored key. Secrets are never in the profile itself: it
 names a credential.
 
-## 6. Cheat sheet
+## 7. Cheat sheet
 
 | You want | Command |
 |---|---|
@@ -196,8 +228,9 @@ The network ports are **previews** in 0.1; their URIs and profile keys may still
 - S3: one object per port (no prefixes or listings), no anonymous reads, a fixed 8 MiB part size.
 - MQTT: publish only, MQTT 3.1.1, QoS 0 or 1.
 - NATS: user/password or token (no NKEY or JWT `.creds`), no cluster failover, no request-reply.
+- Telegram: sending only.
 - `gvnix ports test` does not reach S3, MQTT or NATS yet.
 - A profile with `options: { format: … }` is for writing; to read the same object, give the
   `in=` port as a URI.
-- Error records (`--err_X`) cannot go to MQTT or NATS.
+- Error records (`--err_X`) cannot go to MQTT, NATS or Telegram.
 - Full list: [LIMITATIONS.md](../LIMITATIONS.md) §7.

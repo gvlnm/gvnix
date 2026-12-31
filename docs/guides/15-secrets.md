@@ -55,7 +55,7 @@ gvnix curl --proxy-user @cred:corp-proxy -x http://proxy:3128 https://…
 
 `-u @cred:git` with `user: deploy` and `password: demo-pass` sent
 `Authorization: Basic ZGVwbG95OmRlbW8tcGFzcw==` (`deploy:demo-pass`). The ports
-([guide 13](13-ports.md)) take credentials the same way: `?cred=NAME` on an S3, MQTT or NATS URI.
+([guide 13](13-ports.md)) take credentials the same way: `?cred=NAME` on an S3, MQTT, NATS or Telegram URI.
 
 ## 3. A secret goes only where it belongs: `hosts:`
 

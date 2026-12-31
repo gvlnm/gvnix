@@ -173,7 +173,11 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
   at most once to the subscribers present; `js=true`/`kv=` are stored once (duplicate window).
   Error records cannot go to a NATS port. The bigger build with the official client is F37
   (gvnix-gw, after 0.1).
-- **None** is reached by `gvnix ports test`. Credentials come from `@cred:NAME` only.
+- **Telegram** (after 0.1.5): sending only. Telegram can read the messages (a bot's chats are not end-to-end
+  encrypted), and is not reachable when your internet is not: do not make it the only alarm of a critical
+  system. A computer that is off sends nothing. A message may arrive twice after a lost answer. Error records
+  cannot go to a Telegram port.
+- `gvnix ports test` reaches Telegram, not the others. Credentials come from `@cred:NAME` only.
 
 ## 8. Secrets are plain text unless you encrypt them (owner, 2026-12-07)
 

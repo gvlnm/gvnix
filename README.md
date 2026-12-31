@@ -2,7 +2,7 @@
 
 GNU-compatible command-line tools in one static binary, where every command also gives
 **typed rows**: filter, sort and aggregate them with SQL (`--sql`), pick fields (`--select`),
-write JSON lines or CSV (`--emit`), and send them to files, S3, MQTT or NATS (`--port`),
+write JSON lines or CSV (`--emit`), and send them to files, S3, MQTT, NATS or Telegram (`--port`),
 under one policy and audit log.
 
 **Rather click than type?** `gvnix serve --open` opens [the playground page](docs/PLAYGROUND.md) in your

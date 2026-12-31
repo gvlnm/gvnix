@@ -92,8 +92,8 @@ pub(crate) fn publisher(st: &Stage<'_>, t: &MqttTarget) -> Result<Publisher, Str
 pub(crate) trait Sink: Send {
     /// Publishes `(topic or subject, payload)` pairs; returns when the broker took them.
     fn send(&mut self, msgs: Vec<(String, Vec<u8>)>) -> std::io::Result<()>;
-    /// The end of the stage (a polite goodbye).
-    fn end(&mut self);
+    /// The end of the stage (a polite goodbye); called again it does nothing.
+    fn end(&mut self) -> std::io::Result<()>;
 }
 
 impl Sink for Publisher {
@@ -105,8 +105,9 @@ impl Sink for Publisher {
         self.publish(&msgs)
     }
 
-    fn end(&mut self) {
+    fn end(&mut self) -> std::io::Result<()> {
         self.disconnect();
+        Ok(())
     }
 }
 
@@ -252,8 +253,7 @@ impl OutPort for MsgPort {
             Frame::Bytes(b) => return self.lines(&b, false),
             Frame::Eos(_) => {
                 self.lines(&[], true)?;
-                self.sink.end();
-                return Ok(());
+                return self.sink.end().map_err(SendError::Io);
             }
             _ => return Ok(()),
         };
@@ -284,6 +284,6 @@ impl OutPort for MsgPort {
     }
 
     fn close(&mut self, _st: gvnix_core::Status) {
-        self.sink.end();
+        let _ = self.sink.end();
     }
 }

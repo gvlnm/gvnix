@@ -112,6 +112,21 @@ const SCHEMES: &[SchemeDef] = &[
         ],
         secret_keys: &[],
     },
+    // 02 §7.1.4: output only; the credential is a reference
+    SchemeDef {
+        name: "telegram",
+        keys: &[
+            "chats",
+            "credential",
+            "silent",
+            "each",
+            "max",
+            "timeout",
+            "thread",
+            "api",
+        ],
+        secret_keys: &[],
+    },
     // a scheme with a secret key, for the permission rule's tests
     #[cfg(test)]
     SchemeDef {
@@ -350,6 +365,44 @@ fn nats_target(merged: &Mapping, base: &Path) -> Result<PortTarget, String> {
     })))
 }
 
+/// A `telegram` profile (02 §7.1.4): `chats`, a list or one, here or as `?chat=`.
+fn telegram_target(merged: &Mapping, base: &Path) -> Result<PortTarget, String> {
+    let mut t = gvnix_ports::TelegramTarget::default();
+    for (k, v) in merged {
+        let k = k.as_str().unwrap_or("");
+        let bad = |want: &str| format!("{}: {k} is {want}, not {}", base.display(), show(v));
+        let text = |v: &Value| match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        };
+        let flag = || v.as_bool().ok_or_else(|| bad("true or false"));
+        let count = || {
+            let n = v.as_u64().and_then(|n| u32::try_from(n).ok());
+            n.filter(|n| *n > 0)
+                .ok_or_else(|| bad("a whole number, 1 or more"))
+        };
+        match k {
+            "chats" => {
+                let all: Option<Vec<String>> = match v {
+                    Value::Sequence(l) => l.iter().map(text).collect(),
+                    one => text(one).map(|c| vec![c]),
+                };
+                t.chats = all.ok_or_else(|| bad("a list of numbers or @names"))?;
+            }
+            "credential" => t.cred = cred_ref(text(v), base)?,
+            "silent" => t.silent = flag()?,
+            "each" => t.each = flag()?,
+            "max" => t.max = Some(count()?.into()),
+            "timeout" => t.timeout = Some(count()?),
+            "thread" => t.thread = Some(count()?.into()),
+            "api" => t.api = Some(text(v).ok_or_else(|| bad("an address"))?),
+            _ => {}
+        }
+    }
+    Ok(PortTarget::Telegram(Box::new(t)))
+}
+
 /// `credential: "@cred:NAME"` → `NAME`; a value instead of a reference is refused.
 fn cred_ref(c: Option<String>, base: &Path) -> Result<Option<String>, String> {
     match c {
@@ -387,7 +440,7 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
     let Some(def) = SCHEMES.iter().find(|d| d.name == scheme) else {
         return Err(format!(
             "'{uri}': scheme '{scheme}' has no profiles yet (schemes: file, fd, null, stdout, \
-             stderr, s3, mqtt, nats)"
+             stderr, s3, mqtt, nats, telegram)"
         ));
     };
     let base = dirs
@@ -455,7 +508,7 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
     }
     for (k, _) in &merged {
         let k = k.as_str().unwrap_or("");
-        if (scheme == "s3" || scheme == "mqtt" || scheme == "nats")
+        if matches!(scheme, "s3" | "mqtt" | "nats" | "telegram")
             && [
                 "access_key_id",
                 "secret_access_key",
@@ -497,6 +550,7 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
         "s3" => s3_target(&merged, &base)?,
         "mqtt" => mqtt_target(&merged, &base)?,
         "nats" => nats_target(&merged, &base)?,
+        "telegram" => telegram_target(&merged, &base)?,
         _ => PortTarget::Null,
     };
     let mut spec = PortSpec {
@@ -660,6 +714,14 @@ pub fn template(scheme: &str) -> Option<String> {
             "# kv: health                       # or a key-value bucket: the subject is the key\n",
             "# heartbeat: 30                    # with kv: put the last values again every 30 s\n",
             "options: { format: jsonl }\n",
+        ),
+        "telegram" => concat!(
+            "chats: [-1001234567890]            # groups and people; gvnix ports chats shows the numbers\n",
+            "credential: \"@cred:my-bot\"        # gvnix secret set my-bot token (from @BotFather)\n",
+            "# silent: true                     # without a sound\n",
+            "# max: 10                          # messages in a run, then \"and N more\"\n",
+            "# each: true                       # a message for each row\n",
+            "# options: { format: \"fmt:{host}: {target} is {use_pct}% full\" }\n",
         ),
         _ => return None,
     };
