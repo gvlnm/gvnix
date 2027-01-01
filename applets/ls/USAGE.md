@@ -25,6 +25,7 @@ gvnix ls --group-directories-first  # directories listed before files
 gvnix ls -Q                      # "quoted"; --quoting-style=literal|shell|shell-always|shell-escape|c|escape
 gvnix ls -w 60                   # output width (COLUMNS is read too)
 gvnix ls --color=auto            # colours on a terminal, from LS_COLORS; --color=always also into a pipe
+gvnix ls --icons=auto            # an icon before each name, on a terminal with a Nerd Font; GVNIX_ICONS=emoji: emoji
 gvnix ls -L                      # follow symlinks  (-H: only those on the command line)
 ```
 

@@ -101,6 +101,45 @@ cases:
     files: { d/x: "" }
     skip_gnu: true
     expect: { stdout: "{\"name\":\"x\",\"path\":\"d/x\",\"dir\":\"d\"}\n", code: 0 }
+  - id: ls-icons  # gvnix's own option: what an entry is goes before its ending; in the name's colour
+    pipeline: 'ls -1F --icons --color=always d'
+    env: { LS_COLORS: "di=1", GVNIX_ICONS: emoji }
+    files: { d/a.png: "", d/b.zip/x: "", d/c: "" }
+    skip_gnu: true
+    expect: { stdout: "📷 a.png\n\e[0m\e[1m📁 b.zip\e[0m/\n📄 c\n", code: 0 }
+  - id: ls-icons-columns  # two columns wide, no tabs
+    pipeline: 'ls -C -w 40 --icons d'
+    env: { GVNIX_ICONS: emoji }
+    files: { d/a.png: "", d/bb.rs: "", d/c: "" }
+    skip_gnu: true
+    expect: { stdout: "📷 a.png  📜 bb.rs  📄 c\n", code: 0 }
+  - id: ls-icons-nerd-font
+    pipeline: 'ls --icons d'
+    files: { d/a.png: "" }
+    skip_gnu: true
+    expect: { stdout: "\uF1C5 a.png\n", code: 0 }
+  - id: ls-icons-query
+    pipeline: 'ls -R --icons --sql "WHERE size > 1" d'
+    env: { GVNIX_ICONS: emoji }
+    files: { d/a.png: "", d/b.pdf: "xxx" }
+    skip_gnu: true
+    expect: { stdout: "d:\n📕 b.pdf\n", code: 0 }
+  - id: ls-icons-not-in-data
+    pipeline: 'ls --icons --emit jsonl d'
+    files: { d/a.png: "" }
+    skip_gnu: true
+    expect: { stdout: "{\"name\":\"a.png\",\"path\":\"d/a.png\",\"dir\":\"d\"}\n", code: 0 }
+  - id: ls-icons-auto-in-a-pipe
+    pipeline: 'ls --icons=auto d'
+    files: { d/a.png: "" }
+    skip_gnu: true
+    expect: { stdout: "a.png\n", code: 0 }
+  - id: ls-icons-bad-setting
+    pipeline: 'ls --icons d'
+    env: { GVNIX_ICONS: x }
+    files: { d/a.png: "" }
+    skip_gnu: true
+    expect: { stdout: "\uF1C5 a.png\n", stderr: "<prog>: GVNIX_ICONS is 'x', not 'nerd' or 'emoji': using 'nerd'\n", code: 0 }
   - id: ls-unsupported-flag  # an out-of-scope flag (spec card §3) is refused, never half done
     pipeline: 'ls -x d'
     files: { d/x: "" }

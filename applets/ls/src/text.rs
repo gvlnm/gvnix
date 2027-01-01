@@ -28,6 +28,8 @@ struct Item {
     unknown_letter: char,
     target: Option<Quoted>,
     target_indicator: &'static str,
+    /// `--icons`: written before the name, in its colour.
+    icon: Option<&'static str>,
     /// The colour sequences of the name and of the link's target (`--color`).
     color: Option<Vec<u8>>,
     target_color: Option<Vec<u8>>,
@@ -145,6 +147,12 @@ fn spaces(w: &mut TextWriter<'_>, mut n: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// The icon, a space (and the one that aligns a name without quotes), the name.
+fn with_icon(icon: &str, pad: usize, name: &[u8]) -> Vec<u8> {
+    let gap: &[u8] = if pad > 0 { b"  " } else { b" " };
+    [icon.as_bytes(), gap, name].concat()
+}
+
 /// `s` right-aligned in `width` columns, `len` being its width (`{:>width$}`).
 fn right(w: &mut TextWriter<'_>, s: &str, len: usize, width: usize) -> io::Result<()> {
     spaces(w, width.saturating_sub(len))?;
@@ -208,7 +216,12 @@ impl LsText {
             used_color: false,
             a: LsArgs {
                 // no tabs between coloured names: some terminals cannot do both (GNU)
-                tabsize: if colors.is_some() { 0 } else { a.tabsize },
+                // (and icons: the terminal decides how wide one is)
+                tabsize: if colors.is_some() || a.icons.is_some() {
+                    0
+                } else {
+                    a.tabsize
+                },
                 ..a.clone()
             },
             colors,
@@ -295,6 +308,17 @@ impl LsText {
         c.sequence(k, name).map(<[u8]>::to_vec)
     }
 
+    fn icon(&self, r: &[Value], name: &[u8]) -> Option<&'static str> {
+        let g = |f: FieldId| r.get(f as usize).unwrap_or(&Value::Absent);
+        let set = self.a.icons?;
+        Some(crate::icons::icon(
+            set,
+            g(LS::KIND).as_str(),
+            g(LS::MODE).as_u64(),
+            name,
+        ))
+    }
+
     fn human_or(&self, n: u64) -> String {
         match self.a.human {
             Some(si) => human_size(n, si),
@@ -375,6 +399,7 @@ impl LsText {
         let g = |f: FieldId| r.get(f as usize).unwrap_or(&Value::Absent);
         let shown = self.shown(r).0;
         let name = self.quote(shown);
+        let icon = self.icon(r, shown);
         let color = self.sequence(g(LS::COLOR_KEY), shown);
         let target_color = self.sequence(
             g(LS::TARGET_COLOR_KEY),
@@ -450,6 +475,7 @@ impl LsText {
         };
         Item {
             name,
+            icon,
             indicator,
             inode,
             blocks,
@@ -580,6 +606,10 @@ impl LsText {
         pad: usize,
         start: usize,
     ) -> io::Result<()> {
+        if let Some(icon) = i.icon {
+            let text = with_icon(icon, pad, &i.name.bytes);
+            return self.coloured(w, &text, i.color.as_deref(), start, 0);
+        }
         if pad > 0 {
             w.write_all(b" ")?;
         }
@@ -594,6 +624,9 @@ impl LsText {
         }
         if self.a.size {
             n += 1 + block_w;
+        }
+        if let Some(set) = self.a.icons {
+            n += set.width() + 1;
         }
         n + i.name.width + pad + i.indicator.len()
     }
@@ -892,14 +925,16 @@ impl TextFormatter for LsText {
             if other {
                 self.reordered = true;
             }
-            if self.colors.is_some() {
+            if self.colors.is_some() || self.a.icons.is_some() {
+                let icon = self.icon(v, name);
                 let color = self.sequence(
                     v.get(LS::COLOR_KEY as usize).unwrap_or(&Value::Absent),
                     name,
                 );
                 let q = self.quote(name);
+                let text = icon.map(|i| with_icon(i, 0, &q.bytes));
                 self.normal(w)?;
-                self.coloured(w, &q.bytes, color.as_deref(), 0, 0)?;
+                self.coloured(w, text.as_ref().unwrap_or(&q.bytes), color.as_deref(), 0, 0)?;
             } else if self.a.quoting == Quoting::Literal && !self.a.hide_control {
                 w.write_all(name)?;
             } else {

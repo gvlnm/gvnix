@@ -1,5 +1,13 @@
 # `ls` changelog
 
+## 0.3.0 — icons
+
+- `--icons[=WHEN]` (`always`, `auto`, `never`; gvnix's own option): a character before each name for the kind of file, in the
+  name's colour. From a Nerd Font, or emoji with `GVNIX_ICONS=emoji`. What an entry is (directory, link, device, pipe) goes before its
+  name's ending, and that before the executable bit; the file is not opened. `auto`: only on a terminal, not when `TERM` is
+  `dumb` or `linux`, nor without UTF-8.
+- As with colours, only the text has them: JSON, CSV, `--port`s and snapshots do not.
+
 ## 0.2.0 — colours
 
 - `--color=always` and `--color=auto` colour the names as GNU 9.4 does, from `LS_COLORS` (`gvnix dircolors` prints one) or

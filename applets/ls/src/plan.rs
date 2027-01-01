@@ -110,6 +110,9 @@ pub fn describe(
                     }
                 }
             }
+            if a.icons.is_some() && req.text {
+                v.extend(["kind", "mode"]);
+            }
             here(v)
         }
         // pushdown: exactly what downstream reads; names this schema lacks are the core's

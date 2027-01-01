@@ -110,6 +110,8 @@ pub struct LsArgs {
     /// colours otherwise, for a query that asks for `color_key`).
     pub color: bool,
     pub colors: Arc<Colors>,
+    /// `--icons` (gvnix's own): which characters, when they are shown.
+    pub icons: Option<crate::icons::Set>,
     /// Used with `-l` only.
     pub time_style: TimeStyle,
     pub dirs_first: bool,
@@ -411,6 +413,7 @@ pub fn command() -> clap::Command {
         .arg(valued("time-style", None, "time-style", "time/date format with -l"))
         .arg(flag("zero", None, Some("zero"), "end each output line with NUL, not newline"))
         .arg(optional("color", None, "color", "color the output WHEN"))
+        .arg(optional("icons", None, "icons", "show an icon before each name WHEN (gvnix; needs a Nerd Font, or GVNIX_ICONS=emoji)"))
         .arg(optional("hyperlink", None, "hyperlink", "hyperlink file names WHEN"))
         .arg(valued("block-size", None, "block-size", "with -l, scale sizes by SIZE when printing them"))
         .arg(flag("context", Some('Z'), Some("context"), "print any security context of each file"))
@@ -489,6 +492,8 @@ pub struct Env {
     pub ls_colors: Option<OsString>,
     pub term: Option<OsString>,
     pub colorterm: Option<OsString>,
+    /// `GVNIX_ICONS`: the characters of `--icons`.
+    pub icons: Option<String>,
     /// `LC_ALL`/`LC_CTYPE`/`LANG`'s character set, for quoting (api-0.71); `None` in unit
     /// tests is UTF-8, as the goldens are recorded.
     pub codeset: Option<gvnix_applet_api::locale::Codeset>,
@@ -537,6 +542,7 @@ pub fn parse(m: &clap::ArgMatches, ctx: &ParseCtx) -> Result<LsArgs, UsageError>
         ls_colors: ctx.env.get(std::ffi::OsStr::new("LS_COLORS")).cloned(),
         term: ctx.env.get(std::ffi::OsStr::new("TERM")).cloned(),
         colorterm: ctx.env.get(std::ffi::OsStr::new("COLORTERM")).cloned(),
+        icons: ctx.env_str("GVNIX_ICONS"),
         codeset: Some(gvnix_applet_api::locale::Codeset::from_env(|k| {
             ctx.env.get(std::ffi::OsStr::new(k)).cloned()
         })),
@@ -559,6 +565,7 @@ const VALUED: &[&str] = &[
     "time",
     "time-style",
     "color",
+    "icons",
     "hyperlink",
     "block-size",
 ];
@@ -627,6 +634,7 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
     let mut width: Option<usize> = None;
     let mut tabsize: Option<usize> = None;
     let mut color = false;
+    let mut icons = false;
     for (_, id, v) in &ev {
         let v = v.as_deref().unwrap_or("");
         // `-w=40`: getopt's value is `=40`
@@ -672,6 +680,14 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
                 // `ls.c:2156-2160`: the value is refused inside the loop, so a bad one
                 // is reported on a cut too (golden `ls-order-color-*`)
                 color = w == When::Always || (w == When::Auto && env.tty);
+            }
+            "icons" => {
+                let w = if v.is_empty() {
+                    When::Always
+                } else {
+                    xargmatch("--icons", v, WHEN_ARGS)?
+                };
+                icons = w == When::Always || (w == When::Auto && env.tty && icons_drawn(env));
             }
             "g" => {
                 format = Some(Format::Long);
@@ -851,6 +867,15 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
         warnings.extend(p.warnings);
         colors = p.colors;
     }
+    let icons = icons.then(|| {
+        let v = env.icons.as_deref().unwrap_or("");
+        crate::icons::Set::parse(v).unwrap_or_else(|| {
+            warnings.push(format!(
+                "GVNIX_ICONS is '{v}', not 'nerd' or 'emoji': using 'nerd'"
+            ));
+            Default::default()
+        })
+    });
     Ok(LsArgs {
         operands: m
             .get_many::<OsString>("operands")
@@ -873,6 +898,7 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
         time,
         color: colors.is_some(),
         colors: Arc::new(colors.unwrap_or_default()),
+        icons,
         time_style,
         dirs_first,
         quoting,
@@ -891,6 +917,16 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
         tz: ctx.tz(),
         warnings,
     })
+}
+
+/// Whether `--icons=auto` may write them: not in a character set without them, nor on a
+/// terminal that has only its own few characters.
+fn icons_drawn(env: &Env) -> bool {
+    env.codeset != Some(gvnix_applet_api::locale::Codeset::SingleByte)
+        && !env
+            .term
+            .as_ref()
+            .is_some_and(|t| t == "dumb" || t == "linux")
 }
 
 /// The `locale` style in the C locale: `%b %e  %Y` (old), `%b %e %H:%M` (recent).

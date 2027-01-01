@@ -66,6 +66,7 @@ Implement **all** of these exactly as GNU does, unless the row says otherwise.
 | `--quoting-style=WORD` | literal, shell, shell-always, shell-escape, c, escape |
 | `-w, --width=COLS` | output width |
 | `--color[=WHEN]` | since 0.2.0: `always`, `auto`, `never`; `LS_COLORS`, else GNU's own colours when `TERM` or `COLORTERM` allows |
+| `--icons[=WHEN]` | gvnix's own, since 0.3.0: `always`, `auto`, `never`; `GVNIX_ICONS`: `nerd` (default, needs a Nerd Font) or `emoji` |
 | `-b`, `-N`, `-q`, `--show-control-chars` | shortcuts of the quoting styles above (`escape`, `literal`, `?` for control characters) |
 | `-G`, `-f` | no group in `-l`; `-f` is `-a -U` and turns off `-l`/`-s`, as GNU |
 | `-H`, `--dereference-command-line-symlink-to-dir` | GNU's command-line dereference rules |
@@ -140,6 +141,7 @@ Side rows (`Output::side_row`), schema `coreutils.ls.group@1` = `{event: "start"
 | --time=X / -u / -c | + that time (replaces mtime in -l) |
 | -S / -t | + size / time used for sorting |
 | --color | + color_key, with -l target_color_key, only when the rows end as `ls`'s own text (`Requirements::text`) |
+| --icons | + kind, mode, only when the rows end as `ls`'s own text |
 | downstream needs | anything in `req.fields` (projection pushdown) |
 
 ### 4.2 Plan lowering

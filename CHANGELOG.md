@@ -3,6 +3,12 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
+## Not released yet
+
+- `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
+  [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
+  terminal; JSON, ports and snapshots never get them.
+
 ## 0.1.8 (2027-01-01)
 
 - `ls --color=auto` and `--color=always`: colours as GNU `ls` has them, from `LS_COLORS` or with GNU's own. Until now gvnix

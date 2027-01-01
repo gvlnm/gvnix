@@ -5,6 +5,7 @@
 mod actions;
 mod args;
 mod colors;
+mod icons;
 mod plan;
 /// `pub`, so the 04 §6 `pub use` re-exports never warn as unused.
 pub mod platform;

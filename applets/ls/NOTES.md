@@ -106,6 +106,8 @@ with them; with `options_cut` ignored the 4 post-loop/refusal goldens fail, and 
    never gives a refusal (see above), so `ls -x -T` reaches glibc's message.
 2. No ACL or security-context marker after the mode string (GNU prints `+` or `.` and
    widens the column when any file in the listing has one). Files in the tests have none.
+   `--icons` (0.3.0) is not GNU's; `src/icons.rs`. Like `--color` with `ex=`, it needs the mode of every file, so
+   an entry that cannot be stat'ed gives a message that plain `ls` does not.
    Colours (0.2.0) follow ls.c 9.4 `parse_ls_color`, `get_color_indicator` and
    `print_name_with_quoting` (`src/colors.rs`, `src/text.rs`), its quirks included: `^?` in
    `LS_COLORS` also writes the `?`, and `-f` turns an earlier `--color` off. Not done: GNU
