@@ -3,7 +3,7 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## 0.1.8 (not released)
+## 0.1.8 (2027-01-01)
 
 - `ls --color=auto` and `--color=always`: colours as GNU `ls` has them, from `LS_COLORS` or with GNU's own. Until now gvnix
   refused both, so `alias ls='ls --color=auto'` ended in an error. JSON, ports and snapshots never get colours.
