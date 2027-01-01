@@ -109,7 +109,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`link`](applets/link/USAGE.md) | Makes a hard link | 0.1.0 |
 | [`ln`](applets/ln/USAGE.md) | Makes links between files | 0.1.2 |
 | [`logname`](applets/logname/USAGE.md) | Prints the user's *login* name | 0.1.0 |
-| [`ls`](applets/ls/USAGE.md) | Lists directory contents | 0.1.14 |
+| [`ls`](applets/ls/USAGE.md) | Lists directory contents | 0.2.0 |
 | [`md5sum`](applets/md5sum/USAGE.md) | Computes and checks MD5 digests | 0.1.0 |
 | [`mkdir`](applets/mkdir/USAGE.md) | Makes directories | 0.1.1 |
 | [`mkfifo`](applets/mkfifo/USAGE.md) | Creates named pipes | 0.1.1 |

@@ -65,7 +65,7 @@ Implement **all** of these exactly as GNU does, unless the row says otherwise.
 | `-Q, --quote-name` | double-quote names |
 | `--quoting-style=WORD` | literal, shell, shell-always, shell-escape, c, escape |
 | `-w, --width=COLS` | output width |
-| `--color=never` | accepted; no colour in pilot (`--color=auto` off a terminal is never too) |
+| `--color[=WHEN]` | since 0.2.0: `always`, `auto`, `never`; `LS_COLORS`, else GNU's own colours when `TERM` or `COLORTERM` allows |
 | `-b`, `-N`, `-q`, `--show-control-chars` | shortcuts of the quoting styles above (`escape`, `literal`, `?` for control characters) |
 | `-G`, `-f` | no group in `-l`; `-f` is `-a -U` and turns off `-l`/`-s`, as GNU |
 | `-H`, `--dereference-command-line-symlink-to-dir` | GNU's command-line dereference rules |
@@ -76,7 +76,6 @@ Implement **all** of these exactly as GNU does, unless the row says otherwise.
 
 Keep these visible in `--help`, but `parse()` must return `UsageError::unsupported("<flag>")` for them.
 
-- `--color=always/auto` (colour)
 - `-x`
 - `-m`
 - `--format`
@@ -123,6 +122,8 @@ Schema id: `coreutils.ls@1`. Define it with `define_schema!` **in this order** (
 | 21 | `major` | U64 | Stat | UNIX | device major number (Null unless a block or character device) |
 | 22 | `minor` | U64 | Stat | UNIX | device minor number (Null unless a block or character device) |
 | 23 | `target_indicator` | Str | Stat | ALL | with -l and -F: the indicator of a symlink's target |
+| 24 | `color_key` | Str | Stat | ALL | the `LS_COLORS` key `--color` uses |
+| 25 | `target_color_key` | Str | Stat | ALL | the same for what a symlink points to (Null for non-links) |
 
 Side rows (`Output::side_row`), schema `coreutils.ls.group@1` = `{event: "start"|"end", dir: Path (Null for the file operands), header: Bool, more: Bool, now: Time}`: where each group of the listing starts and ends. The formatter needs them to print headers, `total` lines, empty directories and GNU's blank lines from rows alone, and to write a group before a message that follows it. They are not data: `--sql`/`--select` pass them through when the result keeps this schema and drop them otherwise.
 
@@ -138,6 +139,7 @@ Side rows (`Output::side_row`), schema `coreutils.ls.group@1` = `{event: "start"
 | -i | + inode |
 | --time=X / -u / -c | + that time (replaces mtime in -l) |
 | -S / -t | + size / time used for sorting |
+| --color | + color_key, with -l target_color_key, only when the rows end as `ls`'s own text (`Requirements::text`) |
 | downstream needs | anything in `req.fields` (projection pushdown) |
 
 ### 4.2 Plan lowering

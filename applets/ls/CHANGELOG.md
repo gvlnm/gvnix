@@ -1,5 +1,15 @@
 # `ls` changelog
 
+## 0.2.0 — colours
+
+- `--color=always` and `--color=auto` colour the names as GNU 9.4 does, from `LS_COLORS` (`gvnix dircolors` prints one) or
+  with GNU's own colours on a terminal that `dircolors` knows. Until now both were refused.
+- Only the text is coloured: JSON, CSV, `--port`s and snapshots are the same with and without it.
+- New fields `color_key` and `target_color_key`: the `LS_COLORS` key of an entry (`di`, `ln`, `ex`, …).
+- `ls -L` on a broken link of the current directory names it as GNU does: `'x'`, not `'./x'`.
+- `--time-style=+` prints an empty time, not `?`; `-s` prints `?` for an entry that cannot be read, not `0`; `-lF` puts no
+  `@` after a link that cannot be read; `-lp` with `--group-directories-first` puts `/` after a link's target directory.
+
 ## 0.1.14 — one separator in a path on Windows
 
 - On Windows, a path that is written with `\` goes on with `\` (`C:\a\b`); it was a mix (`C:\a/b`).

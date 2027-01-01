@@ -27,6 +27,8 @@ define_schema! {
         major     : U64  [Stat]   "device major number (Null unless a block or character device)" ; platforms = UNIX,
         minor     : U64  [Stat]   "device minor number (Null unless a block or character device)" ; platforms = UNIX,
         target_indicator : Str [Stat] "with -l and -F: the indicator of a symlink's target",
+        color_key : Str [Stat] "the LS_COLORS key --color uses: di, ln, or, ex, su, tw, …; fi for a plain file",
+        target_color_key : Str [Stat] "the same for what a symlink points to (Null for non-links)",
     }
 }
 
@@ -76,7 +78,9 @@ mod tests {
                 "indicator",
                 "major",
                 "minor",
-                "target_indicator"
+                "target_indicator",
+                "color_key",
+                "target_color_key"
             ]
         );
         assert_eq!(LS.id.to_string(), "coreutils.ls@1");

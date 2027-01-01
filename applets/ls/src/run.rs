@@ -9,6 +9,7 @@
 //! needs no name does not look users or groups up.
 
 use crate::args::{Deferred, Deref, Hidden, Indicator, LsArgs, SortBy, TimeField};
+use crate::colors::{self, Look};
 use crate::schema::{GROUP, LS};
 use gvnix_applet_api::prelude::*;
 use gvnix_applet_api::{DirHandle, Prepared};
@@ -31,6 +32,10 @@ pub struct Entry {
     pub target: Option<PathBuf>,
     /// The mode of a symlink's target (`linkmode`), when it was followed.
     pub link_meta: Option<Box<FileMeta>>,
+    /// The file has capabilities: asked only when `LS_COLORS` has a colour for them.
+    pub cap: bool,
+    /// GNU would have `stat`ed it too: some colours depend on that (`mh`, with `-p`).
+    pub gnu_stat: bool,
 }
 
 impl Entry {
@@ -175,6 +180,8 @@ fn attach(dir: &Path, name: &OsStr) -> PathBuf {
 /// What this invocation must compute (GNU's `format_needs_stat`, `format_needs_type`,
 /// `check_symlink_mode`, plus whatever pushdown asks for).
 struct Need {
+    /// `format_needs_stat` alone.
+    format_stat: bool,
     /// `format_needs_stat`, or a metadata field is present: every entry is stat'ed.
     stat: bool,
     /// `format_needs_type`.
@@ -187,6 +194,8 @@ struct Need {
     link_meta: bool,
     owner: bool,
     group: bool,
+    /// The colour keys (`--color`).
+    color: bool,
 }
 
 impl Need {
@@ -213,37 +222,57 @@ impl Need {
         let format_needs_stat = matches!(a.sort, SortBy::Size | SortBy::Time)
             || a.format == crate::args::Format::Long
             || a.size;
-        let needs_type =
-            !format_needs_stat && (a.recursive || a.indicator != Indicator::None || a.dirs_first);
-        let check_symlink = a.dirs_first;
+        let color = p(LS::COLOR_KEY) || p(LS::TARGET_COLOR_KEY);
+        let needs_type = !format_needs_stat
+            && (a.recursive || a.indicator != Indicator::None || a.dirs_first || color);
+        // `check_symlink_mode` (ls.c:1684-1694)
+        let check_symlink = a.dirs_first
+            || (color
+                && a.colors
+                    .links_need_stat(a.format == crate::args::Format::Long));
         Need {
+            format_stat: format_needs_stat,
             stat: format_needs_stat || meta_fields.iter().any(|f| p(*f)),
             needs_type,
             check_symlink,
             target: a.format == crate::args::Format::Long
                 || check_symlink
                 || p(LS::TARGET)
-                || p(LS::TARGET_INDICATOR),
+                || p(LS::TARGET_INDICATOR)
+                || p(LS::TARGET_COLOR_KEY),
             link_meta: matches!(a.indicator, Indicator::FileType | Indicator::Classify)
                 || check_symlink
                 || p(LS::TARGET_INDICATOR),
             owner: p(LS::OWNER),
             group: p(LS::GROUP),
+            color,
         }
     }
 
-    /// `gobble_file`'s decision to stat a directory entry of kind `kind` (from readdir).
+    /// Whether a directory entry of kind `kind` (from readdir) is stat'ed: for a field, or
+    /// because GNU does.
     fn stat_entry(&self, a: &LsArgs, kind: Option<FileKind>, have_inode: bool) -> bool {
+        self.stat || self.gnu_stats(a, kind, have_inode)
+    }
+
+    /// `gobble_file`'s decision.
+    fn gnu_stats(&self, a: &LsArgs, kind: Option<FileKind>, have_inode: bool) -> bool {
         let link_or_unknown = matches!(kind, Some(FileKind::Symlink) | None);
-        self.stat
+        self.format_stat
+            // sticky and other-writable directories have colours of their own
+            || (self.color && kind == Some(FileKind::Dir) && a.colors.dirs_need_stat())
             || ((a.inode || self.needs_type)
                 && link_or_unknown
-                && (a.deref == Deref::Always || self.check_symlink))
+                && (a.deref == Deref::Always
+                    || self.check_symlink
+                    || (self.color && a.colors.as_referent)))
             // no inode from this platform's directory listing: stat for it
             || (a.inode && !have_inode)
             || (self.needs_type
                 && (kind.is_none()
-                    || (kind == Some(FileKind::File) && a.indicator == Indicator::Classify)))
+                    || (kind == Some(FileKind::File)
+                        && (a.indicator == Indicator::Classify
+                            || (self.color && a.colors.files_need_stat())))))
     }
 }
 
@@ -348,7 +377,20 @@ impl Lister<'_> {
             dirent_inode: None,
             target: None,
             link_meta: None,
+            cap: false,
+            gnu_stat: true,
         };
+        if self.need.color
+            && self.a.colors.is_colored(colors::CAP)
+            && e.meta.as_deref().is_some_and(|m| m.kind == FileKind::File)
+        {
+            // GNU's `cap_get_file`: of what the name stands for
+            e.cap = self
+                .ctx
+                .fs()
+                .xattrs(&e.path, true)
+                .is_ok_and(|x| x.iter().any(|(n, _)| n == b"security.capability"));
+        }
         if !stat_failed && e.kind() == Some(FileKind::Symlink) {
             if self.need.target {
                 e.target = match at {
@@ -426,7 +468,13 @@ impl Lister<'_> {
                     Ok(m) => Some(m),
                     // reported, then listed with `?` fields (a dangling symlink with -L)
                     Err(e) => {
-                        self.fail(io, false, &path, "cannot access", &e);
+                        // GNU's `attach` leaves the directory `.` out (`-R` headers do not)
+                        let shown = if dir == Path::new(".") {
+                            Path::new(&name)
+                        } else {
+                            &path
+                        };
+                        self.fail(io, false, shown, "cannot access", &e);
                         failed = true;
                         None
                     }
@@ -439,6 +487,7 @@ impl Lister<'_> {
             let mut e = self.finish_entry(name, path, meta, kind, failed, at);
             // a failed stat shows `?` even for the inode readdir gave (GNU)
             e.dirent_inode = if failed { None } else { inode };
+            e.gnu_stat = self.need.gnu_stats(self.a, kind, inode.is_some());
             entries.push(e);
         }
         entries
@@ -702,6 +751,23 @@ impl Lister<'_> {
                 _ => "",
             };
             b = b.set(LS::TARGET_INDICATOR, self.interned_str(ti));
+        }
+        if self.need.color {
+            let look = Look {
+                meta: m.filter(|_| e.gnu_stat),
+                kind: e.dirent_kind,
+                // `linkok`: only with the link's text
+                link: e.link_meta.as_deref().filter(|_| e.target.is_some()),
+                cap: e.cap,
+            };
+            let key = |t: bool| self.interned_str(colors::NAMES[self.a.colors.key(look, t)]);
+            if p(LS::COLOR_KEY) {
+                b = b.set(LS::COLOR_KEY, key(false));
+            }
+            if p(LS::TARGET_COLOR_KEY) {
+                let t = e.target.as_ref().map_or(Value::Null, |_| key(true));
+                b = b.set(LS::TARGET_COLOR_KEY, t);
+            }
         }
         b.emit()
     }

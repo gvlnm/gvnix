@@ -25,11 +25,8 @@ to GNU 9.4 are marked `// gvnix:` in `tests/uutils.rs` and are not listed here.
 | `test_acl_display_symlink` | not supported in the pilot: the ACL `+` marker after the mode string (and `setfacl` on the test host) |
 | `test_acl_display_symlink_without_dereference` | not supported in the pilot: the ACL `+` marker after the mode string (and `setfacl` on the test host) |
 | `test_acl_padding_not_inflated` | not supported in the pilot: the ACL `+` marker after the mode string (and `setfacl` on the test host) |
-| `test_dereference_dangling_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_dereference_symlink_dir_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_dereference_symlink_file_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
 | `test_dired_write_error` | out of scope (spec card §3): `-D/--dired` |
-| `test_explicit_color_always_works_with_f` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
+| `test_explicit_color_always_works_with_f` | not GNU 9.4: there `-f` turns an earlier `--color` off (ls.c:1949); unit test in `src/args.rs` |
 | `test_localized_possible_values` | locales: runs with `LANG=fr_FR.UTF-8` and checks clap's "error: invalid value … [possible values:" wording; gvnix is always C.UTF-8 and answers as GNU does ("invalid argument ‘…’ for ‘--color’", covered by `test_invalid_value_returns_1`) |
 | `test_ls_a_dotdot_no_error_on_wasi` | WASI-only: gvnix has no WASI target |
 | `test_ls_across` | out of scope (spec card §3): `-x` / `--format=across` |
@@ -38,26 +35,13 @@ to GNU 9.4 are marked `// gvnix:` in `tests/uutils.rs` and are not listed here.
 | `test_ls_block_size_override` | out of scope (spec card §3): `--block-size`, `-k` |
 | `test_ls_block_size_override_self` | out of scope (spec card §3): `--block-size`, `-k` |
 | `test_ls_block_size_si_file_size` | out of scope (spec card §3): `--block-size`, `-k` |
-| `test_ls_capabilities` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_color_clear_to_eol` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_color_do_not_reset` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_color_does_not_make_quoted_names_align_as_unquoted` | out of scope (spec card §3): compares `--color=always` with `--color=never` output; nothing left without colour |
-| `test_ls_color_empty_style` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_color_norm` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
+| `test_ls_capabilities` | needs root (`setcap`); upstream returns at once without it. The key is a unit test in `src/colors.rs` |
 | `test_ls_commas` | out of scope (spec card §3): `-m` / `--format=commas` |
 | `test_ls_commas_trailing` | out of scope (spec card §3): `-m` / `--format=commas` |
 | `test_ls_context1` | out of scope (spec card §3): `-Z/--context` (SELinux) |
 | `test_ls_context2` | out of scope (spec card §3): `-Z/--context` (SELinux) |
 | `test_ls_context_format` | out of scope (spec card §3): `-Z/--context` (SELinux) |
 | `test_ls_context_long` | out of scope (spec card §3): `-Z/--context` (SELinux) |
-| `test_ls_dangling_symlink_blank_or_in_directory_listing` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_dangling_symlink_blank_or_still_emits_reset` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_dangling_symlink_ln_and_missing_colors` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_dangling_symlink_ln_or_priority` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_dangling_symlink_or_and_missing_colors` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_dangling_symlink_uses_ln_when_or_blank` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_directory_dangling_symlink_uses_ln_when_or_blank` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
 | `test_ls_dired_and_zero_are_incompatible` | out of scope (spec card §3): `-D/--dired` |
 | `test_ls_dired_complex` | out of scope (spec card §3): `-D/--dired` |
 | `test_ls_dired_hyperlink` | out of scope (spec card §3): `-D/--dired` |
@@ -87,29 +71,20 @@ to GNU 9.4 are marked `// gvnix:` in `tests/uutils.rs` and are not listed here.
 | `test_ls_ignore_negation` | out of scope (spec card §3): `--hide`, `-I/--ignore` |
 | `test_ls_invalid_block_size` | out of scope (spec card §3): `--block-size`, `-k` |
 | `test_ls_invalid_block_size_in_env_var` | not supported in the pilot: the `BLOCK_SIZE`, `LS_BLOCK_SIZE` and `POSIXLY_CORRECT` environment variables (and `-k`, `--block-size`, spec card §3) |
-| `test_ls_long_dangling_symlink_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_long_symlink_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_quoting_and_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_ls_quoting_color` | out of scope (spec card §3): `--color=auto`; the rest is `test_ls_quoting`, which is ported |
 | `test_ls_selinux_context_format` | out of scope (spec card §3): `-Z/--context` (SELinux) |
 | `test_ls_selinux_context_indicator` | out of scope (spec card §3): `-Z/--context` (SELinux) |
 | `test_ls_sort_dot_first_utf8_locale` | locales: expects `en_US.UTF-8` collation (`.`, `..` before `#asdf`); gvnix is always C.UTF-8 and sorts by bytes |
 | `test_ls_sort_width` | out of scope (spec card §3): `--sort=width` |
 | `test_ls_subdired_complex` | out of scope (spec card §3): `-D/--dired` |
-| `test_ls_symlink_to_dir_with_mi_colors` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
 | `test_ls_time_style_posix_locale_override` | locales: `LC_ALL=POSIX` makes GNU's `posix-*` styles fall back to the locale format; gvnix is always C.UTF-8 and does not read the locale variables |
 | `test_ls_walk_glob` | out of scope (spec card §3): only `-B/--ignore-backups` |
-| `test_ls_zero` | out of scope (spec card §3): `--zero` (and `-m`, `--color=always`) |
-| `test_no_extra_stat_without_recursion` | asserts uutils' syscall pattern under `strace`: one stat whose path is the literal `"some-dir"`. gvnix stats the operand once, but by its resolved path (`statx(AT_FDCWD, "/…/some-dir", …)`), so the count is 0; not GNU-observable output. (`--color=always` in it is also refused) |
+| `test_ls_zero` | out of scope (spec card §3): `--zero` (and `-m`) |
+| `test_no_extra_stat_without_recursion` | asserts uutils' syscall pattern under `strace`: one stat whose path is the literal `"some-dir"`. gvnix stats the operand once, but by its resolved path (`statx(AT_FDCWD, "/…/some-dir", …)`), so the count is 0; not GNU-observable output. |
 | `test_plain_message_when_stderr_is_a_pipe` | out of scope (spec card §3): `--block-size` (upstream `diagnostics` module, its `feat_diagnostics` caret snippets) |
 | `test_posixly_correct_and_block_size_env_vars` | not supported in the pilot: the `BLOCK_SIZE`, `LS_BLOCK_SIZE` and `POSIXLY_CORRECT` environment variables (and `-k`, `--block-size`, spec card §3) |
 | `test_posixly_correct_and_block_size_env_vars_with_k` | not supported in the pilot: the `BLOCK_SIZE`, `LS_BLOCK_SIZE` and `POSIXLY_CORRECT` environment variables (and `-k`, `--block-size`, spec card §3) |
 | `test_snippet_points_at_the_unknown_unit_of_block_size` | out of scope (spec card §3): `--block-size` (upstream `diagnostics` module, its `feat_diagnostics` caret snippets) |
 | `test_snippet_underlines_a_zero_block_size` | out of scope (spec card §3): `--block-size` (upstream `diagnostics` module, its `feat_diagnostics` caret snippets) |
-| `test_suffix_case_sensitivity` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_symlink_chain_target_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_symlink_target_extension_color` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
-| `test_term_colorterm` | out of scope (spec card §3): `--color=always/auto`, LS_COLORS |
 
 ## Upstream bugs found
 

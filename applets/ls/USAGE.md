@@ -24,12 +24,13 @@ gvnix ls --full-time                # the same, to the nanosecond, as +FORMAT al
 gvnix ls --group-directories-first  # directories listed before files
 gvnix ls -Q                      # "quoted"; --quoting-style=literal|shell|shell-always|shell-escape|c|escape
 gvnix ls -w 60                   # output width (COLUMNS is read too)
+gvnix ls --color=auto            # colours on a terminal, from LS_COLORS; --color=always also into a pipe
 gvnix ls -L                      # follow symlinks  (-H: only those on the command line)
 ```
 
 Sorting follows the locale (`LC_ALL=en_US.UTF-8` sorts like GNU, ignoring case and
 punctuation at first); `C`, `POSIX` and `C.UTF-8` sort by bytes. Not supported yet, refused
-with a message: colour, `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`,
+with a message: `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`,
 `-D`, `--indicator-style`, `--hide`, `-I`, `-B`, `--zero`, `--author`.
 
 ## 2. Fields
@@ -52,6 +53,7 @@ and templates, with or without the option that normally shows it.
 | `target` | path | a symlink's target (NULL otherwise) |
 | `indicator`, `target_indicator` | text | what `-F` appends |
 | `major`, `minor` | u64 | device numbers (NULL unless a device) |
+| `color_key`, `target_color_key` | text | the `LS_COLORS` key of the entry and of a link's target: `di`, `ln`, `ex`, `fi`, … |
 
 ## 3. Filter, sort, aggregate
 
@@ -153,5 +155,4 @@ gvnix ls -l /usr/bin --sql "WHERE has_mode(mode, '/6000')" --select name,mode_st
 
 - Per-directory `ORDER BY` for `-R` text (to be decided; today it sorts across directories).
 - The refused GNU options above.
-- Colour (`--color=always`) with `LS_COLORS`.
 - `FROM ls('/data')` in the full `gvnix sql` (M6).

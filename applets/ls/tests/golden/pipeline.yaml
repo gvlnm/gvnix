@@ -62,6 +62,45 @@ cases:
     env: { GVNIX_TEST_PANIC: ls }
     skip_gnu: true
     expect: { stdout: "", code: 70, max_ms: 5000 }
+  # Colours, live against GNU. `od` keeps the escape bytes readable when one differs.
+  - id: ls-color-own  # no LS_COLORS, a known terminal: ls's own colours
+    pipeline: 'ls --color=always d e | od -c'
+    env: { TERM: xterm, LS_COLORS: "" }
+    files: &coloured
+      d/a.jpg: ""
+      d/B.JPG: ""
+      d/run: { content: "", mode: "755" }
+      d/sub: { dir: true }
+      d/with space: ""
+      d/link: { symlink: run }
+      d/gone: { symlink: nowhere }
+      e: ""
+  - id: ls-color-unknown-terminal
+    pipeline: 'ls --color=always d | od -c'
+    env: { TERM: dumb, LS_COLORS: "", COLORTERM: "" }
+    files: *coloured
+  - id: ls-color-columns  # no tabs between coloured names; the line is cleared after a wrap
+    pipeline: 'ls -C -w 24 --color=always --quoting-style=shell-escape d | od -c'
+    env: { TERM: xterm, LS_COLORS: "*.jpg=01;35:ex=32:or=31" }
+    files: *coloured
+  - id: ls-color-normal-and-delimiters  # `no=`, `lc=`, `rc=`, `ec=`
+    pipeline: 'ls -F --color=always d | od -c'
+    env: { LS_COLORS: 'no=7:lc=<:rc=>:ec=\e[m:*.jpg=1:*.JPG=2' }
+    files: *coloured
+  - id: ls-color-links-as-their-targets
+    pipeline: 'ls -gG --time-style=+ --color=always d/link d/gone | od -c'
+    env: { LS_COLORS: "ln=target:mi=41:ex=32" }
+    files: *coloured
+  - id: ls-color-bad-variable  # two messages, then the listing without colours
+    pipeline: 'ls --color=always d 2>&1 | cat'
+    env: { LS_COLORS: "di=1:zz=2" }
+    files: *coloured
+  - id: ls-color-not-in-data  # JSON is the same with and without colours
+    pipeline: 'ls --color=always --emit jsonl d'
+    env: { LS_COLORS: "di=1" }
+    files: { d/x: "" }
+    skip_gnu: true
+    expect: { stdout: "{\"name\":\"x\",\"path\":\"d/x\",\"dir\":\"d\"}\n", code: 0 }
   - id: ls-unsupported-flag  # an out-of-scope flag (spec card §3) is refused, never half done
     pipeline: 'ls -x d'
     files: { d/x: "" }

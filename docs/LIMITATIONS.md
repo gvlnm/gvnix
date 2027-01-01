@@ -51,7 +51,7 @@ card is the authority if the two disagree.
 | id | `-Z/--context` |
 | install | `-Z/--context`, `--preserve-context` (no SELinux) |
 | ln | `-i`, `-b/--backup`, `-S`, `-d`/`-F` |
-| ls | colour, `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`, `-D/--dired`, `--indicator-style`, `--hide`, `-I/--ignore`, `-B`, `--zero`, `--author`, `--sort=width`; no ACL/context marker after the mode |
+| ls | `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`, `-D/--dired`, `--indicator-style`, `--hide`, `-I/--ignore`, `-B`, `--zero`, `--author`, `--sort=width`; no ACL/context marker after the mode |
 | mkdir | `-Z/--context` |
 | mv | `-i`, `-b/--backup`, `-S/--suffix`, `-Z`, `--exchange` |
 | sed | `e` and `s///e`, `--follow-symlinks`, `--debug`, back-references inside a regex |

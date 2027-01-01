@@ -97,7 +97,7 @@ with them; with `options_cut` ignored the 4 post-loop/refusal goldens fail, and 
 ## Known differences from GNU
 
 1. Out of scope (spec card §3), refused with "not supported by gvnix yet", status 2:
-   colour, `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`, `-D`,
+   `-x`, `-m`, `--format`, `--hyperlink`, `-Z`, `-k`, `--block-size`, `-D`,
    `--indicator-style`, `--hide`, `-I`, `-B`, `--zero`, `--author`, `--sort=width`.
    The refusal replaces GNU's own answer for those options — including a value GNU itself
    rejects in its loop (`--format=x`, `--hyperlink=x`, `--indicator-style=x`,
@@ -106,6 +106,11 @@ with them; with `options_cut` ignored the 4 post-loop/refusal goldens fail, and 
    never gives a refusal (see above), so `ls -x -T` reaches glibc's message.
 2. No ACL or security-context marker after the mode string (GNU prints `+` or `.` and
    widens the column when any file in the listing has one). Files in the tests have none.
+   Colours (0.2.0) follow ls.c 9.4 `parse_ls_color`, `get_color_indicator` and
+   `print_name_with_quoting` (`src/colors.rs`, `src/text.rs`), its quirks included: `^?` in
+   `LS_COLORS` also writes the `?`, and `-f` turns an earlier `--color` off. Not done: GNU
+   puts the terminal's colour back when a signal stops it in the middle of a name. `ca=`
+   works here; Debian's and Ubuntu's `ls` are built without it.
 3. `-s` and `total` use 1K blocks rounded up per file; GNU rounds the sum of 512-byte
    blocks once. They differ only for a file with an odd `st_blocks`, which ext4, tmpfs and
    overlayfs never report (they allocate in 4K).

@@ -4,6 +4,7 @@
 
 mod actions;
 mod args;
+mod colors;
 mod plan;
 /// `pub`, so the 04 §6 `pub use` re-exports never warn as unused.
 pub mod platform;
@@ -69,8 +70,8 @@ impl AppletImpl for Ls {
         run::run(a, ctx, io)
     }
 
-    fn text_formatter(a: &Self::Args, _: &Arc<Schema>) -> Option<Box<dyn TextFormatter>> {
-        Some(Box::new(text::LsText::new(a)))
+    fn text_formatter(a: &Self::Args, s: &Arc<Schema>) -> Option<Box<dyn TextFormatter>> {
+        Some(Box::new(text::LsText::new(a, s)))
     }
 
     /// `ls`: 2 for a usage error (spec card), GNU's `LS_FAILURE`.

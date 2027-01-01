@@ -3,6 +3,7 @@
 //! as GNU's `decode_switches` does, because several of them overwrite each other (`-1`
 //! after `-l` changes nothing; the last of `-l`/`-C`/`-1` wins; `-u`/`-c`/`--time`).
 
+use crate::colors::{self, Colors};
 use gvnix_applet_api::prelude::*;
 use std::sync::{Arc, Mutex};
 
@@ -105,6 +106,10 @@ pub struct LsArgs {
     pub indicator: Indicator,
     pub deref: Deref,
     pub time: TimeField,
+    /// `--color`, and the environment allows it: then `colors` is what it says (GNU's own
+    /// colours otherwise, for a query that asks for `color_key`).
+    pub color: bool,
+    pub colors: Arc<Colors>,
     /// Used with `-l` only.
     pub time_style: TimeStyle,
     pub dirs_first: bool,
@@ -405,7 +410,7 @@ pub fn command() -> clap::Command {
         .arg(valued("time", None, "time", "select which timestamp used to display or sort"))
         .arg(valued("time-style", None, "time-style", "time/date format with -l"))
         .arg(flag("zero", None, Some("zero"), "end each output line with NUL, not newline"))
-        .arg(optional("color", None, "color", "color the output WHEN (never in this pilot)"))
+        .arg(optional("color", None, "color", "color the output WHEN"))
         .arg(optional("hyperlink", None, "hyperlink", "hyperlink file names WHEN"))
         .arg(valued("block-size", None, "block-size", "with -l, scale sizes by SIZE when printing them"))
         .arg(flag("context", Some('Z'), Some("context"), "print any security context of each file"))
@@ -480,6 +485,10 @@ pub struct Env {
     pub time_style: Option<String>,
     pub columns: Option<String>,
     pub tabsize: Option<String>,
+    /// `LS_COLORS`, `TERM` and `COLORTERM`, as bytes.
+    pub ls_colors: Option<OsString>,
+    pub term: Option<OsString>,
+    pub colorterm: Option<OsString>,
     /// `LC_ALL`/`LC_CTYPE`/`LANG`'s character set, for quoting (api-0.71); `None` in unit
     /// tests is UTF-8, as the goldens are recorded.
     pub codeset: Option<gvnix_applet_api::locale::Codeset>,
@@ -525,6 +534,9 @@ pub fn parse(m: &clap::ArgMatches, ctx: &ParseCtx) -> Result<LsArgs, UsageError>
         time_style: ctx.env_str("TIME_STYLE"),
         columns: ctx.env_str("COLUMNS"),
         tabsize: ctx.env_str("TABSIZE"),
+        ls_colors: ctx.env.get(std::ffi::OsStr::new("LS_COLORS")).cloned(),
+        term: ctx.env.get(std::ffi::OsStr::new("TERM")).cloned(),
+        colorterm: ctx.env.get(std::ffi::OsStr::new("COLORTERM")).cloned(),
         codeset: Some(gvnix_applet_api::locale::Codeset::from_env(|k| {
             ctx.env.get(std::ffi::OsStr::new(k)).cloned()
         })),
@@ -614,6 +626,7 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
     let mut hide_control: Option<bool> = None;
     let mut width: Option<usize> = None;
     let mut tabsize: Option<usize> = None;
+    let mut color = false;
     for (_, id, v) in &ev {
         let v = v.as_deref().unwrap_or("");
         // `-w=40`: getopt's value is `=40`
@@ -657,14 +670,8 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
                     xargmatch("--color", v, WHEN_ARGS)?
                 };
                 // `ls.c:2156-2160`: the value is refused inside the loop, so a bad one
-                // is reported on a cut too (golden `ls-order-color-*`); the pilot's
-                // refusal of an accepted one is not a loop check (see `parse_env`).
-                if !cut && (w == When::Always || (w == When::Auto && env.tty)) {
-                    return Err(UsageError::unsupported(&format!(
-                        "--color={}",
-                        if v.is_empty() { "always" } else { v }
-                    )));
-                }
+                // is reported on a cut too (golden `ls-order-color-*`)
+                color = w == When::Always || (w == When::Auto && env.tty);
             }
             "g" => {
                 format = Some(Format::Long);
@@ -713,7 +720,7 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
             "literal" => quoting = Some(Quoting::Literal),
             "escape" => quoting = Some(Quoting::Escape),
             "no-group" => group = false,
-            // `-f`: -a -U, and not -l / -s (decode_switches)
+            // `-f`: -a -U, and not -l / -s / --color (decode_switches)
             "f" => {
                 hidden = Hidden::All;
                 sort = Some(SortBy::None);
@@ -721,6 +728,7 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
                     format = None;
                 }
                 size = false;
+                color = false;
             }
             "quote-name" => quoting = Some(Quoting::C),
             "quoting-style" => quoting = Some(xargmatch("--quoting-style", v, QUOTING_ARGS)?),
@@ -755,8 +763,10 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
         Format::OnePerLine
     });
     let mut warnings = Vec::new();
-    // COLUMNS and TABSIZE are read only when the format needs them (decode_switches)
-    let columns_needed = format == Format::Columns;
+    // COLUMNS and TABSIZE are read only when the format needs them (decode_switches);
+    // colours need the width too, to clear a wrapped line to its end
+    let tabs_needed = format == Format::Columns;
+    let columns_needed = tabs_needed || color;
     let width = match width {
         Some(w) => w,
         // measured, GNU 9.4: a 200-column terminal with COLUMNS=100 lists 200 wide; a
@@ -779,7 +789,7 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
     };
     let tabsize = match tabsize {
         Some(t) => t,
-        None => match env.tabsize.as_deref().filter(|_| columns_needed) {
+        None => match env.tabsize.as_deref().filter(|_| tabs_needed) {
             Some(t) => line_length(t).unwrap_or_else(|| {
                 warnings.push(format!(
                     "ignoring invalid tab size in environment variable TABSIZE: {}",
@@ -828,6 +838,19 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
             Err(e) => return Err(e),
         }
     };
+    // `parse_ls_color`, after every switch: an unknown terminal or a bad LS_COLORS turns
+    // the colours off
+    let mut colors = None;
+    if color {
+        let b = |v: &Option<OsString>| v.as_ref().map(|v| v.as_encoded_bytes().to_vec());
+        let p = colors::parse(
+            b(&env.ls_colors).as_deref(),
+            b(&env.term).as_deref(),
+            b(&env.colorterm).as_deref(),
+        );
+        warnings.extend(p.warnings);
+        colors = p.colors;
+    }
     Ok(LsArgs {
         operands: m
             .get_many::<OsString>("operands")
@@ -848,6 +871,8 @@ pub fn parse_env(m: &clap::ArgMatches, env: &Env, ctx: &ParseCtx) -> Result<LsAr
         indicator,
         deref,
         time,
+        color: colors.is_some(),
+        colors: Arc::new(colors.unwrap_or_default()),
         time_style,
         dirs_first,
         quoting,
@@ -1250,8 +1275,6 @@ mod tests {
             (&["--hide=x"], "--hide"),
             (&["-I", "x"], "-I"),
             (&["-B"], "-B"),
-            (&["--color=always"], "--color=always"),
-            (&["--color"], "--color=always"),
             (&["--sort=width"], "--sort=width"),
         ] {
             assert_eq!(
@@ -1260,10 +1283,33 @@ mod tests {
                 "{args:?}"
             );
         }
-        assert!(args_env(&["--color=never"], &Env::default()).is_ok());
+    }
+
+    #[test]
+    fn colour_when_asked_and_when_the_terminal_has_it() {
+        let env = |tty, term: &str, ls_colors: &str| Env {
+            tty,
+            term: Some(term.into()),
+            ls_colors: Some(ls_colors.into()),
+            ..Env::default()
+        };
+        let on = |argv: &[&str], e: &Env| args_env(argv, e).unwrap().color;
+        let x = env(false, "xterm", "");
+        assert!(on(&["--color"], &x) && on(&["--color=always"], &x));
+        assert!(!on(&[], &x) && !on(&["--color=never"], &x));
+        assert!(!on(&["--color=auto"], &x), "auto off a tty is never");
+        assert!(on(&["--color=auto"], &env(true, "xterm", "")));
+        assert!(!on(&["--color"], &env(true, "dumb", "")));
+        assert!(on(&["--color"], &env(true, "dumb", "di=1")));
+        // ls.c 9.4: `-f` turns it off, a later `--color` on again
+        assert!(!on(&["--color", "-f"], &x) && on(&["-f", "--color"], &x));
+        let bad = args_env(&["--color"], &env(false, "xterm", "zz=1")).unwrap();
+        assert!(!bad.color);
+        assert_eq!(bad.warnings.len(), 2, "{:?}", bad.warnings);
+        let quiet = args_env(&[], &env(false, "xterm", "zz=1")).unwrap();
         assert!(
-            args_env(&["--color=auto"], &Env::default()).is_ok(),
-            "auto off a tty is never"
+            quiet.warnings.is_empty(),
+            "read only when colours are asked for"
         );
     }
 
@@ -1409,7 +1455,7 @@ mod tests {
         for argv in &[
             vec!["-x", "-I"],
             vec!["--format=long", "--bogus"],
-            vec!["--color=always", "-y"],
+            vec!["--hyperlink=always", "-y"],
             vec!["-B", "-w", "5", "-T"],
         ] {
             let ok = core_parse(&argv[..]);
@@ -1424,8 +1470,8 @@ mod tests {
             "without a cut the refusal stands"
         );
         assert_eq!(
-            e(&["--color=always"]).message,
-            "option '--color=always' is not supported by gvnix yet"
+            e(&["--hyperlink=always"]).message,
+            "option '--hyperlink' is not supported by gvnix yet"
         );
     }
 

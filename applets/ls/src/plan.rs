@@ -38,7 +38,10 @@ pub fn activated(a: &LsArgs) -> Vec<&'static str> {
         // `blocks` for the `total` line; `major`/`minor` for device files
         v.extend(["size", "blocks", "target", "major", "minor"]);
         v.push(time_field(a));
-        if matches!(a.indicator, Indicator::Classify | Indicator::FileType) {
+        // `-p` shows it only when links are followed for another reason, as GNU
+        if matches!(a.indicator, Indicator::Classify | Indicator::FileType)
+            || (a.indicator == Indicator::Slash && a.dirs_first)
+        {
             v.push("target_indicator");
         }
     }
@@ -95,7 +98,20 @@ pub fn describe(
 ) -> Result<Described, PlanError> {
     let present = match &req.fields {
         // what the arguments activate (the formatter renders exactly that)
-        None => here(activated(a)),
+        None => {
+            let mut v = activated(a);
+            // only the text is coloured: JSON, routes and snapshots do not get the keys
+            if a.color && req.text {
+                v.push("color_key");
+                if a.format == Format::Long {
+                    v.push("target_color_key");
+                    if a.indicator == Indicator::Slash && a.colors.links_need_stat(true) {
+                        v.push("target_indicator");
+                    }
+                }
+            }
+            here(v)
+        }
         // pushdown: exactly what downstream reads; names this schema lacks are the core's
         Some(fields) => here(
             fields
@@ -183,6 +199,32 @@ mod tests {
             present(&["-c"], None).contains(&"ctime".to_string()),
             "-c sorts by ctime"
         );
+    }
+
+    #[test]
+    fn colour_keys_are_for_the_text_only() {
+        let args = |argv: &[&str]| {
+            let m = crate::args::command()
+                .try_get_matches_from([&["ls", "--color=always"], argv].concat())
+                .unwrap();
+            let env = crate::args::Env {
+                term: Some("xterm".into()),
+                ..Default::default()
+            };
+            crate::args::parse_env(&m, &env, &ParseCtx::default()).unwrap()
+        };
+        let has = |argv: &[&str], text| {
+            let r = Requirements {
+                text,
+                ..Default::default()
+            };
+            let d = describe(&args(argv), &[], &r, &PlanCtx::default()).unwrap();
+            let n = d.schema.present_names();
+            ["color_key", "target_color_key"].map(|k| n.contains(&k))
+        };
+        assert_eq!(has(&[], true), [true, false]);
+        assert_eq!(has(&["-l"], true), [true, true]);
+        assert_eq!(has(&["-l"], false), [false, false]);
     }
 
     #[test]
