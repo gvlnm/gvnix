@@ -516,9 +516,9 @@ mod tests {
     }
 
     #[test]
-    fn catalog_has_122() {
+    fn catalog_has_125() {
         let c = load_catalog().unwrap();
-        assert_eq!(c.len(), 122);
+        assert_eq!(c.len(), 125);
         assert_eq!(c[0].name, "cat");
         assert_eq!(c[0].milestone, 1);
     }

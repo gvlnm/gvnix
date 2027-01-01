@@ -4,9 +4,8 @@ use super::args::{GZIP_HELP, GzipArgs, Show};
 use super::codec::{DecodeOpts, Decoded, EncodeOpts, Encoded, End, Fail, Unpack, decode, encode};
 use super::list::{PACKED, ratio};
 use super::{PROG, Program, names};
-use crate::frame::{Attributes, Partial, Source, StageReader, Stop, Target};
-use gvnix_applet_api::Output;
-use gvnix_applet_api::fs::{AuthFs, ReadHandle};
+use crate::frame::{Attributes, Partial, Source, Stop, Target};
+use crate::work::{Halt, NotMade, Opened, Special, Stage, Tree, Work, settle, special, walk};
 use gvnix_applet_api::prelude::*;
 use std::io;
 
@@ -36,9 +35,12 @@ pub fn run(
     }
     let mut r = Run {
         a,
-        ctx,
-        io,
-        code: 0,
+        w: Work {
+            prog: PROG,
+            ctx,
+            io,
+            code: 0,
+        },
     };
     let none = [OsString::from("-")];
     let operands = if a.operands.is_empty() {
@@ -46,75 +48,41 @@ pub fn run(
     } else {
         &a.operands[..]
     };
-    for o in operands {
-        let next = if o == "-" {
+    let end = operands.iter().try_for_each(|o| {
+        if o == "-" {
             r.stdin()
         } else {
             r.operand(Path::new(o))
-        };
-        if let Err(end) = next {
-            return Ok(match end {
-                Halt::Exit => Status::code(r.code),
-                Halt::Cancelled => match r.ctx.stop_signal() {
-                    Some(s) => Status::code(128 + s as u8),
-                    None => Status::cancelled(),
-                },
-            });
         }
-    }
-    Ok(Status::code(r.code))
-}
-
-/// The invocation ends, before the remaining files.
-enum Halt {
-    /// With the status so far.
-    Exit,
-    Cancelled,
+    });
+    Ok(r.w.status(end))
 }
 
 struct Run<'a> {
     a: &'a GzipArgs,
-    ctx: &'a RunCtx,
-    io: &'a mut StageIo,
-    code: u8,
-}
-
-/// An operand, opened.
-enum Opened {
-    File(Box<(ReadHandle, FileMeta)>),
-    Dir,
-    /// A device, a pipe, a socket: not replaced by a packed file.
-    Special,
+    w: Work<'a>,
 }
 
 impl<'a> Run<'a> {
     // ---- messages ----
 
-    fn record(&mut self, path: &Path, message: String, e: Option<&io::Error>) {
-        let mut r = ErrRecord::new(PROG, message).path(path);
-        if let Some(e) = e {
-            r.errno = gvnix_sys::errno_name(e).map(str::to_string);
-            r.code = e.raw_os_error().map(i64::from);
-        }
-        self.io.err_record(r);
-    }
-
     /// `gzip: NAME: text`, after an empty line if `blank`; status 1.
     fn error(&mut self, blank: bool, path: &Path, text: &str) {
-        self.code = 1;
+        self.w.code = 1;
         if blank {
-            self.io.err().bytes(b"\n");
+            self.w.io.err().bytes(b"\n");
         }
-        self.record(path, format!("{}: {text}", path.display()), None);
+        self.w
+            .record(path, format!("{}: {text}", path.display()), None);
     }
 
     /// The same with the system's reason.
     fn failed(&mut self, blank: bool, path: &Path, e: &io::Error) {
-        self.code = 1;
+        self.w.code = 1;
         if blank {
-            self.io.err().bytes(b"\n");
+            self.w.io.err().bytes(b"\n");
         }
-        self.record(
+        self.w.record(
             path,
             // perror("") prints no name
             if path.as_os_str().is_empty() {
@@ -128,19 +96,15 @@ impl<'a> Run<'a> {
 
     /// Status 2 unless something failed; no text with `-q`.
     fn warn(&mut self, blank: bool, path: &Path, text: String) {
-        if self.code == 0 {
-            self.code = 2;
+        if self.w.code == 0 {
+            self.w.code = 2;
         }
         if !self.a.quiet {
             if blank {
-                self.io.err().bytes(b"\n");
+                self.w.io.err().bytes(b"\n");
             }
-            self.record(path, text, None);
+            self.w.record(path, text, None);
         }
-    }
-
-    fn say(&mut self, s: &str) {
-        self.io.err().bytes(s.as_bytes());
     }
 
     // ---- the stage input ----
@@ -154,14 +118,14 @@ impl<'a> Run<'a> {
             a.stdout_tty
         };
         if terminal && a.force == 0 && !a.list {
-            self.code = 1;
+            self.w.code = 1;
             if !a.quiet {
                 let (way, de) = if a.decompress {
                     ("read from", "de")
                 } else {
                     ("written to", "")
                 };
-                self.record(
+                self.w.record(
                     stdin,
                     format!(
                         "compressed data not {way} a terminal. Use -f to force \
@@ -174,6 +138,7 @@ impl<'a> Run<'a> {
         }
         // Only a file has a time worth storing; a pipe's would make every output different.
         let mtime = self
+            .w
             .io
             .input(0)
             .meta()
@@ -190,20 +155,11 @@ impl<'a> Run<'a> {
                 stamp,
                 name: None,
             };
-            let packed = {
-                let (inp, out) = self.io.split(0);
-                let mut r = StageReader(inp.chunks());
-                let mut out = Stdout {
-                    out,
-                    ctx: self.ctx,
-                    discard: false,
-                };
-                encode(&mut Source::new(&mut r), &mut out, &o)
-            };
+            let (packed, _) = self.w.pipe(false, |src, out| encode(src, out, &o));
             return match packed {
                 Ok(e) => {
                     if a.verbose > 0 {
-                        self.say(&format!("{}\n", saved_by(&e)));
+                        self.w.say(&format!("{}\n", saved_by(&e)));
                     }
                     Ok(())
                 }
@@ -215,17 +171,7 @@ impl<'a> Run<'a> {
             copy_plain: a.force > 0 && !a.list,
             ..self.decode_opts()
         };
-        let (d, packed) = {
-            let (inp, out) = self.io.split(0);
-            let mut r = StageReader(inp.chunks());
-            let mut src = Source::new(&mut r);
-            let mut out = Stdout {
-                out,
-                ctx: self.ctx,
-                discard: a.test,
-            };
-            (decode(&mut src, &mut out, &o), src.total)
-        };
+        let (d, packed) = self.w.pipe(a.test, |src, out| decode(src, out, &o));
         self.remarks(stdin, &d);
         let whole = matches!(d.end, End::Clean);
         let refused = matches!(d.end, End::Failed(Fail::Refused { .. }));
@@ -236,7 +182,7 @@ impl<'a> Run<'a> {
         if a.list && ok {
             self.row(Path::new("-"), "stdout".into(), packed, mtime, &d);
         } else if a.test && a.verbose > 0 && whole {
-            self.say(" OK\n");
+            self.w.say(" OK\n");
         }
         Ok(())
     }
@@ -269,7 +215,7 @@ impl<'a> Run<'a> {
             self.refused(false, name, m);
         }
         for n in &d.extra {
-            self.say(&format!(
+            self.w.say(&format!(
                 "{PROG}: {}: extra field of {n} bytes ignored\n",
                 name.display()
             ));
@@ -305,11 +251,12 @@ impl<'a> Run<'a> {
         } else {
             ":"
         };
-        self.code = 1;
+        self.w.code = 1;
         if blank {
-            self.io.err().bytes(b"\n");
+            self.w.io.err().bytes(b"\n");
         }
-        self.record(name, format!("{}{sep} {message}", name.display()), None);
+        self.w
+            .record(name, format!("{}{sep} {message}", name.display()), None);
     }
 
     /// A failed file: reports it, and says whether the next one is tried.
@@ -345,8 +292,8 @@ impl<'a> Run<'a> {
     }
 
     fn row(&mut self, archive: &Path, name: PathBuf, packed: u64, mtime: Option<i64>, d: &Decoded) {
-        let shown = self.io.out().schema().clone();
-        let mut row = self.io.out().row();
+        let shown = self.w.io.out().schema().clone();
+        let mut row = self.w.io.out().row();
         let time = d.stamp.map(|s| i64::from(s) * NANOS).or(mtime);
         for (id, v) in [
             (PACKED::ARCHIVE, Value::from(archive.as_os_str())),
@@ -371,56 +318,18 @@ impl<'a> Run<'a> {
     // ---- files ----
 
     fn operand(&mut self, path: &Path) -> Result<(), Halt> {
-        let fs = self.ctx.fs();
-        // The directory is held open: whatever takes its name meanwhile, the source that is
-        // read, the file that is made and the source that is removed are in the same one.
-        let parent = match path.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p,
-            _ => Path::new("."),
-        };
-        let dir = fs.enter_dir(parent, true).ok();
-        let Some(tree) = self.file(path, dir.as_ref(), false)? else {
-            return Ok(());
-        };
-        // -r: depth first; what is in a directory is listed before anything in it is made
-        let mut open = vec![tree];
-        while let Some(top) = open.last_mut() {
-            let Some(name) = top.names.pop() else {
-                open.pop();
-                continue;
-            };
-            let path = top.path.join(&name);
-            let dir = top.dir.clone();
-            if let Some(t) = self.file(&path, Some(&dir), true)? {
-                open.push(t);
-            }
+        let dir = self.w.parent(path);
+        if let Some(tree) = self.file(path, dir.as_ref(), false)? {
+            walk(tree, |p, d| self.file(p, Some(d), true))?;
         }
         Ok(())
     }
 
     /// Opens `path` the way the options want it: a link is followed only with -c or -f.
     fn open(&self, path: &Path, dir: Option<&DirHandle>) -> io::Result<Opened> {
-        let at = self.ctx.fs().at(dir, path);
-        let follow = self.a.to_stdout || self.a.force > 0;
-        let m = at.metadata(follow)?;
-        match m.kind {
-            FileKind::Dir => return Ok(Opened::Dir),
-            FileKind::File | FileKind::Symlink => {}
-            _ if self.a.to_stdout => {}
-            _ => return Ok(Opened::Special),
-        }
-        let h = if follow {
-            at.open_read()
-        } else {
-            at.open_read_nofollow()
-        }?;
-        let m = h.metadata()?;
-        Ok(match m.kind {
-            FileKind::Dir => Opened::Dir,
-            FileKind::File => Opened::File(Box::new((h, m))),
-            _ if self.a.to_stdout => Opened::File(Box::new((h, m))),
-            _ => Opened::Special,
-        })
+        let a = self.a;
+        self.w
+            .open(path, dir, a.to_stdout || a.force > 0, a.to_stdout)
     }
 
     /// The source for `path`: when unpacking, also `path` with a suffix.
@@ -453,27 +362,17 @@ impl<'a> Run<'a> {
 
     /// Why this file is not replaced (`treat_file`).
     fn protected(&self, m: &FileMeta) -> Option<String> {
-        let mode = m.mode.unwrap_or(0);
-        if mode & 0o4000 != 0 {
-            return Some("is set-user-ID on execution - ignored".into());
-        }
-        if mode & 0o2000 != 0 {
-            return Some("is set-group-ID on execution - ignored".into());
-        }
-        if self.a.force > 0 {
-            return None;
-        }
-        if mode & 0o1000 != 0 {
-            return Some("has the sticky bit set - file ignored".into());
-        }
-        match m.nlink {
-            Some(n) if n >= 2 => Some(format!(
-                "has {} other link{} -- file ignored",
-                n - 1,
-                if n == 2 { "" } else { "s" }
-            )),
-            _ => None,
-        }
+        let force = self.a.force > 0;
+        Some(match special(m)? {
+            Special::SetUid => "is set-user-ID on execution - ignored".into(),
+            Special::SetGid => "is set-group-ID on execution - ignored".into(),
+            _ if force => return None,
+            Special::Sticky => "has the sticky bit set - file ignored".into(),
+            Special::Links(n) => format!(
+                "has {n} other link{} -- file ignored",
+                if n == 1 { "" } else { "s" }
+            ),
+        })
     }
 
     /// The name of the output, `None` if this file is passed over.
@@ -507,7 +406,7 @@ impl<'a> Run<'a> {
             if tell {
                 // not an error: packing a directory twice is normal
                 let s = String::from_utf8_lossy(&bytes[at..]);
-                self.say(&format!(
+                self.w.say(&format!(
                     "{PROG}: {} already has {s} suffix -- unchanged\n",
                     name.display()
                 ));
@@ -524,7 +423,7 @@ impl<'a> Run<'a> {
         dir: Option<&DirHandle>,
         inside: bool,
     ) -> Result<Option<Tree>, Halt> {
-        if self.ctx.cancelled() {
+        if self.w.ctx.cancelled() {
             return Err(Halt::Cancelled);
         }
         let a = self.a;
@@ -568,32 +467,19 @@ impl<'a> Run<'a> {
     }
 
     fn enter(&mut self, path: &Path, dir: Option<&DirHandle>, inside: bool) -> Option<Tree> {
-        let fs = self.ctx.fs();
-        // Inside a tree a link to a directory is never entered, -f or not: it may lead out of
-        // the tree, or around in a circle. An operand may be one.
-        let d = if inside {
-            fs.at(dir, path).open_dir()
-        } else {
-            fs.open_dir(path, self.a.to_stdout || self.a.force > 0)
-        };
-        let d = match d {
-            Ok(d) => d,
+        let follow = self.a.to_stdout || self.a.force > 0;
+        match self.w.tree(path, dir, inside, follow) {
+            Ok((t, e)) => {
+                if let Some(e) = e {
+                    self.failed(false, path, &e);
+                }
+                Some(t)
+            }
             Err(e) => {
                 self.failed(false, path, &e);
-                return None;
+                None
             }
-        };
-        let (entries, e) = d.entries();
-        if let Some(e) = e {
-            self.failed(false, path, &e);
         }
-        let mut names: Vec<OsString> = entries.into_iter().map(|e| e.name).collect();
-        names.sort_unstable_by(|a, b| b.cmp(a));
-        Some(Tree {
-            path: path.to_path_buf(),
-            dir: Arc::new(d),
-            names,
-        })
     }
 
     fn pack(
@@ -621,22 +507,14 @@ impl<'a> Run<'a> {
             }
         }
         if a.verbose > 0 {
-            self.say(&format!("{}:\t", name.display()));
+            self.w.say(&format!("{}:\t", name.display()));
         }
         if odd {
             self.warn_stamp(name);
         }
-        let r = match &mut partial {
-            Some(p) => encode(src, &mut ToFile { p, ctx: self.ctx }, &o),
-            None => {
-                let mut t = Stdout {
-                    out: self.io.out(),
-                    ctx: self.ctx,
-                    discard: false,
-                };
-                encode(src, &mut t, &o)
-            }
-        };
+        let r = self
+            .w
+            .with_target(partial.as_mut(), false, |t| encode(src, t, &o));
         let e = match r {
             Ok(e) => e,
             Err(f) => {
@@ -645,7 +523,7 @@ impl<'a> Run<'a> {
             }
         };
         if meta.kind == FileKind::File && e.size != meta.size {
-            self.say(&format!(
+            self.w.say(&format!(
                 "{PROG}: {}: file size changed while zipping\n",
                 name.display()
             ));
@@ -655,7 +533,7 @@ impl<'a> Run<'a> {
         }
         if a.verbose > 0 {
             let t = format!("{} -- {} {}\n", saved_by(&e), self.made(), out.display());
-            self.say(&t);
+            self.w.say(&t);
         }
         Ok(())
     }
@@ -728,7 +606,8 @@ impl<'a> Run<'a> {
             }
             self.keep(p, name, dir, meta, &at)?;
             if restoring && a.verbose > 1 {
-                self.say(&format!("{}: timestamp restored\n", out.display()));
+                self.w
+                    .say(&format!("{}: timestamp restored\n", out.display()));
             }
         }
         if a.verbose > 0 {
@@ -738,7 +617,7 @@ impl<'a> Run<'a> {
                 let saved = ratio(d.last_size, packed, d.overhead);
                 format!("{saved:>5.1}% -- {} {}\n", self.made(), out.display())
             };
-            self.say(&t);
+            self.w.say(&t);
         }
         Ok(())
     }
@@ -754,55 +633,18 @@ impl<'a> Run<'a> {
     where
         'a: 'd,
     {
-        let fs: &'a AuthFs = self.ctx.fs();
-        // a suffix with a slash in it (`-S /x`) names a file somewhere else
-        let dir = dir.filter(|_| out.parent() == name.parent());
-        loop {
-            let e = match Partial::create(fs, dir, out) {
-                Ok(p) => return Ok(Some(p)),
-                Err(e) => e,
-            };
-            if e.kind() != io::ErrorKind::AlreadyExists {
+        let (force, a) = (self.a.force > 0, self.a);
+        match self
+            .w
+            .create(out, name, dir, |w| force || overwrite(w, a, out))
+        {
+            Ok(p) => Ok(p),
+            Err(NotMade::Create(e) | NotMade::Remove(e)) => {
                 self.failed(false, out, &e);
-                return Ok(None);
+                Ok(None)
             }
-            if self.a.force == 0 && !self.overwrite(out) {
-                return Ok(None);
-            }
-            if let Err(e) = fs.at(dir, out).remove_file() {
-                self.failed(false, out, &e);
-                return Ok(None);
-            }
-            if self.ctx.cancelled() {
-                return Err(Halt::Cancelled);
-            }
+            Err(NotMade::Cancelled) => Err(Halt::Cancelled),
         }
-    }
-
-    /// Asks whether `out` is to be replaced. Without a terminal the answer is no.
-    fn overwrite(&mut self, out: &Path) -> bool {
-        let exists = format!("{} already exists;", out.display());
-        if self.a.stdin_tty {
-            self.say(&format!(
-                "{PROG}: {exists} do you wish to overwrite (y or n)? "
-            ));
-            let _ = self.io.err().flush();
-            let yes = {
-                let mut lines = self.io.input(0).lines(b'\n');
-                matches!(lines.next_line(), Some(Ok([b'y' | b'Y', ..])))
-            };
-            if yes {
-                return true;
-            }
-            self.say("\tnot overwritten\n");
-        }
-        if self.code == 0 {
-            self.code = 2;
-        }
-        if !self.a.stdin_tty {
-            self.record(out, format!("{exists}\tnot overwritten"), None);
-        }
-        false
     }
 
     /// The output is complete: gives it its attributes, closes it, and only then removes the
@@ -816,43 +658,54 @@ impl<'a> Run<'a> {
         at: &Attributes,
     ) -> Result<(), Halt> {
         let out = p.path().to_path_buf();
-        for e in p.take_over(at) {
+        let errors = match settle(p, at, self.a.synchronous) {
+            Ok(v) => v,
+            Err(e) => {
+                self.failed(true, &out, &e);
+                return Err(Halt::Exit);
+            }
+        };
+        for e in errors {
             let t = format!("{}: {}", out.display(), error_text(&e));
             self.warn(false, &out, t);
-        }
-        if let Err(e) = p.finish(self.a.synchronous) {
-            self.failed(true, &out, &e);
-            return Err(Halt::Exit);
         }
         if self.a.keep {
             return Ok(());
         }
-        let src = self.ctx.fs().at(dir, name);
-        // Another file may have got the name since, the output itself included (-fN).
-        let same = src.metadata(true).map(|m| m.identity() == meta.identity());
-        let r = match same {
-            Ok(true) => src.remove_file(),
+        match self.w.remove_source(name, dir, meta) {
+            Ok(true) => {}
             Ok(false) => {
                 let t = format!("{}: replaced meanwhile -- not removed", name.display());
                 self.warn(false, name, t);
-                return Ok(());
             }
-            Err(e) => Err(e),
-        };
-        if let Err(e) = r {
-            let t = format!("{}: {}", name.display(), error_text(&e));
-            self.warn(false, name, t);
+            Err(e) => {
+                let t = format!("{}: {}", name.display(), error_text(&e));
+                self.warn(false, name, t);
+            }
         }
         Ok(())
     }
 }
 
-/// A directory being worked through.
-struct Tree {
-    path: PathBuf,
-    dir: Arc<DirHandle>,
-    /// What is left, last name first.
-    names: Vec<OsString>,
+/// Asks whether `out` is to be replaced. Without a terminal the answer is no.
+fn overwrite(w: &mut Work<'_>, a: &GzipArgs, out: &Path) -> bool {
+    let exists = format!("{} already exists;", out.display());
+    if a.stdin_tty {
+        w.say(&format!(
+            "{PROG}: {exists} do you wish to overwrite (y or n)? "
+        ));
+        if matches!(w.answer(), Some(b'y' | b'Y')) {
+            return true;
+        }
+        w.say("\tnot overwritten\n");
+    }
+    if w.code == 0 {
+        w.code = 2;
+    }
+    if !a.stdin_tty {
+        w.record(out, format!("{exists}\tnot overwritten"), None);
+    }
+    false
 }
 
 /// The header's seconds for a time in nanoseconds. `true`: the format cannot hold it.
@@ -870,44 +723,9 @@ fn saved_by(e: &Encoded) -> String {
     format!("{:>5.1}%", ratio(e.size, e.packed, e.overhead))
 }
 
-/// The stage's output.
-struct Stdout<'s> {
-    out: &'s mut Output,
-    ctx: &'s RunCtx,
-    /// `-t`, `-l`.
-    discard: bool,
-}
-
-impl Target for Stdout<'_> {
-    fn put(&mut self, b: &[u8]) -> Result<(), Stop> {
-        if self.ctx.cancelled() {
-            return Err(Stop::Cancelled);
-        }
-        if !self.discard && !b.is_empty() && self.out.bytes(b) == Flow::Stop {
-            return Err(Stop::Closed);
-        }
-        Ok(())
-    }
-}
-
-impl Unpack for Stdout<'_> {
+impl Unpack for Stage<'_> {
     fn begin(&mut self, _: &Decoded) -> Result<(), Stop> {
         Ok(())
-    }
-}
-
-/// A new file.
-struct ToFile<'s, 'f> {
-    p: &'s mut Partial<'f>,
-    ctx: &'s RunCtx,
-}
-
-impl Target for ToFile<'_, '_> {
-    fn put(&mut self, b: &[u8]) -> Result<(), Stop> {
-        if self.ctx.cancelled() {
-            return Err(Stop::Cancelled);
-        }
-        self.p.write(b).map_err(Stop::Write)
     }
 }
 
@@ -945,7 +763,7 @@ impl<'a: 'd, 'd> Unpack for Unpacker<'_, 'a, 'd> {
             }
         }
         if a.verbose > 0 && !a.list {
-            self.run.say(&format!("{}:\t", self.name.display()));
+            self.run.w.say(&format!("{}:\t", self.name.display()));
         }
         Ok(())
     }
@@ -953,18 +771,9 @@ impl<'a: 'd, 'd> Unpack for Unpacker<'_, 'a, 'd> {
 
 impl Target for Unpacker<'_, '_, '_> {
     fn put(&mut self, b: &[u8]) -> Result<(), Stop> {
-        match &mut self.partial {
-            Some(p) => ToFile {
-                p,
-                ctx: self.run.ctx,
-            }
-            .put(b),
-            None => Stdout {
-                out: self.run.io.out(),
-                ctx: self.run.ctx,
-                discard: self.run.a.test,
-            }
-            .put(b),
-        }
+        let discard = self.run.a.test;
+        self.run
+            .w
+            .with_target(self.partial.as_mut(), discard, |t| t.put(b))
     }
 }

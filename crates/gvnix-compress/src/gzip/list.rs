@@ -25,12 +25,7 @@ const TEXT_ONLY: [&str; 2] = ["last_size", "overhead"];
 /// The output: rows with `-l`, bytes otherwise.
 pub fn describe(a: &GzipArgs, r: &Requirements) -> Result<Described, PlanError> {
     if !a.list || a.show.is_some() {
-        return Ok(Described {
-            schema: Schema::text(),
-            lowering: PlanFragment::opaque(),
-            supports: Supports::default(),
-            output: OutputKind::Bytes,
-        });
+        return Ok(crate::program::bytes());
     }
     let names: Vec<&str> = PACKED
         .fields

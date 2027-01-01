@@ -11,6 +11,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - Fixed: `--port out=…` added a newline when the output did not end with one. Text was not harmed; packed and other binary files
   were: `gzip` reported them as damaged. A command whose whole output goes to a file or an S3 object now writes its own bytes
   there, as `> FILE` does. To write such files with 0.1.8 or older, use `> FILE`.
+- New commands: `bzip2`, `bunzip2` and `bzcat`, compatible with bzip2 1.0.8, with the same care for your files. See
+  [bzip2's usage](applets/bzip2/USAGE.md).
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.

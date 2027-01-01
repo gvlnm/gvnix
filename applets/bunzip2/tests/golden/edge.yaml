@@ -1,0 +1,70 @@
+# Golden cases, suite `edge` (06 §4). The reference image has no bzip2, so every case is
+# `skip_gnu`: its expectation was compared with bzip2 1.0.8 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: bunzip2
+suite: edge
+cases:
+  - id: bunzip2-empty  # an empty file packed
+    args: ["-c", "e.bz2"]
+    files: {"e.bz2": {"hex": "425a683917724538509000000000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: bunzip2-empty-input  # nothing at all is no bzip2 file
+    args: []
+    stdin: ""
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\n<prog>: Compressed file ends unexpectedly;\n\tperhaps it is corrupted?\n\tInput file = (stdin), output file = (stdout)\n\nIt is possible that the compressed file(s) have become corrupted.\nYou can use the -tvv option to test integrity of such files.\n\nYou can use the `bzip2recover' program to attempt to recover\ndata from undamaged sections of corrupted files.\n\n", "code": 2}
+
+  - id: bunzip2-no-trailing-newline
+    args: ["-c", "e.bz2"]
+    files: {"e.bz2": {"hex": "425a6839314159265359648cbb73000000010038002000219819846177245385090648cbb730"}}
+    skip_gnu: true
+    expect: {"stdout": "abc", "stderr": "", "code": 0}
+
+  - id: bunzip2-invalid-utf8
+    args: ["-c", "e.bz2"]
+    files: {"e.bz2": {"hex": "425a6839314159265359b6b5ee950000007fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb000c5520000000000000000000000000000000001300980000000000000000000004c0004c004980026000260000000000000000000000000000000000000000000000000000000024c001300013000000000000000000000000000000000000000000000000000000003f0080c1014181c2024282c3034383c4044484c5054585c6064686c7074787c8084888c9094989ca0a4a8acb0b4b8bcc0c4c8ccd0d4d8dce0e4e8ecf0f4f8fd0105090d1115191d2125292d3135393d4145494d5155595d6165696d7175797d8185898d9185898d9195999da1a5a9adb1b5b9bdc1c5c9cdd1d5d9dde1e5e9edf1f5f9fe02060a0e12161a1e22262a2e32363a3e42464a565a5e62666a6e72767a7e82868a8e92969a9ea2a6aaaeb2b6babec2c6caced2d6dadee2e6eaeef2f6faff03070b0f13171b171b1f23272b2f33373b3f43474b4f53575b5f63676b6f73777b7f83878b8f93979b9fa3a7abafb3b7bbbfc3c7cbcfd3d7dbdfe3e7ebeff3f45dc914e14242dad7ba54"}}
+    skip_gnu: true
+    expect: {"stdout": {"hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"}, "stderr": "", "code": 0}
+
+  - id: bunzip2-long-run  # 1 MiB of one letter in 45 bytes
+    args: ["-t"]
+    stdin: {"hex": "425a68393141592653599ffa8bb500080a4100800420000008200030cc0549ea71060140601e2ee48a70a1213ff5176a"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: bunzip2-odd-names  # after -- a dash is a name
+    args: ["-c", "--", "-x.bz2", "a b.bz2", "é.bz2", "-"]
+    files: {"-x.bz2": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}, "a b.bz2": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}, "é.bz2": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}, "-": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\nhello\nhello\nhello\n", "stderr": "", "code": 0}
+
+  - id: bunzip2-block-size  # a block size of 0
+    args: []
+    stdin: {"hex": "425a6830314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: (stdin) is not a bzip2 file.\n", "code": 2}
+
+  - id: bunzip2-bad-block  # a good start and no block
+    args: []
+    stdin: "BZh9xxxxxxxxxxxxxxxxxxxx"
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\n<prog>: Data integrity error when decompressing.\n\tInput file = (stdin), output file = (stdout)\n\nIt is possible that the compressed file(s) have become corrupted.\nYou can use the -tvv option to test integrity of such files.\n\nYou can use the `bzip2recover' program to attempt to recover\ndata from undamaged sections of corrupted files.\n\n", "code": 2}
+
+  - id: bunzip2-second-early-end  # a second stream that ends early
+    args: []
+    stdin: {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2425a68393141592653594e5add4d00000a418000"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "\n<prog>: Compressed file ends unexpectedly;\n\tperhaps it is corrupted?\n\tInput file = (stdin), output file = (stdout)\n\nIt is possible that the compressed file(s) have become corrupted.\nYou can use the -tvv option to test integrity of such files.\n\nYou can use the `bzip2recover' program to attempt to recover\ndata from undamaged sections of corrupted files.\n\n", "code": 2}
+
+  - id: bunzip2-second-start  # two bytes of another stream
+    args: []
+    stdin: {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2425a"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "\n<prog>: Compressed file ends unexpectedly;\n\tperhaps it is corrupted?\n\tInput file = (stdin), output file = (stdout)\n\nIt is possible that the compressed file(s) have become corrupted.\nYou can use the -tvv option to test integrity of such files.\n\nYou can use the `bzip2recover' program to attempt to recover\ndata from undamaged sections of corrupted files.\n\n", "code": 2}
+
+  - id: bunzip2-help  # the original prints it to stderr
+    args: ["--help"]
+    skip_gnu: true
+    expect: {"stdout": "bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.\n\n   usage: bunzip2 [flags and input files in any order]\n\n   -h --help           print this message\n   -d --decompress     force decompression\n   -z --compress       force compression\n   -k --keep           keep (don't delete) input files\n   -f --force          overwrite existing output files\n   -t --test           test compressed file integrity\n   -c --stdout         output to standard out\n   -q --quiet          suppress noncritical error messages\n   -v --verbose        be verbose (a 2nd -v gives more)\n   -L --license        display software version & license\n   -V --version        display software version & license\n   -s --small          use less memory (at most 2500k)\n   -1 .. -9            set block size to 100k .. 900k\n   --fast              alias for -1\n   --best              alias for -9\n\n   If invoked as `bzip2', default action is to compress.\n              as `bunzip2',  default action is to decompress.\n              as `bzcat', default action is to decompress to stdout.\n\n   If no file names are given, bzip2 compresses or decompresses\n   from standard input to standard output.  You can combine\n   short flags, so `-v -4' means the same as -v4 or -4v, &c.\n\n", "stderr": "", "code": 0}

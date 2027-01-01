@@ -22,6 +22,8 @@ pub enum Stop {
 
 /// Where a codec writes.
 pub trait Target {
+    /// Writes `b`. An empty one only asks whether to go on: a codec that reads much and writes
+    /// little asks with every piece it has read.
     fn put(&mut self, b: &[u8]) -> Result<(), Stop>;
 }
 

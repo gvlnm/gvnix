@@ -1,0 +1,46 @@
+# Golden cases, suite `structured` (06 §4). The reference image has no bzip2, so every case is
+# `skip_gnu`: its expectation was compared with bzip2 1.0.8 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: bunzip2
+suite: structured
+cases:
+  - id: bunzip2-jsonl  # the lines of the contents
+    args: ["-c", "l.bz2", "--emit", "jsonl"]
+    files: {"l.bz2": {"hex": "425a6839314159265359cc46ef510000055900001040003800380020002234327a8430235b9c085e2ee48a70a121988ddea2"}}
+    skip_gnu: true
+    expect: {"rows": [{"line": "b 2"}, {"line": "a 1"}, {"line": "c 3"}], "code": 0}
+
+  - id: bunzip2-describe
+    describe: ["-c", "l.bz2"]
+    skip_gnu: true
+    expect: {"present": ["line", "lineno"]}
+
+  - id: bunzip2-sql-1
+    args: ["-c", "l.bz2", "--sql", "SELECT line WHERE line LIKE 'a%'"]
+    files: {"l.bz2": {"hex": "425a6839314159265359cc46ef510000055900001040003800380020002234327a8430235b9c085e2ee48a70a121988ddea2"}}
+    skip_gnu: true
+    expect: {"stdout": "a 1\n", "code": 0}
+
+  - id: bunzip2-sql-2
+    args: ["-c", "l.bz2", "--sql", "SELECT line ORDER BY line"]
+    files: {"l.bz2": {"hex": "425a6839314159265359cc46ef510000055900001040003800380020002234327a8430235b9c085e2ee48a70a121988ddea2"}}
+    skip_gnu: true
+    expect: {"stdout": "a 1\nb 2\nc 3\n", "code": 0}
+
+  - id: bunzip2-select
+    args: ["-c", "l.bz2", "--select", "lineno", "--emit", "jsonl"]
+    files: {"l.bz2": {"hex": "425a6839314159265359cc46ef510000055900001040003800380020002234327a8430235b9c085e2ee48a70a121988ddea2"}}
+    skip_gnu: true
+    expect: {"rows": [{"lineno": 1}, {"lineno": 2}, {"lineno": 3}], "absent": ["line"], "code": 0}
+
+  - id: bunzip2-route
+    args: ["-c", "l.bz2", "--out_A=line LIKE 'a%'", "--port", "A=a.txt"]
+    files: {"l.bz2": {"hex": "425a6839314159265359cc46ef510000055900001040003800380020002234327a8430235b9c085e2ee48a70a121988ddea2"}}
+    skip_gnu: true
+    expect: {"stdout": "b 2\nc 3\n", "files": {"a.txt": "a 1\n"}, "code": 0}
+
+  - id: bunzip2-unknown-field
+    args: ["-c", "l.bz2", "--sql", "WHERE nope = 1"]
+    files: {"l.bz2": {"hex": "425a6839314159265359cc46ef510000055900001040003800380020002234327a8430235b9c085e2ee48a70a121988ddea2"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: line, lineno)\n", "code": 1}

@@ -41,11 +41,14 @@ and versions; their copyright stays with their authors.
 
 Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (MIT), `brush-interactive` (MIT), `brush-parser` (MIT), `brush-winnow-args-adapter` (MIT).
 
-## Crates from crates.io (256)
+## Crates from crates.io (285)
 
 | Crate | Version | License |
 |---|---|---|
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| aead | 0.6.1 | MIT OR Apache-2.0 |
+| aes | 0.9.2 | MIT OR Apache-2.0 |
+| aes-gcm | 0.11.0 | Apache-2.0 OR MIT |
 | ahash | 0.8.15 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
 | allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
@@ -63,12 +66,15 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | bit-set | 0.8.0 | Apache-2.0 OR MIT |
 | bit-vec | 0.8.0 | Apache-2.0 OR MIT |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| bitvec | 1.1.1 | MIT |
 | blake2 | 0.10.6 | MIT OR Apache-2.0 |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 |
+| block-buffer | 0.12.1 | MIT OR Apache-2.0 |
 | bon | 3.10.3 | MIT OR Apache-2.0 |
 | bon-macros | 3.10.3 | MIT OR Apache-2.0 |
 | bstr | 1.13.1 | MIT OR Apache-2.0 |
 | bytes | 1.12.1 | MIT |
+| bzip2 | 0.6.1 | MIT OR Apache-2.0 |
 | cached | 2.0.2 | MIT |
 | cached_proc_macro | 2.0.0 | MIT |
 | cached_proc_macro_types | 1.0.0 | MIT |
@@ -76,19 +82,25 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cfg_aliases | 0.2.2 | MIT |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
+| cipher | 0.5.2 | MIT OR Apache-2.0 |
 | clap | 4.6.7 | MIT OR Apache-2.0 |
 | clap_builder | 4.6.7 | MIT OR Apache-2.0 |
 | clap_lex | 1.1.1 | MIT OR Apache-2.0 |
+| cmov | 0.5.4 | Apache-2.0 OR MIT |
 | color-print | 0.3.7 | MIT OR Apache-2.0 |
 | color-print-proc-macro | 0.3.7 | MIT OR Apache-2.0 |
 | colorchoice | 1.0.5 | MIT OR Apache-2.0 |
 | command-fds | 0.3.3 | Apache-2.0 |
+| cpubits | 0.1.1 | MIT OR Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 |
+| ctr | 0.10.1 | MIT OR Apache-2.0 |
+| ctutils | 0.4.9 | Apache-2.0 OR MIT |
 | darling | 0.20.11 | MIT |
 | darling | 0.24.1 | MIT |
 | darling_core | 0.20.11 | MIT |
@@ -115,6 +127,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | fluent-syntax | 0.12.0 | Apache-2.0 OR MIT |
 | fnv | 1.0.7 | Apache-2.0 / MIT |
 | foldhash | 0.2.0 | Zlib |
+| funty | 2.0.0 | MIT |
 | futures | 0.3.34 | MIT OR Apache-2.0 |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
@@ -127,6 +140,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | generic-array | 0.14.7 | MIT |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
+| ghash | 0.6.0 | Apache-2.0 OR MIT |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 |
 | hashlink | 0.12.2 | MIT OR Apache-2.0 |
@@ -135,6 +149,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | hmac | 0.12.1 | MIT OR Apache-2.0 |
 | hostname | 0.4.2 | MIT |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
+| hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
 | icu_collator | 2.4.0 | Unicode-3.0 |
 | icu_collator_data | 2.4.0 | Unicode-3.0 |
 | icu_collections | 2.4.0 | Unicode-3.0 |
@@ -152,6 +167,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | indenter | 0.3.4 | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | inherent | 1.0.14 | MIT OR Apache-2.0 |
+| inout | 0.2.2 | MIT OR Apache-2.0 |
 | intl-memoizer | 0.5.3 | Apache-2.0 OR MIT |
 | intl_pluralrules | 7.0.2 | Apache-2.0/MIT |
 | inventory | 0.3.25 | MIT OR Apache-2.0 |
@@ -163,6 +179,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | jiff-static | 0.2.46 | Unlicense OR MIT |
 | jiff-tzdb | 0.1.10 | Unlicense OR MIT |
 | jobserver | 0.1.35 | MIT OR Apache-2.0 |
+| libbz2-rs-sys | 0.2.8 | bzip2-1.0.6 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libm | 0.2.16 | MIT |
 | libsqlite3-sys | 0.40.0 | MIT |
@@ -170,6 +187,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | litemap | 0.8.3 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
+| lru | 0.16.4 | MIT |
 | md-5 | 0.10.6 | MIT OR Apache-2.0 |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | minimal-lexical | 0.2.1 | MIT/Apache-2.0 |
@@ -186,6 +204,8 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-integer | 0.1.47 | MIT OR Apache-2.0 |
+| num-modular | 0.6.1 | Apache-2.0 |
+| num-prime | 0.5.0 | Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | openssl-probe | 0.2.2 | MIT OR Apache-2.0 |
@@ -197,16 +217,22 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | peg-runtime | 0.8.6 | MIT |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
+| polyval | 0.7.3 | Apache-2.0 OR MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
+| ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 |
 | prettyplease | 0.3.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | procfs | 0.18.0 | MIT OR Apache-2.0 |
 | procfs-core | 0.18.0 | MIT OR Apache-2.0 |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
+| radium | 0.7.0 | MIT |
 | radix_trie | 0.3.1 | MIT |
 | rand | 0.10.3 | MIT OR Apache-2.0 |
+| rand | 0.8.8 | MIT OR Apache-2.0 |
+| rand_chacha | 0.3.1 | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
+| rand_core | 0.6.4 | MIT OR Apache-2.0 |
 | regex | 1.13.1 | MIT OR Apache-2.0 |
 | regex-automata | 0.4.18 | MIT OR Apache-2.0 |
 | regex-syntax | 0.8.11 | MIT OR Apache-2.0 |
@@ -224,9 +250,9 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
 | secrecy | 0.10.3 | Apache-2.0 OR MIT |
 | self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only |
-| serde | 1.0.229 | MIT OR Apache-2.0 |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 |
+| serde | 1.0.230 | MIT OR Apache-2.0 |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | serde_norway | 0.9.42 | MIT OR Apache-2.0 |
 | sha1 | 0.10.7 | MIT OR Apache-2.0 |
@@ -248,6 +274,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.9 | MIT OR Apache-2.0 |
 | synstructure | 0.14.0 | MIT |
+| tap | 1.0.1 | MIT |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | terminal_size | 0.4.4 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
@@ -269,6 +296,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
 | unit-prefix | 0.5.2 | MIT |
+| universal-hash | 0.6.1 | MIT OR Apache-2.0 |
 | unsafe-libyaml-norway | 0.2.15 | MIT |
 | untrusted | 0.9.0 | ISC |
 | utf16_iter | 1.1.0 | Apache-2.0 OR MIT |
@@ -287,6 +315,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | winnow-args-derive | 0.6.6 | MIT OR Apache-2.0 |
 | write16 | 1.0.0 | Apache-2.0 OR MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
+| wyz | 0.5.1 | MIT |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |

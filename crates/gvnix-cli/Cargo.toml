@@ -37,6 +37,9 @@ applet-base32 = { path = "../../applets/base32" }
 applet-base64 = { path = "../../applets/base64" }
 applet-basename = { path = "../../applets/basename" }
 applet-basenc = { path = "../../applets/basenc" }
+applet-bunzip2 = { path = "../../applets/bunzip2" }
+applet-bzcat = { path = "../../applets/bzcat" }
+applet-bzip2 = { path = "../../applets/bzip2" }
 applet-cat = { path = "../../applets/cat" }
 applet-chgrp = { path = "../../applets/chgrp" }
 applet-chmod = { path = "../../applets/chmod" }

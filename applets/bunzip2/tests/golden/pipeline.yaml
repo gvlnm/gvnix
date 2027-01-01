@@ -1,0 +1,42 @@
+# Golden cases, suite `pipeline` (06 §4). The reference image has no bzip2, so every case is
+# `skip_gnu`: its expectation was compared with bzip2 1.0.8 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: bunzip2
+suite: pipeline
+cases:
+  - id: bunzip2-middle-stage
+    pipeline: "cat a.bz2 | bunzip2 | cat"
+    files: {"a.bz2": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2425a68393141592653594e5add4d00000a4180001004049080200020aa068300bc38843aa78bb9229c2848272d6ea680"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\nworldworldworldworld\n", "code": 0}
+
+  - id: bunzip2-early-close
+    pipeline: "seq 1 100000000 | bzip2 -1 | bunzip2 | head -n 2"
+    skip_gnu: true
+    expect: {"stdout": "1\n2\n", "code": 0, "max_ms": 5000}
+
+  - id: bunzip2-bounded-mem
+    pipeline: "head -c 64M {corpus:1g-lines} | bzip2 | bunzip2 > /dev/null"
+    timeout_ms: 180000
+    skip_gnu: true
+    expect: {"code": 0, "max_rss_growth_mib": 64}
+
+  - id: bunzip2-pipefail
+    pipeline: "cat a.bz2 | bunzip2 -c nope | cat"
+    files: {"a.bz2": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}}
+    env: {"GVNIX_PIPEFAIL": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Can't open input file nope: No such file or directory.\n", "code": 1}
+
+  - id: bunzip2-cancel
+    pipeline: "cat /dev/zero | bzip2 | bunzip2 | cat > /dev/null"
+    signal: {"after_ms": 300}
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: {"code": 130, "max_ms": 1500}
+
+  - id: bunzip2-panic-isolation
+    pipeline: "seq 1 100000000 | bzip2 -1 | bunzip2 | head -n 1"
+    env: {"GVNIX_TEST_PANIC": "bunzip2"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 70, "max_ms": 5000}

@@ -30,6 +30,10 @@ struct Cases {
     #[serde(default)]
     #[allow(dead_code)]
     applet: String,
+    /// The image has no such program, and why: only gvnix runs the cases. An error when it
+    /// has it after all.
+    #[serde(default)]
+    gnu_missing: Option<String>,
     cases: Vec<Case>,
 }
 
@@ -138,6 +142,10 @@ pub fn main(applet: &str, only: Option<&str>, show: bool, gnu: bool) -> Result<b
             bail!("{}: restore without swap", c.id);
         }
     }
+    let alone = cases.gnu_missing.is_some();
+    if alone && in_image(applet).is_some() {
+        bail!("gnu_missing is set, but the image has {applet}");
+    }
     let cases: Vec<&Case> = cases
         .cases
         .iter()
@@ -169,7 +177,7 @@ pub fn main(applet: &str, only: Option<&str>, show: bool, gnu: bool) -> Result<b
                 };
                 while let Some(c) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let mut log = String::new();
-                    let ok = one(c, applet, &at, show, gnu, &mut log).unwrap_or_else(|e| {
+                    let ok = one(c, applet, &at, show, gnu, alone, &mut log).unwrap_or_else(|e| {
                         log.push_str(&format!("    {e:#}\n"));
                         false
                     });
@@ -194,11 +202,13 @@ fn one(
     at: &Place,
     show: bool,
     gnu: bool,
+    alone: bool,
     log: &mut String,
 ) -> Result<bool> {
     let ours = clean(c, applet, Side::Gvnix, at, log)?;
     let mut good = ours.is_some();
-    if applet != "self-check" {
+    let compare = applet != "self-check" && !alone;
+    if compare {
         let theirs = clean(c, applet, Side::Gnu, at, log)?;
         if let (Some(a), Some(b)) = (&ours, &theirs)
             && (&a.out, &a.said, &a.err, &a.status) != (&b.out, &b.said, &b.err, &b.status)
@@ -233,7 +243,7 @@ fn one(
     if c.swap.is_some() {
         let bad = race(c, applet, Side::Gvnix, at, show, log)?;
         let mut theirs = None;
-        if (gnu || c.gnu_loses_too.is_some()) && applet != "self-check" {
+        if (gnu || c.gnu_loses_too.is_some()) && compare {
             let mut l = String::new();
             let n = race(c, applet, Side::Gnu, at, show, &mut l)?;
             if gnu {
@@ -414,6 +424,14 @@ struct Stop {
     applied: bool,
 }
 
+/// The image's own program.
+fn in_image(name: &str) -> Option<PathBuf> {
+    ["/usr/bin", "/usr/sbin", "/bin"]
+        .iter()
+        .map(|d| Path::new(d).join(name))
+        .find(|p| p.exists())
+}
+
 fn go(
     c: &Case,
     applet: &str,
@@ -430,11 +448,7 @@ fn go(
     let mut program = if applet != "self-check" && side == Side::Gvnix {
         PathBuf::from("/gvnix")
     } else {
-        ["/usr/bin", "/usr/sbin", "/bin"]
-            .iter()
-            .map(|d| Path::new(d).join(name))
-            .find(|p| p.exists())
-            .with_context(|| format!("{name} is not in the image"))?
+        in_image(name).with_context(|| format!("{name} is not in the image"))?
     };
     if let Some(p) = &c.program {
         program = special_copy(&program, name, p, side)?;

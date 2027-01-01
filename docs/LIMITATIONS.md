@@ -42,6 +42,7 @@ card is the authority if the two disagree.
 
 | Applet | Not yet supported |
 |---|---|
+| bzip2, bunzip2, bzcat | the list of blocks of `-vv`; the program `bzip2recover` |
 | cp | `-i/--interactive`, `-b/--backup`, `-S/--suffix`, `--sparse`, `--reflink`, `--attributes-only`, `-x`, `-Z/--context`, `--copy-contents`, `--strip-trailing-slashes` |
 | date | `--debug`; `-d` strings beyond the supported subset (month and weekday names, `next monday`, `1/2/2026`, comments) |
 | env | `--block-signal`, `--default-signal`, `--ignore-signal`, `--list-signal-handling`, `-v/--debug` |

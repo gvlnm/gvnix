@@ -1,0 +1,221 @@
+//! What happens to the files themselves: modes, times, links, signals, and the exchange with
+//! the original program in both directions. The texts and statuses are in the golden suites.
+#![cfg(unix)]
+
+use gvnix_test::at_and_ts;
+use std::os::unix::fs::{MetadataExt, symlink};
+use std::process::{Command, Stdio};
+
+/// Bytes that do not pack to nothing and not to more.
+fn sample(n: usize) -> Vec<u8> {
+    let mut x = 0x2545_f491_4f6c_dd1du64;
+    (0..n)
+        .map(|i| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            if i % 3 == 0 {
+                b'a' + (x % 7) as u8
+            } else {
+                b'.'
+            }
+        })
+        .collect()
+}
+
+/// The original, when this machine has it.
+fn original() -> Option<&'static str> {
+    let out = Command::new("/usr/bin/bzip2")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    let text = [out.stdout, out.stderr].concat();
+    String::from_utf8_lossy(&text)
+        .contains("Version 1.0.")
+        .then_some("/usr/bin/bzip2")
+}
+
+fn set_times(path: &std::path::Path, secs: u64) {
+    let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    let f = std::fs::File::options().write(true).open(path).unwrap();
+    f.set_times(std::fs::FileTimes::new().set_accessed(t).set_modified(t))
+        .unwrap();
+}
+
+#[test]
+fn mode_and_times_go_over_and_come_back() {
+    let (at, ts) = at_and_ts!();
+    at.write("a", "hello\n");
+    at.set_mode("a", 0o640);
+    set_times(&at.plus("a"), 1_500_000_000);
+    ts.ucmd().arg("a").succeeds().no_output();
+    assert!(!at.file_exists("a"));
+    let m = at.metadata("a.bz2");
+    assert_eq!((m.mode() & 0o7777, m.mtime()), (0o640, 1_500_000_000));
+    ts.ucmd().args(&["-d", "a.bz2"]).succeeds().no_output();
+    assert!(!at.file_exists("a.bz2"));
+    let m = at.metadata("a");
+    assert_eq!((m.mode() & 0o7777, m.mtime()), (0o640, 1_500_000_000));
+    assert_eq!(at.read("a"), "hello\n");
+}
+
+#[test]
+fn a_read_only_file_is_packed_and_stays_read_only() {
+    let (at, ts) = at_and_ts!();
+    at.write("a", "hello\n");
+    at.set_mode("a", 0o444);
+    ts.ucmd().arg("a").succeeds();
+    assert_eq!(at.metadata("a.bz2").mode() & 0o7777, 0o444);
+}
+
+/// The original packs such a file and may keep the bits; here the new file never has them.
+#[test]
+fn set_id_bits_do_not_go_over() {
+    let (at, ts) = at_and_ts!();
+    at.write("a", "hello\n");
+    at.set_mode("a", 0o4755);
+    ts.ucmd().arg("a").succeeds();
+    assert_eq!(at.metadata("a.bz2").mode() & 0o7777, 0o755);
+    at.set_mode("a.bz2", 0o6755);
+    ts.ucmd().args(&["-d", "a.bz2"]).succeeds();
+    assert_eq!(at.metadata("a").mode() & 0o7777, 0o755);
+}
+
+#[test]
+fn a_link_at_the_output_is_never_written_through() {
+    let (at, ts) = at_and_ts!();
+    at.write("a", "hello\n");
+    at.write("victim", "mine\n");
+    symlink("victim", at.plus("a.bz2")).unwrap();
+    ts.ucmd().arg("a").fails_with_code(1);
+    assert!(at.file_exists("a"));
+    ts.ucmd().args(&["-f", "a"]).succeeds();
+    assert_eq!(at.read("victim"), "mine\n");
+    assert!(at.symlink_metadata("a.bz2").is_file());
+}
+
+#[test]
+fn force_follows_a_link_and_removes_the_link_alone() {
+    let (at, ts) = at_and_ts!();
+    at.write("a", "hello\n");
+    symlink("a", at.plus("l")).unwrap();
+    ts.ucmd().args(&["-f", "l"]).succeeds();
+    assert!(std::fs::symlink_metadata(at.plus("l")).is_err());
+    assert_eq!(at.read("a"), "hello\n");
+    ts.ucmd()
+        .args(&["-dc", "l.bz2"])
+        .succeeds()
+        .stdout_is("hello\n");
+}
+
+#[test]
+fn a_damaged_file_leaves_no_output_and_keeps_the_source() {
+    let (at, ts) = at_and_ts!();
+    at.write_bytes("a", &sample(300_000));
+    ts.ucmd().arg("a").succeeds();
+    let whole = at.read_bytes("a.bz2");
+    for cut in [0, 1, 5, 9, 100, whole.len() / 2, whole.len() - 1] {
+        at.write_bytes("a.bz2", &whole[..cut]);
+        ts.ucmd().args(&["-d", "a.bz2"]).fails_with_code(2);
+        assert!(!at.file_exists("a"), "{cut}");
+        assert!(at.file_exists("a.bz2"), "{cut}");
+    }
+    // a whole first member, a damaged second one
+    at.write_bytes("a.bz2", &[&whole[..], &whole[..1000]].concat());
+    ts.ucmd().args(&["-d", "a.bz2"]).fails_with_code(2);
+    assert!(!at.file_exists("a") && at.file_exists("a.bz2"));
+}
+
+#[test]
+fn a_directory_that_cannot_be_written_changes_nothing() {
+    let (at, ts) = at_and_ts!();
+    at.mkdir("d");
+    at.write("d/a", "hello\n");
+    at.set_mode("d", 0o500);
+    if std::fs::write(at.plus("d/probe"), b"").is_ok() {
+        return; // root: every directory can be written
+    }
+    ts.ucmd()
+        .arg("d/a")
+        .fails_with_code(1)
+        .stderr_is("bzip2: Can't create output file d/a.bz2: Permission denied.\n");
+    assert_eq!(at.read("d/a"), "hello\n");
+    at.set_mode("d", 0o700);
+}
+
+/// SIGINT, SIGTERM and SIGHUP while the output is written: it is removed, the source stays.
+#[test]
+fn a_signal_leaves_nothing_behind() {
+    let (at, _ts) = at_and_ts!(); // `_ts` holds the directory
+    // endless enough: a sparse file that takes minutes to pack
+    let big = std::fs::File::create(at.plus("big")).unwrap();
+    big.set_len(200 << 30).unwrap();
+    for (name, n) in [("-INT", 2), ("-TERM", 15), ("-HUP", 1)] {
+        let mut c = Command::new(gvnix_test::util::get_tests_binary())
+            .args(["bzip2", "-9", "big"])
+            .current_dir(at.plus("."))
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let t = std::time::Instant::now();
+        while !at.file_exists("big.bz2") {
+            assert!(t.elapsed().as_secs() < 30, "no output was started");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let pid = c.id().to_string();
+        assert!(
+            Command::new("/bin/kill")
+                .args([name, &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let st = c.wait().unwrap();
+        assert_eq!(st.code(), Some(128 + n), "{name}");
+        assert!(
+            !at.file_exists("big.bz2") && at.file_exists("big"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn ours_is_unpacked_by_the_original() {
+    let Some(bzip2) = original() else { return };
+    let (at, ts) = at_and_ts!();
+    for n in [0, 1, 70_000, 1_000_000] {
+        let data = sample(n);
+        for level in ["-1", "-9"] {
+            at.write_bytes("a", &data);
+            ts.ucmd().args(&[level, "a"]).succeeds();
+            let st = Command::new(bzip2)
+                .args(["-d", "a.bz2"])
+                .current_dir(at.plus("."))
+                .status()
+                .unwrap();
+            assert!(st.success(), "{n} {level}");
+            assert!(at.read_bytes("a") == data, "{n} {level}");
+        }
+    }
+}
+
+#[test]
+fn the_original_s_is_unpacked_by_ours() {
+    let Some(bzip2) = original() else { return };
+    let (at, ts) = at_and_ts!();
+    for n in [0, 1, 70_000, 1_000_000] {
+        let data = sample(n);
+        for level in ["-1", "-9"] {
+            at.write_bytes("a", &data);
+            let st = Command::new(bzip2)
+                .args([level, "a"])
+                .current_dir(at.plus("."))
+                .status()
+                .unwrap();
+            assert!(st.success());
+            ts.ucmd().args(&["-d", "a.bz2"]).succeeds().no_output();
+            assert!(at.read_bytes("a") == data, "{n} {level}");
+        }
+    }
+}

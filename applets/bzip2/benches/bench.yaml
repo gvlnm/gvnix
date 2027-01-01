@@ -1,0 +1,7 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file.
+benches:
+  - id: bzip2-1
+    args: ["-c", "{corpus:numbers-1e6}"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

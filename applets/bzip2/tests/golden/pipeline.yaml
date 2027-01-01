@@ -1,0 +1,63 @@
+# Golden cases, suite `pipeline` (06 §4). The reference image has no bzip2, so every case is
+# `skip_gnu`: its expectation was compared with bzip2 1.0.8 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: bzip2
+suite: pipeline
+cases:
+  - id: bzip2-roundtrip
+    pipeline: "cat a.txt | bzip2 | bzip2 -d | cat"
+    files: {"a.txt": "hello\nworld\n"}
+    skip_gnu: true
+    expect: {"stdout": "hello\nworld\n", "code": 0}
+
+  - id: bzip2-roundtrip-1
+    pipeline: "seq 1 50000 | bzip2 -1 | bunzip2 | cksum"
+    skip_gnu: true
+    expect: {"stdout": "2937936293 288894\n", "code": 0}
+
+  - id: bzip2-roundtrip-9
+    pipeline: "seq 1 50000 | bzip2 -9 | bunzip2 | cksum"
+    skip_gnu: true
+    expect: {"stdout": "2937936293 288894\n", "code": 0}
+
+  - id: bzip2-roundtrip-exp
+    pipeline: "seq 1 50000 | bzip2 --exponential | bunzip2 | cksum"
+    skip_gnu: true
+    expect: {"stdout": "2937936293 288894\n", "code": 0}
+
+  - id: bzip2-middle-stage
+    pipeline: "cat a.txt | bzip2 | bzip2 -t | cat"
+    files: {"a.txt": "A\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 0}
+
+  - id: bzip2-early-close
+    pipeline: "seq 1 100000000 | bzip2 | head -c 2 | wc -c"
+    skip_gnu: true
+    expect: {"stdout": "2\n", "code": 0, "max_ms": 5000}
+
+  - id: bzip2-bounded-mem
+    pipeline: "head -c 64M {corpus:1g-lines} | bzip2 | cat > /dev/null"
+    timeout_ms: 180000
+    skip_gnu: true
+    expect: {"code": 0, "max_rss_growth_mib": 64}
+
+  - id: bzip2-pipefail
+    pipeline: "cat a.txt | bzip2 -c nope | cat"
+    files: {"a.txt": "A\n"}
+    env: {"GVNIX_PIPEFAIL": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Can't open input file nope: No such file or directory.\n", "code": 1}
+
+  - id: bzip2-cancel
+    pipeline: "cat /dev/zero | bzip2 | cat > /dev/null"
+    signal: {"after_ms": 300}
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: {"code": 130, "max_ms": 1500}
+
+  - id: bzip2-panic-isolation
+    pipeline: "seq 1 100000000 | bzip2 | head -n 1"
+    env: {"GVNIX_TEST_PANIC": "bzip2"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 70, "max_ms": 5000}

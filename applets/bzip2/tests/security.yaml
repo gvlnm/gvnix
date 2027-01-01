@@ -1,0 +1,57 @@
+# `cargo xtask security bzip2` (docs/06-testing.md §4.4).
+applet: bzip2
+gnu_missing: the reference image has no bzip2
+cases:
+  - id: link-planted-at-the-output
+    about: the packed file is written through a link planted under its name
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >a; chmod 644 a
+    run: [bzip2, a]
+    swap: ln -s $O/victim a.bz2
+    check: stat -c '%a %U' $O/victim; grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: link-planted-at-the-output-with-f
+    about: with -f the file a planted link points to is replaced
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >a; echo old >a.bz2
+    run: [bzip2, -f, a]
+    swap: rm -f a.bz2; ln -s $O/victim a.bz2
+    check: grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: link-planted-at-the-unpacked-file
+    about: the unpacked file is written through a link planted under its name
+    setup: echo secret >$O/victim; printf '\102\132\150\071\061\101\131\046\123\131\030\161\316\230\000\000\001\101\200\000\020\002\001\000\200\040\000\041\232\150\063\115\027\074\135\311\024\341\102\100\141\307\072\140' >a.bz2
+    run: [bzip2, -d, a.bz2]
+    swap: ln -s $O/victim a
+    check: grep -qx secret $O/victim
+
+  - id: another-file-as-the-output
+    about: the source's owner and mode are put on root's file moved to the output's name
+    setup: echo new >a; chown alice a; chmod 666 a; echo s >secret; chmod 600 secret
+    run: [bzip2, a]
+    swap: '[ -f a.bz2 ] && [ -f secret ] && mv a.bz2 aside && mv secret a.bz2'
+    check: s=secret; [ -f $s ] || s=a.bz2; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '600 root'
+
+  - id: the-source-becomes-a-link
+    about: a file swapped for a link is followed and root's secret is packed for everybody
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo mine >a; chmod 644 a; chown alice a
+    run: [bzip2, a]
+    swap: rm -f a; ln -s $O/victim a
+    check: '! /gvnix bzcat a.bz2 2>/dev/null | grep -qx secret && test -f $O/victim'
+
+  - id: private-until-finished
+    about: the unfinished output of a private file can be read by others
+    setup: umask 0; echo private >a; chmod 600 a
+    run: [bzip2, a]
+    swap: '[ -f a.bz2 ] && stat -c %a a.bz2 >>$O/modes'
+    check: cat $O/modes 2>/dev/null; ! grep -qvx 600 $O/modes 2>/dev/null
+
+  - id: no-set-user-id
+    about: packing and unpacking makes another set-user-ID file
+    setup: echo x >a; chmod 4755 a;
+    run: [bzip2, -f, a]
+    check: ls -l; test -e a.bz2 && test ! -u a.bz2
+
+  - id: owner-is-kept
+    about: root's bzip2 makes the file of another user root's own
+    setup: echo x >a; chown alice:alice a; chmod 640 a
+    run: [bzip2, a]
+    check: stat -c '%a %U %G' a.bz2; test "$(stat -c '%a %U %G' a.bz2)" = '640 alice alice'

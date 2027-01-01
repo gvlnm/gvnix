@@ -21,7 +21,7 @@ gvnix df --sql "WHERE use_pct > 90"            # only the full file systems
 gvnix ls --examples                           # commented examples of any command
 ```
 
-Release 0.1 is a preview: 120 commands, each checked against the tool it replaces
+Release 0.1 is a preview: 123 commands, each checked against the tool it replaces
 (differential tests against the real GNU/procps/iproute2 tools, fuzzing, benchmarks).
 Where it differs, [LIMITATIONS](docs/LIMITATIONS.md) says so.
 
@@ -238,6 +238,9 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 
 | Command | What it does | Version |
 |---|---|---|
+| [`bunzip2`](applets/bunzip2/USAGE.md) | Unpacks `.bz2` files, each in its own place | 0.1.0 |
+| [`bzcat`](applets/bzcat/USAGE.md) | Prints the contents of `.bz2` files | 0.1.0 |
+| [`bzip2`](applets/bzip2/USAGE.md) | Packs files, each in its own place | 0.1.0 |
 | [`from`](applets/from/USAGE.md) | Reads records in a structured format | 0.1.1 |
 | [`gunzip`](applets/gunzip/USAGE.md) | Unpacks `.gz` files, each in its own place | 0.1.0 |
 | [`gzip`](applets/gzip/USAGE.md) | Packs files, each in its own place | 0.1.0 |

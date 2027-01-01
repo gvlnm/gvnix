@@ -186,6 +186,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet-bunzip2"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-bzcat"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-bzip2"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
 name = "applet-cat"
 version = "0.1.1"
 dependencies = [
@@ -1500,6 +1530,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bzip2"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a53fac24f34a81bc9954b5d6cfce0c21e18ec6959f44f56e8e90e4bb7c346c"
+dependencies = [
+ "libbz2-rs-sys",
+]
+
+[[package]]
 name = "cached"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2211,6 +2250,9 @@ dependencies = [
  "applet-base64",
  "applet-basename",
  "applet-basenc",
+ "applet-bunzip2",
+ "applet-bzcat",
+ "applet-bzip2",
  "applet-cat",
  "applet-chgrp",
  "applet-chmod",
@@ -2353,9 +2395,11 @@ dependencies = [
 name = "gvnix-compress"
 version = "0.1.8"
 dependencies = [
+ "bzip2",
  "flate2",
  "gvnix-applet-api",
  "gvnix-sys",
+ "tempfile",
 ]
 
 [[package]]
@@ -3005,6 +3049,12 @@ dependencies = [
  "futures-util",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "libbz2-rs-sys"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d7ec35daa100c021d93d843dffb47767f7a042751403fccb254424fb4ba9252"
 
 [[package]]
 name = "libc"

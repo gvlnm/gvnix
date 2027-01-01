@@ -96,6 +96,7 @@ tempfile = "3"
 rusqlite = { version = "0.42", features = ["bundled"] }
 zstd = { version = "0.13", default-features = false }
 jiff-tzdb = "=0.1.10"
+bzip2 = "0.6.1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 walkdir = "2"
 wait-timeout = "0.2"

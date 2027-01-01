@@ -1,0 +1,23 @@
+[package]
+name = "applet-bunzip2"
+version = "0.1.0"
+description = "gvnix applet `bunzip2` (spec card: docs/applets/bunzip2.md)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+gvnix-compress.workspace = true
+cfg-if.workspace = true
+
+[dev-dependencies]
+gvnix-test.workspace = true
+
+[[test]]
+name = "uutils"
+path = "tests/uutils.rs"
+
+[lints]
+workspace = true

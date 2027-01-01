@@ -1,0 +1,74 @@
+# Golden cases, suite `errors` (06 §4). The reference image has no bzip2, so every case is
+# `skip_gnu`: its expectation was compared with bzip2 1.0.8 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: bzcat
+suite: errors
+cases:
+  - id: bzcat-crc  # damaged data ends the command
+    args: ["x.bz2", "w.bz2"]
+    files: {"x.bz2": {"hex": "425a6839314159265359c1c081e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}, "w.bz2": {"hex": "425a68393141592653594e5add4d00000a4180001004049080200020aa068300bc38843aa78bb9229c2848272d6ea680"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\n<prog>: Data integrity error when decompressing.\n\tInput file = x.bz2, output file = (stdout)\n\nIt is possible that the compressed file(s) have become corrupted.\nYou can use the -tvv option to test integrity of such files.\n\nYou can use the `bzip2recover' program to attempt to recover\ndata from undamaged sections of corrupted files.\n\n<prog>: WARNING: some files have not been processed:\n<prog>:    2 specified on command line, 1 not processed yet.\n\n", "code": 2, "files": {"x.bz2": {"hex": "425a6839314159265359c1c081e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}, "w.bz2": {"hex": "425a68393141592653594e5add4d00000a4180001004049080200020aa068300bc38843aa78bb9229c2848272d6ea680"}}}
+
+  - id: bzcat-crc-quiet
+    args: ["-q", "x.bz2"]
+    files: {"x.bz2": {"hex": "425a6839314159265359c1c081e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\n<prog>: Data integrity error when decompressing.\n", "code": 2, "files": {"x.bz2": {"hex": "425a6839314159265359c1c081e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}}}
+
+  - id: bzcat-early-end  # without the remark about a reason
+    args: ["x.bz2"]
+    files: {"x.bz2": {"hex": "425a6839314159265359c1c080e2000001410000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\n<prog>: Compressed file ends unexpectedly;\n\tperhaps it is corrupted?\n\tInput file = x.bz2, output file = (stdout)\n\nIt is possible that the compressed file(s) have become corrupted.\nYou can use the -tvv option to test integrity of such files.\n\nYou can use the `bzip2recover' program to attempt to recover\ndata from undamaged sections of corrupted files.\n\n", "code": 2, "files": {"x.bz2": {"hex": "425a6839314159265359c1c080e2000001410000"}}}
+
+  - id: bzcat-not  # a file that is not packed is passed over
+    args: ["p.bz2", "w.bz2"]
+    files: {"p.bz2": "plain\n", "w.bz2": {"hex": "425a68393141592653594e5add4d00000a4180001004049080200020aa068300bc38843aa78bb9229c2848272d6ea680"}}
+    skip_gnu: true
+    expect: {"stdout": "worldworldworldworld\n", "stderr": "<prog>: p.bz2 is not a bzip2 file.\n", "code": 2, "files": {"p.bz2": "plain\n"}}
+
+  - id: bzcat-test-c
+    args: ["-ct", "w.bz2"]
+    files: {"w.bz2": {"hex": "425a68393141592653594e5add4d00000a4180001004049080200020aa068300bc38843aa78bb9229c2848272d6ea680"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: -c and -t cannot be used together.\n", "code": 1}
+
+  - id: bzcat-dir
+    args: ["."]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Input file . is a directory.\n", "code": 1}
+
+  - id: bzcat-env-flag  # the variable is checked too
+    args: []
+    env: {"BZIP2": "-x"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Bad flag `-x'\nbzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.\n\n   usage: bzcat [flags and input files in any order]\n\n   -h --help           print this message\n   -d --decompress     force decompression\n   -z --compress       force compression\n   -k --keep           keep (don't delete) input files\n   -f --force          overwrite existing output files\n   -t --test           test compressed file integrity\n   -c --stdout         output to standard out\n   -q --quiet          suppress noncritical error messages\n   -v --verbose        be verbose (a 2nd -v gives more)\n   -L --license        display software version & license\n   -V --version        display software version & license\n   -s --small          use less memory (at most 2500k)\n   -1 .. -9            set block size to 100k .. 900k\n   --fast              alias for -1\n   --best              alias for -9\n\n   If invoked as `bzip2', default action is to compress.\n              as `bunzip2',  default action is to decompress.\n              as `bzcat', default action is to decompress to stdout.\n\n   If no file names are given, bzip2 compresses or decompresses\n   from standard input to standard output.  You can combine\n   short flags, so `-v -4' means the same as -v4 or -4v, &c.\n\n", "code": 1}
+
+  - id: bzcat-err-missing-file
+    args: ["nope.bz2", "-q"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Can't open input file nope.bz2: No such file or directory.\n", "code": 1}
+
+  - id: bzcat-err-permission
+    args: ["a.bz2"]
+    files: {"a.bz2": {"content": "x\n", "mode": "0000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Can't open input file a.bz2: Permission denied.\n", "code": 1}
+
+  - id: bzcat-err-usage  # the core's message
+    args: ["-x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: invalid option -- 'x'\nbzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.\n\n   usage: bzcat [flags and input files in any order]\n\n   -h --help           print this message\n   -d --decompress     force decompression\n   -z --compress       force compression\n   -k --keep           keep (don't delete) input files\n   -f --force          overwrite existing output files\n   -t --test           test compressed file integrity\n   -c --stdout         output to standard out\n   -q --quiet          suppress noncritical error messages\n   -v --verbose        be verbose (a 2nd -v gives more)\n   -L --license        display software version & license\n   -V --version        display software version & license\n   -s --small          use less memory (at most 2500k)\n   -1 .. -9            set block size to 100k .. 900k\n   --fast              alias for -1\n   --best              alias for -9\n\n   If invoked as `bzip2', default action is to compress.\n              as `bunzip2',  default action is to decompress.\n              as `bzcat', default action is to decompress to stdout.\n\n   If no file names are given, bzip2 compresses or decompresses\n   from standard input to standard output.  You can combine\n   short flags, so `-v -4' means the same as -v4 or -4v, &c.\n\n", "code": 1}
+
+  - id: bzcat-auth-denied  # nothing is made, nothing is removed
+    args: ["a.bz2"]
+    files: {"a.bz2": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "files": {"a.bz2": {"hex": "425a6839314159265359c1c080e2000001410000100244a00030cd00c3462997177245385090c1c080e2"}}, "code": 126}
+
+  - id: bzcat-actions-1
+    actions: ["a.bz2"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "bzcat.read", "class": "Read", "resources": [{"path": "a.bz2"}]}]}

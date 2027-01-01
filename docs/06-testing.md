@@ -216,6 +216,7 @@ cases:
 
 - Every case first runs with nobody interfering, on both sides: `check` must pass, and its output
   and the command's stdout, stderr and status must be GNU's (or `gnu_differs:` says why not).
+  A file with `gnu_missing: why` is for a command the image does not have: only gvnix runs then.
 - With `swap:` the command then runs once per system call that looks up a path in the test's
   directories. It is stopped right before that call, `swap` runs, and it goes on. A swap changes
   only what a later look-up finds, so this covers every moment at which it can matter, each time

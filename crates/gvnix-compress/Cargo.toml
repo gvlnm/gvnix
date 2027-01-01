@@ -10,7 +10,11 @@ publish.workspace = true
 [dependencies]
 gvnix-applet-api.workspace = true
 gvnix-sys.workspace = true
+bzip2.workspace = true
 flate2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
