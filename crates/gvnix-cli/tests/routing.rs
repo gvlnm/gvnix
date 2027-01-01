@@ -553,3 +553,34 @@ fn port_out_and_err_rebind_the_defaults() {
     );
     assert!(!d.path().join("x").exists());
 }
+
+/// `--port out=FILE` alone is `> FILE`: the command's own bytes, no newline added to a last
+/// line without one (a file packed by `gzip` was damaged by it until 0.1.8).
+#[test]
+fn port_out_alone_keeps_every_byte() {
+    let d = tmp();
+    let data = b"a\0b\r\n\xff\n\nno newline at the end";
+    std::fs::write(d.path().join("in"), data).unwrap();
+    for args in [
+        &["cat", "in"][..],
+        &["tail", "-c", "9", "in"],
+        &["sort", "-z", "in"],
+        &["gzip", "-nc", "in"],
+    ] {
+        let plain = gvnix(d.path(), args, b"");
+        let mut with = args.to_vec();
+        with.extend(["--port", "out=file:got"]);
+        let o = gvnix(d.path(), &with, b"");
+        assert_eq!((o.status.code(), &o.stdout[..]), (Some(0), &b""[..]));
+        let got = std::fs::read(d.path().join("got")).unwrap();
+        assert_eq!(got, plain.stdout, "{args:?}");
+    }
+    ok(d.path(), &["cat", "in", "--port", "out=file:twice"], b"");
+    ok(
+        d.path(),
+        &["cat", "in", "--port", "out=file:twice?append=true"],
+        b"",
+    );
+    let twice = std::fs::read(d.path().join("twice")).unwrap();
+    assert_eq!(twice, [&data[..], data].concat());
+}

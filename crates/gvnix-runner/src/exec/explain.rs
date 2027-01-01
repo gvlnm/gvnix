@@ -261,6 +261,9 @@ pub(super) fn render(stages: &[Stage], actions: &[Action]) -> String {
                     format!("text ({})", fields(&st.schema))
                 };
                 let _ = writeln!(out, "  output: {output}");
+                if let Some((n, s)) = &st.out_port {
+                    let _ = writeln!(out, "  written to {}, as it is", port(n, s));
+                }
                 let _ = writeln!(out, "  lowering: {}", fragment(&st.lowering));
                 if let Some(f) = early {
                     let _ = writeln!(out, "  early filter: {}", f.texts().join(" AND "));

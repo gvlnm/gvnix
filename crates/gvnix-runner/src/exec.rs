@@ -351,6 +351,8 @@ struct Stage {
     secrets: gvnix_applet_api::SecretOpts,
     /// `--port in=s3://…` (02 §7.1): the first stage reads this object instead of stdin.
     in_port: Option<InPort>,
+    /// `--port out=URI` in place of stdout, for the command's own bytes (whole_output_port).
+    out_port: Option<(String, gvnix_ports::PortSpec)>,
     /// Its output is encoded bytes (`--emit jsonl`, …): the next stage reads bytes, as from
     /// a process (C4.4).
     encoded: bool,
@@ -527,6 +529,7 @@ fn plan_once(
         };
         let name = prog_name(a0);
         let mut query_stage: Option<Stage> = None;
+        let mut out_port = None;
         let (mut rows_in, mut rows_out) = (false, false);
         let mut lowering = gvnix_plan::PlanFragment::None;
         // `sql` (02 §5.2): the core's table-function source while no applet has the name
@@ -721,6 +724,7 @@ fn plan_once(
                                 store: stores[spec_i],
                                 secrets: secret_opts[spec_i].clone(),
                                 in_port: None,
+                                out_port: None,
                                 encoded: false,
                             });
                             // with a schema file the applet is told the records' fields
@@ -1009,6 +1013,14 @@ fn plan_once(
                             ),
                             FilterSupport::None => None,
                         };
+                        if decode_after.is_none()
+                            && snap_plan.is_none()
+                            && d.schema.id == Schema::text().id
+                            && let Some(p) = whole_output_port(&gvnix, &routing.out)
+                        {
+                            query = None;
+                            out_port = Some(p);
+                        }
                         rows_in = input_rows;
                         rows_out = d.output == gvnix_applet_api::OutputKind::Rows;
                         lowering = d.lowering.clone();
@@ -1174,6 +1186,7 @@ fn plan_once(
                                 store: stores[spec_i],
                                 secrets: secret_opts[spec_i].clone(),
                                 in_port: None,
+                                out_port: None,
                                 encoded,
                                 schema: compiled.schema.clone(),
                                 kind: Kind::Query {
@@ -1305,6 +1318,7 @@ fn plan_once(
                                 store: stores[spec_i],
                                 secrets: secret_opts[spec_i].clone(),
                                 in_port: None,
+                                out_port: None,
                                 encoded: !rows_after,
                             });
                         }
@@ -1351,6 +1365,7 @@ fn plan_once(
                 store: stores[spec_i],
                 secrets: secret_opts[spec_i].clone(),
                 in_port: in_ports[spec_i].take(),
+                out_port: out_port.take(),
                 encoded: false,
             });
             stages.push(q);
@@ -1370,6 +1385,7 @@ fn plan_once(
             store: stores[spec_i],
             secrets: secret_opts[spec_i].clone(),
             in_port: in_ports[spec_i].take(),
+            out_port: out_port.take(),
             encoded: false,
         });
     }
@@ -2165,6 +2181,37 @@ fn stage_seed(sess: &Session, name: &str, o: &GvnixOpts) -> Result<Option<u64>, 
     })
 }
 
+/// The port that simply takes the place of stdout: `--port out=URI` alone, with no query,
+/// no format and no other rule, on a command that writes text. It gets the command's own
+/// bytes, as `> FILE` would: read as lines, a compressed file would end in a newline it does
+/// not have, and a last line without one would get it. Ports that send messages keep getting
+/// lines, and so does one with another `on_error=`, which is about single rows.
+fn whole_output_port(
+    o: &GvnixOpts,
+    ports: &[(String, gvnix_ports::PortSpec)],
+) -> Option<(String, gvnix_ports::PortSpec)> {
+    use gvnix_ports::{OnError, PortTarget as T};
+    let text = |f: &Option<String>| f.as_deref().is_none_or(|f| f == "text");
+    let [(name, spec)] = ports else { return None };
+    let [rule] = o.out_rules.as_slice() else {
+        return None;
+    };
+    (o.sql.is_empty()
+        && o.select.is_empty()
+        && text(&o.emit)
+        && text(&spec.format)
+        && name == "out"
+        && rule.port == "out"
+        && rule.cond == "TRUE"
+        && !rule.copy
+        && matches!(spec.on_error, OnError::Fail)
+        && matches!(
+            spec.target,
+            T::File(_) | T::Fd(_) | T::Null | T::Stdout | T::Stderr | T::S3(_)
+        ))
+    .then(|| (name.clone(), spec.clone()))
+}
+
 /// `--port out=URI` / `--port err=URI` (C4.3, 02 §7): the stage's default output (the rows
 /// no rule took) or its error records go to that port instead of stdout/stderr. Built as a
 /// last catch-all rule, so formats, `append=` and `on_error=` work as on any port. Only the
@@ -2664,10 +2711,11 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
             // the OS file behind the output, for a child process (`env CMD`, api-0.62)
             let mut out_os = None;
             let mut dup: Option<Box<dyn Write + Send>> = None;
-            let out = match (next_native_rows, out_file) {
+            let out_port = st.out_port.take();
+            let out = match (next_native_rows, out_file, &out_port) {
                 // with `2>&1` a next stage that reads rows cannot take the error text
-                (Some((true, true)), _) if err_dup => return Err(no_dup()),
-                (Some((true, rows)), _) if !err_dup => {
+                (Some((true, true)), _, _) if err_dup => return Err(no_dup()),
+                (Some((true, rows)), _, _) if !err_dup => {
                     let (tx, rx) = edges.open(i);
                     let rx = match &mut st.kind {
                         // input-side decode: it waits for the applet's first read
@@ -2686,7 +2734,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                 }
                 // an external next stage, or (with `2>&1`) a native one that reads bytes: an
                 // OS pipe, which both the output and its duplicate write into
-                (Some(_), _) => {
+                (Some(_), _, _) => {
                     let (r, w) = io::pipe().map_err(|e| refuse(format!("gvnix: pipe: {e}"), 1))?;
                     prev = Some(Link::Pipe(r));
                     if err_dup {
@@ -2703,7 +2751,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                         sigpipe: false,
                     }
                 }
-                (None, Some(f)) => {
+                (None, Some(f), _) => {
                     let meta = gvnix_sys::sys().file_metadata(&f).ok();
                     let probe = f.try_clone().ok().map(file_probe);
                     out_os = f.try_clone().ok();
@@ -2721,7 +2769,24 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                         sigpipe: false,
                     }
                 }
-                (None, None) => OutputTarget::Writer {
+                (None, None, Some((_, spec))) => {
+                    let target = open_port(
+                        &authz,
+                        &sess.cwd,
+                        &crate::s3::Stage {
+                            authz: &authz,
+                            env: &sess.env,
+                            name: &st.prog,
+                            secrets: &st.secrets,
+                            cancel: &cancel,
+                            cwd: &sess.cwd,
+                        },
+                        spec,
+                    )?;
+                    committing |= matches!(target, OutputTarget::Committing(_));
+                    target
+                }
+                (None, None, None) => OutputTarget::Writer {
                     w: {
                         out_os = gvnix_sys::stream_file(Stream::Stdout);
                         if err_dup {
@@ -2943,7 +3008,8 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
     drop(prev);
 
     // ---- run ----
-    let only_inline = jobs.len() == 1 && running.len() == 1;
+    // (not with an upload: an interrupt must be handled, so that it is aborted)
+    let only_inline = jobs.len() == 1 && running.len() == 1 && !committing;
     let mut statuses: Vec<Option<Status>> = vec![None; n];
     let mut panicked = false;
     if only_inline {

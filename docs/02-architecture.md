@@ -581,7 +581,9 @@ by the runner's connector, so every connection is the stage's `net.connect` (pol
 `GVNIX_TEST_RESOLVE`). TLS by rustls + ring with the system's roots, **Linux only** in 0.1
 (ring needs a C compiler for the target; elsewhere an `https` endpoint is refused, `http`
 works). Binding: `--port out=URI` (the last stage's output, as for files) and `--port in=URI`
-(the first stage's input instead of stdin; not with `<`); routed ports (`--out_X`) take S3
+(the first stage's input instead of stdin; not with `<`); alone, without a
+query, a format or another rule, `out=` on a file, a descriptor or an S3 object gets a text
+command's own bytes, as `> FILE` would (so `gzip --port out=s3://…` writes a whole file); routed ports (`--out_X`) take S3
 too; `--err_X` ports do not (refused). Defaults: region `us-east-1`; AWS's endpoint
 virtual-hosted, any other endpoint path style (also forced for dotted bucket names over
 https). An output is a single PUT up to 8 MiB, else a multipart upload in 8 MiB parts;

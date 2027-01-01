@@ -87,6 +87,31 @@ fn a_stage_reads_an_object_through_in() {
     assert_eq!((out.as_str(), err.as_str(), code), ("apple\npear\n", "", 0));
 }
 
+/// The command's own bytes, not its lines: no newline is added to what does not end in one.
+#[test]
+fn an_object_gets_the_bytes_of_the_command() {
+    let t = T::new();
+    let data = b"a\0b\r\n\xff\n\nno newline at the end";
+    std::fs::write(t.d.path().join("f"), data).unwrap();
+    let r = t.run(&["cat", "f", "--port", &format!("out={}", t.uri("bkt/f"))]);
+    assert_eq!(r, (String::new(), String::new(), 0));
+    assert_eq!(t.s3.object("bkt", "f").unwrap(), data);
+}
+
+#[test]
+fn packed_objects_are_read_and_written() {
+    let t = T::new();
+    let (inp, out) = (
+        format!("in={}", t.uri("bkt/a.gz")),
+        format!("out={}", t.uri("bkt/a.gz")),
+    );
+    let r = t.run(&["run", &format!("seq 50000 | gzip -n --port '{out}'")]);
+    assert_eq!(r, (String::new(), String::new(), 0));
+    assert!(t.s3.object("bkt", "a.gz").unwrap().starts_with(b"\x1f\x8b"));
+    let (got, err, code) = t.run(&["run", &format!("gunzip -c --port '{inp}' | tail -n 1")]);
+    assert_eq!((got.as_str(), err.as_str(), code), ("50000\n", "", 0));
+}
+
 #[test]
 fn csv_in_s3_becomes_jsonl_in_s3() {
     let t = T::new();
