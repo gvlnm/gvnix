@@ -93,10 +93,11 @@ test("days, lists and numbers", () => {
   assert.deepEqual(m.splitNumber("1.5M"), ["1.5", "M"]);
 });
 
+// the words of the icons: fileKind.test.ts
 test("every text that is put together is there, and is used", () => {
   const keys = Object.keys(en);
   for (const op of m.OPS) for (const p of ["op", "say"]) assert.ok(keys.includes(`${p}.${op}`), `${p}.${op}`);
   const src = ["Filter.tsx", "filterModel.ts", "ItemForm.tsx", "ResultView.tsx"].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")).join("\n");
-  const together = /^(op|say|field|choice|unit|join|wrong|filter\.(up|down))\./;
+  const together = /^(op|say|field|choice|unit|join|wrong|icon|filter\.(up|down))\./;
   assert.deepEqual(keys.filter((k) => !together.test(k) && !src.includes(`"${k}"`)), []);
 });

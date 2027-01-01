@@ -266,6 +266,11 @@ table.grid td { padding: 0.25rem 0.75rem; border-bottom: 1px solid var(--line); 
 table.grid tbody tr:hover td { background: var(--hover); }
 table.grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 table.grid td.mono { font-family: var(--mono); font-size: 0.84rem; }
+/* beside the name, also when it takes several lines; not selected with it */
+table.grid td.with-icon { padding-left: calc(0.75rem + 21px); }
+.file-icon { float: left; margin: 0.1rem 0 0 -21px; height: 15px; color: var(--muted); user-select: none; -webkit-user-select: none; }
+.file-icon svg { display: block; }
+.file-icon.folder, .file-icon.link { color: var(--accent); }
 table.grid td.nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.grid.text td { white-space: pre-wrap; padding-top: 0.05rem; padding-bottom: 0.05rem; border-bottom: 0; }
 .more { padding: 0.7rem 1rem; color: var(--muted); display: flex; align-items: center; gap: 0.6rem; }

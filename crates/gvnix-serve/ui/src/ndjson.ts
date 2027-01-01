@@ -28,6 +28,14 @@ export function lineSplitter(): LineSplitter {
 
 export type Row = Record<string, unknown>;
 
+/** What each row's file is, when the command typed does not say it: only for its icon. It is beside the
+ *  rows, so that the table, a copy, a download and a search have what the command gives. */
+const kinds = new WeakMap<Row, string>();
+export function noteKinds(rows: Row[], of: (string | null)[] | undefined) {
+  of?.forEach((k, i) => k !== null && rows[i] && kinds.set(rows[i], k));
+}
+export const notedKind = (row: Row) => kinds.get(row);
+
 export interface EndEvent {
   type: "end";
   code: number | null;
@@ -50,7 +58,7 @@ export interface FieldsInfo {
 export type RunEvent =
   | { type: "queued"; ticket: string; before: number }
   | { type: "start"; id?: string; argv: string[]; output: "rows" | "text"; fields?: FieldsInfo | null; protected?: Folders | null }
-  | { type: "rows"; rows: Row[] }
+  | { type: "rows"; rows: Row[]; kinds?: (string | null)[] }
   | { type: "lines"; lines: string[] }
   | EndEvent;
 

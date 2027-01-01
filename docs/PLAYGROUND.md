@@ -84,6 +84,14 @@ under **Snapshots**. A home folder of a million files makes an index of about 10
 MB, but it keeps only names, no sizes, times or owners. An index of the whole computer (`/`) leaves out other computers' disks and what only
 looks like files (`/proc`), and on macOS the other disks (`/Volumes`).
 
+## The pictures before the names
+
+Results that list files show what each one is: a folder, a link, a picture, a program. Point at it for
+the word. gvnix takes it from the kind that the file system reports (for `find` and `ls` also when your
+command does not show it) and then from the ending of the name; it does not look into the file, so a
+program called `holiday.jpg` has the sign of a picture. A sheet drawn in dots means "file or folder": the
+command did not say. Downloads and copies have the names only.
+
 ## Free some space
 
 Open **Biggest files**, **Old downloads** or another list of files, and tick the ones you do not need.

@@ -206,6 +206,40 @@ fn the_playground_serves_read_only_commands_to_the_token_holder() {
     assert!(s._dir.path().join("home/keep").exists());
 }
 
+/// The page's icons need each file's kind: it comes beside the rows, which stay as the command
+/// typed gives them.
+#[test]
+fn the_kinds_of_files_come_beside_the_rows() {
+    let s = start();
+    let home = s._dir.path().join("home");
+    std::fs::create_dir_all(home.join("k/photos.zip")).unwrap();
+    let run = |argv: serde_json::Value| -> Vec<serde_json::Value> {
+        let body = serde_json::json!({ "argv": argv }).to_string();
+        let (code, b) = s.req("POST", "/api/run", &body, true, "");
+        assert_eq!(code, 200, "{b}");
+        let lines: Vec<serde_json::Value> = dechunk(&b)
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines[0]["argv"], argv, "the command as it was typed");
+        lines
+    };
+    let rows = |v: &[serde_json::Value]| v.iter().find(|e| e["type"] == "rows").unwrap().clone();
+    let r = rows(&run(serde_json::json!(["find", "k", "-name", "*.zip"])));
+    assert_eq!(
+        r["rows"],
+        serde_json::json!([{"path": "k/photos.zip", "name": "photos.zip"}])
+    );
+    assert_eq!(r["kinds"], serde_json::json!(["dir"]));
+    let r = rows(&run(serde_json::json!(["ls", "k"])));
+    assert_eq!(r["rows"][0].get("kind"), None, "{r}");
+    assert_eq!(r["kinds"], serde_json::json!(["dir"]));
+    let own = ["find", "k", "-name", "*.zip", "--select", "path"];
+    let r = rows(&run(serde_json::json!(own)));
+    assert_eq!(r["rows"], serde_json::json!([{"path": "k/photos.zip"}]));
+    assert_eq!(r.get("kinds"), None, "{r}");
+}
+
 /// File indexes made on the page (owner 2026-12-28): what `locate` searches, in the user's own
 /// place, and still nothing else is written.
 #[test]

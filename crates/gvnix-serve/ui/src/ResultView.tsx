@@ -19,7 +19,8 @@ import { compareValues, count, formatValue, isNumericKind, kindOf, madeKinds, se
 import { FORMATS, saveFile, TEXT, type Cell, type Format } from "./exports";
 import type { Row } from "./ndjson";
 import type { RunState, Tab } from "./tabs";
-import { Download, Lock, Search, Trash } from "./icons";
+import { Download, FileIcon, Lock, Search, Trash } from "./icons";
+import { fileKindOf, iconColumn } from "./fileKind";
 import { markOf, type Deleted } from "./deleting";
 import { DeleteDialog, DeletedNotice } from "./DeleteDialog";
 
@@ -74,6 +75,8 @@ export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes
     for (const c of columns) m.set(c, text ? "text" : (made.get(c) ?? kindOf(c, fields.get(c))));
     return m;
   }, [columns, fields, text, argv]);
+
+  const withIcon = useMemo(() => (text ? undefined : iconColumn(columns, kinds, fields)), [text, columns, kinds, fields]);
 
   const rows = r?.rows ?? [];
   const needle = filter.trim().toLowerCase();
@@ -261,8 +264,10 @@ export function ResultView({ tab, result: r, onDeleted, onIndexes }: { onIndexes
                   {row.getAllCells().map((c) => {
                     const k = kinds.get(c.column.id) ?? "text";
                     const cls = isNumericKind(k) && k !== "time" ? "num" : k === "path" || k === "mode" || text ? "mono" : k === "time" ? "nowrap" : "";
+                    const icon = c.column.id === withIcon ? fileKindOf(row.original, withIcon, fields.get(withIcon), r.argv) : null;
                     return (
-                      <td key={c.id} className={cls}>
+                      <td key={c.id} className={icon ? cls + " with-icon" : cls}>
+                        {icon && <FileIcon kind={icon} />}
                         <FlexRender cell={c} />
                       </td>
                     );

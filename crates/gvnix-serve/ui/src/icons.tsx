@@ -1,5 +1,8 @@
 // Small inline icons (no icon font, nothing from other sites: the server's CSP).
 
+import type { FileKind } from "./fileKind";
+import { t } from "./i18n";
+
 type P = { size?: number; className?: string };
 
 function Svg({ size = 16, className, children }: P & { children: React.ReactNode }) {
@@ -110,6 +113,110 @@ const shapes: Record<string, React.ReactNode> = {
 
 export function CategoryIcon({ category, ...p }: P & { category: string }) {
   return <Svg {...p}>{shapes[category] ?? shapes.other}</Svg>;
+}
+
+// a sheet of paper, on which most kinds of files draw their sign
+const sheet = <path d="M6 3h8l5 5v13H6zM14 3v5h5" />;
+const files: Record<FileKind, React.ReactNode> = {
+  folder: shapes.files,
+  // an arrow to somewhere else
+  link: (
+    <>
+      <path d="M11 5H5v14h14v-6" />
+      <path d="M14 4h6v6M20 4l-9 9" />
+    </>
+  ),
+  file: sheet,
+  // a sheet in dots
+  unknown: <path d="M6 3h8l5 5v13H6zM14 3v5h5" strokeDasharray="2 3" />,
+  picture: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="8.5" cy="10" r="1.5" />
+      <path d="M4 17.5l5-4 3 2.5 4-4.5 5 5" />
+    </>
+  ),
+  video: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M10 9l5 3-5 3z" fill="currentColor" />
+    </>
+  ),
+  // a note
+  sound: (
+    <>
+      <path d="M9 18V6l10-2v12" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="16.5" cy="16" r="2.5" />
+    </>
+  ),
+  // a box with a lid
+  archive: (
+    <>
+      <rect x="3" y="4" width="18" height="5" rx="1" />
+      <path d="M5 9v11h14V9M10 13h4" />
+    </>
+  ),
+  document: (
+    <>
+      {sheet}
+      <path d="M9 12h7M9 15h7M9 18h4" />
+    </>
+  ),
+  table: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="1.5" />
+      <path d="M3 10h18M3 14.5h18M10 5v14" />
+    </>
+  ),
+  code: shapes.code,
+  text: shapes.text,
+  // a cylinder
+  database: (
+    <>
+      <ellipse cx="12" cy="6" rx="7.5" ry="2.8" />
+      <path d="M4.5 6v12c0 1.5 3.3 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.3 2.8 7.5 2.8s7.5-1.3 7.5-2.8" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="8" cy="15.5" r="4" />
+      <path d="M11 12.5L20 4M16 7.5l3 3" />
+    </>
+  ),
+  // a round disk
+  image: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="2.3" />
+    </>
+  ),
+  program: shapes.command,
+  // a chip
+  device: (
+    <>
+      <rect x="7" y="7" width="10" height="10" rx="1" />
+      <path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" />
+    </>
+  ),
+  // two ends and what goes between them
+  channel: (
+    <>
+      <circle cx="5.5" cy="12" r="2.5" />
+      <circle cx="18.5" cy="12" r="2.5" />
+      <path d="M8 12h8" />
+    </>
+  ),
+};
+
+/** A picture of what a file is. Its word is an attribute, not text: it is not copied with the name. */
+export function FileIcon({ kind }: { kind: FileKind }) {
+  const word = t(`icon.${kind}`);
+  return (
+    <span className={"file-icon " + kind} role="img" aria-label={word} title={word}>
+      <Svg size={15}>{files[kind]}</Svg>
+    </span>
+  );
 }
 
 export const Close = (p: P) => (

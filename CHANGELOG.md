@@ -8,6 +8,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.
+- `gvnix serve`: a small picture before each file in a result: folder, link, picture, video, archive, source code, program and
+  others. What kind of file it is comes from the ending of its name. Downloads and copies do not have the pictures.
 
 ## 0.1.8 (2027-01-01)
 

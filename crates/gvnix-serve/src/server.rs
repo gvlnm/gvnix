@@ -1805,7 +1805,9 @@ fn run_route(
     };
     let id = crate::crypto::token()[..16].to_string();
     let lists = remove::Lists::of(&argv).filter(|_| state.deleting() && output == Output::Rows);
+    let fields = fields.unwrap_or_else(|| fields_of(state, &argv));
     let ctl = run::RunCtl {
+        kinds: run::kinds_select(&argv, &fields).filter(|_| output == Output::Rows),
         deletable: lists.map(|_| state.protected.read().unwrap().folders()),
         slot: Some(slot),
         cpu: Some(state.cpu.clone()),
@@ -1839,7 +1841,6 @@ fn run_route(
         state.note(&id, &key);
     }
     let files = lists.map(|l| (&state.seen, id.clone(), l));
-    let fields = fields.unwrap_or_else(|| fields_of(state, &argv));
     let t_run = Instant::now();
     let outcome = run::run(
         &state.exe,
@@ -2381,6 +2382,7 @@ fn check(env: &Env, run_too: bool) -> u8 {
             &mut last,
             run::RunCtl {
                 deletable: None,
+                kinds: None,
                 slot: None,
                 cpu: None,
                 id: key.clone(),

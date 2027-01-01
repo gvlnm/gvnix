@@ -4,7 +4,7 @@ import { api, get, openAtSettings, runStream, session, snippetUrl, SIGNED_OUT, A
 import { count, lightOf, runSummary } from "./format";
 import { ownCopy, saveOwn, suggestedName } from "./snippetSave";
 import { Dialog, SaveDialog } from "./Dialog";
-import { addColumns } from "./ndjson";
+import { addColumns, noteKinds } from "./ndjson";
 import { loadTabs, MAX_TABS, newId, saveTabs, sendTabs, type RunState, type Saved, type Tab } from "./tabs";
 import { loadTheme, nextTheme, showTheme, type Theme } from "./theme";
 import { TabStrip } from "./TabStrip";
@@ -336,8 +336,10 @@ function Playground({ mode, tabs }: { mode: Info["mode"]; tabs: Saved }) {
         }
         if (e.type === "start" && e.id) runIds.current.set(tab.id, e.id);
         if (e.type === "start") patch(tab.id, (r) => ({ ...r, waiting: undefined, started: r.waiting === undefined ? r.started : Date.now(), id: e.id, protected: e.protected ?? null, argv: e.argv, output: e.output, fields: e.fields ?? null, columns: e.output === "text" ? ["line"] : r.columns }));
-        else if (e.type === "rows") patch(tab.id, (r) => ({ ...r, columns: addColumns(r.columns, e.rows), rows: r.rows.concat(e.rows) }));
-        else if (e.type === "lines") patch(tab.id, (r) => ({ ...r, rows: r.rows.concat(e.lines.map((line) => ({ line }))) }));
+        else if (e.type === "rows") {
+          noteKinds(e.rows, e.kinds);
+          patch(tab.id, (r) => ({ ...r, columns: addColumns(r.columns, e.rows), rows: r.rows.concat(e.rows) }));
+        } else if (e.type === "lines") patch(tab.id, (r) => ({ ...r, rows: r.rows.concat(e.lines.map((line) => ({ line }))) }));
         else if (e.type === "end") patch(tab.id, (r) => ({ ...r, end: e, running: false }));
       });
       patch(tab.id, (r) => (r.end ? r : { ...r, running: false, error: "The command stopped without a result (the server went away?)." }));

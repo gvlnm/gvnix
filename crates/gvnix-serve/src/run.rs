@@ -46,6 +46,57 @@ pub struct RunCtl {
     /// The page may offer to delete files of this result, except in these folders; `None`:
     /// none of them.
     pub deletable: Option<serde_json::Value>,
+    /// The fields to ask for so that each row also has its file's kind ([`kinds_select`]).
+    pub kinds: Option<String>,
+}
+
+/// The `--select` with which a list of files also tells what each file is, for the page's
+/// icons: the fields it has anyway, then `kind`. `None`: the rows have it, cannot have it, or
+/// the user chose the fields. The page gets the kinds beside the rows ([`take_kind`]), so that
+/// the result stays that of the command typed.
+pub fn kinds_select(argv: &[String], described: &serde_json::Value) -> Option<String> {
+    // for these it costs nothing: the directory tells it (the same number of `statx` calls
+    // with it). The schema cannot say so: its cost there is `Stat`, for the files whose
+    // directory does not tell.
+    if !matches!(argv[0].as_str(), "find" | "ls") || argv.iter().any(|a| a.starts_with("--")) {
+        return None;
+    }
+    let fields = described["schema"]["fields"].as_array()?;
+    let present: Option<Vec<&str>> = described["present"]
+        .as_array()?
+        .iter()
+        .map(serde_json::Value::as_str)
+        .collect();
+    let present = present?;
+    let path = |f: &serde_json::Value| {
+        f["type"] == "Path" && f["name"].as_str().is_some_and(|n| present.contains(&n))
+    };
+    let can = described["output"] == "Rows"
+        && described["supports"]["projection_pushdown"] == true
+        && !present.contains(&"kind")
+        && fields.iter().any(|f| f["name"] == "kind")
+        && fields.iter().any(path);
+    can.then(|| format!("{},kind", present.join(",")))
+}
+
+/// Takes the kind, the last field asked for, out of a row. In a text a quote is escaped, so
+/// this cannot be part of a name.
+fn take_kind(row: &mut String) -> Option<String> {
+    // not known: no kind, and no column of its own either
+    if let Some(rest) = row.strip_suffix(",\"kind\":null}") {
+        row.truncate(rest.len());
+        row.push('}');
+        return None;
+    }
+    let at = row.rfind(",\"kind\":\"")?;
+    let kind = row[at + 9..].strip_suffix("\"}")?;
+    if kind.is_empty() || !kind.bytes().all(|b| b.is_ascii_lowercase()) {
+        return None;
+    }
+    let kind = kind.to_string();
+    row.truncate(at);
+    row.push('}');
+    Some(kind)
 }
 
 #[derive(Clone, Debug)]
@@ -230,6 +281,9 @@ pub fn run(
     cmd.args(&argv[..head]);
     if output == Output::Rows {
         cmd.args(["--emit", "jsonl"]);
+        if let Some(select) = &ctl.kinds {
+            cmd.args(["--select", select]);
+        }
     }
     cmd.args(&argv[head..])
         .current_dir(cwd)
@@ -354,12 +408,20 @@ pub fn run(
     } else {
         "lines"
     };
-    let flush = |batch: &mut Vec<String>, out: &mut dyn Sink| -> bool {
+    // the file's kind of each row of the batch
+    let with_kinds = output == Output::Rows && ctl.kinds.is_some();
+    let mut kinds: Vec<Option<String>> = Vec::new();
+    let flush = |batch: &mut Vec<String>, kinds: &mut Vec<Option<String>>, out: &mut dyn Sink| {
         if batch.is_empty() {
             return true;
         }
-        let line = format!("{{\"type\":\"{kind}\",\"{kind}\":[{}]}}", batch.join(","));
+        let mut line = format!("{{\"type\":\"{kind}\",\"{kind}\":[{}]", batch.join(","));
+        if with_kinds {
+            line += &format!(",\"kinds\":{}", serde_json::json!(kinds));
+        }
+        line.push('}');
         batch.clear();
+        kinds.clear();
         out.send(&line)
     };
     let mut reader = BufReader::new(stdout);
@@ -374,7 +436,7 @@ pub fn run(
             line.pop();
         }
         let text = String::from_utf8_lossy(&line);
-        let item = match output {
+        let mut item = match output {
             // a row from gvnix is one JSON object; anything else is shown as text
             Output::Rows => {
                 if serde_json::from_str::<serde::de::IgnoredAny>(&text).is_ok()
@@ -391,17 +453,20 @@ pub fn run(
             truncated = true;
             break;
         }
+        if with_kinds {
+            kinds.push(take_kind(&mut item));
+        }
         batch.push(item);
         rows += 1;
         if batch.len() >= 500 || last.elapsed() >= Duration::from_millis(100) {
-            if !flush(&mut batch, out) {
+            if !flush(&mut batch, &mut kinds, out) {
                 gone = true;
                 break;
             }
             last = Instant::now();
         }
     }
-    if !gone && !flush(&mut batch, out) {
+    if !gone && !flush(&mut batch, &mut kinds, out) {
         gone = true;
     }
     gone |= hung_up.load(std::sync::atomic::Ordering::Relaxed);
@@ -494,6 +559,7 @@ mod tests {
                     peer_fd: None,
                     cancel: Arc::new(AtomicBool::new(false)),
                     deletable: None,
+                    kinds: None,
                 },
             );
             assert_eq!(
@@ -510,6 +576,51 @@ mod tests {
             1,
             "a refusal is not counted"
         );
+    }
+
+    #[test]
+    fn the_kind_is_asked_for_only_when_the_user_chose_nothing() {
+        let d = serde_json::json!({"output": "Rows", "present": ["path", "size"],
+            "supports": {"projection_pushdown": true},
+            "schema": {"fields": [{"name": "path", "type": "Path"}, {"name": "kind", "type": "Str"}]}});
+        let ask = |line: &str, d: &serde_json::Value| {
+            let argv: Vec<String> = line.split(' ').map(String::from).collect();
+            kinds_select(&argv, d)
+        };
+        assert_eq!(ask("find t", &d).as_deref(), Some("path,size,kind"));
+        assert_eq!(ask("ls t", &d).as_deref(), Some("path,size,kind"));
+        for own in ["--select path", "--select=path", "--sql x", "--diff a"] {
+            assert_eq!(ask(&format!("find t {own}"), &d), None, "{own}");
+        }
+        assert_eq!(ask("grep t", &d), None);
+        let but = |k: &str, v: serde_json::Value| {
+            let mut d = d.clone();
+            d[k] = v;
+            ask("find t", &d)
+        };
+        assert_eq!(but("present", serde_json::json!(["path", "kind"])), None);
+        assert_eq!(but("present", serde_json::json!(["line", "lineno"])), None);
+        assert_eq!(but("supports", serde_json::json!({})), None);
+        assert_eq!(ask("find t", &serde_json::Value::Null), None);
+    }
+
+    #[test]
+    fn a_row_without_its_kind_is_the_row_of_the_command() {
+        let take = |s: &str| {
+            let mut s = s.to_string();
+            let k = take_kind(&mut s);
+            (s, k)
+        };
+        let dir = Some("dir".to_string());
+        assert_eq!(
+            take(r#"{"path":"a","kind":"dir"}"#),
+            (r#"{"path":"a"}"#.into(), dir)
+        );
+        // a file named `x,"kind":"dir` whose own kind is not known
+        let odd = r#"{"path":"x,\"kind\":\"dir","kind":null}"#;
+        let plain = r#"{"path":"x,\"kind\":\"dir"}"#;
+        assert_eq!(take(odd), (plain.into(), None));
+        assert_eq!(take(r#"{"line":"x"}"#), (r#"{"line":"x"}"#.into(), None));
     }
 
     #[test]
