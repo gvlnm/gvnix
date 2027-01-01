@@ -28,7 +28,42 @@ const FORMS: &[&[&str]] = &[
     &["run", "/bin/sleep 30 | cat"],
 ];
 
-/// Runs `gvnix ARGS`, sends `sig` after 300 ms, and returns (how gvnix ended, ms until its
+/// Waits until every `/bin/sleep` of the case runs (as a pipeline's own stage it is gvnix's
+/// `sleep`, a thread): a disk that is being flushed (the tests
+/// of `sync` may run beside these) can hold up the start of a program for seconds, and a
+/// signal before that tests nothing. After 20 s the case goes on and is judged as it is.
+#[cfg(target_os = "linux")]
+fn wait_until_started(args: &[&str], pgid: libc::pid_t) {
+    let want = args.join(" ").matches("env -i /bin/sleep").count();
+    let end = Instant::now() + Duration::from_secs(20);
+    // `/proc/PID/stat`: pid (comm) state ppid pgrp …
+    let is_sleep = |e: std::fs::DirEntry| {
+        let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+        let (head, rest) = stat.rsplit_once(") ")?;
+        let group = rest.split(' ').nth(2)?.parse::<libc::pid_t>().ok()?;
+        (head.ends_with("(sleep") && group == pgid).then_some(())
+    };
+    while Instant::now() < end {
+        let n = std::fs::read_dir("/proc")
+            .map(|d| d.filter_map(|e| is_sleep(e.ok()?)).count())
+            .unwrap_or(0);
+        let own = || {
+            std::fs::read_dir(format!("/proc/{pgid}/task")).is_ok_and(|d| {
+                d.flatten().any(|t| {
+                    std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c == "u sleep\n")
+                })
+            })
+        };
+        if (want > 0 && n >= want) || (want == 0 && own()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn wait_until_started(_: &[&str], _: libc::pid_t) {}
+
+/// Runs `gvnix ARGS`, sends `sig` 300 ms after its commands have started, and returns (how gvnix ended, ms until its
 /// stdout closed, whether a process of the case was still alive 200 ms after that).
 /// Whatever the case leaves behind is killed with its process group.
 fn signalled(args: &[&str], sig: libc::c_int) -> (std::process::ExitStatus, u128, bool) {
@@ -46,6 +81,7 @@ fn signalled(args: &[&str], sig: libc::c_int) -> (std::process::ExitStatus, u128
         let mut b = Vec::new();
         let _ = out.read_to_end(&mut b);
     });
+    wait_until_started(args, child.id() as libc::pid_t);
     std::thread::sleep(Duration::from_millis(300));
     let t0 = Instant::now();
     // SAFETY: a signal to the child this test started.
@@ -119,7 +155,8 @@ fn stage_threads_are_named_gvnix_applet() {
     let task = format!("/proc/{}/task", child.id());
     let want = ["u seq", "u grep", "u sort"];
     let mut names = Vec::new();
-    for _ in 0..100 {
+    // up to 20 s: see `wait_until_started`
+    for _ in 0..1000 {
         names = std::fs::read_dir(&task)
             .map(|rd| {
                 rd.filter_map(|e| std::fs::read_to_string(e.ok()?.path().join("comm")).ok())
