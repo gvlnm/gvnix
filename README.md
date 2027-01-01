@@ -21,7 +21,7 @@ gvnix df --sql "WHERE use_pct > 90"            # only the full file systems
 gvnix ls --examples                           # commented examples of any command
 ```
 
-Release 0.1 is a preview: 117 commands, each checked against the tool it replaces
+Release 0.1 is a preview: 120 commands, each checked against the tool it replaces
 (differential tests against the real GNU/procps/iproute2 tools, fuzzing, benchmarks).
 Where it differs, [LIMITATIONS](docs/LIMITATIONS.md) says so.
 
@@ -239,11 +239,14 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | Command | What it does | Version |
 |---|---|---|
 | [`from`](applets/from/USAGE.md) | Reads records in a structured format | 0.1.1 |
+| [`gunzip`](applets/gunzip/USAGE.md) | Unpacks `.gz` files, each in its own place | 0.1.0 |
+| [`gzip`](applets/gzip/USAGE.md) | Packs files, each in its own place | 0.1.0 |
 | [`hostname`](applets/hostname/USAGE.md) | Prints the host name and its parts | 0.1.0 |
 | [`pidof`](applets/pidof/USAGE.md) | Finds the process IDs of running programs | 0.1.1 |
 | [`retry`](applets/retry/USAGE.md) | Runs a command again and again | 0.3.0 |
 | [`to`](applets/to/USAGE.md) | Writes rows as a file or byte stream: JSON lines, CSV, msgpack, … | 0.1.0 |
 | [`triage`](applets/triage/USAGE.md) | Passes rows through and routes them to ports by condition | 0.2.0 |
+| [`zcat`](applets/zcat/USAGE.md) | Prints what is in `.gz` files | 0.1.0 |
 
 ## Contributing
 

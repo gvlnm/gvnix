@@ -10,7 +10,8 @@
 //! - SIGINT while it cancels (`gvnix run`, a pipeline: [`crate::on_interrupt`]): forwarded;
 //!   the runner then waits for the stages and kills what is left ([`signal_all`]).
 //! - SIGINT and SIGTERM once an applet asked to stop its own way ([`crate::on_stop_signals`],
-//!   api-0.135): forwarded; gvnix goes on and the applet ends.
+//!   api-0.135): forwarded; gvnix goes on and the applet ends. SIGHUP too when it called
+//!   [`crate::on_end_signals`] (api-0.169).
 //!
 //! A signal the kernel generated for a terminal (Ctrl-C, a hangup: `si_code` `SI_KERNEL`)
 //! went to the whole foreground process group, children included, so it is not sent a
@@ -51,6 +52,15 @@ pub fn stop_signals_cancel() {
     TERM_CANCELS.store(true, Ordering::SeqCst);
 }
 
+/// SIGHUP cancels too (an applet called [`crate::on_end_signals`]).
+static HUP_CANCELS: AtomicBool = AtomicBool::new(false);
+
+/// Called by [`crate::on_end_signals`].
+pub fn end_signals_cancel() {
+    stop_signals_cancel();
+    HUP_CANCELS.store(true, Ordering::SeqCst);
+}
+
 /// A tracked child: untracked when dropped (after the child is reaped).
 #[derive(Debug)]
 pub struct Tracked {
@@ -77,7 +87,7 @@ impl Drop for Tracked {
 
 #[cfg(unix)]
 pub(crate) mod imp {
-    use super::{INTERRUPT_CANCELS, Sig, TERM_CANCELS, Tracked};
+    use super::{HUP_CANCELS, INTERRUPT_CANCELS, Sig, TERM_CANCELS, Tracked};
     use std::sync::Once;
     use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -170,7 +180,8 @@ pub(crate) mod imp {
                         send(sig);
                     }
                     let cancels = (sig == libc::SIGINT && INTERRUPT_CANCELS.load(Ordering::SeqCst))
-                        || (sig == libc::SIGTERM && TERM_CANCELS.load(Ordering::SeqCst));
+                        || (sig == libc::SIGTERM && TERM_CANCELS.load(Ordering::SeqCst))
+                        || (sig == libc::SIGHUP && HUP_CANCELS.load(Ordering::SeqCst));
                     if !cancels {
                         let _ = signal_hook::low_level::emulate_default_handler(sig);
                     }

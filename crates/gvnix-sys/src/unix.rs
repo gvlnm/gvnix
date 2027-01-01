@@ -874,7 +874,29 @@ static STOP_SIGNAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32:
 
 pub fn on_stop_signals(flag: Arc<AtomicBool>) -> io::Result<()> {
     crate::children::stop_signals_cancel();
-    for sig in [libc::SIGINT, libc::SIGTERM] {
+    catch(&[libc::SIGINT, libc::SIGTERM], flag)
+}
+
+pub fn on_end_signals(flag: Arc<AtomicBool>) -> io::Result<()> {
+    let caught: Vec<libc::c_int> = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP]
+        .into_iter()
+        .filter(|s| !ignored(*s))
+        .collect();
+    crate::children::end_signals_cancel();
+    catch(&caught, flag)
+}
+
+/// The signal is ignored (`nohup`, `trap '' HUP`, a shell's background job).
+fn ignored(sig: libc::c_int) -> bool {
+    // SAFETY: an all-zero sigaction is a valid value to be overwritten.
+    let mut now: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: a null new action only asks; `now` is valid for the write.
+    let r = unsafe { libc::sigaction(sig, std::ptr::null(), &mut now) };
+    r == 0 && now.sa_sigaction == libc::SIG_IGN
+}
+
+fn catch(signals: &[libc::c_int], flag: Arc<AtomicBool>) -> io::Result<()> {
+    for &sig in signals {
         let f = flag.clone();
         let action = move || {
             STOP_SIGNAL.store(sig, std::sync::atomic::Ordering::SeqCst);

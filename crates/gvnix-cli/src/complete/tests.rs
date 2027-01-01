@@ -110,7 +110,7 @@ fn every_option_of_every_applet() {
     }
     eprintln!("{n} options; gvnix does not have: {not:?}");
     // each was checked above; more of them would mean that an applet lost an option
-    assert!(n >= 986 && not.len() <= 135, "{n}, not {}", not.len());
+    assert!(n >= 1041 && not.len() <= 138, "{n}, not {}", not.len());
 }
 
 /// Every value offered is one that the applet takes, and it has the option.

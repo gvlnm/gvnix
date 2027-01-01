@@ -1,0 +1,79 @@
+# Golden cases, suite `text` (06 §4). The expectations come from GNU gzip 1.12
+# (`cargo xtask golden gunzip --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. Packed bytes differ from GNU's, so no case holds ours.
+applet: gunzip
+suite: text
+cases:
+  - id: gunzip-in-place
+    args: ["a.gz", "b.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["a", "b"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: |
+          hello
+        b: |
+          worldworldworldworld
+
+  - id: gunzip-add-suffix
+    args: ["-v", "a"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    record_files: ["a"]
+    expect:
+      stdout: ''
+      stderr: "a.gz:\t-33.3% -- replaced with a\n"
+      code: 0
+      files:
+        a: |
+          hello
+
+  - id: gunzip-c
+    args: ["-c", "a.gz", "b"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["a.gz"]
+    expect:
+      stdout: |
+        hello
+        worldworldworldworld
+      stderr: ''
+      code: 0
+      files:
+        a.gz:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020020303a3606000000
+
+  - id: gunzip-stdin
+    args: []
+    stdin: {"bytes_hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}
+    expect:
+      stdout: |
+        hello
+        worldworldworldworld
+      stderr: ''
+      code: 0
+
+  - id: gunzip-level  # every option of gzip is taken
+    args: ["-9k", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    record_files: ["a", "a.gz"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: |
+          hello
+        a.gz:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020020303a3606000000
+
+  - id: gunzip-list
+    args: ["-l", "b.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    expect:
+      stdout: |2
+                 compressed        uncompressed  ratio uncompressed_name
+                         30                  21  52.4% b
+      stderr: ''
+      code: 0

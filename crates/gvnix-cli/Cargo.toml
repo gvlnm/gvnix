@@ -66,6 +66,8 @@ applet-free = { path = "../../applets/free" }
 applet-from = { path = "../../applets/from" }
 applet-grep = { path = "../../applets/grep" }
 applet-groups = { path = "../../applets/groups" }
+applet-gunzip = { path = "../../applets/gunzip" }
+applet-gzip = { path = "../../applets/gzip" }
 applet-head = { path = "../../applets/head" }
 applet-hostid = { path = "../../applets/hostid" }
 applet-hostname = { path = "../../applets/hostname" }
@@ -149,6 +151,7 @@ applet-vmstat = { path = "../../applets/vmstat" }
 applet-wc = { path = "../../applets/wc" }
 applet-whoami = { path = "../../applets/whoami" }
 applet-yes = { path = "../../applets/yes" }
+applet-zcat = { path = "../../applets/zcat" }
 # END applets
 
 [features]

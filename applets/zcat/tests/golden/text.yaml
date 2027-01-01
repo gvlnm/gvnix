@@ -1,0 +1,68 @@
+# Golden cases, suite `text` (06 §4). The expectations come from GNU gzip 1.12
+# (`cargo xtask golden zcat --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. Packed bytes differ from GNU's, so no case holds ours.
+applet: zcat
+suite: text
+cases:
+  - id: zcat-two
+    args: ["a", "m.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["a.gz"]
+    expect:
+      stdout: |
+        hello
+        hello
+        worldworldworldworld
+      stderr: ''
+      code: 0
+      files:
+        a.gz:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020020303a3606000000
+
+  - id: zcat-plain
+    args: ["-f", "p", "a.gz"]
+    files: {"p": "plain\n", "a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: |
+        plain
+        hello
+      stderr: ''
+      code: 0
+
+  - id: zcat-link
+    args: ["l.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "l.gz": {"symlink": "a.gz"}}
+    expect:
+      stdout: |
+        hello
+      stderr: ''
+      code: 0
+
+  - id: zcat-stdin  # standard input between files
+    args: ["a.gz", "-"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    stdin: {"bytes_hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}
+    expect:
+      stdout: |
+        hello
+        worldworldworldworld
+      stderr: ''
+      code: 0
+
+  - id: zcat-verbose
+    args: ["-v", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: |
+        hello
+      stderr: "a.gz:\t-33.3% -- replaced with stdout\n"
+      code: 0
+
+  - id: zcat-recursive
+    args: ["-r", "d"]
+    files: {"d/a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: |
+        hello
+      stderr: ''
+      code: 0

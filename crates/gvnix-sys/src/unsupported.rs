@@ -167,6 +167,10 @@ pub fn on_stop_signals(_flag: Arc<AtomicBool>) -> io::Result<()> {
     Ok(()) // Ctrl-C terminates the process (the OS default).
 }
 
+pub fn on_end_signals(_flag: Arc<AtomicBool>) -> io::Result<()> {
+    Ok(()) // Ctrl-C terminates the process (the OS default).
+}
+
 pub fn stop_signal() -> Option<i32> {
     None
 }

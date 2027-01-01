@@ -1,0 +1,288 @@
+# Golden cases, suite `text` (06 §4). The expectations come from GNU gzip 1.12
+# (`cargo xtask golden gzip --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. Packed bytes differ from GNU's, so no case holds ours.
+applet: gzip
+suite: text
+cases:
+  - id: gzip-d-in-place  # the file is replaced
+    args: ["-d", "b.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["b"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          worldworldworldworld
+
+  - id: gzip-d-keep
+    args: ["-dk", "b.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["b", "b.gz"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          worldworldworldworld
+        b.gz:
+          hex: 1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000
+
+  - id: gzip-d-name  # the stored name
+    args: ["-dNv", "x.gz"]
+    files: {"x.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["b"]
+    expect:
+      stdout: ''
+      stderr: "x.gz:\t 52.4% -- replaced with b\n"
+      code: 0
+      files:
+        b: |
+          worldworldworldworld
+
+  - id: gzip-d-name-dir  # only its last part is used
+    args: ["-dN", "x.gz"]
+    files: {"x.gz": {"hex": "1f8b0808f29b375e00032e2e2f2e2e2f75702f62002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["b"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          worldworldworldworld
+
+  - id: gzip-d-suffix  # -S
+    args: ["-d", "-S", ".foo", "b.foo", "c"]
+    files: {"b.foo": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}, "c.foo": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    record_files: ["b", "c"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        b: |
+          worldworldworldworld
+        c: |
+          hello
+
+  - id: gzip-d-tgz  # .tgz becomes .tar
+    args: ["-dv", "t.tgz", "U.GZ"]
+    files: {"t.tgz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "U.GZ": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["t.tar", "U"]
+    expect:
+      stdout: ''
+      stderr: "t.tgz:\t-33.3% -- replaced with t.tar\nU.GZ:\t 52.4% -- replaced with U\n"
+      code: 0
+      files:
+        t.tar: |
+          hello
+        U: |
+          worldworldworldworld
+
+  - id: gzip-d-verbose
+    args: ["-dv", "b.gz", "m.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["b", "m"]
+    expect:
+      stdout: ''
+      stderr: "b.gz:\t 52.4% -- replaced with b\nm.gz:\t-157.1% -- replaced with m\n"
+      code: 0
+      files:
+        b: |
+          worldworldworldworld
+        m: |
+          hello
+          worldworldworldworld
+
+  - id: gzip-list  # two files, with totals
+    args: ["-l", "a.gz", "b.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    expect:
+      stdout: |2
+                 compressed        uncompressed  ratio uncompressed_name
+                         26                   6 -33.3% a
+                         30                  21  52.4% b
+                         56                  27 -33.3% (totals)
+      stderr: ''
+      code: 0
+
+  - id: gzip-list-members  # the last member alone
+    args: ["-l", "m.gz"]
+    files: {"m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    expect:
+      stdout: |2
+                 compressed        uncompressed  ratio uncompressed_name
+                         54                  21 -157.1% m
+      stderr: ''
+      code: 0
+
+  - id: gzip-list-v
+    args: ["-lvN", "b.gz", "b2.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}, "b2.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    env: {"TZ": "UTC"}
+    expect:
+      stdout: |
+        method  crc     date  time           compressed        uncompressed  ratio uncompressed_name
+        defla 99c2bf89 Feb  3 04:05                  30                  21  52.4% b
+        defla 99c2bf89 Feb  3 04:05                  30                  21  52.4% b
+                                                     60                  42   4.8% (totals)
+      stderr: ''
+      code: 0
+
+  - id: gzip-list-q  # no heading and no totals
+    args: ["-lq", "a.gz", "b.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    expect:
+      stdout: |2
+                         26                   6 -33.3% a
+                         30                  21  52.4% b
+      stderr: ''
+      code: 0
+
+  - id: gzip-list-stdin
+    args: ["-l"]
+    stdin: {"bytes_hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}
+    expect:
+      stdout: |2
+                 compressed        uncompressed  ratio uncompressed_name
+                         30                  21  52.4% stdout
+      stderr: ''
+      code: 0
+
+  - id: gzip-list-name  # -N: the stored name
+    args: ["-lN", "x.gz"]
+    files: {"x.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    expect:
+      stdout: |2
+                 compressed        uncompressed  ratio uncompressed_name
+                         30                  21  52.4% b
+      stderr: ''
+      code: 0
+
+  - id: gzip-test-v
+    args: ["-tv", "a.gz", "m.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    expect:
+      stdout: ''
+      stderr: "a.gz:\t OK\nm.gz:\t OK\n"
+      code: 0
+
+  - id: gzip-verbose  # the ratio of a small file is the same for both
+    args: ["-v", "a"]
+    files: {"a": "hello\n"}
+    expect:
+      stdout: ''
+      stderr: "a:\t-33.3% -- replaced with a.gz\n"
+      code: 0
+
+  - id: gzip-verbose-keep
+    args: ["-vk", "a"]
+    files: {"a": "hello\n"}
+    record_files: ["a"]
+    expect:
+      stdout: ''
+      stderr: "a:\t-33.3% -- created a.gz\n"
+      code: 0
+      files:
+        a: |
+          hello
+
+  - id: gzip-recursive
+    args: ["-dr", "d"]
+    files: {"d/a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "d/e/b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["d/a", "d/e/b"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        d/a: |
+          hello
+        d/e/b: |
+          worldworldworldworld
+
+  - id: gzip-help
+    args: ["--help"]
+    expect:
+      stdout: |
+        Usage: gzip [OPTION]... [FILE]...
+        Compress or uncompress FILEs (by default, compress FILES in-place).
+      
+        Mandatory arguments to long options are mandatory for short options too.
+      
+          -c, --stdout      write on standard output, keep original files unchanged
+          -d, --decompress  decompress
+          -f, --force       force overwrite of output file and compress links
+          -h, --help        give this help
+          -k, --keep        keep (don't delete) input files
+          -l, --list        list compressed file contents
+          -L, --license     display software license
+          -n, --no-name     do not save or restore the original name and timestamp
+          -N, --name        save or restore the original name and timestamp
+          -q, --quiet       suppress all warnings
+          -r, --recursive   operate recursively on directories
+              --rsyncable   make rsync-friendly archive
+          -S, --suffix=SUF  use suffix SUF on compressed files
+              --synchronous synchronous output (safer if system crashes, but slower)
+          -t, --test        test compressed file integrity
+          -v, --verbose     verbose mode
+          -V, --version     display version number
+          -1, --fast        compress faster
+          -9, --best        compress better
+      
+        With no FILE, or when FILE is -, read standard input.
+      
+        Report bugs to <bug-gzip@gnu.org>.
+      stderr: ''
+      code: 0
+
+  - id: gzip-force-replaces
+    args: ["-dfv", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "a": "old\n"}
+    record_files: ["a"]
+    expect:
+      stdout: ''
+      stderr: "a.gz:\t-33.3% -- replaced with a\n"
+      code: 0
+      files:
+        a: |
+          hello
+
+  - id: gzip-copy-plain  # -cdf copies what is not packed
+    args: ["-cdf", "p", "a.gz"]
+    files: {"p": "plain\n", "a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: |
+        plain
+        hello
+      stderr: ''
+      code: 0
+
+  - id: gzip-fixed-block  # made with -1
+    args: ["-dc", "f.gz"]
+    files: {"f.gz": {"hex": "1f8b08000000000004034b4c4aa42ae40200c766357f51000000"}}
+    expect:
+      stdout: |
+        abababababababababababababababababababababababababababababababababababababababab
+      stderr: ''
+      code: 0
+
+  - id: gzip-stored-block  # a block that is not packed
+    args: ["-dc", "f.gz"]
+    files: {"f.gz": {"hex": "1f8b0800000000000003010300fcff616263c241243503000000"}}
+    expect:
+      stdout: abc
+      stderr: ''
+      code: 0
+
+  - id: gzip-header-fields  # extra field, comment and name
+    args: ["-dc", "f.gz"]
+    files: {"f.gz": {"hex": "1f8b081c0000000000030400616200006e0063206300cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: |
+        hello
+      stderr: ''
+      code: 0

@@ -1,0 +1,327 @@
+# Golden cases, suite `errors` (06 §4). The expectations come from GNU gzip 1.12
+# (`cargo xtask golden gzip --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. Packed bytes differ from GNU's, so no case holds ours.
+applet: gzip
+suite: errors
+cases:
+  - id: gzip-already
+    args: ["a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    record_files: ["a.gz"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: a.gz already has .gz suffix -- unchanged
+      code: 0
+      files:
+        a.gz:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020020303a3606000000
+
+  - id: gzip-exists  # without a terminal there is no question
+    args: ["a"]
+    files: {"a": "hello\n", "a.gz": "old\n"}
+    record_files: ["a", "a.gz"]
+    expect:
+      stdout: ''
+      stderr: "<prog>: a.gz already exists;\tnot overwritten\n"
+      code: 2
+      files:
+        a: |
+          hello
+        a.gz: |
+          old
+
+  - id: gzip-crc
+    args: ["-d", "a.gz", "b.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020021303a3606000000"}, "b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["a.gz", "b.gz"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        <prog>: a.gz: invalid compressed data--crc error
+      code: 1
+      files:
+        a.gz:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020021303a3606000000
+        b.gz:
+          hex: 1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000
+
+  - id: gzip-length
+    args: ["-t", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3607000000"}}
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        <prog>: a.gz: invalid compressed data--length error
+      code: 1
+
+  - id: gzip-early-end
+    args: ["-d", "b.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b8"}}
+    record_files: ["b.gz"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        <prog>: b.gz: unexpected end of file
+      code: 1
+      files:
+        b.gz:
+          hex: 1f8b0808f29b375e000362002bcf2fca49294725b8
+
+  - id: gzip-early-end-header
+    args: ["-d", "b.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b37"}}
+    record_files: ["b.gz"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        <prog>: b.gz: unexpected end of file
+      code: 1
+      files:
+        b.gz:
+          hex: 1f8b0808f29b37
+
+  - id: gzip-garbage
+    args: ["-d", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000006a756e6b"}}
+    record_files: ["a"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        <prog>: a.gz: decompression OK, trailing garbage ignored
+      code: 2
+      files:
+        a: |
+          hello
+
+  - id: gzip-garbage-q  # the status stays
+    args: ["-dq", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000006a756e6b"}}
+    record_files: ["a"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 2
+      files:
+        a: |
+          hello
+
+  - id: gzip-zero-padding  # zero bytes after the last member are not worth a word
+    args: ["-d", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a360600000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}}
+    record_files: ["a"]
+    expect:
+      stdout: ''
+      stderr: ''
+      code: 0
+      files:
+        a: |
+          hello
+
+  - id: gzip-links  # a symbolic link, a file with a second name
+    args: ["l", "one"]
+    files: {"a": "hello\n", "l": {"symlink": "a"}, "one": "x\n", "two": {"hardlink": "one"}}
+    record_files: ["a", "one"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: l: Too many levels of symbolic links
+        <prog>: one has 1 other link -- file ignored
+      code: 1
+      files:
+        a: |
+          hello
+        one: |
+          x
+
+  - id: gzip-directory
+    args: ["d", "a.gz"]
+    files: {"d": {"dir": true}, "a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: d is a directory -- ignored
+        <prog>: a.gz already has .gz suffix -- unchanged
+      code: 2
+
+  - id: gzip-not-gzip  # the next file is still done
+    args: ["-d", "p.gz", "a.gz"]
+    files: {"p.gz": "plain\n", "a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    record_files: ["p.gz", "a"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        <prog>: p.gz: not in gzip format
+      code: 1
+      files:
+        p.gz: |
+          plain
+        a: |
+          hello
+
+  - id: gzip-unknown-suffix
+    args: ["-d", "a.foo"]
+    files: {"a.foo": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: a.foo: unknown suffix -- ignored
+      code: 2
+
+  - id: gzip-bad-block
+    args: ["-dc", "f.gz"]
+    files: {"f.gz": {"hex": "1f8b0800000000000003ffffff"}}
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        <prog>: f.gz: invalid compressed data--format violated
+      code: 1
+
+  - id: gzip-reserved-flag
+    args: ["-dc", "f.gz"]
+    files: {"f.gz": {"hex": "1f8b08c0000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f.gz has flags 0xc0 -- not supported
+      code: 1
+
+  - id: gzip-encrypted
+    args: ["-dc", "f.gz"]
+    files: {"f.gz": {"hex": "1f8b0820000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f.gz is encrypted -- not supported
+      code: 1
+
+  - id: gzip-method
+    args: ["-dc", "f.gz"]
+    files: {"f.gz": {"hex": "1f8b0700000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: f.gz: unknown method 7 -- not supported
+      code: 1
+
+  - id: gzip-env  # the options of the variable come first; gzip warns
+    args: ["-c", "a", "-"]
+    files: {"a": "hello\n"}
+    env: {"GZIP": "-qt"}
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -t: option not valid in GZIP environment variable
+        Try `gzip --help' for more information.
+      code: 1
+
+  - id: gzip-env-file  # the variable holds no files
+    args: ["-c"]
+    env: {"GZIP": "-v a"}
+    stdin: ""
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: a: non-option in GZIP environment variable
+        Try `gzip --help' for more information.
+      code: 1
+
+  - id: gzip-suffix-empty
+    args: ["-S", "", "a"]
+    files: {"a": "hello\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid suffix ''
+      code: 1
+
+  - id: gzip-suffix-slash
+    args: ["-S", "/x", "a"]
+    files: {"a": "hello\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: a/x: Not a directory
+      code: 1
+
+  - id: gzip-lzw-option
+    args: ["-Z", "a"]
+    files: {"a": "hello\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -Z not supported in this version
+        Try `gzip --help' for more information.
+      code: 1
+
+  - id: gzip-bits
+    args: ["-b", "x", "a"]
+    files: {"a": "hello\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: -b operand is not an integer
+        Try `gzip --help' for more information.
+      code: 1
+
+  - id: gzip-err-missing-file
+    args: ["-d", "nope.gz", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.gz: No such file or directory
+      code: 1
+
+  - id: gzip-err-permission
+    args: ["-d", "a.gz"]
+    files: {"a.gz": {"content": "x\n", "mode": "0000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: a.gz: Permission denied
+      code: 1
+
+  - id: gzip-err-usage
+    args: ["-x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: invalid option -- 'x'
+        Try `gzip --help' for more information.
+      code: 1
+
+  - id: gzip-auth-denied  # nothing is made, nothing is removed
+    args: ["-d", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "files": {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}, "code": 126}
+
+  - id: gzip-actions-1  # -t only reads
+    actions: ["-t", "a.gz", "b.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gzip.read", "class": "Read", "resources": [{"path": "a.gz"}, {"path": "b.gz"}]}]}
+
+  - id: gzip-actions-2  # -k: no source is removed
+    actions: ["-d", "-k", "a.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gzip.read", "class": "Read", "resources": [{"path": "a.gz"}]}, {"name": "gzip.write", "class": "Write", "resources": [{"path": "a"}]}]}
+
+  - id: gzip-actions-3
+    actions: ["-d", "a.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gzip.read", "class": "Read", "resources": [{"path": "a.gz"}]}, {"name": "gzip.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "gzip.remove_source", "class": "Delete", "resources": [{"path": "a.gz"}]}]}
+
+  - id: gzip-actions-4  # -f
+    actions: ["-d", "-f", "a.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gzip.read", "class": "Read", "resources": [{"path": "a.gz"}]}, {"name": "gzip.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "gzip.remove_source", "class": "Delete", "resources": [{"path": "a.gz"}]}, {"name": "gzip.overwrite", "class": "Delete", "resources": [{"path": "a"}]}]}

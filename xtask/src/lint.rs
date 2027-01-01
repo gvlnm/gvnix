@@ -70,6 +70,8 @@ const ALWAYS_ALLOWED: &[&str] = &["gvnix-applet-api", "cfg-if"];
 const ALLOWED_IF_LISTED: &[&str] = &[
     // curl (Claude, 0.1): the core's HTTP/1.1 + TLS client
     "gvnix-http",
+    // gzip and its family: the program they share
+    "gvnix-compress",
     "sha2",
     "md-5",
     "base64",

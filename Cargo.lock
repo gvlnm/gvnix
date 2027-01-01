@@ -453,6 +453,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet-gunzip"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-gzip"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
 name = "applet-head"
 version = "0.1.2"
 dependencies = [
@@ -1198,6 +1218,16 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-zcat"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
  "gvnix-test",
 ]
 
@@ -2210,6 +2240,8 @@ dependencies = [
  "applet-from",
  "applet-grep",
  "applet-groups",
+ "applet-gunzip",
+ "applet-gzip",
  "applet-head",
  "applet-hostid",
  "applet-hostname",
@@ -2293,6 +2325,7 @@ dependencies = [
  "applet-wc",
  "applet-whoami",
  "applet-yes",
+ "applet-zcat",
  "gvnix-applet-api",
  "gvnix-core",
  "gvnix-formats",
@@ -2314,6 +2347,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "time",
+]
+
+[[package]]
+name = "gvnix-compress"
+version = "0.1.8"
+dependencies = [
+ "flate2",
+ "gvnix-applet-api",
+ "gvnix-sys",
 ]
 
 [[package]]

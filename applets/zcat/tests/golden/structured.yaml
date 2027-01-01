@@ -1,0 +1,60 @@
+# Golden cases, suite `structured` (06 §4). The expectations come from GNU gzip 1.12
+# (`cargo xtask golden zcat --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. Packed bytes differ from GNU's, so no case holds ours.
+applet: zcat
+suite: structured
+cases:
+  - id: zcat-jsonl
+    args: ["-l", "a.gz", "m.gz", "--emit", "jsonl"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    skip_gnu: true
+    expect: {"rows": [{"archive": "a.gz", "name": "a", "packed_size": 26, "size": 6, "method": "deflate", "members": 1, "crc": "363a3020"}, {"archive": "m.gz", "name": "m", "packed_size": 54, "size": 27, "method": "deflate", "members": 2}], "absent": ["last_size", "overhead"], "code": 0}
+
+  - id: zcat-describe
+    describe: ["-l", "a.gz"]
+    expect: {"present": ["archive", "name", "packed_size", "size", "ratio", "mtime", "method", "members", "crc"]}
+
+  - id: zcat-describe-bytes  # without -l the output is bytes
+    describe: ["-c", "a.gz"]
+    expect: {"present": ["line", "lineno"]}
+
+  - id: zcat-sql-1  # the members all count in the rows
+    args: ["-l", "a.gz", "m.gz", "--sql", "SELECT name, size WHERE members > 1"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    skip_gnu: true
+    expect: {"stdout": "m\t27\n", "code": 0}
+
+  - id: zcat-sql-2
+    args: ["-l", "a.gz", "m.gz", "--sql", "SELECT sum(size) AS total"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    skip_gnu: true
+    expect: {"stdout": "33\n", "code": 0}
+
+  - id: zcat-select
+    args: ["-l", "a.gz", "--select", "archive,crc", "--emit", "jsonl"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    skip_gnu: true
+    expect: {"rows": [{"archive": "a.gz", "crc": "363a3020"}], "absent": ["name"], "code": 0}
+
+  - id: zcat-route
+    args: ["-l", "a.gz", "m.gz", "--out_Many=members > 1", "--port", "Many=many.txt"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    skip_gnu: true
+    expect: {"stdout": "         compressed        uncompressed  ratio uncompressed_name\n                 26                   6 -333.3% a\n                 26                   6 -333.3% (totals)\n", "files": {"many.txt": "         compressed        uncompressed  ratio uncompressed_name\n                 54                  27 -100.0% m\n                 54                  27 -100.0% (totals)\n"}, "code": 0}
+
+  - id: zcat-unknown-field
+    args: ["-l", "a.gz", "--sql", "WHERE nope = 1"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: archive, name, packed_size, size, ratio, mtime, method, members, crc, last_size, overhead)\n", "code": 1}
+
+  - id: zcat-mtime  # -N: the stored time
+    args: ["-l", "-N", "b.gz", "--select", "mtime", "--emit", "jsonl"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    skip_gnu: true
+    expect: {"rows": [{"mtime": 1580702706000000000}], "code": 0}
+
+  - id: zcat-err-route
+    args: ["-l", "nope.gz", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "files": {"m.txt": "gzip: nope.gz: No such file or directory\n"}, "code": 1}

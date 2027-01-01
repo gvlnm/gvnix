@@ -1,0 +1,8 @@
+# G10 benchmarks (06 §9), from spec card §10. The input is packed by the first stage, which
+# is the same on both sides, so the ratio still bounds the unpacking.
+benches:
+  - id: gunzip-1
+    gvnix_stages: ["gzip -1 -c {corpus:numbers-1e6}", "gunzip"]
+    gnu_stages: ["gzip -1 -c {corpus:numbers-1e6}", "gunzip"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

@@ -646,6 +646,7 @@ fn check_versions(tag: &str) -> Result<()> {
             "findutils",
             "grep",
             "sed",
+            "gzip",
             "util-linux",
             "procps",
             "iproute2",

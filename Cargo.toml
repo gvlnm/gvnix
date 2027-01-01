@@ -21,6 +21,7 @@ milestone = "M5"
 gvnix-core = { path = "crates/gvnix-core" }
 gvnix-applet-api = { path = "crates/gvnix-applet-api" }
 gvnix-cli = { path = "crates/gvnix-cli" }
+gvnix-compress = { path = "crates/gvnix-compress" }
 gvnix-test = { path = "crates/gvnix-test" }
 gvnix-ports = { path = "crates/gvnix-ports" }
 gvnix-sys = { path = "crates/gvnix-sys" }

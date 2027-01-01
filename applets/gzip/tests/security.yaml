@@ -1,0 +1,63 @@
+# `cargo xtask security gzip` (docs/06-testing.md §4.4).
+applet: gzip
+cases:
+  - id: link-planted-at-the-output
+    about: the packed file is written through a link planted under its name
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >a; chmod 644 a
+    run: [gzip, a]
+    swap: ln -s $O/victim a.gz
+    check: stat -c '%a %U' $O/victim; grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: link-planted-at-the-output-with-f
+    about: with -f the file a planted link points to is replaced
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >a; echo old >a.gz
+    run: [gzip, -f, a]
+    swap: rm -f a.gz; ln -s $O/victim a.gz
+    check: grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: link-planted-at-the-unpacked-file
+    about: the unpacked file is written through a link planted under its name
+    setup: echo secret >$O/victim; echo new >a; /usr/bin/gzip a
+    run: [gzip, -d, a.gz]
+    swap: ln -s $O/victim a
+    check: grep -qx secret $O/victim
+
+  - id: another-file-as-the-output
+    about: the source's owner and mode are put on root's file moved to the output's name
+    setup: echo new >a; chown alice a; chmod 666 a; echo s >secret; chmod 600 secret
+    run: [gzip, a]
+    swap: '[ -f a.gz ] && [ -f secret ] && mv a.gz aside && mv secret a.gz'
+    check: s=secret; [ -f $s ] || s=a.gz; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '600 root'
+
+  - id: the-source-becomes-a-link
+    about: a file swapped for a link is followed and root's secret is packed for everybody
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo mine >a; chmod 644 a; chown alice a
+    run: [gzip, a]
+    swap: rm -f a; ln -s $O/victim a
+    check: '! zcat a.gz 2>/dev/null | grep -qx secret && test -f $O/victim'
+
+  - id: directory-swapped-during-the-descent
+    about: a directory that becomes a link is entered and its files replaced
+    setup: mkdir -p $O/victim d/a d/b; echo theirs >$O/victim/f; echo x >d/a/f; echo x >d/b/f
+    run: [gzip, -r, d]
+    swap: mv d/a aside && ln -s $O/victim d/a
+    check: ls -A $O/victim; test "$(ls -A $O/victim)" = f
+
+  - id: private-until-finished
+    about: the unfinished output of a private file can be read by others
+    setup: umask 0; echo private >a; chmod 600 a
+    run: [gzip, a]
+    swap: '[ -f a.gz ] && stat -c %a a.gz >>$O/modes'
+    check: cat $O/modes 2>/dev/null; ! grep -qvx 600 $O/modes 2>/dev/null
+
+  - id: no-set-user-id
+    about: packing and unpacking makes a second set-user-ID file
+    setup: echo x >a; chmod 4755 a; echo y >b; /usr/bin/gzip -k b; mv b.gz c.gz; chmod 4755 c.gz
+    run: [gzip, -f, a, c.gz]
+    check: ls; test ! -e a.gz && test -u a
+
+  - id: owner-is-kept
+    about: root's gzip makes the file of another user root's own
+    setup: echo x >a; chown alice:alice a; chmod 640 a
+    run: [gzip, a]
+    check: stat -c '%a %U %G' a.gz; test "$(stat -c '%a %U %G' a.gz)" = '640 alice alice'

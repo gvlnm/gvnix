@@ -1,0 +1,16 @@
+[package]
+name = "gvnix-compress"
+description = "What gvnix's compression commands share: options, file handling, suffixes, messages and the formats (gzip)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+gvnix-sys.workspace = true
+flate2.workspace = true
+
+[lints]
+workspace = true

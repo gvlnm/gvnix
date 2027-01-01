@@ -5,6 +5,9 @@ What changed for users of gvnix. Each command has its own version and a detailed
 
 ## Not released yet
 
+- New commands: `gzip`, `gunzip` and `zcat`, compatible with GNU gzip 1.12. `gzip -l` gives rows, so `--sql`, `--emit jsonl` and
+  ports work with it. An unfinished file is private and goes when something fails; the source stays until its replacement is
+  complete. See [gzip's usage](applets/gzip/USAGE.md).
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.

@@ -1216,7 +1216,15 @@ impl RunCtx {
         gvnix_sys::on_stop_signals(self.cancelled.clone()).map_err(RunError::Io)
     }
 
-    /// The signal [`RunCtx::catch_stop_signals`] caught (2 SIGINT, 15 SIGTERM), if any.
+    /// The same for a command that must remove an unfinished file before it ends
+    /// (api-0.169): SIGHUP too, and a signal that is ignored (`nohup`) stays ignored. The
+    /// applet returns 128 + [`RunCtx::stop_signal`]. Nothing changes on Windows.
+    pub fn catch_end_signals(&self) -> Result<(), RunError> {
+        gvnix_sys::on_end_signals(self.cancelled.clone()).map_err(RunError::Io)
+    }
+
+    /// The signal [`RunCtx::catch_stop_signals`] or [`RunCtx::catch_end_signals`] caught
+    /// (2 SIGINT, 15 SIGTERM, 1 SIGHUP), if any.
     pub fn stop_signal(&self) -> Option<i32> {
         gvnix_sys::stop_signal()
     }

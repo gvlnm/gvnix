@@ -567,7 +567,15 @@ pub fn on_stop_signals(flag: Arc<AtomicBool>) -> io::Result<()> {
     imp::on_stop_signals(flag)
 }
 
-/// The signal number [`on_stop_signals`] caught last (2 for SIGINT, 15 for SIGTERM).
+/// As [`on_stop_signals`], for a command that only has to clean up (an unfinished file)
+/// before it ends (api-0.169): SIGHUP as well, and a signal that is ignored stays ignored, so
+/// `nohup` and a shell's background jobs work as they do with other programs.
+pub fn on_end_signals(flag: Arc<AtomicBool>) -> io::Result<()> {
+    imp::on_end_signals(flag)
+}
+
+/// The signal number [`on_stop_signals`] or [`on_end_signals`] caught last (2 for SIGINT, 15
+/// for SIGTERM, 1 for SIGHUP).
 pub fn stop_signal() -> Option<i32> {
     imp::stop_signal()
 }

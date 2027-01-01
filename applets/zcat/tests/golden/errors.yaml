@@ -1,0 +1,78 @@
+# Golden cases, suite `errors` (06 §4). The expectations come from GNU gzip 1.12
+# (`cargo xtask golden zcat --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. Packed bytes differ from GNU's, so no case holds ours.
+applet: zcat
+suite: errors
+cases:
+  - id: zcat-not-gzip
+    args: ["p", "a.gz"]
+    files: {"p": "plain\n", "a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: |
+        hello
+      stderr: |2
+      
+        gzip: p: not in gzip format
+      code: 1
+
+  - id: zcat-early-end  # what was unpacked before is printed
+    args: ["b.gz"]
+    files: {"b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc299"}}
+    expect:
+      stdout: |
+        worldworldworldworld
+      stderr: |2
+      
+        gzip: b.gz: unexpected end of file
+      code: 1
+
+  - id: zcat-garbage
+    args: ["a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000006a756e6b"}}
+    expect:
+      stdout: |
+        hello
+      stderr: |2
+      
+        gzip: a.gz: decompression OK, trailing garbage ignored
+      code: 2
+
+  - id: zcat-err-missing-file
+    args: ["nope.gz", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: |
+        hello
+      stderr: |
+        gzip: nope.gz: No such file or directory
+      code: 1
+
+  - id: zcat-err-permission
+    args: ["a.gz"]
+    files: {"a.gz": {"content": "x\n", "mode": "0000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        gzip: a.gz: Permission denied
+      code: 1
+
+  - id: zcat-err-usage
+    args: ["-b", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        gzip: -b operand is not an integer
+        Try `gzip --help' for more information.
+      code: 1
+
+  - id: zcat-auth-denied  # nothing is made, nothing is removed
+    args: ["a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "files": {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}, "code": 126}
+
+  - id: zcat-actions-1
+    actions: ["a.gz", "b"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "zcat.read", "class": "Read", "resources": [{"path": "a.gz"}, {"path": "b"}]}]}

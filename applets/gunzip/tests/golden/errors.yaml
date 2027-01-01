@@ -1,0 +1,102 @@
+# Golden cases, suite `errors` (06 §4). The expectations come from GNU gzip 1.12
+# (`cargo xtask golden gunzip --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. Packed bytes differ from GNU's, so no case holds ours.
+applet: gunzip
+suite: errors
+cases:
+  - id: gunzip-unknown
+    args: ["a.foo", "b.gz"]
+    files: {"a.foo": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "b.gz": {"hex": "1f8b0808f29b375e000362002bcf2fca49294725b80089bfc29915000000"}}
+    record_files: ["a.foo", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        gzip: a.foo: unknown suffix -- ignored
+      code: 2
+      files:
+        a.foo:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020020303a3606000000
+        b: |
+          worldworldworldworld
+
+  - id: gunzip-early-end  # nothing is left behind
+    args: ["a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606"}}
+    record_files: ["a.gz"]
+    expect:
+      stdout: ''
+      stderr: |2
+      
+        gzip: a.gz: unexpected end of file
+      code: 1
+      files:
+        a.gz:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020020303a3606
+
+  - id: gunzip-exists
+    args: ["a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "a": "old\n"}
+    record_files: ["a", "a.gz"]
+    expect:
+      stdout: ''
+      stderr: "gzip: a already exists;\tnot overwritten\n"
+      code: 2
+      files:
+        a: |
+          old
+        a.gz:
+          hex: 1f8b0800000000000003cb48cdc9c9e7020020303a3606000000
+
+  - id: gunzip-err-missing-file
+    args: ["nope.gz", "a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        gzip: nope.gz: No such file or directory
+      code: 1
+
+  - id: gunzip-err-permission
+    args: ["a.gz"]
+    files: {"a.gz": {"content": "x\n", "mode": "0000"}}
+    expect:
+      stdout: ''
+      stderr: |
+        gzip: a.gz: Permission denied
+      code: 1
+
+  - id: gunzip-err-usage
+    args: ["-b", "x"]
+    expect:
+      stdout: ''
+      stderr: |
+        gzip: -b operand is not an integer
+        Try `gzip --help' for more information.
+      code: 1
+
+  - id: gunzip-auth-denied  # nothing is made, nothing is removed
+    args: ["a.gz"]
+    files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "files": {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}}, "code": 126}
+
+  - id: gunzip-actions-1  # -t only reads
+    actions: ["-t", "a.gz", "b.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gunzip.read", "class": "Read", "resources": [{"path": "a.gz"}, {"path": "b.gz"}]}]}
+
+  - id: gunzip-actions-2  # -k: no source is removed
+    actions: ["-k", "a.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gunzip.read", "class": "Read", "resources": [{"path": "a.gz"}]}, {"name": "gunzip.write", "class": "Write", "resources": [{"path": "a"}]}]}
+
+  - id: gunzip-actions-3
+    actions: ["a.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gunzip.read", "class": "Read", "resources": [{"path": "a.gz"}]}, {"name": "gunzip.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "gunzip.remove_source", "class": "Delete", "resources": [{"path": "a.gz"}]}]}
+
+  - id: gunzip-actions-4  # -f
+    actions: ["-f", "a.gz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "gunzip.read", "class": "Read", "resources": [{"path": "a.gz"}]}, {"name": "gunzip.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "gunzip.remove_source", "class": "Delete", "resources": [{"path": "a.gz"}]}, {"name": "gunzip.overwrite", "class": "Delete", "resources": [{"path": "a"}]}]}

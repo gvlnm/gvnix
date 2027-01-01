@@ -35,6 +35,8 @@ use applet_free as _;
 use applet_from as _;
 use applet_grep as _;
 use applet_groups as _;
+use applet_gunzip as _;
+use applet_gzip as _;
 use applet_head as _;
 use applet_hostid as _;
 use applet_hostname as _;
@@ -118,4 +120,5 @@ use applet_vmstat as _;
 use applet_wc as _;
 use applet_whoami as _;
 use applet_yes as _;
+use applet_zcat as _;
 // END applets
