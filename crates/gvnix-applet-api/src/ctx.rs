@@ -1971,8 +1971,11 @@ impl RunCtx {
             .authorize(&Default::default(), prog, &actions)
             .map_err(RunError::Denied)?;
         child.authz.note_planned(&actions);
-        let described = match applet.describe(&parsed, &[], &crate::Requirements::default(), &plan)
-        {
+        let req = crate::Requirements {
+            text: true,
+            ..Default::default()
+        };
+        let described = match applet.describe(&parsed, &[], &req, &plan) {
             Ok(d) => d,
             Err(e) => {
                 let _ = io.err().line(format!("{prog}: {e}").as_bytes());

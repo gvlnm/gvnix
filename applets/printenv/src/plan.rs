@@ -142,6 +142,7 @@ mod tests {
             let req = Requirements {
                 fields: Some(vec!["value".into()]),
                 filters: Vec::new(),
+                ..Default::default()
             };
             let described = describe(&crate::args::parse_of(argv), &[], &req, &PlanCtx::default())
                 .expect("describe");

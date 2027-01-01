@@ -112,6 +112,7 @@ mod tests {
         let req = |f: &[&str]| Requirements {
             fields: Some(f.iter().map(|s| s.to_string()).collect()),
             filters: Vec::new(),
+            ..Default::default()
         };
         let a = parse(&crate::args::matches_for(&[]), &crate::args::ctx_for(&[])).expect("parse");
         let got = describe(&a, &[], &req(&["hash"]), &PlanCtx::default()).expect("describe");

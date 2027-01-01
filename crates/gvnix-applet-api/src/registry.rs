@@ -612,7 +612,11 @@ impl<A: AppletImpl> DynApplet for Adapter<A> {
             ..Default::default()
         };
         let _actions = self.actions(&parsed, &plan);
-        let described = match self.describe(&parsed, &[], &Requirements::default(), &plan) {
+        let req = Requirements {
+            text: true,
+            ..Default::default()
+        };
+        let described = match self.describe(&parsed, &[], &req, &plan) {
             Ok(d) => d,
             Err(e) => {
                 let _ = io.err().line(format!("{prog}: {e}").as_bytes());

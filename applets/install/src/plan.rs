@@ -37,6 +37,7 @@ mod tests {
             &Requirements {
                 fields: None,
                 filters: Vec::new(),
+                ..Default::default()
             },
             &PlanCtx::default(),
         )

@@ -103,6 +103,7 @@ mod tests {
                 &Requirements {
                     fields: fields.clone(),
                     filters: Vec::new(),
+                    ..Default::default()
                 },
                 &PlanCtx::default(),
             )

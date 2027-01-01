@@ -33,6 +33,7 @@ mod tests {
             &Requirements {
                 fields: req.map(|v| v.iter().map(|s| s.to_string()).collect()),
                 filters: Vec::new(),
+                ..Default::default()
             },
             &PlanCtx::default(),
         )

@@ -113,6 +113,7 @@ mod tests {
         let req = Requirements {
             fields: Some(vec!["line".to_string()]),
             filters: Vec::new(),
+            ..Default::default()
         };
         let got = describe(&a, &[], &req, &PlanCtx::default()).expect("describe");
         assert_eq!(got.schema.present_names().len(), 0);

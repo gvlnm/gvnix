@@ -157,6 +157,7 @@ mod tests {
         let req = |fields: Option<&[&str]>| Requirements {
             fields: fields.map(|v| v.iter().map(|s| (*s).to_string()).collect()),
             filters: Vec::new(),
+            ..Default::default()
         };
         let a = |args: &[&str]| crate::args::parse_args(args);
         // no query: the activation table

@@ -77,6 +77,7 @@ mod tests {
             let req = Requirements {
                 fields,
                 filters: Vec::new(),
+                ..Default::default()
             };
             let x = describe(&a, &[], &req, &PlanCtx::default()).expect("describe");
             assert_eq!(x.schema.present_names(), ["line"]);

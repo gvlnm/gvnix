@@ -650,6 +650,7 @@ mod tests {
                 &Requirements {
                     fields: Some(vec!["user".to_string()]),
                     filters: Vec::new(),
+                    ..Default::default()
                 },
                 &PlanCtx::default(),
             )

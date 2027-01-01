@@ -963,13 +963,21 @@ fn plan_once(
                                 stored.fields.iter().map(|(n, _)| n.clone()).collect(),
                             )),
                         };
+                        // api-0.168: whether the rows end as the command's own text
+                        let text = gvnix.emit.as_deref().is_none_or(|e| e == "text")
+                            && gvnix.out_rules.is_empty()
+                            && snap_plan.is_none();
+                        let all = Requirements {
+                            text,
+                            ..Default::default()
+                        };
                         let mut req = match need {
-                            None | Some(Need::All) => Requirements::default(),
+                            None | Some(Need::All) => all,
                             Some(need) => {
-                                let d0 = describe(&Requirements::default())?;
+                                let d0 = describe(&all)?;
                                 Requirements {
                                     fields: need.fields(&d0.schema.present_names()),
-                                    ..Default::default()
+                                    ..all
                                 }
                             }
                         };

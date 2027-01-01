@@ -17,6 +17,11 @@ pub struct Requirements {
     /// read nothing but those fields. Informational for `describe` (it stays pure); `run()`
     /// tests them with `StageIo::early_filter()`. Empty otherwise.
     pub filters: Vec<String>,
+    /// The rows end as this command's own text (api-0.168): no `--emit`, no routes, no
+    /// snapshot. With `fields: None` an applet may then make fields present that only its
+    /// text needs (`ls --color`), which a reader of its data never asked for. `gvnix
+    /// describe` says `false`.
+    pub text: bool,
 }
 
 /// GNU arguments expressed as plan operations (02 §4): `limit`, `project_fields`,

@@ -125,6 +125,7 @@ mod tests {
         let req = |f: &[&str]| Requirements {
             fields: Some(f.iter().map(|s| s.to_string()).collect()),
             filters: Vec::new(),
+            ..Default::default()
         };
         let mask = |args: &[&str], f: &[&str]| {
             let a =

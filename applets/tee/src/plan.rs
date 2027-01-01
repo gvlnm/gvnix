@@ -88,6 +88,7 @@ mod tests {
             &Requirements {
                 fields: Some(vec!["line".into()]),
                 filters: vec![],
+                ..Default::default()
             },
             &PlanCtx::default(),
         )

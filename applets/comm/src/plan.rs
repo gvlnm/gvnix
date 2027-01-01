@@ -70,6 +70,7 @@ mod tests {
         let req = Requirements {
             fields: Some(vec!["line".to_string()]),
             filters: vec![],
+            ..Default::default()
         };
         let got = d(&["a", "b"], req);
         assert_eq!(got.schema.present_names(), ["line", "column"]);
@@ -82,6 +83,7 @@ mod tests {
         let req = Requirements {
             fields: Some(vec!["nope".to_string()]),
             filters: vec![],
+            ..Default::default()
         };
         let got = d(&["a", "b"], req);
         assert_eq!(got.schema.present_names(), ["line", "column"]);
