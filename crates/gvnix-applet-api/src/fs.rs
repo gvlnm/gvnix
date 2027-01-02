@@ -962,6 +962,13 @@ impl WriteHandle {
     }
 }
 
+/// Writing a file with holes (api-0.172): `tar` goes to where the next data is.
+impl io::Seek for WriteHandle {
+    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+        self.f.seek(pos)
+    }
+}
+
 impl Write for WriteHandle {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         self.f.write(b)
