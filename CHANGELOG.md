@@ -17,6 +17,7 @@ What changed for users of gvnix. Each command has its own version and a detailed
   (`--memlimit`) and packing on several threads (`-T`). `xz -l` gives rows. See [xz's usage](applets/xz/USAGE.md).
 - New commands: `zstd`, `unzstd` and `zstdcat`, compatible with zstd 1.5.5: fast, with levels from `--fast` to `--ultra -22` and
   packing on several threads (`-T0`). `zstd -l` gives rows. See [zstd's usage](applets/zstd/USAGE.md).
+- Fixed: with two `--port in=…` only the last one was read, without a message. This is an error now.
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.

@@ -87,6 +87,21 @@ fn a_stage_reads_an_object_through_in() {
     assert_eq!((out.as_str(), err.as_str(), code), ("apple\npear\n", "", 0));
 }
 
+/// Until 0.1.8 the last one was read and the others were not, without a word.
+#[test]
+fn a_second_input_is_refused() {
+    let t = T::new();
+    t.s3.put_object("bkt", "a", b"a\n");
+    t.s3.put_object("bkt", "b", b"b\n");
+    let (a, b) = (
+        format!("in={}", t.uri("bkt/a")),
+        format!("in={}", t.uri("bkt/b")),
+    );
+    let (out, err, code) = t.run(&["cat", "--port", &a, "--port", &b]);
+    assert_eq!((out.as_str(), code), ("", 2));
+    assert_eq!(err, "cat: --port in: bound twice\n");
+}
+
 /// The command's own bytes, not its lines: no newline is added to what does not end in one.
 #[test]
 fn an_object_gets_the_bytes_of_the_command() {

@@ -1525,7 +1525,7 @@ fn route_plan(
     let mut bound: Vec<(String, gvnix_ports::PortSpec)> = Vec::new();
     let mut input: Option<InPort> = None;
     for (p, uri) in &o.ports {
-        if bound.iter().any(|(n, _)| n == p) {
+        if bound.iter().any(|(n, _)| n == p) || (p == "in" && input.is_some()) {
             return Err(refuse(format!("{name}: --port {p}: bound twice"), 2));
         }
         // 02 §10: a password inside a URI is refused (development: --allow-inline-secrets),
