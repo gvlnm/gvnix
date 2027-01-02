@@ -6,9 +6,11 @@
 //! ([`crate::decode`]).
 
 use gvnix_ports::{NatsTarget, S3Target, Unpacking};
+use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug)]
@@ -25,6 +27,10 @@ pub(crate) struct InPort {
     pub how: Unpacking,
     /// `on_error=skip`: the others are read when this one fails.
     pub skip: bool,
+    /// `order=any`
+    pub any: bool,
+    /// `parallel=N`
+    pub parallel: Option<usize>,
 }
 
 impl InPort {
@@ -158,6 +164,182 @@ pub struct Source {
     pub r: Box<dyn Read + Send>,
 }
 
+/// How several inputs are read.
+#[derive(Clone, Copy, Debug)]
+pub struct Together {
+    /// Inputs at the same time.
+    pub at_once: usize,
+    /// What comes first goes first, whichever input it is from.
+    pub any: bool,
+}
+
+impl Together {
+    /// One `order=any` or `parallel=N` is for the whole command; the largest N counts.
+    pub(crate) fn of(ports: &[InPort]) -> Together {
+        Together {
+            at_once: ports.iter().filter_map(|p| p.parallel).max().unwrap_or(4),
+            any: ports.iter().any(|p| p.any),
+        }
+    }
+}
+
+/// Pieces of one input that wait for their turn. With it the memory has a limit.
+const WAITING: usize = 8;
+
+/// Results of work on several inputs, in the order of the inputs or as they come.
+pub(crate) struct Results<R> {
+    /// One for each input, or one for all.
+    from: std::vec::IntoIter<Receiver<R>>,
+    now: Option<Receiver<R>>,
+    died: Arc<AtomicBool>,
+}
+
+/// Tells that a thread has panicked: its input only seems to have ended.
+struct Alive(Arc<AtomicBool>);
+
+impl Drop for Alive {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+impl<R> Iterator for Results<R> {
+    type Item = R;
+    fn next(&mut self) -> Option<R> {
+        loop {
+            match self.now.as_ref()?.recv() {
+                Ok(r) => return Some(r),
+                Err(_) => {
+                    // that input has ended, or this stage ends as its thread did
+                    assert!(
+                        !self.died.load(Ordering::Relaxed),
+                        "reading an input panicked"
+                    );
+                    self.now = self.from.next();
+                }
+            }
+        }
+    }
+}
+
+/// Does `work` on each item in threads of its own, `t.at_once` at a time, the first items first.
+/// When nobody takes the results any more, sending fails and the work has to end. Nobody waits
+/// for the threads then: one may be inside a request.
+pub(crate) fn spread<T: Send + 'static, R: Send + 'static>(
+    items: Vec<T>,
+    t: Together,
+    work: impl Fn(T, &SyncSender<R>) + Send + Sync + 'static,
+) -> io::Result<Results<R>> {
+    let n = items.len();
+    let (mut to, mut from) = (Vec::new(), Vec::new());
+    for _ in 0..if t.any { 1 } else { n } {
+        let (a, b) = sync_channel(WAITING);
+        to.push(a);
+        from.push(b);
+    }
+    if t.any {
+        to = vec![to.remove(0); n];
+    }
+    let todo: VecDeque<(T, SyncSender<R>)> = items.into_iter().zip(to).collect();
+    let todo = Arc::new(Mutex::new(todo));
+    let work = Arc::new(work);
+    let died = Arc::new(AtomicBool::new(false));
+    for _ in 0..t.at_once.clamp(1, n.max(1)) {
+        let (todo, work, died) = (todo.clone(), work.clone(), died.clone());
+        std::thread::Builder::new()
+            .name("input".into())
+            .spawn(move || {
+                loop {
+                    let next = todo.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                    let Some((item, to)) = next else {
+                        return;
+                    };
+                    // gone before `to`, so the flag is there when the results end
+                    let _alive = Alive(died.clone());
+                    work(item, &to);
+                }
+            })?;
+    }
+    let mut from = from.into_iter();
+    let now = from.next();
+    Ok(Results { from, now, died })
+}
+
+/// The bytes of an input, read ahead by a thread.
+struct Ahead {
+    from: Receiver<io::Result<Vec<u8>>>,
+    died: Arc<AtomicBool>,
+    piece: Vec<u8>,
+    at: usize,
+}
+
+impl Read for Ahead {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if self.at == self.piece.len() {
+            match self.from.recv() {
+                Ok(p) => (self.piece, self.at) = (p?, 0),
+                Err(_) if self.died.load(Ordering::Relaxed) => {
+                    return Err(io::Error::other("reading it stopped"));
+                }
+                Err(_) => return Ok(0),
+            }
+        }
+        let n = b.len().min(self.piece.len() - self.at);
+        b[..n].copy_from_slice(&self.piece[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+const PIECE: usize = 128 * 1024;
+
+/// The same inputs, read and unpacked at the same time.
+pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<Source>> {
+    let mut named = Vec::new();
+    let mut inputs = Vec::new();
+    for s in sources {
+        named.push((s.name, s.skip));
+        inputs.push(s.r);
+    }
+    let t = Together { any: false, ..t };
+    let r = spread(inputs, t, |mut r, to: &SyncSender<io::Result<Vec<u8>>>| {
+        loop {
+            let mut b = vec![0; PIECE];
+            let p = match r.read(&mut b) {
+                Ok(0) => return,
+                Ok(n) => {
+                    b.truncate(n);
+                    Ok(b)
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => Err(e),
+            };
+            let last = p.is_err();
+            if to.send(p).is_err() || last {
+                return;
+            }
+        }
+    })?;
+    let died = r.died;
+    let all = r.now.into_iter().chain(r.from);
+    Ok(named
+        .into_iter()
+        .zip(all)
+        .map(|((name, skip), from)| Source {
+            name,
+            skip,
+            r: Box::new(Ahead {
+                from,
+                died: died.clone(),
+                piece: Vec::new(),
+                at: 0,
+            }),
+        })
+        .collect())
+}
+
 /// What `on_error=skip` has passed over: told at the end of the stage, whose status is then not 0
 /// although its output counts.
 #[derive(Clone, Debug, Default)]
@@ -279,6 +461,76 @@ mod tests {
         assert_eq!(all(&["a\n", "", "b\n"]), "a\nb\n");
         assert_eq!(all(&["", ""]), "");
         assert_eq!(all(&["a"]), "a");
+    }
+
+    #[test]
+    fn inputs_at_the_same_time_keep_their_order() {
+        let text = |i: usize| format!("{i}\n").repeat(60_000);
+        for at_once in [1, 3, 64] {
+            let t = Together {
+                at_once,
+                any: false,
+            };
+            let s = (0..9)
+                .map(|i| src("x", false, io::Cursor::new(text(i).into_bytes())))
+                .collect();
+            let mut all = String::new();
+            Joined::new(read_ahead(s, t).unwrap(), Skipped::default())
+                .read_to_string(&mut all)
+                .unwrap();
+            assert!(all == (0..9).map(text).collect::<String>(), "{at_once}");
+        }
+    }
+
+    #[test]
+    fn a_thread_that_died_is_not_the_end_of_an_input() {
+        struct Dies;
+        impl Read for Dies {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                panic!("on purpose")
+            }
+        }
+        let t = Together {
+            at_once: 2,
+            any: false,
+        };
+        let s = vec![src("good", false, &b"a\n"[..]), src("bad", false, Dies)];
+        let r = Joined::new(read_ahead(s, t).unwrap(), Skipped::default())
+            .read_to_string(&mut String::new());
+        assert_eq!(r.unwrap_err().to_string(), "bad: reading it stopped");
+        for any in [false, true] {
+            let t = Together { at_once: 2, any };
+            let r = std::panic::catch_unwind(|| {
+                spread(vec![1, 2], t, |i, to: &SyncSender<i32>| {
+                    let _ = to.send(i);
+                    assert!(i == 1, "on purpose");
+                })
+                .unwrap()
+                .count()
+            });
+            assert!(r.is_err());
+        }
+    }
+
+    #[test]
+    fn work_ends_when_nobody_takes_the_results() {
+        for any in [false, true] {
+            let left = Arc::new(());
+            let l = left.clone();
+            let t = Together { at_once: 2, any };
+            let mut r = spread(vec![1, 2, 3], t, move |i, to| {
+                let _l = &l;
+                while to.send(i).is_ok() {}
+            })
+            .unwrap();
+            assert!(r.next().is_some());
+            drop(r);
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while Arc::strong_count(&left) > 1 {
+                assert!(std::time::Instant::now() < end, "the threads go on");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
     }
 
     #[test]

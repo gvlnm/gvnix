@@ -14,7 +14,7 @@
 //! name holding a control character stops the stage with the error (exit 1); nothing is
 //! skipped silently. Messages quote names and never echo raw input.
 
-use crate::inputs::{Skipped, Source};
+use crate::inputs::{Skipped, Source, Together, named, spread};
 use gvnix_applet_api::{Flow, Input, StageIo, TextFormatter, quote_arg};
 use gvnix_core::{ErrRecord, FieldCost, FieldDef, LogicalType, Schema, SchemaId, Status, Value};
 use gvnix_formats::Record;
@@ -22,6 +22,7 @@ use gvnix_plan::{Need, StageQuery};
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read};
 use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
 
 /// Records read before the field list is fixed.
 pub const INFER: usize = 100;
@@ -91,7 +92,7 @@ pub struct DecodeJob {
     pub follow: bool,
     /// Several `--port in=` (set at wiring), each decoded with its own fields; the stage's
     /// own input is not read then.
-    pub sources: Option<(Vec<Source>, Skipped)>,
+    pub sources: Option<(Vec<Source>, Skipped, Together)>,
 }
 
 /// The routing of a decode stage (02 §6 on decoded records).
@@ -319,16 +320,17 @@ fn read_by(job: &DecodeJob) -> Option<Vec<String>> {
 }
 
 /// How records become rows.
-struct Fit<'a> {
-    job: &'a DecodeJob,
+struct Fit {
+    declared: Option<Arc<crate::schema_file::Declared>>,
+    follow: bool,
     schema: Arc<Schema>,
     read: Option<Vec<String>>,
     infer_n: usize,
 }
 
-impl Fit<'_> {
+impl Fit {
     fn row(&self, mut rec: Record) -> Result<Vec<Value>, String> {
-        if let Some(d) = &self.job.declared {
+        if let Some(d) = &self.declared {
             return d.fit(rec);
         }
         if let Some(read) = &self.read {
@@ -337,7 +339,7 @@ impl Fit<'_> {
         for (k, _) in &rec {
             if self.schema.field_id(k).is_none() {
                 check_name(k)?;
-                let from = if self.job.follow {
+                let from = if self.follow {
                     "the fields of a followed input are those of its first record; \
                      --schema @NAME fixes them"
                         .to_string()
@@ -377,8 +379,8 @@ pub fn run_decode(job: &mut DecodeJob, io: &mut StageIo, cancel: &dyn Fn() -> bo
         // the applet never read its input (it read FILE operands): nothing to decode
         return Status::OK;
     }
-    if let Some((sources, skipped)) = job.sources.take() {
-        return run_sources(job, io, sources, &skipped, cancel);
+    if let Some((sources, skipped, t)) = job.sources.take() {
+        return run_sources(job, io, sources, &skipped, t, cancel);
     }
     let job = &*job;
     let prog = job.prog;
@@ -432,7 +434,8 @@ pub fn run_decode(job: &mut DecodeJob, io: &mut StageIo, cancel: &dyn Fn() -> bo
         },
     };
     let fit = Fit {
-        job,
+        declared: job.declared.clone(),
+        follow: job.follow,
         schema: schema.clone(),
         read: read_by(job),
         infer_n,
@@ -718,60 +721,127 @@ fn schema_of_one(n: &str, t: LogicalType) -> Schema {
     Schema::new(SchemaId::new("gvnix.in", "1"), vec![f])
 }
 
-/// Several inputs, one after the other, as one stream of rows.
+/// Opens the decoder of an input and reads its first records.
+fn head(s: Source, fmt: &str) -> Head {
+    let mut h = Head {
+        name: s.name,
+        skip: s.skip,
+        // the name was checked when the command line was read
+        dec: gvnix_formats::decoder(fmt).expect("a known format"),
+        r: BufReader::with_capacity(64 * 1024, s.r),
+        first: VecDeque::new(),
+        fields: Vec::new(),
+        end: false,
+        failed: None,
+        n: 0,
+    };
+    while h.first.len() < INFER && !h.end {
+        match h.dec.next(&mut h.r) {
+            Ok(Some(r)) => h.first.push_back(r),
+            Ok(None) => h.end = true,
+            Err(e) => (h.end, h.failed) = (true, Some(e.to_string())),
+        }
+    }
+    match fields_of(h.first.iter()) {
+        Ok(f) => h.fields = f,
+        Err(m) => {
+            h.first.clear();
+            (h.end, h.failed) = (true, Some(m));
+        }
+    }
+    h
+}
+
+/// What the work on one input sends.
+enum Part {
+    /// Rows after each other in one piece, and how many: memory that one thread takes and
+    /// another gives back is slow, so it is not one piece for each row.
+    Rows(Vec<Value>, usize),
+    /// It failed here, and is to be passed over (`true`) or not.
+    Failed(String, bool),
+}
+
+/// Rows that are sent at once.
+const ROWS: usize = 256;
+
+/// The rows of one input. `column`: where its name goes.
+fn rows_of(mut h: Head, fit: &Fit, column: Option<usize>, to: &SyncSender<Part>) {
+    let name: Value = Value::Str(h.name.as_str().into());
+    let width = fit.schema.fields.len();
+    let (mut rows, mut count) = (Vec::with_capacity(ROWS * width), 0);
+    let m = loop {
+        let rec = match h.first.pop_front() {
+            Some(r) => r,
+            None if h.end => break h.failed,
+            None => match h.dec.next(&mut h.r) {
+                Ok(Some(r)) => r,
+                Ok(None) => break None,
+                Err(e) => break Some(e.to_string()),
+            },
+        };
+        h.n += 1;
+        match fit.row(rec) {
+            Ok(mut row) => {
+                if let Some(i) = column {
+                    row[i] = name.clone();
+                }
+                rows.append(&mut row);
+                count += 1;
+            }
+            Err(m) => break Some(format!("record {}: {m}", h.n)),
+        }
+        if count == ROWS {
+            let full = std::mem::replace(&mut rows, Vec::with_capacity(ROWS * width));
+            if to
+                .send(Part::Rows(full, std::mem::take(&mut count)))
+                .is_err()
+            {
+                return;
+            }
+        }
+    };
+    if count > 0 && to.send(Part::Rows(rows, count)).is_err() {
+        return;
+    }
+    if let Some(m) = m {
+        let _ = to.send(Part::Failed(named(&h.name, &m), h.skip));
+    }
+}
+
+/// Several inputs as one stream of rows. Each is read, unpacked and decoded by a thread,
+/// several at the same time.
 fn run_sources(
     job: &DecodeJob,
     io: &mut StageIo,
     sources: Vec<Source>,
     skipped: &Skipped,
+    how: Together,
     cancel: &dyn Fn() -> bool,
 ) -> Status {
     let (prog, what) = (job.prog, &job.label);
+    let fmt = job.fmt.clone();
+    let in_order = Together { any: false, ..how };
+    let begin = spread(sources, in_order, move |s, to| {
+        let _ = to.send(head(s, &fmt));
+    });
     let mut heads = Vec::new();
-    for s in sources {
-        let Ok(dec) = gvnix_formats::decoder(&job.fmt) else {
-            return fail(prog, io, format!("{what}: unknown format"));
-        };
-        let mut h = Head {
-            name: s.name,
-            skip: s.skip,
-            dec,
-            r: BufReader::with_capacity(64 * 1024, s.r),
-            first: VecDeque::new(),
-            fields: Vec::new(),
-            end: false,
-            failed: None,
-            n: 0,
-        };
-        while h.first.len() < INFER && !h.end {
-            if cancel() {
-                return Status::cancelled();
-            }
-            match h.dec.next(&mut h.r) {
-                Ok(Some(r)) => h.first.push_back(r),
-                Ok(None) => h.end = true,
-                Err(e) => (h.end, h.failed) = (true, Some(e.to_string())),
+    match begin {
+        Err(e) => return fail(prog, io, format!("{what}: {e}")),
+        Ok(all) => {
+            for h in all {
+                if cancel() {
+                    return Status::cancelled();
+                }
+                if h.first.is_empty()
+                    && !h.skip
+                    && let Some(m) = &h.failed
+                {
+                    // nothing was written yet
+                    return fail(prog, io, format!("{what}: {}", named(&h.name, m)));
+                }
+                heads.push(h);
             }
         }
-        match fields_of(h.first.iter()) {
-            Ok(f) => h.fields = f,
-            Err(m) => {
-                h.first.clear();
-                (h.end, h.failed) = (true, Some(m));
-            }
-        }
-        if h.first.is_empty()
-            && !h.skip
-            && let Some(m) = &h.failed
-        {
-            // nothing was written yet
-            return fail(
-                prog,
-                io,
-                format!("{what}: {}", crate::inputs::named(&h.name, m)),
-            );
-        }
-        heads.push(h);
     }
     let mut read = read_by(job);
     let mut column = None;
@@ -819,55 +889,35 @@ fn run_sources(
         r.retain(|n| n != SOURCE);
     }
     let fit = Fit {
-        job,
+        declared: job.declared.clone(),
+        follow: job.follow,
         schema: schema.clone(),
         read,
         infer_n: INFER,
     };
-    let mut heads = heads.into_iter();
-    let mut now = heads.next();
+    let mut parts = match spread(heads, how, move |h, to| rows_of(h, &fit, column, to)) {
+        Ok(p) => p,
+        Err(e) => return fail(prog, io, format!("{what}: {e}")),
+    };
+    let width = schema.fields.len();
+    let (mut rows, mut count) = (Vec::new().into_iter(), 0);
     let mut next = |_: &mut StageIo| -> Next {
         loop {
+            if count > 0 {
+                count -= 1;
+                return Next::Row(rows.by_ref().take(width).collect());
+            }
             if cancel() {
                 return Next::Cancelled;
             }
-            let Some(h) = &mut now else {
-                return Next::End;
-            };
-            let rec = match h.first.pop_front() {
-                Some(r) => Some(r),
-                None if h.end => None,
-                None => match h.dec.next(&mut h.r) {
-                    Ok(r) => r,
-                    Err(e) => {
-                        h.failed = Some(e.to_string());
-                        None
-                    }
-                },
-            };
-            let m = match rec {
-                Some(rec) => {
-                    h.n += 1;
-                    match fit.row(rec) {
-                        Ok(mut row) => {
-                            if let Some(i) = column {
-                                row[i] = Value::Str(h.name.as_str().into());
-                            }
-                            return Next::Row(row);
-                        }
-                        Err(m) => Some(format!("record {}: {m}", h.n)),
-                    }
+            match parts.next() {
+                None => return Next::End,
+                Some(Part::Rows(r, n)) => (rows, count) = (r.into_iter(), n),
+                Some(Part::Failed(m, true)) => {
+                    skipped.add(format!("{what}: {m} (the rest of it is skipped)"));
                 }
-                None => h.failed.take(),
-            };
-            if let Some(m) = m {
-                let m = crate::inputs::named(&h.name, &m);
-                if !h.skip {
-                    return Next::Fatal(format!("{what}: {m}"));
-                }
-                skipped.add(format!("{what}: {m} (the rest of it is skipped)"));
+                Some(Part::Failed(m, false)) => return Next::Fatal(format!("{what}: {m}")),
             }
-            now = heads.next();
         }
     };
     run_rows(job, io, &schema, Vec::new(), &mut next)

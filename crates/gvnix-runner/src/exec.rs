@@ -1715,6 +1715,8 @@ fn route_plan(
                 from,
                 how: spec.compress,
                 skip,
+                any: spec.any_order,
+                parallel: spec.parallel,
             });
             if input.len() > 1 && input.iter().any(|i| matches!(i.from, InFrom::Nats(_))) {
                 return Err(refuse(
@@ -1725,6 +1727,12 @@ fn route_plan(
                 ));
             }
             continue;
+        }
+        if spec.any_order || spec.parallel.is_some() {
+            return Err(refuse(
+                format!("{name}: --port {p}: order= and parallel= are for --port in="),
+                2,
+            ));
         }
         if spec.on_error == gvnix_ports::OnError::Skip {
             return Err(refuse(
@@ -2844,7 +2852,11 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
             let several = ports.len() > 1 || !st.argv.is_empty();
             in_s3 = Some(match &st.kind {
                 Kind::Decode(_) if several => {
-                    by_input = Some((sources, skipped.clone()));
+                    by_input = Some((
+                        sources,
+                        skipped.clone(),
+                        crate::inputs::Together::of(&ports),
+                    ));
                     Box::new(io::empty())
                 }
                 // a subscription is not joined to anything, and waits as it is
@@ -2852,7 +2864,24 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                     Some(s) => s.r,
                     None => Box::new(io::empty()),
                 },
-                _ => Box::new(crate::inputs::Joined::new(sources, skipped.clone())),
+                _ => {
+                    if ports.iter().any(|p| p.any) {
+                        return Err(refuse(
+                            format!(
+                                "{}: --port in: order=any is for records (from FORMAT); text \
+                                 keeps the order of the inputs",
+                                st.prog
+                            ),
+                            2,
+                        ));
+                    }
+                    if sources.len() > 1 {
+                        sources =
+                            crate::inputs::read_ahead(sources, crate::inputs::Together::of(&ports))
+                                .map_err(|e| refuse(format!("{}: {e}", st.prog), 1))?;
+                    }
+                    Box::new(crate::inputs::Joined::new(sources, skipped.clone()))
+                }
             });
         }
         let out_file = out_redir

@@ -137,7 +137,9 @@ const SCHEMES: &[SchemeDef] = &[
 ];
 
 /// `options:` keys every scheme accepts (02 §7.1).
-const OPTIONS: &[&str] = &["format", "append", "on_error", "compress", "batch"];
+const OPTIONS: &[&str] = &[
+    "format", "append", "on_error", "compress", "order", "parallel", "batch",
+];
 
 fn is_word(s: &str) -> bool {
     !s.is_empty()
@@ -559,6 +561,8 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
         append: false,
         on_error: OnError::Fail,
         compress: gvnix_ports::Unpacking::Auto,
+        any_order: false,
+        parallel: None,
     };
     if let Some(o) = at("options") {
         let Value::Mapping(o) = o else {

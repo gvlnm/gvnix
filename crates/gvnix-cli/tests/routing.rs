@@ -809,3 +809,67 @@ fn an_archive_is_not_one_of_several_inputs() {
         assert!(one.status.success() && !one.stdout.is_empty());
     }
 }
+
+/// Inputs are read at the same time. The rows keep the order of the inputs, unless
+/// `order=any` says that it does not matter.
+#[test]
+fn inputs_are_read_at_the_same_time() {
+    let d = tmp();
+    let mut args = vec!["from".to_string(), "jsonl".into()];
+    let mut want = String::new();
+    for i in 0..7 {
+        let text: String = (0..3000)
+            .map(|n| format!("{{\"i\":{i},\"n\":{n}}}\n"))
+            .collect();
+        want.push_str(&text);
+        std::fs::write(d.path().join(format!("{i}")), text).unwrap();
+        args.extend(["--port".into(), format!("in=file:{i}?parallel=3")]);
+    }
+    let all: Vec<&str> = args.iter().map(String::as_str).collect();
+    assert!(ok(d.path(), &all, b"") == want);
+    let any: Vec<String> = args
+        .iter()
+        .map(|a| a.replace("parallel=3", "order=any"))
+        .collect();
+    let any: Vec<&str> = any.iter().map(String::as_str).collect();
+    let out = ok(d.path(), &any, b"");
+    let sorted = |s: &str| {
+        let mut v: Vec<String> = s.lines().map(str::to_string).collect();
+        v.sort();
+        v
+    };
+    assert!(sorted(&out) == sorted(&want));
+    // the rows of one input stay in order
+    let one: Vec<&str> = out.lines().filter(|l| l.starts_with("{\"i\":5,")).collect();
+    assert_eq!(one.join("\n") + "\n", read(d.path(), "5"));
+    // enough is enough
+    let first = [&all[..], &["--sql", "LIMIT 2"]].concat();
+    assert_eq!(
+        ok(d.path(), &first, b""),
+        "{\"i\":0,\"n\":0}\n{\"i\":0,\"n\":1}\n"
+    );
+    refused(
+        d.path(),
+        &[
+            "cat",
+            "--port",
+            "in=file:1?order=any",
+            "--port",
+            "in=file:2",
+        ],
+        2,
+        "order=any is for records",
+    );
+    refused(
+        d.path(),
+        &["seq", "2", "--port", "out=file:x?parallel=2"],
+        2,
+        "are for --port in=",
+    );
+    refused(
+        d.path(),
+        &["cat", "--port", "in=file:1?parallel=0"],
+        2,
+        "parallel=1..64",
+    );
+}

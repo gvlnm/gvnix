@@ -348,6 +348,10 @@ pub struct PortSpec {
     pub on_error: OnError,
     /// `?compress=auto|none|gzip|bzip2|xz|zstd`.
     pub compress: Unpacking,
+    /// `?order=any` (`--port in=`): rows of several inputs as they arrive.
+    pub any_order: bool,
+    /// `?parallel=N` (`--port in=`): inputs that are read at the same time.
+    pub parallel: Option<usize>,
 }
 
 impl PortSpec {
@@ -475,6 +479,8 @@ pub fn parse_port_uri(uri: &str) -> Result<PortSpec, String> {
         append: false,
         on_error: OnError::Fail,
         compress: Unpacking::Auto,
+        any_order: false,
+        parallel: None,
     };
     if let Some(q) = query {
         apply_params(&mut spec, q).map_err(|m| format!("'{uri}': {m}"))?;
@@ -712,6 +718,11 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
             Some(("compress", "bzip2")) => spec.compress = Unpacking::As(Packing::Bzip2),
             Some(("compress", "xz")) => spec.compress = Unpacking::As(Packing::Xz),
             Some(("compress", "zstd")) => spec.compress = Unpacking::As(Packing::Zstd),
+            Some(("order", "input")) => spec.any_order = false,
+            Some(("order", "any")) => spec.any_order = true,
+            Some(("parallel", n)) if matches!(n.parse(), Ok(1..=64)) => {
+                spec.parallel = n.parse().ok();
+            }
             Some(("on_error", "skip")) => spec.on_error = OnError::Skip,
             Some(("on_error", "fail")) => spec.on_error = OnError::Fail,
             Some(("on_error", "drop")) => spec.on_error = OnError::Drop,
@@ -742,7 +753,8 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                 return Err(format!(
                     "unknown parameter '{kv}' (parameters: format=FMT, append=true, \
                      on_error=fail|drop|port:NAME (in: fail|skip), \
-                     compress=auto|none|gzip|bzip2|xz|zstd{s3})"
+                     compress=auto|none|gzip|bzip2|xz|zstd; in: order=input|any, \
+                     parallel=1..64{s3})"
                 ));
             }
         }
