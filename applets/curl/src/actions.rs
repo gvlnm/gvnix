@@ -30,7 +30,14 @@ pub static MANIFEST: &[ActionDef] = &[
 pub fn actions(a: &crate::args::CurlArgs, _: &PlanCtx) -> Vec<Action> {
     let mut v = Vec::new();
     for u in &a.urls {
-        let host = crate::url::Url::parse(u).map_or_else(|_| u.clone(), |p| p.host);
+        let host = match crate::url::Url::parse(u) {
+            Ok(p) => p.host,
+            // it goes into the audit log: no query, no login
+            Err(_) => {
+                let u = u.split('?').next().unwrap_or("");
+                u.rsplit('@').next().unwrap_or("").to_string()
+            }
+        };
         v.push(Action::new("curl.connect").resource(Resource::Host(host)));
     }
     let mut outs: Vec<OsString> = a.outputs.iter().filter(|p| *p != "-").cloned().collect();

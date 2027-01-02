@@ -126,15 +126,21 @@ const USER_OPTS: &[&str] = &["-u", "--user", "-U", "--proxy-user"];
 /// `command` with literal secrets replaced by `***` (02 §9.4a): the password of
 /// `scheme://user:pass@host`, of `-u user:pass` (and `--user`, `-U`, `--proxy-user`), the
 /// value of an `Authorization`, `Proxy-Authorization` or `Cookie` header (up to the next
-/// option or `|`), and a literal `--oauth2-bearer TOKEN`. A `@cred:` reference is kept. The
+/// option or `|`), a literal `--oauth2-bearer TOKEN`, and the query of a web address. A `@cred:` reference is kept. The
 /// command is argv joined by spaces, so this works on words.
 pub fn redact_command(command: &str) -> String {
     let words: Vec<&str> = command.split(' ').collect();
     let mut out: Vec<String> = Vec::with_capacity(words.len());
     let mut header = false;
+    let mut curl = false;
     let mut i = 0;
     while i < words.len() {
         let w = words[i];
+        match w {
+            "curl" => curl = true,
+            "|" | "__p__" => curl = false,
+            _ => {}
+        }
         if header {
             if w.starts_with('-') || w == "|" {
                 header = false;
@@ -196,7 +202,7 @@ pub fn redact_command(command: &str) -> String {
             i += 2;
             continue;
         }
-        out.push(redact_input(&redact_url(w)));
+        out.push(redact_query(&redact_url(w), curl));
         i += 1;
     }
     out.join(" ")
@@ -212,23 +218,19 @@ fn redact_user(u: &str) -> String {
     }
 }
 
-/// `--port in=https://h/p?QUERY#…`: the query may hold a key (a signed address).
-fn redact_input(w: &str) -> String {
+/// The query of a web address may hold a key (a signed link): `https://h/p?***`, also in
+/// `--port in=https://h/p?QUERY#cred=NAME`. `curl`: an address may have no scheme there.
+fn redact_query(w: &str, curl: bool) -> String {
     let low = w.to_ascii_lowercase();
-    let web = ["in=http://", "in=https://"];
-    if !web
-        .iter()
-        .any(|s| low.starts_with(s) || low.contains(&format!("={s}")))
-    {
+    let web = low.contains("http://") || low.contains("https://");
+    if !web && !(curl && (!w.starts_with('-') || low.starts_with("--url="))) {
         return w.to_string();
     }
-    let (url, ours) = w.split_once('#').unwrap_or((w, ""));
-    let Some((path, _)) = url.split_once('?') else {
-        return w.to_string();
-    };
-    match ours {
-        "" => format!("{path}?***"),
-        o => format!("{path}?***#{o}"),
+    let (url, rest) = w.split_once('#').unwrap_or((w, ""));
+    match (url.split_once('?'), rest) {
+        (None, _) => w.to_string(),
+        (Some((path, _)), "") => format!("{path}?***"),
+        (Some((path, _)), rest) => format!("{path}?***#{rest}"),
     }
 }
 
@@ -270,8 +272,18 @@ mod tests {
         assert!(!r.contains(CANARY), "{r}");
         assert_eq!(
             r,
-            "curl -sS -u bob:*** -H Authorization: *** -o x https://u:***@h/p?q | to jsonl"
+            "curl -sS -u bob:*** -H Authorization: *** -o x https://u:***@h/p?*** | to jsonl"
         );
+        for (c, want) in [
+            (
+                "curl -s h.test/a?sig=K --url=h/b?K http://h/c?K#top",
+                "curl -s h.test/a?*** --url=h/b?*** http://h/c?***#top",
+            ),
+            ("curl h/a | ls what?.txt", "curl h/a | ls what?.txt"),
+            ("retry curl HTTPS://h?K", "retry curl HTTPS://h?***"),
+        ] {
+            assert_eq!(redact_command(c), want);
+        }
         let c = format!(
             "curl --oauth2-bearer {CANARY} --proxy-user p:{CANARY} -H Cookie: a={CANARY} u"
         );
