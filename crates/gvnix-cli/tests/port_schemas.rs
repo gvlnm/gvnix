@@ -199,12 +199,35 @@ fn required_means_every_input() {
     assert!(e.contains("a.jsonl: no schema is for it"), "{e}");
     // without it, the first records decide
     assert_eq!(t.sql("in=@file/web", &[], "SELECT path").2, 0);
-    let (_, e, c) = t.sql("in=file:other.jsonl", &strict, "SELECT x");
+    // JSON lines may say their fields themselves, so this is known when they are read
+    for a in [
+        &[
+            "from",
+            "jsonl",
+            "--port",
+            "in=file:other.jsonl",
+            "--schema-required",
+        ][..],
+        &["from", "jsonl", "other.jsonl", "--schema-required"],
+    ] {
+        let (o, e, c) = t.run(a);
+        assert_eq!((o.as_str(), c), ("", 1));
+        assert!(e.contains("no schema is for it (--schema-required)"), "{e}");
+    }
+    t.put("other.csv", "x\n1\n");
+    let csv = [
+        "from",
+        "csv",
+        "--port",
+        "in=file:other.csv",
+        "--schema-required",
+    ];
+    let (_, e, c) = t.run(&csv);
     assert!(
-        c == 2 && e.contains("no schema for file:other.jsonl (--schema-required)"),
+        c == 2 && e.contains("no schema for file:other.csv (--schema-required)"),
         "{e}"
     );
-    let (_, e, c) = t.run(&["from", "jsonl", "other.jsonl", "--schema-required"]);
+    let (_, e, c) = t.run(&["from", "csv", "other.csv", "--schema-required"]);
     assert!(c == 2 && e.contains("no schema for the input"), "{e}");
     let (_, e, c) = t.run(&["cat", "other.jsonl", "--schema-required"]);
     assert!(c == 2 && e.contains("describes decoded records"), "{e}");
@@ -372,7 +395,7 @@ fn a_select_without_a_schema() {
         "{e}"
     );
     let (_, e, c) = t.sql("in=@file/x", &["--schema-required"], "SELECT n");
-    assert!(c == 2 && e.contains("--schema-required"), "{e}");
+    assert!(c == 1 && e.contains("--schema-required"), "{e}");
 }
 
 /// A field that comes after the records that were looked at, and more inputs than stay open.
@@ -429,4 +452,183 @@ fn mistakes_in_a_select() {
     assert!(c == 2 && e.contains("select= are for --port in="), "{e}");
     let (_, e, c) = t.run(&["from", "jsonl", "--port", "in=nats://h/s?select=a"]);
     assert!(c == 2 && e.contains("select= is for files"), "{e}");
+}
+
+const TOP: &str = "{\"$gvnix_schema\":{\"fields\":[{\"name\":\"at\",\"type\":\"time\",\"unit\":\"s\"},{\"name\":\"n\",\"type\":\"f64\"}]}}\n";
+
+/// A log that says its fields itself, on its first line.
+#[test]
+fn a_schema_on_top() {
+    let t = T::new();
+    t.put("a.jsonl", &format!("{TOP}{{\"at\":1767225600,\"n\":1}}\n"));
+    let want = "{\"at\":1767225600000000000,\"n\":1.0}\n";
+    let all = |t: &T, more: &[&str]| t.run(&[&["from", "jsonl"], more].concat());
+    for how in [
+        &["a.jsonl"][..],
+        &["a.jsonl", "--schema-required"],
+        &["--port", "in=file:a.jsonl", "--schema-required"],
+    ] {
+        assert_eq!(
+            all(&t, how),
+            (want.to_string(), String::new(), 0),
+            "{how:?}"
+        );
+    }
+    // what the reader says goes first, and the line is still no record
+    t.put(
+        "mine.yml",
+        "fields: [{name: at, type: i64}, {name: n, type: str}]\n",
+    );
+    for how in [
+        &["a.jsonl", "--schema", "mine.yml"][..],
+        &["--port", "in=file:a.jsonl?schema=mine.yml"],
+        &[
+            "--port",
+            "in=file:a.jsonl",
+            "--port",
+            "in=file:none.jsonl",
+            "--schema",
+            "mine.yml",
+        ],
+    ] {
+        t.put("none.jsonl", "");
+        let (o, e, c) = all(&t, how);
+        assert_eq!(
+            (o.as_str(), e.as_str(), c),
+            ("{\"at\":1767225600,\"n\":\"1\"}\n", "", 0),
+            "{how:?}"
+        );
+    }
+    // files after each other, each with the same line; with others through ports
+    t.put(
+        "b.jsonl",
+        &format!("{TOP}{{\"at\":1767225601,\"n\":2.5}}\n"),
+    );
+    let (o, e, c) = t.run(&[
+        "cat",
+        "a.jsonl",
+        "b.jsonl",
+        "__p__",
+        "from",
+        "jsonl",
+        "--sql",
+        "SELECT sum(n) AS s",
+    ]);
+    assert_eq!((o.as_str(), e.as_str(), c), ("{\"s\":3.5}\n", "", 0));
+    for f in ["a", "b"] {
+        let text = std::fs::read_to_string(t.0.path().join(format!("{f}.jsonl"))).unwrap();
+        t.put(&format!("d/{f}.jsonl"), &text);
+    }
+    t.put("d/c.jsonl", "{\"n\":4}\n");
+    let ports = ["--port", "in=file:d/*.jsonl", "--sql", "SELECT sum(n) AS s"];
+    assert_eq!(all(&t, &ports).0, "{\"s\":7.5}\n");
+    // only the line: no records, and its fields are known
+    t.put("empty.jsonl", TOP);
+    let (o, e, c) = all(
+        &t,
+        &[
+            "empty.jsonl",
+            "--schema-required",
+            "--sql",
+            "SELECT at",
+            "--emit",
+            "jsonl+schema",
+        ],
+    );
+    assert!(
+        o.contains("\"name\":\"at\",\"type\":\"time\"") && o.lines().count() == 1,
+        "{o}"
+    );
+    assert_eq!((e.as_str(), c), ("", 0));
+    let (_, e, c) = all(&t, &["empty.jsonl", "--sql", "SELECT nosuch"]);
+    assert!(c != 0 && e.contains("nosuch"), "{e}");
+}
+
+#[test]
+fn a_bad_schema_on_top() {
+    let t = T::new();
+    let other = TOP.replace("f64", "str");
+    let many: Vec<String> = (0..1001)
+        .map(|i| format!("{{\"name\":\"f{i}\",\"type\":\"str\"}}"))
+        .collect();
+    let many = format!(
+        "{{\"$gvnix_schema\":{{\"fields\":[{}]}}}}\n",
+        many.join(",")
+    );
+    let long = format!(
+        "{{\"$gvnix_schema\":{{\"fields\":[{{\"name\":\"{}\",\"type\":\"str\"}}]}}}}\n",
+        "x".repeat(70_000)
+    );
+    for (text, want) in [
+        (
+            format!("{{\"n\":1}}\n{TOP}"),
+            "line 2: $gvnix_schema after records",
+        ),
+        (
+            format!("{TOP}{{\"n\":1}}\n{other}"),
+            "line 3: another $gvnix_schema",
+        ),
+        (
+            "{\"$gvnix_schema\":{},\"n\":1}\n".to_string(),
+            "line 1: $gvnix_schema:",
+        ),
+        (
+            "{\"$gvnix_schema\":{\"fields\":[]}}\n".to_string(),
+            "first line: no fields",
+        ),
+        (TOP.replace("f64", "money"), "unknown type 'money'"),
+        (many, "more than 1000 fields"),
+        (long, "longer than 65536 bytes"),
+        (format!("{TOP}{{\"n\":\"x\"}}\n"), "record 1: field 'n'"),
+        (
+            format!("{TOP}{{\"z\":1}}\n"),
+            "‘z’ is not in the schema (on its first line)",
+        ),
+    ] {
+        t.put("x.jsonl", &text);
+        for how in [
+            &["from", "jsonl", "x.jsonl"][..],
+            &["from", "jsonl", "--port", "in=file:x.jsonl"],
+        ] {
+            let (_, e, c) = t.run(how);
+            assert!(c == 1 && e.contains(want), "{want} {how:?}: {e}");
+        }
+    }
+}
+
+/// What `jsonl+schema` writes reads back with the same types.
+#[test]
+fn written_and_read_again() {
+    let t = T::new();
+    let (o, e, c) = t.run(&[
+        "ls",
+        "-l",
+        "--select",
+        "path,size,mtime",
+        "--emit",
+        "jsonl+schema",
+    ]);
+    assert_eq!((e.as_str(), c), ("", 0));
+    assert!(
+        o.starts_with("{\"$gvnix_schema\":{\"fields\":[{\"name\":\"path\",\"type\":\"str\"},{\"name\":\"size\",\"type\":\"u64\"},{\"name\":\"mtime\",\"type\":\"time\",\"unit\":\"ns\"}]}}\n"),
+        "{o}"
+    );
+    t.put("l.jsonl", &o);
+    // `mtime` is a time again, and the same file comes out
+    let (again, e, c) = t.run(&[
+        "from",
+        "jsonl",
+        "l.jsonl",
+        "--schema-required",
+        "--emit",
+        "jsonl+schema",
+    ]);
+    assert_eq!((again, e.as_str(), c), (o, "", 0));
+    let (o, e, c) = t.run(&["seq", "2", "--port", "out=file:s.jsonl?format=jsonl+schema"]);
+    assert_eq!((o.as_str(), e.as_str(), c), ("", "", 0));
+    let s = std::fs::read_to_string(t.0.path().join("s.jsonl")).unwrap();
+    assert!(
+        s.starts_with("{\"$gvnix_schema\"") && s.lines().count() == 3,
+        "{s}"
+    );
 }

@@ -162,6 +162,16 @@ gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://
   list makes itself is not there twice. A field that an input does not have is NULL, so `COALESCE(status, code) AS status, *` fits
   all versions; a note names a field that no input has. `source` can be used in it. An entry of `schemas:` can have a `select:` of its own, which goes before the one for all, and may
   then leave the schema out: `{ key: "nginx/**", select: "msg AS text, *" }`. On the command line: `?select=…` (write `&` as `%26`).
+- **A log can say its fields itself**, on its first line. `gvnix … --emit jsonl+schema` writes it, and `from jsonl` and `--in jsonl` read it wherever it
+  comes from: a file, a pipe or a port.
+
+  ```json
+  {"$gvnix_schema":{"fields":[{"name":"time","type":"time","unit":"ns"},{"name":"size","type":"u64"}]}}
+  {"time":1767225600000000000,"size":42}
+  ```
+
+  So a time is still a time when it is read again. `--schema` and the schemas of a port go before it, and it is enough for `--schema-required`. Files with the same
+  first line can be put after each other. Other programs take the line for a record, which is why it is written only when asked for.
 - **Web addresses** are inputs too, alone or among others: `'in=https://h/logs/day1.jsonl.gz?day=1#cred=web&on_error=skip'`. What comes after
   `?` is the server's; **our settings come after `#`**, which is never sent. In a profile (`gvnix ports new http/NAME`) the address is
   `url:`, and `@http/NAME?order=any` takes settings as usual.

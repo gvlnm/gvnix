@@ -68,7 +68,26 @@ fn ty(name: &str) -> Option<LogicalType> {
 
 /// Parses a schema file's text.
 pub fn parse(text: &str, path: PathBuf) -> Result<Declared, String> {
-    let f: File = serde_norway::from_str(text).map_err(|e| e.to_string())?;
+    check(
+        serde_norway::from_str(text).map_err(|e| e.to_string())?,
+        path,
+    )
+}
+
+/// The most fields that an input may declare.
+const MOST_ON_TOP: usize = 1000;
+
+/// The schema on top of an input (`$gvnix_schema`), JSON of the same form as a schema file.
+pub fn on_top(text: &str) -> Result<Declared, String> {
+    let bad = |m: String| format!("the schema on its first line: {m}");
+    let f: File = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
+    if f.fields.len() > MOST_ON_TOP {
+        return Err(bad(format!("more than {MOST_ON_TOP} fields")));
+    }
+    check(f, PathBuf::from("on its first line")).map_err(bad)
+}
+
+fn check(f: File, path: PathBuf) -> Result<Declared, String> {
     if let Some(v) = f.version
         && v != 1
     {

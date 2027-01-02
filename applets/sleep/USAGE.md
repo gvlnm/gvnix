@@ -57,7 +57,7 @@ The options are checked before the wait starts, so a mistake fails at once:
 $ gvnix sleep 1 --sql "WHERE nosuch = 1"   # checked before the wait: fails at once
 sleep: --sql 'WHERE nosuch = 1': column 7: unknown field 'nosuch' (fields: line, lineno)
 $ gvnix sleep 1 --emit bogus   # an unknown format, refused at once
-sleep: --emit: unknown format 'bogus' (formats: text, jsonl, ljsonl, csv, tsv, msgpack, cbor, bson, fmt:TEMPLATE)
+sleep: --emit: unknown format 'bogus' (formats: text, jsonl, jsonl+schema, ljsonl, csv, tsv, msgpack, cbor, bson, fmt:TEMPLATE)
 $ gvnix sleep 1 --out_X=TRUE   # a route needs its port binding
 sleep: --out_X: no --port X=URI binding (rows are never dropped silently)
 ```

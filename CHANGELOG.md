@@ -17,6 +17,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
   objects or files that fit (`in=s3://logs/2027/01/*.gz`). The profile of a port can name the schema of its
   records, or one for each version of a log (`schemas:`, by date, name or fields), and `--schema-required` refuses an input without one.
   Its `select:` gives fields of different names one name, for every query.
+- **New: `--emit jsonl+schema`**, JSON lines that begin with the names and types of their fields. gvnix reads them back with the same types; with
+  `--schema-required` a log in JSON lines may bring its schema in this way.
   Web addresses are inputs as well
   (`'in=https://HOST/PATH?QUERY#cred=NAME'`, our settings after the `#`). `source` names the input of a row, and `?on_error=skip` goes on without an
   input that fails. Before, only the last `--port in=` was read, without a word. See [guide 13](docs/guides/13-ports.md).

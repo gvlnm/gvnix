@@ -831,6 +831,11 @@ merge. Expressions row by row only: no aggregates, `WHERE` or `LIMIT`. Unlike in
 input lacks is NULL even in double quotes (never the text). Only what the query reads is computed; only that has to agree between inputs.
 Precedence: `?select=`, the entry's, the profile's.
 
+**On top of the data.** A line of JSON lines whose only member is `$gvnix_schema` is no record: it holds `{"fields":[…]}` as a schema file does (at most 64 KiB and 1000
+fields). `--emit jsonl+schema` (also `?format=`) writes it first. It counts after what the reader declares (`?schema=`, `--schema`, the profile) and before the first records.
+The same line again is passed over (files after each other); a different one, or one after records, is an error. As an input may bring it, `--schema-required`
+refuses JSON lines when they are opened (status 1), other formats at plan time (status 2).
+
 #### 7.1.5 Web inputs (since 0.1.9)
 
 `--port in=https://HOST/PATH?QUERY#cred=NAME&ca=PATH&on_error=skip` (or `http://`), and profiles of kind `http` (`url:`, `credential:`,

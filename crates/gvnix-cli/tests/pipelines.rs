@@ -177,7 +177,7 @@ fn syntax_errors_and_reserved_options() {
     assert_eq!(o.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&o.stderr),
-        "cat: --emit: unknown format 'yaml' (formats: text, jsonl, ljsonl, csv, tsv, msgpack, cbor, bson, fmt:TEMPLATE)\n"
+        "cat: --emit: unknown format 'yaml' (formats: text, jsonl, jsonl+schema, ljsonl, csv, tsv, msgpack, cbor, bson, fmt:TEMPLATE)\n"
     );
     // M3: --sql is planned; an unknown field is a plan-time error (exit 1), nothing runs
     let o = gvnix(d.path(), &["cat", "--sql", "WHERE x"], &[], b"a\n");

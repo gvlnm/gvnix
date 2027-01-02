@@ -43,6 +43,12 @@ pub type Record = Vec<(String, Value)>;
 pub trait Decoder: Send {
     /// The next record, or `None` at the end of the input.
     fn next(&mut self, r: &mut dyn BufRead) -> Result<Option<Record>, DecodeError>;
+
+    /// The list of fields that the input itself began with ([`json::ON_TOP`]), as JSON text.
+    /// It is known once `next` was called.
+    fn schema(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Why a record could not be decoded or fitted.
@@ -80,7 +86,15 @@ pub(crate) fn take_exact(r: &mut dyn BufRead, n: usize, fmt: &str) -> Result<Vec
 
 /// The names `--emit` accepts. `text` is the applet's own rendering.
 pub const ENCODERS: &[&str] = &[
-    "text", "jsonl", "ljsonl", "csv", "tsv", "msgpack", "cbor", "bson",
+    "text",
+    "jsonl",
+    "jsonl+schema",
+    "ljsonl",
+    "csv",
+    "tsv",
+    "msgpack",
+    "cbor",
+    "bson",
 ];
 /// The names `--in` accepts.
 pub const DECODERS: &[&str] = &["jsonl", "ljsonl", "csv", "tsv", "msgpack", "cbor", "bson"];
@@ -96,6 +110,7 @@ pub fn encoder(name: &str, schema: &Schema) -> Result<Option<Box<dyn Encoder>>, 
     Ok(Some(match name {
         "text" => return Ok(None),
         "jsonl" => Box::new(JsonlEncoder::new(schema, false)),
+        "jsonl+schema" => Box::new(JsonlEncoder::new(schema, false).with_schema(schema)),
         "ljsonl" => Box::new(JsonlEncoder::new(schema, true)),
         "csv" => Box::new(CsvEncoder::new(schema, b',')),
         "tsv" => Box::new(CsvEncoder::new(schema, b'\t')),

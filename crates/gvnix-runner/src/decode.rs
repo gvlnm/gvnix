@@ -368,6 +368,8 @@ impl Fit {
     }
 }
 
+const NO_SCHEMA: &str = "no schema is for it (--schema-required)";
+
 /// What comes next, once the fields are known.
 enum Next {
     Row(Vec<Value>),
@@ -435,7 +437,18 @@ pub fn run_decode(job: &mut DecodeJob, io: &mut StageIo, cancel: &dyn Fn() -> bo
     {
         return fail(prog, io, m);
     }
-    let schema = match &job.declared {
+    // what the reader says goes before what the input says of itself
+    let declared = match (&job.declared, dec.schema()) {
+        (None, Some(text)) => match crate::schema_file::on_top(text) {
+            Ok(d) => Some(Arc::new(d)),
+            Err(m) => return fail(prog, io, format!("{what}: {m}")),
+        },
+        (d, _) => d.clone(),
+    };
+    if job.schema_required && declared.is_none() {
+        return fail(prog, io, format!("{what}: {NO_SCHEMA}"));
+    }
+    let schema = match &declared {
         Some(d) => d.schema.clone(),
         None => match infer(&first) {
             Ok(s) => s,
@@ -443,7 +456,7 @@ pub fn run_decode(job: &mut DecodeJob, io: &mut StageIo, cancel: &dyn Fn() -> bo
         },
     };
     let fit = Fit {
-        declared: job.declared.clone(),
+        declared,
         follow: job.follow,
         schema: schema.clone(),
         read: read_by(job),
@@ -831,9 +844,10 @@ fn unknown(heads: &[Head]) -> Vec<(String, String)> {
 /// Opens the decoder of an input and reads its first records.
 ///
 /// `look`: otherwise its fields are not asked. `keep`: it stays open until its rows are read.
-fn head(s: Source, fmt: &str, look: bool, keep: bool, required: bool) -> Head {
+/// `declared`: the reader named one schema for all, which goes before its own.
+fn head(s: Source, fmt: &str, look: bool, keep: bool, required: bool, declared: bool) -> Head {
     let selects = s.select.is_some() || s.schemas.iter().any(|c| c.select.is_some());
-    let look = look || selects || s.schemas.iter().any(|c| !c.when.has.is_empty());
+    let look = look || selects || required || s.schemas.iter().any(|c| !c.when.has.is_empty());
     let mut h = Head {
         name: s.name,
         plain: s.plain,
@@ -863,12 +877,22 @@ fn head(s: Source, fmt: &str, look: bool, keep: bool, required: bool) -> Head {
     let choice = crate::schema_file::choose(&s.schemas, &s.key, &has);
     h.declared = choice.and_then(|c| c.declared.clone());
     h.select = choice.and_then(|c| c.select.clone()).or(s.select);
+    if h.declared.is_none()
+        && !declared
+        && let Some(text) = h.dec.schema()
+    {
+        match crate::schema_file::on_top(text) {
+            Ok(d) => h.declared = Some(Arc::new(d)),
+            Err(m) => {
+                h.first.clear();
+                (h.end, h.failed) = (true, Some(m));
+            }
+        }
+    }
     let fields = match &h.declared {
         Some(d) => Ok(d.fields()),
         // one that failed already says why
-        None if required && h.failed.is_none() => {
-            Err("no schema is for it (--schema-required)".into())
-        }
+        None if required && h.failed.is_none() => Err(NO_SCHEMA.into()),
         None => fields_of(h.first.iter()),
     };
     match fields {
@@ -1006,7 +1030,7 @@ fn run_sources(
     let required = job.schema_required;
     let begin = spread(numbered, in_order, move |(i, s), to| {
         let look = i < LOOKED_AT && (keep || !declared);
-        let _ = to.send(head(s, &fmt, look, keep, required));
+        let _ = to.send(head(s, &fmt, look, keep, required, declared));
     });
     let mut heads = Vec::new();
     match begin {

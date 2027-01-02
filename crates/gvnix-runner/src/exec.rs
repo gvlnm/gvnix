@@ -653,7 +653,10 @@ fn plan_once(
                         // `--schema` (02 §13.2), or the schema of the port: declared fields
                         // for the decoded records
                         let records = in_spec.is_some() || applet.output_format(&parsed).is_some();
-                        let (one, port_fields) = schemas(sess, &name, &gvnix, records)?;
+                        // an input in JSON lines may bring its own
+                        let in_fmt = in_spec.as_ref().map(|i| i.fmt.as_str());
+                        let own = in_fmt.or(applet.output_format(&parsed)) == Some("jsonl");
+                        let (one, port_fields) = schemas(sess, &name, &gvnix, records, own)?;
                         let mut load = |a: &str| -> Result<_, Refusal> {
                             let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
                             let d = crate::schema_file::load(a, &sess.cwd, &env)
@@ -1538,6 +1541,8 @@ pub(crate) fn encoder_formatter(
     Ok(enc.map(|enc| -> Box<dyn gvnix_applet_api::TextFormatter> {
         Box::new(EmitFormatter {
             enc,
+            // a log without records still says what it would hold
+            always: fmt == "jsonl+schema",
             header_done: false,
             buf: Vec::new(),
         })
@@ -1547,6 +1552,7 @@ pub(crate) fn encoder_formatter(
 /// An [`gvnix_formats::Encoder`] where the output expects a `TextFormatter`.
 struct EmitFormatter {
     enc: Box<dyn gvnix_formats::Encoder>,
+    always: bool,
     header_done: bool,
     buf: Vec<u8>,
 }
@@ -1577,7 +1583,9 @@ impl gvnix_applet_api::TextFormatter for EmitFormatter {
         self.enc.row(r.schema(), r.values(), &mut self.buf);
         w.write_all(&self.buf)
     }
-    /// A CSV of no rows still has its header line.
+    fn header_without_rows(&self) -> bool {
+        self.always
+    }
     fn footer(&mut self, w: &mut gvnix_applet_api::TextWriter<'_>) -> io::Result<()> {
         self.header_once(w)
     }
@@ -1602,12 +1610,14 @@ fn resolve_port(
 type PortFields = (Vec<gvnix_ports::SchemaFor>, Option<String>);
 
 /// The schemas of a stage's inputs (F47): one for all, or a list for each `--port in=`.
-/// `?schema=` goes before `--schema`, and that before the port's profile.
+/// `?schema=` goes before `--schema`, and that before the port's profile. `own`: an input may
+/// say its fields itself, so one without is found when it is read.
 fn schemas(
     sess: &Session,
     name: &str,
     o: &GvnixOpts,
     records: bool,
+    own: bool,
 ) -> Result<(Option<String>, Vec<PortFields>), Refusal> {
     use gvnix_ports::SchemaFor;
     let no_records = |what: &str| {
@@ -1645,7 +1655,7 @@ fn schemas(
             (Some(s), _) | (None, Some(s)) => vec![SchemaFor::all(s)],
             (None, None) => spec.schemas,
         };
-        if list.iter().all(|s| s.schema.is_empty()) && o.schema_required {
+        if list.iter().all(|s| s.schema.is_empty()) && o.schema_required && !own {
             return Err(refuse(
                 format!(
                     "{name}: --port in: no schema for {} (--schema-required): schema= in the \
@@ -1660,7 +1670,7 @@ fn schemas(
     if !records {
         return Ok((None, Vec::new()));
     }
-    if all.is_empty() && o.schema.is_none() && o.schema_required {
+    if all.is_empty() && o.schema.is_none() && o.schema_required && !own {
         return Err(refuse(
             format!("{name}: no schema for the input (--schema-required): --schema @NAME"),
             2,
