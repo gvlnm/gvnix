@@ -519,7 +519,7 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
 
 `gvnix pkg` ([guide 22](guides/22-packages.md)) installs commands that are separate programs.
 
-- **gvnix has no key of its own yet.** Until its releases have signed packages (`file`, `file-rules`), only those signed with a key of yours can be installed.
+- **Our own packages** are `file` and `file-rules` so far, for Linux. gvnix trusts two keys of its own from the start: the one that signs its releases, and a spare. Others' packages need their key on your computer.
 - "One program, and a policy for all it does" holds only without command packages. A policy decides whether a package's command runs and which files it is given;
   what the program does then, it does by itself. gvnix's image has none. `{"actions": ["pkg.run"]}` in a policy refuses them all.
 - They are programs of this system: a policy for `exec`, a `noexec` mount or a missing interpreter stops them.

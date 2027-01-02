@@ -655,7 +655,13 @@ fn what_is_refused() {
     t.no(&["pkg", "install", &tgz], "does not match");
     std::fs::write(&keys, public.replace("gvnix-pkg-key", "gvnix-snippets-key")).unwrap();
     t.no(&["pkg", "install", &tgz], "not trusted here");
-    t.no(&["pkg", "install", "hello"], "no key is trusted here");
+    // a release's list, good in itself: only gvnix's own keys are left, and none of them signed it
+    std::fs::write(&list, &text).unwrap();
+    std::fs::write(&sig, t.signer().sign(text.as_bytes()).unwrap()).unwrap();
+    t.no(
+        &["pkg", "install", "hello"],
+        "signed by key \"test\", which is not trusted here",
+    );
     std::fs::write(&keys, &public).unwrap();
     mode(&keys, 0o666);
     t.no(&["pkg", "install", &tgz], "others can write to");

@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 
 /// The public keys that this gvnix trusts from the start, a line each
 /// (`gvnix-pkg-key v1 KEYID HEX`): the one that signs the releases, and the second one, kept
-/// offline, that can take its place. None until the project has made them: until then only
-/// packages signed with a key of one's own are installed.
-pub const BUILT_IN_KEYS: &[&str] = &[];
+/// offline, that can take its place.
+pub const BUILT_IN_KEYS: &[&str] = &[
+    "gvnix-pkg-key v1 gvnix-packages-1 0ba6f6e379bb90e0c1d60b61857d271aecb8570b94229da775a63bfedfaf369f",
+    "gvnix-pkg-key v1 gvnix-packages-2 c30ecdce6cd852322ee75341570c7526c0ffbdcf640d8fd982131b6d2242b4fc",
+];
 
 /// What `config.yml` says about packages.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -266,4 +268,19 @@ fn read_keys(dir: &Path, keys: &mut Vec<PublicKey>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn built_in_keys_are_two_good_ones() {
+        let keys: Vec<PublicKey> = BUILT_IN_KEYS
+            .iter()
+            .map(|k| PublicKey::parse(Purpose::PACKAGES, k).unwrap())
+            .collect();
+        assert_eq!(keys.len(), 2);
+        assert_ne!(keys[0].id, keys[1].id);
+    }
 }
