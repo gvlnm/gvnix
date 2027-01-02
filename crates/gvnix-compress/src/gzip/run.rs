@@ -2,9 +2,9 @@
 
 use super::args::{GZIP_HELP, GzipArgs, Show};
 use super::codec::{DecodeOpts, Decoded, EncodeOpts, Encoded, End, Fail, Unpack, decode, encode};
-use super::list::{PACKED, ratio};
 use super::{PROG, Program, names};
 use crate::frame::{Attributes, Partial, Source, Stop, Target};
+use crate::packed::{PACKED, saved};
 use crate::work::{Halt, NotMade, Opened, Special, Stage, Tree, Work, settle, special, walk};
 use gvnix_applet_api::prelude::*;
 use std::io;
@@ -300,7 +300,7 @@ impl<'a> Run<'a> {
             (PACKED::NAME, Value::from(name.as_os_str())),
             (PACKED::PACKED_SIZE, Value::U64(packed)),
             (PACKED::SIZE, Value::U64(d.size)),
-            (PACKED::RATIO, Value::F64(ratio(d.size, packed, 0))),
+            (PACKED::RATIO, Value::F64(saved(d.size, packed, 0))),
             (PACKED::MTIME, time.map_or(Value::Null, Value::Time)),
             (PACKED::METHOD, Value::from("deflate")),
             (PACKED::MEMBERS, Value::U64(d.members)),
@@ -614,7 +614,7 @@ impl<'a> Run<'a> {
             let t = if a.test {
                 " OK\n".to_string()
             } else {
-                let saved = ratio(d.last_size, packed, d.overhead);
+                let saved = saved(d.last_size, packed, d.overhead);
                 format!("{saved:>5.1}% -- {} {}\n", self.made(), out.display())
             };
             self.w.say(&t);
@@ -720,7 +720,7 @@ fn stamp(mtime: Option<i64>) -> (u32, bool) {
 }
 
 fn saved_by(e: &Encoded) -> String {
-    format!("{:>5.1}%", ratio(e.size, e.packed, e.overhead))
+    format!("{:>5.1}%", saved(e.size, e.packed, e.overhead))
 }
 
 impl Unpack for Stage<'_> {

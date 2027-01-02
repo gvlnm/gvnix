@@ -550,6 +550,14 @@ pub fn quota_exceeded() -> io::Error {
     io::Error::other("Disk quota exceeded")
 }
 
+/// See [`crate::physical_memory`].
+pub fn physical_memory() -> Option<u64> {
+    #[cfg(windows)]
+    return crate::process::physical_memory();
+    #[cfg(not(windows))]
+    None
+}
+
 /// No affinity call here: `available_parallelism` for both counts.
 pub fn cpu_counts() -> (usize, usize) {
     let n = std::thread::available_parallelism().map_or(1, |n| n.get());

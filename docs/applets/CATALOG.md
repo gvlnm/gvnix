@@ -139,6 +139,9 @@ Recommended order for Qwen (simple → complex; each one exercises more of the A
 | 123 | [`bzip2`](bzip2.md) | Claude | M6 | Transform | n/a in the reference image: bzip2 1.0.8 (Ubuntu 24.04, the host's), compared by hand | portable |
 | 124 | [`bunzip2`](bunzip2.md) | Claude | M6 | Transform | n/a in the reference image: bzip2 1.0.8 (Ubuntu 24.04, the host's), compared by hand | portable |
 | 125 | [`bzcat`](bzcat.md) | Claude | M6 | Transform | n/a in the reference image: bzip2 1.0.8 (Ubuntu 24.04, the host's), compared by hand | portable |
+| 126 | [`xz`](xz.md) | Claude | M6 | Transform | n/a in the reference image: xz 5.4.5 (Ubuntu 24.04, the host's), compared by hand | portable |
+| 127 | [`unxz`](unxz.md) | Claude | M6 | Transform | n/a in the reference image: xz 5.4.5 (Ubuntu 24.04, the host's), compared by hand | portable |
+| 128 | [`xzcat`](xzcat.md) | Claude | M6 | Transform | n/a in the reference image: xz 5.4.5 (Ubuntu 24.04, the host's), compared by hand | portable |
 
 ## By milestone
 
@@ -147,7 +150,7 @@ Recommended order for Qwen (simple → complex; each one exercises more of the A
 - **M3**: `ls` (Claude)
 - **M5**: `uniq` (Qwen), `paste` (Qwen), `join` (Qwen), `comm` (Qwen), `split` (Qwen), `grep` (Qwen), `cp` (Qwen), `mv` (Qwen), `rm` (Qwen), `mkdir` (Qwen), `ln` (Qwen), `touch` (Qwen), `stat` (Qwen), `du` (Qwen), `df` (Qwen), `chmod` (Qwen), `chown` (Qwen), `realpath` (Qwen), `mktemp` (Qwen), `sha256sum` (Qwen), `date` (Qwen), `env` (Qwen), `id` (Qwen), `shuf` (Qwen), `sort` (Claude), `find` (Claude), `sed` (Claude)
 - **M4**: `from` (Claude; minimal, owner's request 2026-11-14 — the rest of its card in M6)
-- **M6**: `to` (Claude), `sql` (Claude), `map` (Claude), `triage` (Claude; was `route`), `retry` (Claude, 0.1 subset), `gzip`, `gunzip`, `zcat`, `bzip2`, `bunzip2`, `bzcat` (Claude)
+- **M6**: `to` (Claude), `sql` (Claude), `map` (Claude), `triage` (Claude; was `route`), `retry` (Claude, 0.1 subset), `gzip`, `gunzip`, `zcat`, `bzip2`, `bunzip2`, `bzcat`, `xz`, `unxz`, `xzcat` (Claude)
 
 ## Tooling fixtures (not counted)
 
@@ -155,4 +158,4 @@ Recommended order for Qwen (simple → complex; each one exercises more of the A
 
 ## Deliberately deferred (not in the 51)
 
-`awk` (consider a fork of a Rust awk such as frawk later), `xargs` (Exec-heavy; `find -exec … +` covers most uses), `ps`/`top` (Linux `/proc`), `tar`, `xz`/`zstd` (next), `hexdump`, `timeout`, `nohup`, `nice` (need core support for running a command with a time limit, priority or SIGHUP ignored: next batch), `[` (a second applet name for `test`).
+`awk` (consider a fork of a Rust awk such as frawk later), `xargs` (Exec-heavy; `find -exec … +` covers most uses), `ps`/`top` (Linux `/proc`), `tar`, `zstd` (next), `hexdump`, `timeout`, `nohup`, `nice` (need core support for running a command with a time limit, priority or SIGHUP ignored: next batch), `[` (a second applet name for `test`).

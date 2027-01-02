@@ -148,11 +148,14 @@ applet-uname = { path = "../../applets/uname" }
 applet-unexpand = { path = "../../applets/unexpand" }
 applet-uniq = { path = "../../applets/uniq" }
 applet-unlink = { path = "../../applets/unlink" }
+applet-unxz = { path = "../../applets/unxz" }
 applet-updatedb = { path = "../../applets/updatedb" }
 applet-uptime = { path = "../../applets/uptime" }
 applet-vmstat = { path = "../../applets/vmstat" }
 applet-wc = { path = "../../applets/wc" }
 applet-whoami = { path = "../../applets/whoami" }
+applet-xz = { path = "../../applets/xz" }
+applet-xzcat = { path = "../../applets/xzcat" }
 applet-yes = { path = "../../applets/yes" }
 applet-zcat = { path = "../../applets/zcat" }
 # END applets

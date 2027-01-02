@@ -13,6 +13,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
   there, as `> FILE` does. To write such files with 0.1.8 or older, use `> FILE`.
 - New commands: `bzip2`, `bunzip2` and `bzcat`, compatible with bzip2 1.0.8, with the same care for your files. See
   [bzip2's usage](applets/bzip2/USAGE.md).
+- New commands: `xz`, `unxz` and `xzcat`, compatible with xz 5.4.5, for `.xz` and `.lzma` files, with a limit for the memory
+  (`--memlimit`) and packing on several threads (`-T`). `xz -l` gives rows. See [xz's usage](applets/xz/USAGE.md).
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.

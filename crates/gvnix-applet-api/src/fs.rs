@@ -851,6 +851,13 @@ impl Read for ReadHandle {
     }
 }
 
+/// For formats with their index at the end (api-0.170, `xz -l`). A pipe answers `ESPIPE`.
+impl io::Seek for ReadHandle {
+    fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+        self.f.seek(to)
+    }
+}
+
 /// A file opened only to flush it (api-0.123, `sync FILE`): see [`AuthFs::open_for_sync`].
 #[derive(Debug)]
 pub struct SyncHandle {

@@ -14,7 +14,7 @@ pub use args::{GZIP_HELP, GzipArgs, Show, command, parse, usage_hint};
 pub use codec::{
     DecodeOpts, Decoded, EncodeOpts, Encoded, End, Fail, Method, Unpack, decode, encode,
 };
-pub use list::{PACKED, describe, formatter};
+pub use list::{describe, formatter};
 pub use names::{packed, stored, suffix_at, unpacked};
 pub use run::run;
 

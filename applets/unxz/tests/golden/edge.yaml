@@ -1,0 +1,87 @@
+# Golden cases, suite `edge` (06 §4). The reference image has no xz, so every case is
+# `skip_gnu`: its expectation was compared with xz 5.4.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: unxz
+suite: edge
+cases:
+  - id: unxz-empty  # an empty file packed
+    args: ["-c", "e.xz"]
+    files: {"e.xz": {"hex": "fd377a585a000004e6d6b446000000001cdf44211fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: unxz-empty-input  # nothing at all
+    args: []
+    stdin: ""
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: (stdin): File format not recognized\n", "code": 1}
+
+  - id: unxz-no-trailing-newline
+    args: ["-c", "e.xz"]
+    files: {"e.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000261626300002776271a4a09d82c00011b030b2fb9101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "abc", "stderr": "", "code": 0}
+
+  - id: unxz-invalid-utf8
+    args: ["-c", "e.xz"]
+    files: {"e.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419ce000ff00ea5d00000052500a84f99bb28021a969d627e03e065a5f048d53d404ba39570509c15524de9db871593160a19ff96f4973f2c8ea8cba1a8b29692180fe338366af466dec9e898a0b83f03c0e898e3fed5fe79e90d91cff32f4b2e03951b2d21415b4c571badb06e3799a9fbb38c1b000ac930baa0619031208155b9bc848f0322efe2da087c8f0a4e0d251eb8d675692b24d84c5f18631df6a625bc2792dd9f73c73ba747407d83ca9562224a166f85a845f3067d2f64b492e7f20ebdbf8100e947877c73f6befb4cd95e26ff6446e06cf0b821acbdb7af0578d98ff90c03ee6c1124175ee032896eb09370e1e000000b03adb652f4b417200018602800200002d12a19fb1c467fb020000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": {"hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"}, "stderr": "", "code": 0}
+
+  - id: unxz-long-run  # 1 MiB of one letter in 300 bytes
+    args: ["-t"]
+    stdin: {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419cefffff00d95d0030effbbffea3b15ee5f83fb2aa2655f868704170150f8dfd1e4c1b8a42b719f4691871ae66238a8a4d2fa30dd97fa6e38c231153e05918c5758ae277f8b6947f0c6ac0de744964e2e95c53b204d8f7440cab5f0d6d46e9e5c37688b79657acb64de1691d6ffb4b88106c42cb883f5c008fd04eaf262894711f3d8f24e1709ea7235fec28cb85d195988a7e2a91f22775f719c006984d98fdd8afd5900fc42553f8f591363105a5b0ee6fc1704d470cd19111aaad601dbaceb127185c5986e9665258bee976ac59e4e55b0508f9c7daadfcfb522af7e495250000000000cf88d2a7a711ff5c0001f5018080400079977f47b1c467fb020000000004595a"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: unxz-odd-names
+    args: ["-c", "--", "-x.xz", "a b.xz", "é.xz"]
+    files: {"-x.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}, "a b.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}, "é.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\nhello\nhello\n", "stderr": "", "code": 0}
+
+  - id: unxz-padding  # three zeros
+    args: []
+    stdin: {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a000000"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "<prog>: (stdin): Compressed data is corrupt\n", "code": 1}
+
+  - id: unxz-magic-only  # a good start and no more
+    args: []
+    stdin: {"hex": "fd377a585a00"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: (stdin): Unexpected end of input\n", "code": 1}
+
+  - id: unxz-second-early-end  # a second stream that ends early
+    args: []
+    stdin: {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595afd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "<prog>: (stdin): Unexpected end of input\n", "code": 1}
+
+  - id: unxz-huge-dictionary  # a header that asks for 4 GiB, which the data does not use
+    args: []
+    stdin: {"hex": "fd377a585a000004e6d6b4460200210128000000e6a011b301000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "", "code": 0}
+
+  - id: unxz-huge-dictionary-limit  # the original says 1 MiB is needed
+    args: ["-M", "100MiB"]
+    stdin: {"hex": "fd377a585a000004e6d6b4460200210128000000e6a011b301000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: (stdin): Memory usage limit reached\n<prog>: 4097 MiB of memory is required. The limit is 100 MiB.\n", "code": 1}
+
+  - id: unxz-one-filter  # made with --delta
+    args: []
+    stdin: {"hex": "fd377a585a000004e6d6b446020103010021010c03d9a6130100086101010101010101a200000000895b147f9be54d41000121096c18c5d51fb6f37d010000000004595a"}
+    skip_gnu: true
+    expect: {"stdout": "abcdefgh\n", "stderr": "", "code": 0}
+
+  - id: unxz-help
+    args: ["--help"]
+    skip_gnu: true
+    expect: {"stdout": "Usage: unxz [OPTION]... [FILE]...\nCompress or decompress FILEs in the .xz format.\n\n  -z, --compress      force compression\n  -d, --decompress    force decompression\n  -t, --test          test compressed file integrity\n  -l, --list          list information about .xz files\n  -k, --keep          keep (don't delete) input files\n  -f, --force         force overwrite of output file and (de)compress links\n  -c, --stdout        write to standard output and don't delete input files\n  -0 ... -9           compression preset; default is 6; take compressor *and*\n                      decompressor memory usage into account before using 7-9!\n  -e, --extreme       try to improve compression ratio by using more CPU time;\n                      does not affect decompressor memory requirements\n  -T, --threads=NUM   use at most NUM threads; the default is 1; set to 0\n                      to use as many threads as there are processor cores\n  -q, --quiet         suppress warnings; specify twice to suppress errors too\n  -v, --verbose       be verbose; specify twice for even more verbose\n  -h, --help          display this short help and exit\n  -H, --long-help     display the long help (lists also the advanced options)\n  -V, --version       display the version number and exit\n\nWith no FILE, or when FILE is -, read standard input.\n\nReport bugs to <xz@tukaani.org> (in English or Finnish).\nXZ Utils home page: <https://tukaani.org/xz/>\n", "stderr": "", "code": 0}
+
+  - id: unxz-long-help  # without what gvnix does not have
+    args: ["--long-help"]
+    skip_gnu: true
+    expect: {"stdout": "Usage: unxz [OPTION]... [FILE]...\nCompress or decompress FILEs in the .xz format.\n\nMandatory arguments to long options are mandatory for short options too.\n\n Operation mode:\n\n  -z, --compress      force compression\n  -d, --decompress    force decompression\n  -t, --test          test compressed file integrity\n  -l, --list          list information about .xz files\n\n Operation modifiers:\n\n  -k, --keep          keep (don't delete) input files\n  -f, --force         force overwrite of output file and (de)compress links\n  -c, --stdout        write to standard output and don't delete input files\n      --single-stream decompress only the first stream, and silently\n                      ignore possible remaining input data\n      --no-sparse     do not create sparse files when decompressing\n  -S, --suffix=.SUF   use the suffix `.SUF' on compressed files\n\n Basic file format and compression options:\n\n  -F, --format=FMT    file format to encode or decode; possible values are\n                      `auto' (default), `xz' and `lzma'\n  -C, --check=CHECK   integrity check type: `none' (use with caution),\n                      `crc32', `crc64' (default), or `sha256'\n  -0 ... -9           compression preset; default is 6; take compressor *and*\n                      decompressor memory usage into account before using 7-9!\n  -e, --extreme       try to improve compression ratio by using more CPU time;\n                      does not affect decompressor memory requirements\n  -T, --threads=NUM   use at most NUM threads; the default is 1; set to 0\n                      to use as many threads as there are processor cores\n      --block-size=SIZE\n                      start a new .xz block after every SIZE bytes of input;\n                      use this to set the block size for threaded compression\n      --memlimit-compress=LIMIT\n      --memlimit-decompress=LIMIT\n      --memlimit-mt-decompress=LIMIT\n  -M, --memlimit=LIMIT\n                      set memory usage limit for compression, decompression,\n                      threaded decompression, or all of these; LIMIT is in\n                      bytes, % of RAM, or 0 for defaults\n      --no-adjust     if compression settings exceed the memory usage limit,\n                      give an error instead of adjusting the settings downwards\n\n Other options:\n\n  -q, --quiet         suppress warnings; specify twice to suppress errors too\n  -v, --verbose       be verbose; specify twice for even more verbose\n  -Q, --no-warn       make warnings not affect the exit status\n\n  -h, --help          display the short help (lists only the basic options)\n  -H, --long-help     display this long help and exit\n  -V, --version       display the version number and exit\n\nWith no FILE, or when FILE is -, read standard input.\n\nReport bugs to <xz@tukaani.org> (in English or Finnish).\nXZ Utils home page: <https://tukaani.org/xz/>\n", "stderr": "", "code": 0}

@@ -1,0 +1,42 @@
+# Golden cases, suite `pipeline` (06 §4). The reference image has no xz, so every case is
+# `skip_gnu`: its expectation was compared with xz 5.4.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: unxz
+suite: pipeline
+cases:
+  - id: unxz-middle-stage
+    pipeline: "cat a.xz | unxz | cat"
+    files: {"a.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595afd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\nworldworldworldworld\n", "code": 0}
+
+  - id: unxz-early-close
+    pipeline: "seq 1 100000000 | xz -0 | unxz | head -n 2"
+    skip_gnu: true
+    expect: {"stdout": "1\n2\n", "code": 0, "max_ms": 5000}
+
+  - id: unxz-bounded-mem
+    pipeline: "head -c 64M {corpus:1g-lines} | xz -0 | unxz > /dev/null"
+    timeout_ms: 180000
+    skip_gnu: true
+    expect: {"code": 0, "max_rss_growth_mib": 64}
+
+  - id: unxz-pipefail
+    pipeline: "cat a.xz | unxz -c nope | cat"
+    files: {"a.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}
+    env: {"GVNIX_PIPEFAIL": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: nope: No such file or directory\n", "code": 1}
+
+  - id: unxz-cancel
+    pipeline: "cat /dev/zero | xz -0 | unxz | cat > /dev/null"
+    signal: {"after_ms": 300}
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: {"code": 130, "max_ms": 1500}
+
+  - id: unxz-panic-isolation
+    pipeline: "seq 1 100000000 | xz -0 | unxz | head -n 1"
+    env: {"GVNIX_TEST_PANIC": "unxz"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 70, "max_ms": 5000}

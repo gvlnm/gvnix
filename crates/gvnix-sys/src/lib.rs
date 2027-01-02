@@ -898,6 +898,12 @@ pub fn cpu_counts() -> (usize, usize) {
     imp::cpu_counts()
 }
 
+/// The computer's memory in bytes (api-0.170): what `xz --memlimit=50%` is a part of. Not a
+/// container's limit. `None` where there is no way to ask.
+pub fn physical_memory() -> Option<u64> {
+    imp::physical_memory()
+}
+
 /// Caps the size of every file this process writes (`RLIMIT_FSIZE`, soft limit only) and
 /// ignores `SIGXFSZ`, so a write past `bytes` fails with `EFBIG` ("File too large") instead
 /// of killing the process. A test hook (api-0.96): the fuzz sandbox's bound on files a

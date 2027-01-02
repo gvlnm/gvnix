@@ -84,6 +84,11 @@ impl<'a> Source<'a> {
         Ok(b)
     }
 
+    /// How many of the bytes read are still in the buffer.
+    pub fn left(&self) -> usize {
+        self.end - self.pos
+    }
+
     pub fn at_end(&mut self) -> io::Result<bool> {
         Ok(self.fill()?.is_empty())
     }

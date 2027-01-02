@@ -46,7 +46,7 @@ cases:
     args: ["-l", "a.gz", "--sql", "WHERE nope = 1"]
     files: {"a.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a3606000000"}, "m.gz": {"hex": "1f8b0800000000000003cb48cdc9c9e7020020303a36060000001f8b08000000000000032bcf2fca49294725b80089bfc29915000000"}}
     skip_gnu: true
-    expect: {"stdout": "", "stderr": "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: archive, name, packed_size, size, ratio, mtime, method, members, crc, last_size, overhead)\n", "code": 1}
+    expect: {"stdout": "", "stderr": "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: archive, name, packed_size, size, ratio, mtime, method, members, crc, last_size, overhead, blocks, skips, check)\n", "code": 1}
 
   - id: gzip-mtime  # -N: the stored time
     args: ["-l", "-N", "b.gz", "--select", "mtime", "--emit", "jsonl"]

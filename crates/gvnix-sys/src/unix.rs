@@ -2139,6 +2139,19 @@ pub fn open_files_limit() -> Option<u64> {
     (r.rlim_cur != libc::RLIM_INFINITY).then_some(r.rlim_cur as u64)
 }
 
+/// See [`crate::physical_memory`].
+pub fn physical_memory() -> Option<u64> {
+    // SAFETY: sysconf has no memory-safety preconditions.
+    let (pages, size) = unsafe {
+        (
+            libc::sysconf(libc::_SC_PHYS_PAGES),
+            libc::sysconf(libc::_SC_PAGESIZE),
+        )
+    };
+    let (pages, size) = (u64::try_from(pages).ok()?, u64::try_from(size).ok()?);
+    pages.checked_mul(size).filter(|&n| n > 0)
+}
+
 /// See [`crate::cpu_counts`].
 pub fn cpu_counts() -> (usize, usize) {
     let fallback = || std::thread::available_parallelism().map_or(1, |n| n.get());

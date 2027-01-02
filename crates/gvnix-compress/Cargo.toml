@@ -1,6 +1,6 @@
 [package]
 name = "gvnix-compress"
-description = "What gvnix's compression commands share: options, file handling, suffixes, messages and the formats (gzip)"
+description = "What gvnix's compression commands share: options, file handling, suffixes, messages and the formats (gzip, bzip2, xz)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ gvnix-applet-api.workspace = true
 gvnix-sys.workspace = true
 bzip2.workspace = true
 flate2.workspace = true
+lzma-rust2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

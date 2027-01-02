@@ -294,13 +294,7 @@ impl ProcessSource for Windows {
             .map(|(e, n)| info(&e, n, want, boot))
             .collect();
         procs.sort_by_key(|p| p.pid);
-        // SAFETY: plain numbers, for which all zeros is a value.
-        let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
-        // SAFETY: `m` says its size and is what the call writes to.
-        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
-            return Err(last());
-        }
+        let mem_total = physical_memory().ok_or_else(last)?;
         Ok(Snapshot {
             // Windows has no highest number: columns are as wide as today's
             pid_max: procs.last().map_or(0, |p| p.pid.into()).max(99_999),
@@ -308,7 +302,7 @@ impl ProcessSource for Windows {
             ticks: TICKS,
             boot_secs: (boot - EPOCH) / TICKS as i64,
             uptime,
-            mem_total: m.ullTotalPhys,
+            mem_total,
             page_size: crate::page_size(),
         })
     }
@@ -601,6 +595,15 @@ pub(super) fn system() -> &'static dyn ProcessSource {
 /// The `/proc` fixtures are read on Linux only.
 pub(super) fn at(_: &Path) -> Box<dyn ProcessSource> {
     Box::new(Windows)
+}
+
+/// See [`crate::physical_memory`].
+pub fn physical_memory() -> Option<u64> {
+    // SAFETY: plain numbers, for which all zeros is a value.
+    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: `m` says its size and is what the call writes to.
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullTotalPhys)
 }
 
 #[cfg(test)]

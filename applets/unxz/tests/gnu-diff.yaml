@@ -1,0 +1,7 @@
+# GNU differential matrix (G5, spec card §9): the reference image has no xz, so there is
+# nothing to run it against. `applets/xz/tests/files.rs` compares with the machine's own.
+applet: unxz
+operand: true
+inputs: [empty]
+matrix:
+  - []

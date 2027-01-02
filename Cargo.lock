@@ -933,7 +933,7 @@ dependencies = [
  "cfg-if",
  "gvnix-applet-api",
  "gvnix-test",
- "sha2",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -1198,6 +1198,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet-unxz"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
 name = "applet-updatedb"
 version = "0.1.2"
 dependencies = [
@@ -1239,6 +1249,26 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-xz"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-xzcat"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
  "gvnix-test",
 ]
 
@@ -1362,7 +1392,7 @@ version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
 dependencies = [
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -1698,6 +1728,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1904,6 +1940,17 @@ dependencies = [
  "block-buffer 0.10.4",
  "crypto-common 0.1.7",
  "subtle",
+]
+
+[[package]]
+name = "digest"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
+dependencies = [
+ "block-buffer 0.12.1",
+ "const-oid",
+ "crypto-common 0.2.2",
 ]
 
 [[package]]
@@ -2224,7 +2271,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
- "sha2",
+ "sha2 0.10.9",
  "sm3",
  "tempfile",
  "time",
@@ -2361,11 +2408,14 @@ dependencies = [
  "applet-unexpand",
  "applet-uniq",
  "applet-unlink",
+ "applet-unxz",
  "applet-updatedb",
  "applet-uptime",
  "applet-vmstat",
  "applet-wc",
  "applet-whoami",
+ "applet-xz",
+ "applet-xzcat",
  "applet-yes",
  "applet-zcat",
  "gvnix-applet-api",
@@ -2399,6 +2449,7 @@ dependencies = [
  "flate2",
  "gvnix-applet-api",
  "gvnix-sys",
+ "lzma-rust2",
  "tempfile",
 ]
 
@@ -2409,7 +2460,7 @@ dependencies = [
  "bytes",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -2515,7 +2566,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "secrecy",
- "sha2",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -2537,7 +2588,7 @@ dependencies = [
  "gvnix-sys",
  "secrecy",
  "serde_norway",
- "sha2",
+ "sha2 0.10.9",
  "tempfile",
  "zeroize",
 ]
@@ -2700,7 +2751,7 @@ version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -3137,13 +3188,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+dependencies = [
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "md-5"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
 dependencies = [
  "cfg-if",
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -3911,7 +3971,7 @@ checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -3922,7 +3982,18 @@ checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
- "digest",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "digest 0.11.3",
 ]
 
 [[package]]
@@ -3969,7 +4040,7 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebb9a3b702d0a7e33bc4d85a14456633d2b165c2ad839c5fd9a8417c1ab15860"
 dependencies = [
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -4770,7 +4841,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_norway",
- "sha2",
+ "sha2 0.10.9",
  "syn 2.0.119",
  "tempfile",
  "toml",

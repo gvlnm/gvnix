@@ -41,7 +41,7 @@ and versions; their copyright stays with their authors.
 
 Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (MIT), `brush-interactive` (MIT), `brush-parser` (MIT), `brush-winnow-args-adapter` (MIT).
 
-## Crates from crates.io (285)
+## Crates from crates.io (289)
 
 | Crate | Version | License |
 |---|---|---|
@@ -91,6 +91,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | color-print-proc-macro | 0.3.7 | MIT OR Apache-2.0 |
 | colorchoice | 1.0.5 | MIT OR Apache-2.0 |
 | command-fds | 0.3.3 | Apache-2.0 |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT |
 | cpubits | 0.1.1 | MIT OR Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
@@ -110,6 +111,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | data-encoding | 2.11.1 | MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | digest | 0.10.7 | MIT OR Apache-2.0 |
+| digest | 0.11.3 | MIT OR Apache-2.0 |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 |
 | either | 1.19.0 | MIT OR Apache-2.0 |
 | endian-type | 0.2.0 | MIT |
@@ -188,6 +190,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | lru | 0.16.4 | MIT |
+| lzma-rust2 | 0.27.0 | Apache-2.0 |
 | md-5 | 0.10.6 | MIT OR Apache-2.0 |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | minimal-lexical | 0.2.1 | MIT/Apache-2.0 |
@@ -257,6 +260,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | serde_norway | 0.9.42 | MIT OR Apache-2.0 |
 | sha1 | 0.10.7 | MIT OR Apache-2.0 |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
 | signal-hook | 0.3.18 | Apache-2.0/MIT |
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |

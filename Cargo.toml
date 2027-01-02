@@ -98,6 +98,8 @@ zstd = { version = "0.13", default-features = false }
 jiff-tzdb = "=0.1.10"
 bzip2 = "0.6.1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# .xz and .lzma. Used by gvnix-compress.
+lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
 walkdir = "2"
 wait-timeout = "0.2"
 ctor = "1"

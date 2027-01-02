@@ -855,7 +855,7 @@ mod imp_proc;
 #[cfg(windows)]
 pub use imp_proc::has_no_console;
 #[cfg(windows)]
-pub(crate) use imp_proc::user_of;
+pub(crate) use imp_proc::{physical_memory, user_of};
 
 #[cfg(not(any(
     target_os = "linux",

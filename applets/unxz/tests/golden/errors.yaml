@@ -1,0 +1,201 @@
+# Golden cases, suite `errors` (06 §4). The reference image has no xz, so every case is
+# `skip_gnu`: its expectation was compared with xz 5.4.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: unxz
+suite: errors
+cases:
+  - id: unxz-bad  # the other files are worked on
+    args: ["x.xz", "w.xz"]
+    files: {"x.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6d6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}, "w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: x.xz: Compressed data is corrupt\n", "code": 1, "files": {"x.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6d6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}}
+
+  - id: unxz-bad-quiet
+    args: ["-qq", "x.xz"]
+    files: {"x.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6d6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 1, "files": {"x.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6d6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}}
+
+  - id: unxz-early-end
+    args: ["x.xz"]
+    files: {"x.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f1"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: x.xz: Unexpected end of input\n", "code": 1, "files": {"x.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f1"}}}
+
+  - id: unxz-not
+    args: ["p.xz", "w.xz"]
+    files: {"p.xz": "plain\n", "w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: p.xz: File format not recognized\n", "code": 1, "files": {"p.xz": "plain\n"}}
+
+  - id: unxz-garbage  # what comes before it is written
+    args: ["-c", "w.xz", "l.lzma"]
+    files: {"w.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a6a756e6b"}, "l.lzma": {"hex": "5d00008000ffffffffffffffff00341949ee8ddd3d3adfffffdd1200006a756e6b"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\nhello\n", "stderr": "<prog>: w.xz: Compressed data is corrupt\n<prog>: l.lzma: Compressed data is corrupt\n", "code": 1}
+
+  - id: unxz-options  # flags of the future
+    args: ["x.xz"]
+    files: {"x.xz": {"hex": "fd377a585a000104a7e7af5f020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: x.xz: Unsupported options\n", "code": 1, "files": {"x.xz": {"hex": "fd377a585a000104a7e7af5f020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}}
+
+  - id: unxz-memory
+    args: ["-M", "1000", "l.lzma"]
+    files: {"l.lzma": {"hex": "5d00008000ffffffffffffffff00341949ee8ddd3d3adfffffdd120000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: l.lzma: Memory usage limit reached\n<prog>: 9 MiB of memory is required. The limit is 1000 B.\n", "code": 1, "files": {"l.lzma": {"hex": "5d00008000ffffffffffffffff00341949ee8ddd3d3adfffffdd120000"}}}
+
+  - id: unxz-memory-xz  # the original says 1 MiB is needed
+    args: ["-M", "2MiB", "w.xz"]
+    files: {"w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: w.xz: Memory usage limit reached\n<prog>: 9 MiB of memory is required. The limit is 2 MiB.\n", "code": 1, "files": {"w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}}
+
+  - id: unxz-exists
+    args: ["w.xz"]
+    files: {"w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}, "w": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: w: File exists\n", "code": 1, "files": {"w": "old\n", "w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}}
+
+  - id: unxz-suffix  # a warning: 2
+    args: ["x", "w.xz"]
+    files: {"x": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}, "w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: x: Filename has an unknown suffix, skipping\n", "code": 2, "files": {"x": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}, "w": "worldworldworldworld\n"}}
+
+  - id: unxz-suffix-no-warn
+    args: ["-Q", "x"]
+    files: {"x": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: x: Filename has an unknown suffix, skipping\n", "code": 0, "files": {"x": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}}
+
+  - id: unxz-suffix-quiet
+    args: ["-q", "x"]
+    files: {"x": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 2, "files": {"x": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}}
+
+  - id: unxz-head-keeps-old  # what is not packed replaces nothing
+    args: ["-f", "x.xz"]
+    files: {"x.xz": "plain\n", "x": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: x.xz: File format not recognized\n", "code": 1, "files": {"x": "old\n", "x.xz": "plain\n"}}
+
+  - id: unxz-dir
+    args: ["."]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: .: Is a directory, skipping\n", "code": 2}
+
+  - id: unxz-list-stdin
+    args: ["-l"]
+    stdin: {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: --list does not support reading from standard input\n", "code": 1}
+
+  - id: unxz-list-bad
+    args: ["-l", "p", "e", "s", "x", "w.xz"]
+    files: {"p": "plain text, longer than two headers\n", "e": "", "s": "short", "x": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a6a756e6b"}, "w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename\n    1       1         72 B         21 B  3.429  CRC64   w.xz\n", "stderr": "<prog>: p: File format not recognized\n<prog>: e: File is empty\n<prog>: s: Too small to be a valid .xz file\n<prog>: x: Compressed data is corrupt\n", "code": 1}
+
+  - id: unxz-list-lzma
+    args: ["-l", "-Flzma", "w.xz"]
+    files: {"w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: --list works only on .xz files (--format=xz or --format=auto)\n", "code": 1}
+
+  - id: unxz-list-verbose  # not in gvnix
+    args: ["-lv", "w.xz"]
+    files: {"w.xz": {"hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e00014000c5d003b9bcaab740d3f6bd6620000005ed3be573d469ddd000128156aff06101fb6f37d010000000004595a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--list --verbose' is not supported by gvnix yet\n<prog>: Try `unxz --help' for more information.\n", "code": 1}
+
+  - id: unxz-raw  # not in gvnix
+    args: ["-F", "raw", "x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--format=raw' is not supported by gvnix yet\n<prog>: Try `unxz --help' for more information.\n", "code": 1}
+
+  - id: unxz-filter  # not in gvnix
+    args: ["--lzma2=dict=1MiB", "x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--lzma2' is not supported by gvnix yet\n<prog>: Try `unxz --help' for more information.\n", "code": 1}
+
+  - id: unxz-value-format
+    args: ["-F", "zip"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: zip: Unknown file format type\n", "code": 1}
+
+  - id: unxz-value-check
+    args: ["-C", "md5"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: md5: Unsupported integrity check type\n", "code": 1}
+
+  - id: unxz-value-number
+    args: ["-T", "x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: x: Value is not a non-negative decimal integer\n", "code": 1}
+
+  - id: unxz-value-unit
+    args: ["-M", "1Q"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Q: Invalid multiplier suffix\n<prog>: Valid suffixes are `KiB' (2^10), `MiB' (2^20), and `GiB' (2^30).\n", "code": 1}
+
+  - id: unxz-value-range
+    args: ["-T", "99999"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: Value of the option `threads' must be in the range [0, 16384]\n", "code": 1}
+
+  - id: unxz-value-bad-suffix
+    args: ["-S", "a/b"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: a/b: Invalid filename suffix\n", "code": 1}
+
+  - id: unxz-env-flag  # the variable is checked too
+    args: []
+    env: {"XZ_OPT": "--nope"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: unrecognized option '--nope'\n<prog>: Try `unxz --help' for more information.\n", "code": 1}
+
+  - id: unxz-err-missing-file
+    args: ["nope.xz"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: nope.xz: No such file or directory\n", "code": 1}
+
+  - id: unxz-err-permission
+    args: ["a.xz"]
+    files: {"a.xz": {"content": "x\n", "mode": "0000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: a.xz: Permission denied\n", "code": 1}
+
+  - id: unxz-err-usage
+    args: ["-x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: invalid option -- 'x'\n<prog>: Try `unxz --help' for more information.\n", "code": 1}
+
+  - id: unxz-auth-denied  # nothing is made, nothing is removed
+    args: ["a.xz"]
+    files: {"a.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "files": {"a.xz": {"hex": "fd377a585a000004e6d6b446020021010c0000008f98419c01000568656c6c6f0a000000a56097f194f6fde000011e06c12fa41d1fb6f37d010000000004595a"}}, "code": 126}
+
+  - id: unxz-actions-1  # -t only reads
+    actions: ["-t", "a.xz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unxz.read", "class": "Read", "resources": [{"path": "a.xz"}]}]}
+
+  - id: unxz-actions-2
+    actions: ["-k", "a.xz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unxz.read", "class": "Read", "resources": [{"path": "a.xz"}]}, {"name": "unxz.write", "class": "Write", "resources": [{"path": "a"}]}]}
+
+  - id: unxz-actions-3
+    actions: ["a.xz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unxz.read", "class": "Read", "resources": [{"path": "a.xz"}]}, {"name": "unxz.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "unxz.remove_source", "class": "Delete", "resources": [{"path": "a.xz"}]}]}
+
+  - id: unxz-actions-4
+    actions: ["-f", "a.xz"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unxz.read", "class": "Read", "resources": [{"path": "a.xz"}]}, {"name": "unxz.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "unxz.remove_source", "class": "Delete", "resources": [{"path": "a.xz"}]}, {"name": "unxz.overwrite", "class": "Delete", "resources": [{"path": "a"}]}]}
