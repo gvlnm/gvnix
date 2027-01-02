@@ -8,6 +8,7 @@
 use gvnix_ports::{NatsTarget, S3Target, Unpacking};
 use std::io::{self, Read};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug)]
@@ -41,7 +42,12 @@ impl InPort {
         matches!(&self.from, From::Nats(t) if !t.bounded())
     }
 
-    pub fn open(&self, st: &crate::s3::Stage<'_>) -> Result<Box<dyn Read + Send>, String> {
+    /// `only`: an archive is refused.
+    pub fn open(
+        &self,
+        st: &crate::s3::Stage<'_>,
+        only: Option<Only>,
+    ) -> Result<Box<dyn Read + Send>, String> {
         let r = match &self.from {
             From::S3(t) => crate::s3::reader(st, t)?,
             From::Nats(t) => return crate::nats::reader(st, t),
@@ -56,10 +62,92 @@ impl InPort {
                 Box::new(f)
             }
         };
-        Ok(match self.how {
+        let r = match self.how {
             Unpacking::None => r,
             how => Box::new(gvnix_compress::stream::Unpacked::new(how, r)),
+        };
+        Ok(match only {
+            Some(only) => Box::new(NoArchive {
+                r,
+                only,
+                head: Some(Vec::new()),
+                at: 0,
+            }),
+            None => r,
         })
+    }
+}
+
+/// What an input has to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Only {
+    /// One of several: one stream each.
+    Streams,
+    /// Records are decoded from it.
+    Records,
+}
+
+/// The first bytes that tell a tar archive.
+const TAR_LOOK: usize = 262;
+
+/// `tar` or `zip`, by the first bytes.
+fn archive(b: &[u8]) -> Option<&'static str> {
+    if b.get(257..TAR_LOOK) == Some(b"ustar") {
+        Some("tar")
+    } else if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") {
+        Some("zip")
+    } else {
+        None
+    }
+}
+
+/// An input that is not an archive (after unpacking: `x.tar.gz` is one).
+struct NoArchive {
+    r: Box<dyn Read + Send>,
+    only: Only,
+    /// Until it is known. Then what is left of it goes out first.
+    head: Option<Vec<u8>>,
+    at: usize,
+}
+
+impl Read for NoArchive {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        let Some(head) = &mut self.head else {
+            return self.r.read(b);
+        };
+        if self.at == 0 {
+            // Text has no NUL, and the name in a tar header ends with one: a log that grows
+            // slowly does not wait here.
+            while head.len() < 4 || (head.len() < TAR_LOOK && head.contains(&0)) {
+                let mut more = [0; TAR_LOOK];
+                let n = self.r.read(&mut more[..TAR_LOOK - head.len()])?;
+                if n == 0 {
+                    break;
+                }
+                head.extend_from_slice(&more[..n]);
+            }
+            if let Some(kind) = archive(head) {
+                let how = match (self.only, kind) {
+                    (Only::Streams, _) => "several inputs are for plain or packed streams",
+                    (_, "tar") => "unpack it first: gvnix tar -xO --port in=… | gvnix from FORMAT",
+                    _ => "unpack it first",
+                };
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("a {kind} archive; {how}"),
+                ));
+            }
+        }
+        let n = b.len().min(head.len() - self.at);
+        b[..n].copy_from_slice(&head[self.at..self.at + n]);
+        self.at += n;
+        if self.at == head.len() {
+            self.head = None;
+            if n == 0 {
+                return self.r.read(b);
+            }
+        }
+        Ok(n)
     }
 }
 
@@ -73,11 +161,19 @@ pub struct Source {
 /// What `on_error=skip` has passed over: told at the end of the stage, whose status is then not 0
 /// although its output counts.
 #[derive(Clone, Debug, Default)]
-pub struct Skipped(Arc<Mutex<Vec<String>>>);
+pub struct Skipped(Arc<Mutex<Vec<String>>>, Arc<AtomicBool>);
 
 impl Skipped {
+    /// `broken`: the flag that the stages of the pipeline share (`StageIo::share_broken`).
+    pub fn new(broken: Arc<AtomicBool>) -> Skipped {
+        Skipped(Arc::default(), broken)
+    }
     pub fn add(&self, m: String) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+    }
+    /// An input failed that was not to be passed over: the output is not complete.
+    pub fn broke(&self) {
+        self.1.store(true, Ordering::Relaxed);
     }
     pub fn take(&self) -> Vec<String> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
@@ -135,6 +231,7 @@ impl Read for Joined {
                     let m = named(&s.name, &gvnix_sys::error_text(&e));
                     if !s.skip {
                         self.sources = Vec::new().into_iter().peekable();
+                        self.skipped.broke();
                         return Err(io::Error::new(e.kind(), m));
                     }
                     self.skipped.add(format!("{m} (the rest of it is skipped)"));
@@ -182,6 +279,53 @@ mod tests {
         assert_eq!(all(&["a\n", "", "b\n"]), "a\nb\n");
         assert_eq!(all(&["", ""]), "");
         assert_eq!(all(&["a"]), "a");
+    }
+
+    #[test]
+    fn archives_are_known_by_their_first_bytes() {
+        struct One(io::Cursor<Vec<u8>>);
+        impl Read for One {
+            fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+                self.0.read(&mut b[..1])
+            }
+        }
+        let read = |d: &[u8]| {
+            let mut v = Vec::new();
+            NoArchive {
+                r: Box::new(One(io::Cursor::new(d.to_vec()))),
+                only: Only::Streams,
+                head: Some(Vec::new()),
+                at: 0,
+            }
+            .read_to_end(&mut v)
+            .map(|_| v)
+        };
+        let mut tar = vec![0; 1024];
+        tar[0] = b'f';
+        for d in [
+            &b""[..],
+            b"a",
+            b"abc",
+            b"PK\n",
+            b"{\"a\":1}\n",
+            b"\0\0\0\0\0",
+            &tar,
+        ] {
+            assert_eq!(read(d).unwrap(), d);
+        }
+        tar[257..262].copy_from_slice(b"ustar");
+        assert!(
+            read(&tar)
+                .unwrap_err()
+                .to_string()
+                .starts_with("a tar archive")
+        );
+        assert!(
+            read(b"PK\x03\x04...")
+                .unwrap_err()
+                .to_string()
+                .starts_with("a zip archive")
+        );
     }
 
     #[test]

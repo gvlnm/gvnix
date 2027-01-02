@@ -15,6 +15,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - **New: several inputs.** `--port in=` can be given more than once, for S3 objects and files. Each input has its own fields, which are put
   together by name; only those a query reads have to agree. `source` names the input of a row, and `?on_error=skip` goes on without an
   input that fails. Before, only the last `--port in=` was read, without a word. See [guide 13](docs/guides/13-ports.md).
+- **Changed:** when an input breaks (a cut download, a damaged record), an S3 output is not written, in the whole pipeline. Before, the
+  result from half the input took the place of the object that was there. A file keeps what was written, as after `>`.
 - **Changed:** a field that first appears after the first 100 records is an error only when the query reads it.
 - Fixed: `--port out=…` added a newline when the output did not end with one. Text was not harmed; packed and other binary files
   were: `gzip` reported them as damaged. A command whose whole output goes to a file or an S3 object now writes its own bytes

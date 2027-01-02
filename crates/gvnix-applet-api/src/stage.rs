@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The ports of one stage. Built by the runner (or the test harness), never by applets.
 pub struct StageIo {
@@ -25,6 +26,8 @@ pub struct StageIo {
     ports: Vec<Output>,
     /// `--err_<Port>` rules (core only): takes an error record, `true` when routed.
     err_router: Option<ErrRouter>,
+    /// [`StageIo::abandon_output`]
+    broken: Arc<AtomicBool>,
     status: Status,
     empty: Input,
 }
@@ -160,6 +163,7 @@ impl StageIo {
             err: err.into_output("err"),
             ports: Vec::new(),
             err_router: None,
+            broken: Arc::default(),
             status: Status::OK,
             empty: Input::empty(),
         }
@@ -282,6 +286,7 @@ impl StageIo {
     /// nothing left to do for them.
     #[doc(hidden)]
     pub fn finish_ports(&mut self, status: Status) -> Vec<(usize, io::Error)> {
+        self.give_up_if_broken();
         let mut errs = Vec::new();
         for (i, p) in self.ports.iter_mut().enumerate() {
             if let Some(e) = p.finish(status) {
@@ -473,8 +478,30 @@ impl StageIo {
     }
 
     /// Ends the data output only (the error output stays open to report a write error).
+    /// The stage's input broke, so its result is not that of the whole input (api-0.171): an
+    /// output that becomes visible only at the end ([`Committing`](crate::Committing)) is given
+    /// up, also with an exit status below 128, here and in the later stages of the pipeline.
+    /// Others keep what was written.
+    pub fn abandon_output(&mut self) {
+        self.broken.store(true, Ordering::Relaxed);
+    }
+
+    /// The flag of [`StageIo::abandon_output`] that the stages of a pipeline share.
+    #[doc(hidden)]
+    pub fn share_broken(&mut self, flag: Arc<AtomicBool>) {
+        self.broken = flag;
+    }
+
+    fn give_up_if_broken(&mut self) {
+        if self.broken.load(Ordering::Relaxed) {
+            self.out.abandon();
+            self.ports.iter_mut().for_each(Output::abandon);
+        }
+    }
+
     #[doc(hidden)]
     pub fn finish_out(&mut self, status: Status) -> Option<io::Error> {
+        self.give_up_if_broken();
         for i in &mut self.inputs {
             i.settle();
         }

@@ -410,3 +410,37 @@ fn a_private_ca_given_per_endpoint_is_trusted() {
     let want = format!("s3.ca.read (Read) {}", t.d.path().join("ca.pem").display());
     assert!(out.contains(&want), "{out}");
 }
+
+/// A result from half an input never takes the place of an object that is there.
+#[test]
+fn a_broken_input_leaves_the_old_result() {
+    let t = T::new();
+    let gz = format!("out={}", t.uri("bkt/a.gz"));
+    t.run(&["seq", "--format={\"n\":%g}", "9000", "--port", &gz]);
+    let whole = t.s3.object("bkt", "a.gz").unwrap();
+    t.s3.put_object("bkt", "a.gz", &whole[..whole.len() - 2000]);
+    t.s3.put_object("bkt", "bad", b"{\"n\":1}\n{\n");
+    let to = format!("out={}", t.uri("bkt/o"));
+    let bad = format!("in={}", t.uri("bkt/bad"));
+    let cut = format!("in={}", t.uri("bkt/a.gz"));
+    for args in [
+        &["from", "jsonl", "--port", &cut, "--port", &cut][..],
+        &["from", "jsonl", "--port", &cut],
+        &["from", "jsonl", "--port", &bad],
+        &["cat", "--port", &cut],
+        &[
+            "cat",
+            "--port",
+            &cut,
+            "--sql",
+            "SELECT line WHERE lineno > 2",
+        ],
+        // the last command of a pipeline, too, which has no other error
+        &["from", "jsonl", "--port", &cut, "__p__", "sort", "-r"],
+    ] {
+        t.s3.put_object("bkt", "o", b"old");
+        let (_, err, code) = t.run(&[args, &["--port", &to]].concat());
+        assert!(code == 1 && !err.is_empty(), "{args:?}");
+        assert!(t.s3.object("bkt", "o").unwrap() == b"old", "{args:?}");
+    }
+}

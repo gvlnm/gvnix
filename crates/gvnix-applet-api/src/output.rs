@@ -145,6 +145,8 @@ pub struct Output {
     error: Option<io::Error>,
     /// [`OutSink::note`]
     notes: Vec<String>,
+    /// `StageIo::abandon_output`
+    abandoned: bool,
 }
 
 impl std::fmt::Debug for Output {
@@ -199,6 +201,7 @@ impl Output {
             closed: false,
             error: None,
             notes: Vec::new(),
+            abandoned: false,
         }
     }
 
@@ -614,6 +617,10 @@ impl Output {
         self.notes.push(text.into());
     }
 
+    pub(crate) fn abandon(&mut self) {
+        self.abandoned = true;
+    }
+
     pub(crate) fn take_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notes)
     }
@@ -653,13 +660,19 @@ impl Output {
                     }
                     if let Some(c) = w.commit.take() {
                         let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
-                        if self.error.is_none() && status.as_u8() < 128 {
+                        if self.error.is_none() && !self.abandoned && status.as_u8() < 128 {
                             if let Err(e) = c.commit() {
                                 c.abort();
                                 self.error = Some(e);
                             }
                         } else {
                             c.abort();
+                            if self.abandoned && status.as_u8() == 0 {
+                                // a later stage of the pipeline does not know of it
+                                self.error = Some(io::Error::other(
+                                    "not written, because the input was not complete",
+                                ));
+                            }
                         }
                     }
                 }

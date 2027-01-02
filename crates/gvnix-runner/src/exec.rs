@@ -2762,6 +2762,8 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
     // `--port in=s3://…` (02 §7.1): the first written stage's input, whichever of its
     // stages reads first (an input-side decode, else the applet)
     let mut in_port = Vec::new();
+    // an input broke: no stage's object is committed
+    let broken = Arc::new(AtomicBool::new(false));
     for st in stages.iter_mut() {
         let t = std::mem::take(&mut st.in_port);
         if !t.is_empty() {
@@ -2801,7 +2803,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
         let in_file = in_redir
             .map(|r| open_redir(&authz, &sess.cwd, r))
             .transpose()?;
-        let skipped = crate::inputs::Skipped::default();
+        let skipped = crate::inputs::Skipped::new(broken.clone());
         let ports = std::mem::take(&mut in_port);
         let mut sources = Vec::new();
         for p in &ports {
@@ -2813,7 +2815,18 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                 cancel: &cancel,
                 cwd: &sess.cwd,
             };
-            match p.open(&stage) {
+            // an archive is not a log: names and folders, not lines
+            let only = match (&st.kind, ports.len()) {
+                (_, 2..) => Some(crate::inputs::Only::Streams),
+                (Kind::Decode(_), _) => Some(crate::inputs::Only::Records),
+                (Kind::Native { applet, parsed, .. }, _)
+                    if applet.output_format(parsed).is_some() =>
+                {
+                    Some(crate::inputs::Only::Records)
+                }
+                _ => None,
+            };
+            match p.open(&stage, only) {
                 Ok(r) => sources.push(crate::inputs::Source {
                     name: p.name(),
                     skip: p.skip,
@@ -3008,6 +3021,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                 _ => ("gvnix", "in"),
             };
             let mut io = StageIo::wire(prog, vec![(inputs.to_string(), input)], out, err);
+            io.share_broken(broken.clone());
             if let Some(f) = out_os {
                 io.set_out_file(f);
             }

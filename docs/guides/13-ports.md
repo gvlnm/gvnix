@@ -123,6 +123,8 @@ gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://
   `SELECT time, level`. Whole numbers and fractions go together, and so do numbers and texts that are numbers.
 - When an input fails, the command stops with status 1, and an S3 output is not written. With `?on_error=skip` on that input, the others
   are read and the output is written; the message names the input, and the status is still 1. Records from before the failure are in the result.
+- Each input is one stream, plain or packed. A tar or zip archive is not: it has names and folders. One archive, as the only input,
+  goes to the command that reads it: `gvnix tar -xO --port in=s3://… | gvnix from jsonl`.
 - Commands that read lines (`grep`, `wc`, `sort`) get the inputs as one text. Commands about the bytes of one input, such as
   `sha256sum`, take one.
 

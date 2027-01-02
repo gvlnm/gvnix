@@ -775,3 +775,37 @@ fn a_late_field_matters_only_to_a_query_that_reads_it() {
         "{err}"
     );
 }
+
+/// A log is one stream; an archive has names and folders. One archive goes as it is to a
+/// command that can take it.
+#[test]
+fn an_archive_is_not_one_of_several_inputs() {
+    let d = tmp();
+    let i = two_logs(d.path());
+    let mut tar = vec![0u8; 1024];
+    tar[..2].copy_from_slice(b"f1");
+    tar[257..262].copy_from_slice(b"ustar");
+    ok(
+        d.path(),
+        &["gzip", "-c", "--port", "out=file:x.tar.gz"],
+        &tar,
+    );
+    std::fs::write(d.path().join("x.zip"), b"PK\x03\x04rest").unwrap();
+    for (f, says) in [
+        ("in=file:x.tar.gz", "a tar archive"),
+        ("in=file:x.zip", "a zip archive"),
+    ] {
+        for cmd in [&["from", "jsonl"][..], &["wc", "-l"], &["cat"]] {
+            let all = [cmd, &["--port", f], &i[..]].concat();
+            let o = gvnix(d.path(), &all, b"");
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert!(
+                o.status.code() == Some(1) && err.contains(says),
+                "{all:?}: {err}"
+            );
+        }
+        refused(d.path(), &["from", "jsonl", "--port", f], 1, says);
+        let one = gvnix(d.path(), &["cat", "--port", f], b"");
+        assert!(one.status.success() && !one.stdout.is_empty());
+    }
+}

@@ -217,6 +217,8 @@ fn step(
 
 fn fail(prog: &str, io: &mut StageIo, msg: String) -> Status {
     let _ = io.err_record(ErrRecord::new(prog, &msg));
+    // what there is of the result is not the result
+    io.abandon_output();
     Status::code(1)
 }
 
@@ -597,6 +599,10 @@ fn run_rows(
         if let Some(e) = x.take_error() {
             return crate::query::spill_failed(prog, &e, io);
         }
+    }
+    if error.is_some() {
+        // the ports are finished before the error is told
+        io.abandon_output();
     }
     let fatal = match routing {
         Some(mut r) => {
