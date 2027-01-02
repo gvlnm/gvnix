@@ -509,3 +509,16 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
 - **Links:** `ln -s` needs Developer Mode or an administrator, as every symbolic link on Windows.
 - **Directories that change while a command runs:** paths are looked up by name at each step, so
   the protection of §15 against another user who swaps a directory for a link does not exist here.
+
+## 17. Packages bring programs of their own
+
+`gvnix pkg` ([guide 22](guides/22-packages.md)) installs commands that are separate programs.
+
+- **There are no packages yet, and no key of gvnix's own.** Until its releases have packages, only those signed with a key of yours can be installed.
+- "One program, and a policy for all it does" holds only without command packages. A policy decides whether a package's command runs and which files it is given;
+  what the program does then, it does by itself. gvnix's image has none. `{"actions": ["pkg.run"]}` in a policy refuses them all.
+- They are programs of this system: a policy for `exec`, a `noexec` mount or a missing interpreter stops them.
+- A package that a user installed can be changed by every program of that user. Changes are found at the next run or `verify`, not prevented.
+- `pkg list` shows what is installed, not what the release offers. A command that is not installed is unknown: gvnix does not say that a package has it.
+- `gvnix --list`, `install-links` and the page of `gvnix serve` do not show packages' commands.
+- macOS and Windows: only in the builds of the releases, and not tested there yet. On Windows the owners of folders are not checked.

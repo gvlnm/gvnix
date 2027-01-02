@@ -1,7 +1,6 @@
 //! The few cryptographic pieces of `gvnix serve`, all from `ring` (already a dependency
-//! through rustls): random tokens, PBKDF2 password hashes, constant-time comparison, and
-//! Ed25519 signatures of the Public snippet bundle (owner 2026-12-12: our key signs, users
-//! verify with the public key compiled in or saved in `$GVNIX_HOME/keys`).
+//! through rustls): random tokens, PBKDF2 password hashes, constant-time comparison. The
+//! signatures of the Public snippets are in `gvnix-sign`.
 
 use ring::rand::{SecureRandom, SystemRandom};
 use std::num::NonZeroU32;
@@ -9,19 +8,7 @@ use std::num::NonZeroU32;
 /// PBKDF2-SHA256 rounds for a new password hash (OWASP 2023's figure for SHA-256).
 pub const PBKDF2_ROUNDS: u32 = 600_000;
 
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-pub fn unhex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
-        return None;
-    }
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
-        .collect()
-}
+pub use gvnix_sign::{hex, unhex};
 
 /// `n` random bytes from the system's generator.
 pub fn random(n: usize) -> Vec<u8> {
@@ -97,87 +84,6 @@ pub fn verify_password(stored: &str, pw: &str) -> bool {
         &hash,
     )
     .is_ok()
-}
-
-/// A public key file: `gvnix-snippets-key v1 KEYID HEX32` on one line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PublicKey {
-    pub id: String,
-    pub key: Vec<u8>,
-}
-
-impl PublicKey {
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let w: Vec<&str> = text.split_whitespace().collect();
-        match w.as_slice() {
-            ["gvnix-snippets-key", "v1", id, k] => {
-                let key = unhex(k)
-                    .filter(|k| k.len() == 32)
-                    .ok_or("not a 32-byte key")?;
-                Ok(Self {
-                    id: id.to_string(),
-                    key,
-                })
-            }
-            _ => Err("not a `gvnix-snippets-key v1 KEYID HEX` line".into()),
-        }
-    }
-
-    pub fn line(&self) -> String {
-        format!("gvnix-snippets-key v1 {} {}\n", self.id, hex(&self.key))
-    }
-}
-
-/// A detached signature file: `gvnix-snippets-sig v1 KEYID HEX64`.
-pub fn parse_sig(text: &str) -> Result<(String, Vec<u8>), String> {
-    let w: Vec<&str> = text.split_whitespace().collect();
-    match w.as_slice() {
-        ["gvnix-snippets-sig", "v1", id, s] => {
-            let sig = unhex(s)
-                .filter(|s| s.len() == 64)
-                .ok_or("not a 64-byte signature")?;
-            Ok((id.to_string(), sig))
-        }
-        _ => Err("not a `gvnix-snippets-sig v1 KEYID HEX` line".into()),
-    }
-}
-
-/// Verifies `data` against a signature file with one of the trusted keys (by key id).
-pub fn verify(data: &[u8], sig_text: &str, keys: &[PublicKey]) -> Result<String, String> {
-    let (id, sig) = parse_sig(sig_text)?;
-    let k = keys
-        .iter()
-        .find(|k| k.id == id)
-        .ok_or_else(|| format!("signed by key {id:?}, which is not trusted here"))?;
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &k.key)
-        .verify(data, &sig)
-        .map_err(|_| format!("the signature by key {id:?} does not match"))?;
-    Ok(id)
-}
-
-/// A new key pair (the owner's, offline): the PKCS#8 private key and the public key line.
-pub fn keygen(id: &str) -> Result<(Vec<u8>, PublicKey), String> {
-    use ring::signature::KeyPair as _;
-    let rng = SystemRandom::new();
-    let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).map_err(|e| e.to_string())?;
-    let kp =
-        ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).map_err(|e| e.to_string())?;
-    Ok((
-        pkcs8.as_ref().to_vec(),
-        PublicKey {
-            id: id.to_string(),
-            key: kp.public_key().as_ref().to_vec(),
-        },
-    ))
-}
-
-/// The signature file for `data`, by the PKCS#8 private key.
-pub fn sign(pkcs8: &[u8], id: &str, data: &[u8]) -> Result<String, String> {
-    let kp = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|e| e.to_string())?;
-    Ok(format!(
-        "gvnix-snippets-sig v1 {id} {}\n",
-        hex(kp.sign(data).as_ref())
-    ))
 }
 
 // --- a self-signed certificate for `gvnix serve` off this computer (owner 2026-12-12: HTTPS by
@@ -382,28 +288,6 @@ mod tests {
         assert!(!verify_password(&h, "correct hors"));
         assert!(!verify_password("pbkdf2-sha256$1$00$00", "x"));
         assert!(check_hash_form("plain-password").is_err());
-    }
-
-    #[test]
-    fn signatures() {
-        let (sk, pk) = keygen("t1").unwrap();
-        let data = b"{\"snippets\":[]}";
-        let sig = sign(&sk, "t1", data).unwrap();
-        let keys = [PublicKey::parse(&pk.line()).unwrap()];
-        assert_eq!(verify(data, &sig, &keys).unwrap(), "t1");
-        // one byte changed: refused
-        assert!(
-            verify(b"{\"snippets\":[ ]}", &sig, &keys)
-                .unwrap_err()
-                .contains("does not match")
-        );
-        // an unknown key: refused
-        let (_, other) = keygen("t2").unwrap();
-        assert!(
-            verify(data, &sig, &[other])
-                .unwrap_err()
-                .contains("not trusted")
-        );
     }
 
     #[test]

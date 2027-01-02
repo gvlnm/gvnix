@@ -1168,6 +1168,8 @@ $GVNIX_HOME/
   routes/<name>.yml                       # --routes @name: rules and port bindings (§6)
   templates/<name>.tmpl                   # output templates (F10, §13.1)
   cache/schema.db                         # schema cache (§12)
+  keys/*.pub                              # public keys you trust, for snippets and packages
+  pkg/<version>/<name>/                   # your packages (§13.3); db/gvnix_pkg.db is their record
 ```
 
 The same layout is searched in `./.gvnix/` (per project, first) and `/etc/gvnix/` (system or read-only container mount, last).
@@ -1349,6 +1351,79 @@ tail -F app.log.msgpack --in msgpack,at=output --schema @app-log \
   - `--schema @NAME|FILE` (a reserved name): `schemas/NAME.yml` on the search path, `version: 1`, `fields:` a list of `{name, type, unit}` (types `bool`, `i64`, `u64`, `f64`, `str`, `bytes`, `time`, `dur`, `list`; `unit` `s`/`ms`/`us`/`ns` for numbers in `time`/`dur` fields, default ns; text in a `time` field is read as RFC 3339). Only with `--in FMT` or `from` (else exit 2). The decode stage uses it instead of inference; `--sql`, `--select`, `--out_*` and `--emit 'fmt:…'` are checked against it before anything runs; a record key it lacks stops the stage. Reading it is a `gvnix.schema.read` action.
   - `--emit 'fmt:TEMPLATE'` (`gvnix_formats::TemplateEncoder`): `{field}`, `{{`/`}}`, filters `human`, `si`, `iso`, `json`, `quote` and any one-argument SQL function, specs `:5`, `:<30`, `:>8`, `:^9`, `:05`, `:.2`. NULL prints as nothing; a time as `YYYY-MM-DD HH:MM:SS[.f]` unless `iso`. The fields a template prints are pushed down like route fields. Unknown fields, filters and bad specs exit 2 at plan time.
   - An input-side `--in` decode stage's failure now fails the stage (it was exit 0 when the applet itself succeeded).
+
+### 13.3 Packages: commands and data that are not built in (api-0.173)
+
+`gvnix pkg list|install|update|remove|verify` handles packages: commands that are too large, or under another licence, to be
+built in, and data. They are separate programs, never libraries. Crates: `gvnix-pkg` (all of it), `gvnix-sign` (Ed25519 and
+its key and signature files, also for the Public snippets). The guide is [22](guides/22-packages.md).
+
+**A package** is `gvnix-pkg-NAME-VERSION-PLATFORM.tgz` (`linux-x86_64`, …; `any` for data) with one folder in it, `gvnix-pkg-NAME-VERSION/`:
+
+| File | |
+|---|---|
+| `package.yml` | form, name, version, kind (`command`, `data`), platform, license, about, needs; for a command its options, operands and fields |
+| `SHA256SUMS` | the sum of every other file, as `sha256sum -c` reads it |
+| `SHA256SUMS.sig` | the Ed25519 signature of it: `gvnix-pkg-sig v1 KEYID HEX` |
+| `LICENSE`, `README` | |
+| `bin/gvnix-NAME`, `data/…` | the program; the data |
+
+A release has one list of its packages, `gvnix-packages-VERSION.json` with its `.sig`: name, platform, size, SHA-256 and needs. A
+package's version is the version of gvnix. Another one is not installed, and after an update of gvnix not run: the message is
+the line to type, `gvnix pkg update`. `needs` are names of the same release, without versions.
+
+**Where from**: the files of gvnix's own release tag, at fixed addresses. `packages: {from: ADDRESS}` in `config.yml`, or `--from`,
+names another address or a folder (`{version}` is gvnix's version), for networks without the internet. A package from the list is
+checked against the list before it is unpacked. `gvnix pkg install ./FILE.tgz` needs no list.
+
+**Where to**: root's packages are for all users, in `/var/lib/gvnix/pkg/VERSION/NAME`; everyone else's own are in
+`$GVNIX_HOME/pkg/VERSION/NAME`. `--system` and `--user` choose. `packages: {dir: FOLDER}` moves them, for a `/var/lib` that is mounted
+`noexec`; for the system's only the file in `/etc/gvnix` counts. The system's come first: a user's package cannot hide one, also not
+when the system's is broken. `db/gvnix_pkg.db` is a record of when and from where. It proves nothing; `verify --rebuild` makes it again from the
+signed files.
+
+**What is trusted**: the keys built in (`BUILT_IN_KEYS`), `/etc/gvnix/keys/*.pub`, and for a user's own packages
+`$GVNIX_HOME/keys/*.pub`. A key file names its purpose, so a key for snippets signs no packages. There is no option to go without.
+
+**Rules**
+- An archive may have only files and folders with plain names below its own folder: no links, no `..`, nothing hidden, nothing at the top that is not in the
+  table. Number and sizes are limited while unpacking. Owners, times and rights in it do not count: programs get 755, all else 644.
+- Every file is in `SHA256SUMS`, and there is no other. Nothing in a package is run when it is installed or removed.
+- No package takes the name of a built-in command or of a word of `gvnix` (`serve`, `run`, …), and a built-in command always wins.
+- Folders that someone else owns or can write to are not used.
+- A package is made ready beside the others and renamed into its place together with the change of the record. After a command that
+  was killed, the next one puts the old package back or removes what is left.
+- The signature, `package.yml`, the program and the data of what it needs are checked at every run, the other files by `verify`.
+- Nothing is fetched unless `install` or `update` is typed. Not in the page of `gvnix serve` either: `pkg` is an `Effect`.
+
+**Policy and audit**: `pkg.list`, `pkg.verify`, `pkg.install` (update too), `pkg.remove`, `pkg.rebuild`; `net.connect` for each address. A command of a package
+asks for `pkg.run` with its program as the resource, whose path has the package and its version, for `NAME.read` with the files it is given, and, as every program that is
+started, for `gvnix.exec`. So `{"applets": ["pkg"], "actions": ["pkg.install"]}` refuses installing, and `{"actions": ["pkg.run"]}` all commands of packages.
+What the program does by itself is not checked ([LIMITATIONS](LIMITATIONS.md) §17).
+
+**Running a command (contract A).** gvnix knows options, operands and fields from `package.yml`, so `--help`, `--schema`, `describe`, Tab and errors in the
+options never start the program. To run it, gvnix writes one MessagePack map to its stdin:
+
+| Key | |
+|---|---|
+| `request` | 1, the form of this map |
+| `version` | the package's |
+| `options` | name → `true`, a text, a number, or a list of them with `repeat: true` |
+| `operands` | as typed; text, or `bin` when not UTF-8 |
+| `fields` | the fields that will be read; others may be left out, which saves their work |
+| `filters` | `WHERE` terms on the fields named in `filters:`, as SQL. To save work only: gvnix applies them too |
+| `folder` | the package's folder |
+| `needs` | package → folder, for each that it needs |
+
+With `input: true` the bytes of the command's input follow the map. The program writes its rows to stdout, a MessagePack map for each (§13); gvnix does
+the rest: `--sql`, `--emit`, ports, routes. A field that `package.yml` does not have, or a value of another type, ends the command with an error. Messages go
+to stderr as they are, and the exit status is the program's. The text form is the template `text:` (as `--emit 'fmt:…'`). A program that
+has text of its own puts it into a field marked `extra: true`, and `text: "{line}"` prints it.
+
+`gvnix_applet_api::find` asks the packages for a name only after the built-in commands, so those start as fast as before.
+
+**Making packages**: `cargo xtask packages keygen ID --out DIR`, then `cargo xtask packages make --key FILE|- --id ID --out DIR FOLDER…` packs folders and writes the signed
+list. The same files give the same bytes. All packages of a release, for all platforms, go into one call.
 
 ---
 

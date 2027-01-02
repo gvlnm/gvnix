@@ -4,8 +4,8 @@
 //! and Frequently used (from the run counts). User snippets saved on the page are in its
 //! database; the files are a team's, or written by hand, and the page does not change them.
 
-use crate::crypto::{self, PublicKey};
 use crate::snippets::{Applets, CATEGORIES, Group, Snippet};
+use gvnix_sign::{PublicKey, Purpose};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -16,14 +16,17 @@ include!(concat!(env!("OUT_DIR"), "/builtin.rs"));
 pub fn trusted_keys(home: Option<&Path>, problems: &mut Vec<String>) -> Vec<PublicKey> {
     let mut keys = Vec::new();
     for (name, text) in BUILTIN_KEYS {
-        match PublicKey::parse(text) {
+        match PublicKey::parse(Purpose::SNIPPETS, text) {
             Ok(k) => keys.push(k),
             Err(e) => problems.push(format!("built-in key {name}: {e}")),
         }
     }
     if let Some(h) = home {
         for (p, text) in read_dir_files(&h.join("keys"), ".pub", problems) {
-            match PublicKey::parse(&text) {
+            if Purpose::SNIPPETS.is_other_key(&text) {
+                continue;
+            }
+            match PublicKey::parse(Purpose::SNIPPETS, &text) {
                 Ok(k) => keys.push(k),
                 Err(e) => problems.push(format!("{}: {e}", p.display())),
             }
@@ -124,7 +127,7 @@ impl Catalog {
                     .push(format!("{name}: no signature file: not shown"));
                 continue;
             };
-            match crypto::verify(text.as_bytes(), &sig, &keys) {
+            match gvnix_sign::verify(Purpose::SNIPPETS, text.as_bytes(), &sig, &keys) {
                 Ok(id) => {
                     c.public_verified = Some(id);
                     match Snippet::parse_bundle(&text) {
@@ -363,12 +366,12 @@ mod tests {
         .unwrap();
         let bundle =
             r#"[{"version":1,"id":"pub.df","title":"Disks","category":"disk","command":"df -h"}]"#;
-        let (sk, pk) = crypto::keygen("test-key").unwrap();
+        let (sk, pk) = gvnix_sign::keygen(Purpose::SNIPPETS, "test-key").unwrap();
         std::fs::write(h.join("keys/test.pub"), pk.line()).unwrap();
         std::fs::write(h.join("snippets/public/a.snippets.yml"), bundle).unwrap();
         std::fs::write(
             h.join("snippets/public/a.snippets.yml.sig"),
-            crypto::sign(&sk, "test-key", bundle.as_bytes()).unwrap(),
+            gvnix_sign::sign(Purpose::SNIPPETS, &sk, "test-key", bundle.as_bytes()).unwrap(),
         )
         .unwrap();
         // a tampered bundle with the same signature is not shown

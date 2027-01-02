@@ -206,6 +206,33 @@ impl ExternalChild {
         self.child.kill()
     }
 
+    /// Writes `first` to the child's stdin, then all of `input`, and closes it, on a thread
+    /// (api-0.173, for [`RunCtx::spawn_external_piped`]). A child that does not read it all is
+    /// no error, and nobody waits for the thread.
+    pub fn feed(&mut self, first: Vec<u8>, input: Option<&mut crate::Input>) {
+        let Some(mut stdin) = self.child.stdin.take() else {
+            return;
+        };
+        let input = input.map(crate::Input::detach);
+        std::thread::spawn(move || {
+            if stdin.write_all(&first).is_err() {
+                return;
+            }
+            let Some(mut input) = input else { return };
+            let mut chunks = input.chunks();
+            while let Some(Ok(c)) = chunks.next_chunk() {
+                if stdin.write_all(c).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    /// The child's stdout, once, when it is on a pipe (api-0.173).
+    pub fn output(&mut self) -> Option<std::process::ChildStdout> {
+        self.child.stdout.take()
+    }
+
     /// Connects the child to the stage and waits for it (api-0.62). A stream the child was
     /// given directly ([`RunCtx::spawn_external`]: the stage's OS stdin or stdout) needs
     /// nothing; otherwise the stage's input 0 is fed to the child's stdin and the child's
@@ -1920,6 +1947,20 @@ impl RunCtx {
             [ChildIo::Null, ChildIo::Pipe, ChildIo::Pipe],
             true,
         )?;
+        Ok(ExternalChild::new(child))
+    }
+
+    /// Starts an external program with its stdin and stdout on pipes that the caller talks over
+    /// (api-0.173, the command of a package: [`ExternalChild::feed`], [`ExternalChild::output`]),
+    /// checked and audited as `gvnix.exec` on the file that runs; stderr is inherited. Wait for
+    /// it with [`ExternalChild::wait_for`].
+    pub fn spawn_external_piped(
+        &self,
+        cmd: &OsStr,
+        args: &[OsString],
+        env: &EnvDelta,
+    ) -> Result<ExternalChild, RunError> {
+        let child = self.start(&self.cwd, cmd, args, env, ChildIo::Pipe, ChildIo::Pipe)?;
         Ok(ExternalChild::new(child))
     }
 

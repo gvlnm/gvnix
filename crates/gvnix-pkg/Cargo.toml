@@ -1,0 +1,41 @@
+[package]
+name = "gvnix-pkg"
+description = "gvnix pkg: signed packages with more commands and data, and how their commands are run"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+gvnix-archive.workspace = true
+gvnix-core.workspace = true
+gvnix-formats.workspace = true
+gvnix-http.workspace = true
+gvnix-sign.workspace = true
+gvnix-sys.workspace = true
+clap.workspace = true
+flate2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+sha2.workspace = true
+tar.workspace = true
+
+# SQLite is C: on Linux always, elsewhere behind `desktop` (cargo zigbuild), as gvnix-store.
+# Without it signatures cannot be checked either (gvnix-sign), so nothing is installed.
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite.workspace = true
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+rusqlite = { workspace = true, optional = true }
+
+[features]
+desktop = ["dep:rusqlite", "gvnix-archive/desktop", "gvnix-http/desktop", "gvnix-sign/desktop"]
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

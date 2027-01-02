@@ -35,6 +35,8 @@ gvnix-s3 = { path = "crates/gvnix-s3" }
 gvnix-http = { path = "crates/gvnix-http" }
 gvnix-vault = { path = "crates/gvnix-vault" }
 gvnix-serve = { path = "crates/gvnix-serve" }
+gvnix-sign = { path = "crates/gvnix-sign" }
+gvnix-pkg = { path = "crates/gvnix-pkg" }
 gvnix-seal = { path = "crates/gvnix-seal" }
 gvnix-secrets = { path = "crates/gvnix-secrets" }
 gvnix-macros = { path = "crates/gvnix-macros" }

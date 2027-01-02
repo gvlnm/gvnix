@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 gvnix-core.workspace = true
 gvnix-runner.workspace = true
+gvnix-sign.workspace = true
 gvnix-sql.workspace = true
 gvnix-sys.workspace = true
 serde.workspace = true
@@ -43,7 +44,7 @@ rusqlite = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 
 [features]
-desktop = ["dep:ring", "dep:rusqlite", "dep:rustls", "dep:nix", "dep:libc"]
+desktop = ["gvnix-sign/desktop", "dep:ring", "dep:rusqlite", "dep:rustls", "dep:nix", "dep:libc"]
 
 [dev-dependencies]
 tempfile.workspace = true

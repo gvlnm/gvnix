@@ -73,8 +73,9 @@ pub use plan::{
 };
 pub use quote::{QuoteStyle, error_text, gnu_error, quote_arg, quote_name, quote_path};
 pub use registry::{
-    DynApplet, ParseFailure, ParsedArgs, Registration, StaticTables, find, finish_run,
-    install_option_tables, option_table_from_clap, registered,
+    DynApplet, Packaged, ParseFailure, ParsedArgs, Registration, StaticTables, adapt, built_in,
+    find, finish_run, install_option_tables, install_packaged, option_table_from_clap, parse_plain,
+    registered,
 };
 pub use stage::{
     ErrRecordExt, ErrRouter, InputSource, Lockstep, Operand, OperandError, Operands, OutputTarget,
@@ -84,7 +85,7 @@ pub use text::{RowRef, TextFormatter, TextWriter, render_value};
 pub use version::{gvnix_version_line, version_text, version_text_with};
 
 /// Version of the contract. Bumped on every change; tagged `api-X.Y` in git.
-pub const API_VERSION: &str = "0.172";
+pub const API_VERSION: &str = "0.173";
 
 /// Flow control after an emit (04 §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

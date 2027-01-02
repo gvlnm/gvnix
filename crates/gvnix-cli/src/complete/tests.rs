@@ -177,3 +177,12 @@ fn the_answer_for_our_own_shell() {
         assert!(in_shell(not).is_none(), "{not}");
     }
 }
+
+/// No package can take a word that `gvnix` has for itself.
+#[test]
+fn packages_cannot_take_our_words() {
+    for (w, ..) in COMMANDS {
+        assert!(gvnix_pkg::cmd::is_taken(w), "{w}");
+    }
+    assert!(gvnix_pkg::cmd::is_taken("ls"));
+}

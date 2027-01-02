@@ -4,6 +4,7 @@
 
 use crate::ws;
 use anyhow::{Context, Result, bail, ensure};
+use gvnix_sign::Purpose;
 use std::path::{Path, PathBuf};
 
 fn serve_dir() -> PathBuf {
@@ -18,6 +19,17 @@ pub fn default_bundle() -> PathBuf {
 /// A new key pair: `DIR/ID.key` (PKCS#8, mode 0600) and `DIR/ID.pub`. DIR must be outside
 /// the repository, so the private key cannot be committed by accident.
 pub fn keygen(id: &str, dir: &Path) -> Result<()> {
+    let public = new_key(Purpose::SNIPPETS, id, dir)?;
+    println!(
+        "to trust it in gvnix: copy {} to {}/keys/",
+        public.display(),
+        serve_dir().display()
+    );
+    Ok(())
+}
+
+/// The files of a new key pair in DIR; the public one's path.
+pub fn new_key(purpose: Purpose, id: &str, dir: &Path) -> Result<PathBuf> {
     ensure!(
         !id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'),
         "key id: letters, digits and '-'"
@@ -30,7 +42,7 @@ pub fn keygen(id: &str, dir: &Path) -> Result<()> {
             dir.display()
         );
     }
-    let (sk, pk) = gvnix_serve::crypto::keygen(id).map_err(anyhow::Error::msg)?;
+    let (sk, pk) = gvnix_sign::keygen(purpose, id).map_err(anyhow::Error::msg)?;
     let key = dir.join(format!("{id}.key"));
     ensure!(!key.exists(), "{} exists: not overwritten", key.display());
     {
@@ -50,12 +62,7 @@ pub fn keygen(id: &str, dir: &Path) -> Result<()> {
         key.display()
     );
     println!("public key:  {}", public.display());
-    println!(
-        "to trust it in gvnix: copy {} to {}/keys/",
-        public.display(),
-        serve_dir().display()
-    );
-    Ok(())
+    Ok(public)
 }
 
 /// Signs BUNDLE with the key, writes BUNDLE.sig, and verifies it against the repository's keys.
@@ -67,7 +74,7 @@ pub fn sign(key: &Path, id: &str, bundle: &Path) -> Result<()> {
         std::str::from_utf8(&data).with_context(|| format!("{}: not UTF-8", bundle.display()))?;
     gvnix_serve::snippets::Snippet::parse_bundle(text)
         .map_err(|e| anyhow::anyhow!("{}: not a list of snippets: {e}", bundle.display()))?;
-    let sig = gvnix_serve::crypto::sign(&sk, id, &data).map_err(anyhow::Error::msg)?;
+    let sig = gvnix_sign::sign(Purpose::SNIPPETS, &sk, id, &data).map_err(anyhow::Error::msg)?;
     let sig_path = PathBuf::from(format!("{}.sig", bundle.display()));
     let keys: Vec<_> = std::fs::read_dir(serve_dir().join("keys"))
         .into_iter()
@@ -75,9 +82,9 @@ pub fn sign(key: &Path, id: &str, bundle: &Path) -> Result<()> {
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "pub"))
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|t| gvnix_serve::crypto::PublicKey::parse(&t).ok())
+        .filter_map(|t| gvnix_sign::PublicKey::parse(Purpose::SNIPPETS, &t).ok())
         .collect();
-    match gvnix_serve::crypto::verify(&data, &sig, &keys) {
+    match gvnix_sign::verify(Purpose::SNIPPETS, &data, &sig, &keys) {
         Ok(_) => {}
         Err(e) => bail!("signed, but {e}: add the public key to crates/gvnix-serve/keys/ first"),
     }

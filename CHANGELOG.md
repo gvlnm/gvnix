@@ -12,6 +12,9 @@ What changed for users of gvnix. Each command has its own version and a detailed
   file; before, it wrote plain text under that name. What is packed already is not packed again. `--port in=s3://…` unpacks by
   the first bytes, except for commands about the bytes themselves, such as `gunzip` and `sha256sum`. `?compress=none` turns it
   off, `?compress=gzip|bzip2|xz|zstd` asks for a format. See [guide 13](docs/guides/13-ports.md).
+- **New: `gvnix pkg`**, for more commands and data in signed packages: `list`, `install`, `update`, `remove`, `verify`. A package's command has rows,
+  `--sql`, ports and policies as a built-in one. Nothing unsigned is installed, and nothing is fetched unless you type `install` or `update`. gvnix has no packages of
+  its own yet; you can make and sign yours. See [guide 22](docs/guides/22-packages.md).
 - **New: several inputs.** `--port in=` can be given more than once, for S3 objects and files. Each input has its own fields, which are put
   together by name; only those a query reads have to agree. They are read at the same time (`?parallel=N`), in order or, faster, with `?order=any`. `*` stands for all
   objects or files that fit (`in=s3://logs/2027/01/*.gz`). The profile of a port can name the schema of its

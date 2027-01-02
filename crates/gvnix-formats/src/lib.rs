@@ -15,7 +15,7 @@ mod bson;
 mod cbor;
 mod csv;
 mod json;
-mod msgpack;
+pub mod msgpack;
 mod template;
 
 use gvnix_core::{LogicalType, Schema, Value};

@@ -2485,12 +2485,14 @@ dependencies = [
  "applet-zcat",
  "applet-zstd",
  "applet-zstdcat",
+ "flate2",
  "gvnix-applet-api",
  "gvnix-compress",
  "gvnix-core",
  "gvnix-formats",
  "gvnix-mqtt",
  "gvnix-nats",
+ "gvnix-pkg",
  "gvnix-plan",
  "gvnix-ports",
  "gvnix-runner",
@@ -2498,6 +2500,7 @@ dependencies = [
  "gvnix-secrets",
  "gvnix-serve",
  "gvnix-shell",
+ "gvnix-sign",
  "gvnix-sql",
  "gvnix-sys",
  "gvnix-vault",
@@ -2505,6 +2508,8 @@ dependencies = [
  "memchr",
  "rustls",
  "serde_json",
+ "sha2 0.10.9",
+ "tar",
  "tempfile",
  "time",
 ]
@@ -2578,6 +2583,28 @@ dependencies = [
  "gvnix-http",
  "secrecy",
  "serde_json",
+]
+
+[[package]]
+name = "gvnix-pkg"
+version = "0.1.8"
+dependencies = [
+ "clap",
+ "flate2",
+ "gvnix-applet-api",
+ "gvnix-archive",
+ "gvnix-core",
+ "gvnix-formats",
+ "gvnix-http",
+ "gvnix-sign",
+ "gvnix-sys",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
 ]
 
 [[package]]
@@ -2673,6 +2700,7 @@ version = "0.1.8"
 dependencies = [
  "gvnix-core",
  "gvnix-runner",
+ "gvnix-sign",
  "gvnix-sql",
  "gvnix-sys",
  "httparse",
@@ -2696,6 +2724,13 @@ dependencies = [
  "brush-interactive",
  "gvnix-sys",
  "tokio",
+]
+
+[[package]]
+name = "gvnix-sign"
+version = "0.1.8"
+dependencies = [
+ "ring",
 ]
 
 [[package]]
@@ -4917,7 +4952,9 @@ name = "xtask"
 version = "0.1.8"
 dependencies = [
  "anyhow",
+ "gvnix-pkg",
  "gvnix-serve",
+ "gvnix-sign",
  "libc",
  "proc-macro2",
  "quote",

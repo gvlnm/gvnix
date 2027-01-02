@@ -14,6 +14,19 @@ use std::sync::Arc;
 /// that its option loop still reached (`AppletImpl::GETOPT_CONTINUES`, api-0.81).
 pub struct ParsedArgs(Box<dyn Any + Send + Sync>, String, String);
 
+impl ParsedArgs {
+    /// The arguments of a [`DynApplet`] that is no [`AppletImpl`] (api-0.173, the command of a
+    /// package); its other methods get them back with [`ParsedArgs::get`].
+    pub fn new<T: std::fmt::Debug + Send + Sync + 'static>(args: T) -> ParsedArgs {
+        let shown = format!("{args:?}");
+        ParsedArgs(Box::new(args), shown, String::new())
+    }
+
+    pub fn get<T: 'static>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
 impl std::fmt::Debug for ParsedArgs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.1)
@@ -133,7 +146,8 @@ impl ParseFailure {
     }
 }
 
-/// Object-safe form of [`AppletImpl`], produced by the registry. Applets never implement it.
+/// Object-safe form of [`AppletImpl`], produced by the registry. Applets never implement it;
+/// the core does for commands that are not built in ([`install_packaged`]).
 pub trait DynApplet: Send + Sync {
     fn meta(&self) -> &'static AppletMeta;
     fn command(&self) -> clap::Command;
@@ -164,7 +178,66 @@ pub trait DynApplet: Send + Sync {
     fn unbounded(&self, a: &ParsedArgs) -> bool;
     fn run(&self, a: &ParsedArgs, ctx: &mut RunCtx, io: &mut StageIo) -> Result<Status, RunError>;
     /// Parse, plan, and run in one go, with no auth (unit tests, the in-process harness).
-    fn main(&self, argv: Vec<OsString>, ctx: &mut RunCtx, io: &mut StageIo) -> u8;
+    fn main(&self, argv: Vec<OsString>, ctx: &mut RunCtx, io: &mut StageIo) -> u8 {
+        let prog = self.meta().name;
+        io.set_applet(prog);
+        io.set_platforms(self.meta().platforms);
+        let pctx = ParseCtx {
+            prog: prog.into(),
+            localtime: Some(ctx.localtime().to_path_buf()),
+            env: ctx
+                .env_all()
+                .map(|(k, v)| (k.to_os_string(), v.to_os_string()))
+                .collect(),
+            stdout_tty: gvnix_sys::sys().is_terminal(gvnix_sys::Stream::Stdout),
+            term_size: gvnix_sys::sys()
+                .is_terminal(gvnix_sys::Stream::Stdout)
+                .then(|| gvnix_sys::terminal_size(gvnix_sys::Stream::Stdout))
+                .flatten(),
+            stdin_tty: gvnix_sys::sys().is_terminal(gvnix_sys::Stream::Stdin),
+            cwd: ctx.cwd().to_path_buf(),
+            ..Default::default()
+        };
+        let _parse_cs = crate::locale::CodesetScope::for_env(&pctx.env);
+        // ParseCtx::now is this RunCtx's clock (api-0.95)
+        let _clock = crate::ClockScope::set(ctx.now());
+        let parsed = match self.parse(&argv, &pctx) {
+            Ok(p) => p,
+            Err(f) => {
+                let (err, out) = (f.stderr(prog), f.stdout(prog));
+                if !err.is_empty() {
+                    let _ = io.err().bytes(err.as_bytes());
+                }
+                if !out.is_empty() {
+                    let _ = io.out().bytes(out.as_bytes());
+                }
+                let _ = io.finish(Status::code(f.code()));
+                return f.code();
+            }
+        };
+        let plan = PlanCtx {
+            prog: prog.into(),
+            ..Default::default()
+        };
+        let _actions = self.actions(&parsed, &plan);
+        let req = Requirements {
+            text: true,
+            ..Default::default()
+        };
+        let described = match self.describe(&parsed, &[], &req, &plan) {
+            Ok(d) => d,
+            Err(e) => {
+                let _ = io.err().line(format!("{prog}: {e}").as_bytes());
+                let _ = io.finish(Status::code(1));
+                return 1;
+            }
+        };
+        let fmt = self.text_formatter(&parsed, &described.schema);
+        io.configure_output(described.schema.clone(), fmt);
+        let _cs = crate::locale::CodesetScope::for_run(ctx);
+        let st = finish_run(prog, self.failure_exit(), self.run(&parsed, ctx, io), io);
+        st.as_u8()
+    }
 }
 
 struct Adapter<A>(std::marker::PhantomData<A>);
@@ -569,67 +642,6 @@ impl<A: AppletImpl> DynApplet for Adapter<A> {
         }
         A::run(args, ctx, io)
     }
-
-    fn main(&self, argv: Vec<OsString>, ctx: &mut RunCtx, io: &mut StageIo) -> u8 {
-        let prog = A::META.name;
-        io.set_applet(prog);
-        io.set_platforms(A::META.platforms);
-        let pctx = ParseCtx {
-            prog: prog.into(),
-            localtime: Some(ctx.localtime().to_path_buf()),
-            env: ctx
-                .env_all()
-                .map(|(k, v)| (k.to_os_string(), v.to_os_string()))
-                .collect(),
-            stdout_tty: gvnix_sys::sys().is_terminal(gvnix_sys::Stream::Stdout),
-            term_size: gvnix_sys::sys()
-                .is_terminal(gvnix_sys::Stream::Stdout)
-                .then(|| gvnix_sys::terminal_size(gvnix_sys::Stream::Stdout))
-                .flatten(),
-            stdin_tty: gvnix_sys::sys().is_terminal(gvnix_sys::Stream::Stdin),
-            cwd: ctx.cwd().to_path_buf(),
-            ..Default::default()
-        };
-        let _parse_cs = crate::locale::CodesetScope::for_env(&pctx.env);
-        // ParseCtx::now is this RunCtx's clock (api-0.95)
-        let _clock = crate::ClockScope::set(ctx.now());
-        let parsed = match self.parse(&argv, &pctx) {
-            Ok(p) => p,
-            Err(f) => {
-                let (err, out) = (f.stderr(prog), f.stdout(prog));
-                if !err.is_empty() {
-                    let _ = io.err().bytes(err.as_bytes());
-                }
-                if !out.is_empty() {
-                    let _ = io.out().bytes(out.as_bytes());
-                }
-                let _ = io.finish(Status::code(f.code()));
-                return f.code();
-            }
-        };
-        let plan = PlanCtx {
-            prog: prog.into(),
-            ..Default::default()
-        };
-        let _actions = self.actions(&parsed, &plan);
-        let req = Requirements {
-            text: true,
-            ..Default::default()
-        };
-        let described = match self.describe(&parsed, &[], &req, &plan) {
-            Ok(d) => d,
-            Err(e) => {
-                let _ = io.err().line(format!("{prog}: {e}").as_bytes());
-                let _ = io.finish(Status::code(1));
-                return 1;
-            }
-        };
-        let fmt = self.text_formatter(&parsed, &described.schema);
-        io.configure_output(described.schema.clone(), fmt);
-        let _cs = crate::locale::CodesetScope::for_run(ctx);
-        let st = finish_run(prog, A::FAILURE_EXIT, self.run(&parsed, ctx, io), io);
-        st.as_u8()
-    }
 }
 
 /// Why a command that failed may have: it does not declare the system it runs on.
@@ -744,12 +756,68 @@ pub fn registered() -> Vec<&'static dyn DynApplet> {
     v
 }
 
-/// The applet registered under `name`.
+/// The applet registered under `name`; else the command of that name that [`install_packaged`]
+/// knows. A built-in command always wins.
 pub fn find(name: &str) -> Option<&'static dyn DynApplet> {
+    built_in(name).or_else(|| PACKAGED.get().and_then(|f| f(name)))
+}
+
+/// The applet registered under `name`, packages left out (api-0.173).
+pub fn built_in(name: &str) -> Option<&'static dyn DynApplet> {
     inventory::iter::<Registration>
         .into_iter()
         .find(|r| r.name == name)
         .map(Registration::applet)
+}
+
+/// Finds a command that is not built in.
+pub type Packaged = fn(&str) -> Option<&'static dyn DynApplet>;
+
+static PACKAGED: std::sync::OnceLock<Packaged> = std::sync::OnceLock::new();
+
+/// The `gvnix` binary installs its packages here (api-0.173): [`find`] asks `f` for every name
+/// that is not built in. [`registered`] never lists them.
+pub fn install_packaged(f: Packaged) {
+    let _ = PACKAGED.set(f);
+}
+
+/// `A` as the registry would give it, without registering it (api-0.173, `gvnix pkg`).
+pub fn adapt<A: AppletImpl>() -> &'static dyn DynApplet {
+    Adapter::<A>::INSTANCE
+}
+
+/// The option checks of an applet without GNU's special cases, for a [`DynApplet`] that is no
+/// [`AppletImpl`] (api-0.173): getopt's rules and messages first, then clap's matches.
+/// `argv[0]` is the applet's name, `version` the text of `--version`; a usage error ends with
+/// status 1.
+pub fn parse_plain(
+    a: &dyn DynApplet,
+    argv: &[OsString],
+    version: &str,
+) -> Result<clap::ArgMatches, ParseFailure> {
+    let usage = |message: String| ParseFailure::Usage {
+        earlier: Vec::new(),
+        message,
+        code: 1,
+        hint: true,
+        tail: None,
+        tail_on_stdout: false,
+        raw: false,
+    };
+    let keep = a
+        .options()
+        .check(argv.get(1..).unwrap_or(&[]))
+        .map_err(usage)?;
+    let argv = &argv[..argv.len().min(keep + 1)];
+    a.command().try_get_matches_from(argv).map_err(|e| {
+        if e.use_stderr() {
+            usage(clap_message(&e))
+        } else if e.kind() == clap::error::ErrorKind::DisplayVersion {
+            ParseFailure::Display(version.to_string())
+        } else {
+            ParseFailure::Display(e.render().to_string())
+        }
+    })
 }
 
 #[cfg(test)]

@@ -1,0 +1,22 @@
+[package]
+name = "gvnix-sign"
+description = "Ed25519 signatures and their key and signature files: the Public snippets, the packages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ring's build script needs a C compiler for the target: on Linux always, elsewhere behind
+# `desktop` (cargo zigbuild), as in gvnix-http. Without it nothing can be signed or verified.
+[target.'cfg(target_os = "linux")'.dependencies]
+ring.workspace = true
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+ring = { workspace = true, optional = true }
+
+[features]
+desktop = ["dep:ring"]
+
+[lints]
+workspace = true

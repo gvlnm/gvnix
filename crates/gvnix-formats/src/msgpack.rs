@@ -39,7 +39,8 @@ impl Encoder for MsgpackEncoder {
     }
 }
 
-fn map_len(n: usize, out: &mut Vec<u8>) {
+/// The head of a map of `n` pairs; the pairs follow.
+pub fn map_len(n: usize, out: &mut Vec<u8>) {
     if n < 16 {
         out.push(0x80 | n as u8);
     } else if let Ok(n) = u16::try_from(n) {
@@ -51,7 +52,20 @@ fn map_len(n: usize, out: &mut Vec<u8>) {
     }
 }
 
-fn str_(s: &str, out: &mut Vec<u8>) {
+/// The head of a list of `n` values; the values follow.
+pub fn list_len(n: usize, out: &mut Vec<u8>) {
+    if n < 16 {
+        out.push(0x90 | n as u8);
+    } else if let Ok(x) = u16::try_from(n) {
+        out.push(0xdc);
+        out.extend_from_slice(&x.to_be_bytes());
+    } else {
+        out.push(0xdd);
+        out.extend_from_slice(&(n as u32).to_be_bytes());
+    }
+}
+
+pub fn str_(s: &str, out: &mut Vec<u8>) {
     let n = s.len();
     if n < 32 {
         out.push(0xa0 | n as u8);
@@ -105,7 +119,7 @@ fn uint(n: u64, out: &mut Vec<u8>) {
     }
 }
 
-fn value(v: &Value, out: &mut Vec<u8>) {
+pub fn value(v: &Value, out: &mut Vec<u8>) {
     match v {
         Value::Absent | Value::Null => out.push(0xc0),
         Value::Bool(b) => out.push(if *b { 0xc3 } else { 0xc2 }),
@@ -140,16 +154,7 @@ fn value(v: &Value, out: &mut Vec<u8>) {
             out.extend_from_slice(&s.to_be_bytes());
         }
         Value::List(l) => {
-            let n = l.len();
-            if n < 16 {
-                out.push(0x90 | n as u8);
-            } else if let Ok(x) = u16::try_from(n) {
-                out.push(0xdc);
-                out.extend_from_slice(&x.to_be_bytes());
-            } else {
-                out.push(0xdd);
-                out.extend_from_slice(&(n as u32).to_be_bytes());
-            }
+            list_len(l.len(), out);
             for x in l {
                 value(x, out);
             }

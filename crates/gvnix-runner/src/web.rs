@@ -9,7 +9,7 @@ use crate::inputs::Open;
 use base64::Engine as _;
 use gvnix_applet_api::Authz;
 use gvnix_applet_api::cred::{ExposeSecret as _, SecretString};
-use gvnix_http::url::Url;
+use gvnix_http::url::{Url, next_url, request_target};
 use gvnix_http::{Body, Connector, Endpoint, Response};
 use gvnix_ports::HttpTarget;
 use std::ffi::OsString;
@@ -86,36 +86,6 @@ fn login(st: &crate::s3::Stage<'_>, t: &HttpTarget, cred: &str) -> Result<Secret
         }
     };
     Ok(SecretString::from(text))
-}
-
-/// Where a redirect goes; never from https to http.
-fn next_url(from: &Url, location: &str) -> Result<Url, String> {
-    let to = from.join(location).map_err(|e| e.message)?;
-    if from.https && !to.https {
-        return Err(format!(
-            "redirected from https to {}: refused, as others could read and change it",
-            to.masked()
-        ));
-    }
-    if to.userinfo.is_some() {
-        return Err(format!(
-            "redirected to {} with a login: refused",
-            to.masked()
-        ));
-    }
-    Ok(to)
-}
-
-/// The path and query as they can stand in a request line.
-fn request_target(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            0x21..=0x7e => o.push(char::from(b)),
-            b => o.push_str(&format!("%{b:02X}")),
-        }
-    }
-    o
 }
 
 fn retryable(e: &io::Error) -> bool {
@@ -296,31 +266,5 @@ impl Read for Reader {
                 Err(e) => self.resume(&e)?,
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn redirects() {
-        let u = |s: &str| Url::parse(s).unwrap();
-        let from = u("https://h/a?token=x");
-        assert_eq!(next_url(&from, "/b").unwrap(), u("https://h/b"));
-        assert_eq!(next_url(&from, "https://o/").unwrap(), u("https://o/"));
-        let m = next_url(&from, "http://h/b?sig=y").unwrap_err();
-        assert!(m.contains("from https to http://h/b?…: refused"), "{m}");
-        assert!(
-            next_url(&from, "https://u:p@h/")
-                .unwrap_err()
-                .contains("login")
-        );
-        assert!(next_url(&from, "file:///etc/passwd").is_err());
-        assert!(next_url(&u("http://h/"), "https://h/").is_ok());
-        assert_eq!(
-            request_target("/a b\u{e9}\r\n?x=%20"),
-            "/a%20b%C3%A9%0D%0A?x=%20"
-        );
     }
 }

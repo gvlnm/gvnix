@@ -54,6 +54,18 @@ pub struct ServeConfig {
     pub protected: Vec<String>,
 }
 
+/// `packages:` (`gvnix pkg`, 02 §13.3).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PackagesConfig {
+    /// Where releases are downloaded from instead of GitHub: an address or a folder, with
+    /// `{version}` for gvnix's version.
+    pub from: Option<String>,
+    /// The folder of the packages, when `/var/lib` cannot run programs: a full path. In
+    /// `/etc/gvnix/config.yml` it is the system's, in a user's file the user's.
+    pub dir: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServeTls {
@@ -77,6 +89,7 @@ pub struct Config {
     pub audit: AuditConfig,
     pub policy: PolicyConfig,
     pub serve: ServeConfig,
+    pub packages: PackagesConfig,
 }
 
 /// The directories searched, in order.
@@ -106,6 +119,13 @@ pub fn load(dirs: &[PathBuf]) -> Result<(Config, Option<PathBuf>), String> {
                     Vec::new(),
                 )
                 .map_err(|e| format!("{}: {e}", p.display()))?;
+                if let Some(f) = c.packages.dir.as_ref().filter(|f| !f.is_absolute()) {
+                    return Err(format!(
+                        "{}: packages: dir: {}: want a full path",
+                        p.display(),
+                        f.display()
+                    ));
+                }
                 if let Some(f) = c.audit.file.take() {
                     c.audit.file = Some(if f.is_absolute() { f } else { d.join(f) });
                 }
@@ -204,6 +224,22 @@ mod tests {
         .unwrap();
         let e = load(&[d.path().to_path_buf()]).unwrap_err();
         assert!(e.contains("unknown address class"), "{e}");
+    }
+
+    #[test]
+    fn packages_keys() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("config.yml");
+        let full = d.path().join("p");
+        let text =
+            |dir: &Path| format!("packages: {{ from: 'https://h/{{version}}', dir: {dir:?} }}\n");
+        std::fs::write(&file, text(&full)).unwrap();
+        let (c, _) = load(&[d.path().to_path_buf()]).unwrap();
+        assert_eq!(c.packages.from.as_deref(), Some("https://h/{version}"));
+        assert_eq!(c.packages.dir, Some(full));
+        std::fs::write(&file, text(Path::new("p"))).unwrap();
+        let e = load(&[d.path().to_path_buf()]).unwrap_err();
+        assert!(e.contains("want a full path"), "{e}");
     }
 
     /// A directory that cannot be searched is passed over (`HOME=/root` for another user);

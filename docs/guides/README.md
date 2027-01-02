@@ -40,6 +40,7 @@ a real run of gvnix (0.1.0, or the version the guide names).
 | 19 | [Your app on the gvnix image](19-gvnix-image-for-apps.md) | FROM scratch, still debuggable, one policy for everything |
 | 20 | [The playground and team snippets](20-playground-and-team-snippets.md) | runbook commands as forms in a browser |
 | 21 | [Wait for a build, a deployment or a migration](21-wait-for-a-job.md) | `retry` that knows "not yet" from "failed for good" |
+| 22 | [Packages](22-packages.md) | more commands and data, signed; make your own |
 
 Complete, tested example folders (Dockerfile, compose file, policy, start script):
 [examples/alpine-health](examples/alpine-health/) and

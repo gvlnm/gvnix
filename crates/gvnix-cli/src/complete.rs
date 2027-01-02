@@ -76,6 +76,11 @@ const COMMANDS: &[(&str, &str, &[&str])] = &[
         &["list", "check", "init", "set"],
     ),
     (
+        "pkg",
+        "more commands and data, in signed packages",
+        &["list", "install", "update", "remove", "verify"],
+    ),
+    (
         "install-links",
         "links with the applets' names",
         &[
@@ -177,7 +182,13 @@ fn answer(words: &[String]) -> Answer {
         return a;
     };
     if let Some(a) = find(applet_word(name)) {
-        return applet(a, &stage[1..], cur);
+        return match stage.get(1..).unwrap_or_default() {
+            [] if name == "pkg" && !cur.starts_with('-') => command(name, &[], cur),
+            [what, ..] if name == "pkg" && what != "install" && !cur.starts_with('-') => {
+                command(name, std::slice::from_ref(what), cur)
+            }
+            rest => applet(a, rest, cur),
+        };
     }
     if !first {
         return Answer::files();
@@ -195,7 +206,14 @@ fn applets(typed: &str) -> Answer {
         .into_iter()
         .map(|a| a.meta())
         .filter(|m| m.name.starts_with(typed))
-        .map(|m| (m.name.to_string(), about(m.name)))
+        .map(|m| m.name.to_string())
+        .chain(
+            packages()
+                .into_iter()
+                .filter(|n| n.starts_with(typed) && find(n).is_some()),
+        )
+        .map(|n| (about(&n), n))
+        .map(|(about, n)| (n, about))
         .collect();
     Answer {
         items,
@@ -243,7 +261,8 @@ fn command(name: &str, args: &[String], cur: &str) -> Answer {
                 None => Answer::files(),
             }
         }
-        ("ports" | "snapshot" | "secret" | "completion", []) => Answer::of("", cur, c.2),
+        ("pkg", [_, ..]) => Answer::of("", cur, packages()),
+        ("ports" | "snapshot" | "secret" | "completion" | "pkg", []) => Answer::of("", cur, c.2),
         ("ports", ["show" | "test", ..]) => Answer::of("", cur, ports()),
         ("ports", ["new"]) => {
             let v = gvnix_runner::profile::schemes();
@@ -261,6 +280,11 @@ fn command(name: &str, args: &[String], cur: &str) -> Answer {
         ("install-links" | "serve", _) => Answer::of("", cur, c.2),
         _ => Answer::files(),
     }
+}
+
+/// The installed packages.
+fn packages() -> Vec<String> {
+    gvnix_pkg::cmd::installed(&|k| std::env::var_os(k))
 }
 
 /// `@SCHEME/NAME` of the stored ports.

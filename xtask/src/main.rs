@@ -12,6 +12,8 @@ mod ident;
 mod lint;
 mod locatediff;
 mod netdiff;
+#[cfg(target_os = "linux")]
+mod packages;
 mod platform;
 mod platform_edge;
 mod procdiff;
@@ -75,6 +77,9 @@ Workspace:
   snippets keygen <id> --out DIR     a key pair for the Public snippets (the owner's, kept offline)
   snippets sign --key FILE --id ID [BUNDLE]   sign the Public bundle (default snippets/public/public.snippets.yml)
   snippets check                     gvnix serve --check --run on a small home: every snippet loads and runs
+  packages keygen <id> --out DIR     a key pair for packages (kept outside the repository)
+  packages make --key FILE|- --id ID --out DIR FOLDER...
+                                     the packages and the signed list of this release, from folders with their files
   selftest                           committed demo scaffold == generator output
   ci-full                            everything main must pass
 ";
@@ -399,6 +404,30 @@ fn real_main() -> Result<bool> {
                 }
                 s => bail!("snippets {s}: keygen, sign or check"),
             }
+        }
+        #[cfg(target_os = "linux")]
+        "packages" => {
+            let sub = a.name()?;
+            let out = a.opt("--out")?.context("--out DIR is needed")?;
+            let out = std::path::Path::new(&out);
+            match sub.as_str() {
+                "keygen" => {
+                    let id = a.name()?;
+                    a.done()?;
+                    packages::keygen(&id, out)?;
+                }
+                "make" => {
+                    let key = a.opt("--key")?.context("--key FILE is needed")?;
+                    let id = a.opt("--id")?.context("--id ID is needed")?;
+                    let folders: Vec<_> = std::iter::from_fn(|| a.name().ok())
+                        .map(std::path::PathBuf::from)
+                        .collect();
+                    a.done()?;
+                    packages::make(&key, &id, out, &folders)?;
+                }
+                s => bail!("packages {s}: keygen or make"),
+            }
+            true
         }
         "catalog-check" => {
             a.done()?;

@@ -99,6 +99,7 @@ pub fn main() -> ExitCode {
     install_panic_hook();
     gvnix_applet_api::install_option_tables(static_options);
     gvnix_applet_api::examples::install(embedded_examples);
+    gvnix_pkg::install(package_settings);
     let mut argv: Vec<OsString> = std::env::args_os().collect();
     let arg0 = argv.first().map(basename).unwrap_or_default();
     if arg0 == "sh" || arg0 == "gv-sh" {
@@ -547,6 +548,7 @@ fn usage(w: &mut dyn Write) {
          \x20      gvnix --batch [--batch-stop] FILE|-   (one pipeline per line, in one process)\n\
          \x20      gvnix ports list|show|check|test|new ...\n\
          \x20      gvnix snapshot list|show|rm ...   (APPLET ... --snapshot NAME, --diff NAME)\n\
+         \x20      gvnix pkg list|install|update|remove|verify ...   (more commands, in signed packages)\n\
          \x20      gvnix install-links --prefixed|--plain [--with-sh]|--remove DIR [--dry-run]\n\
          \x20      gvnix completion bash|zsh|fish [--plain]   (Tab for commands, options and fields)\n\
          \x20      gvnix serve [--address HOST[:PORT]] | --set-password   (the playground page)\n\
@@ -602,6 +604,27 @@ pub(crate) fn session() -> Session {
         cwd,
         env,
         config,
+    }
+}
+
+/// `packages:` of the config files. Where the system's packages are, only the system's file
+/// says: nobody else can put other ones in their place.
+fn package_settings() -> gvnix_pkg::Settings {
+    let system = gvnix_sys::system_config_dir().map(Path::to_path_buf);
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let dirs = gvnix_runner::config::search_path(&cwd, &|k| std::env::var_os(k));
+    // an error in the file was told when the session was made
+    let (c, file) = gvnix_runner::config::load(&dirs).unwrap_or_default();
+    let of_system = |f: &Path| f.parent() == system.as_deref();
+    let user_dir = match &file {
+        Some(f) if !of_system(f) => c.packages.dir,
+        _ => None,
+    };
+    let (s, _) = gvnix_runner::config::load(system.as_slice()).unwrap_or_default();
+    gvnix_pkg::Settings {
+        system_dir: s.packages.dir,
+        user_dir,
+        from: c.packages.from.or(s.packages.from),
     }
 }
 
