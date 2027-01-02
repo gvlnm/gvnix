@@ -368,6 +368,8 @@ It is tested on one Mac (macOS 27, Apple silicon) for each release, not in CI.
   `sudo`, everyone's); a note after the table says so. macOS's own `netstat` may see all of them. Unix
   sockets are everyone's, but for another user's `-p` names the last process that used it, without a
   descriptor. There is nothing for `ss -i`, `-m` and `-o`.
+- **`tar`:** macOS's own `tar` stores a file's extended attributes (tags, for example) as another member, `._NAME`.
+  gvnix unpacks that one as the file it is, and does not pack such attributes. `tar --no-mac-metadata` leaves them out.
 - **Signals** (`pkill`, `kill`): macOS has no pidfds; gvnix checks the process's start time just
   before it sends, which leaves a very short window in which a reused pid could be hit.
 - **Names and formats follow GNU and procps, not BSD:** `ps aux` prints procps's columns,
@@ -506,6 +508,9 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
 - **Secrets** in files are plain text (no encryption with the TPM yet). gvnix refuses a file or folder that others than you,
   SYSTEM and Administrators have rights to. A right that Windows takes away by a denial still counts, so gvnix may refuse
   a file that is private in effect.
+- **`tar` and names with accents:** the `tar.exe` of Windows reads them wrongly from an archive in the usual GNU format.
+  Make the archive for it with `gvnix tar --format=posix`. Names outside the code page of that Windows (`中` on a western
+  one) it cannot unpack or pack at all; `gvnix tar` can.
 - **Links:** `ln -s` needs Developer Mode or an administrator, as every symbolic link on Windows.
 - **Directories that change while a command runs:** paths are looked up by name at each step, so
   the protection of §15 against another user who swaps a directory for a link does not exist here.
@@ -522,7 +527,7 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
 - That a package has a missing command is said for `gvnix NAME` only, not in `gvnix run` and `gvnix sh`, and only after a list was fetched by `install`, `update` or
   `list --available`.
 - `gvnix --list`, `install-links` and the page of `gvnix serve` do not show packages' commands.
-- macOS and Windows: only in the builds of the releases, and not tested there yet. On Windows the owners of folders are not checked.
+- macOS and Windows: only in the builds of the releases, and tested with one small package by hand. On Windows the owners of folders are not checked.
 
 **`gvnix file`**, compared with `file` 5.45 on 10,000 files of a system and of source trees: the same encoding for all, the same MIME type for 92 %, the
 same description for 93 % apart from how times are written. The differences:
