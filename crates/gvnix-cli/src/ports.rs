@@ -146,7 +146,8 @@ pub fn main(sess: &Session, args: &[OsString]) -> u8 {
                         Some(o) => format!("{} --profile {o}", p.name),
                         None => p.name.clone(),
                     };
-                    match profile::resolve(&format!("@{}", p.name), c, &dirs) {
+                    let r = profile::resolve(&format!("@{}", p.name), c, &dirs);
+                    match r.and_then(|r| schemas(sess, &r.spec)) {
                         Ok(_) => {
                             let _ = writeln!(out, "ok   {label}");
                         }
@@ -164,7 +165,9 @@ pub fn main(sess: &Session, args: &[OsString]) -> u8 {
             );
             u8::from(bad > 0)
         }
-        ["test", name] => match profile::resolve(&format!("@{name}"), prof.as_deref(), &dirs) {
+        ["test", name] => match profile::resolve(&format!("@{name}"), prof.as_deref(), &dirs)
+            .and_then(|r| schemas(sess, &r.spec).map(|()| r))
+        {
             Ok(r) => match try_port(sess, &r.spec.target, prof.as_deref()) {
                 Ok(m) => {
                     let _ = writeln!(out, "ok: {} {m}", target(&r.spec.target));
@@ -194,6 +197,15 @@ fn show_dirs(dirs: &[PathBuf]) -> String {
         .map(|d| d.display().to_string())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Reads the schema files that a port names.
+fn schemas(sess: &Session, spec: &gvnix_ports::PortSpec) -> Result<(), String> {
+    let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
+    for s in &spec.schemas {
+        gvnix_runner::schema_file::load(&s.schema, &sess.cwd, &env)?;
+    }
+    Ok(())
 }
 
 /// Opens and closes the port without writing to it: an existing file is opened for appending

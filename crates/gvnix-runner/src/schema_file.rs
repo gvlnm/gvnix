@@ -179,22 +179,89 @@ pub fn load(
     parse(&text, path.clone()).map_err(|m| format!("--schema: {}: {m}", path.display()))
 }
 
+/// The first whole date in a name, as `YYYY-MM-DD`: `2027-01-03`, `2027/01/03`, `20270103`,
+/// `2027_01_03`, `2027.01.03` and `year=2027/month=01/day=03`.
+pub fn date_in(name: &str) -> Option<String> {
+    let b = name.as_bytes();
+    let digits = |i: usize, n: usize| -> Option<u32> {
+        let d = b.get(i..i + n)?;
+        d.iter().all(u8::is_ascii_digit).then_some(())?;
+        std::str::from_utf8(d).ok()?.parse().ok()
+    };
+    let after = |i: usize, seps: &[&'static str]| {
+        let rest = b.get(i..)?;
+        let s = seps.iter().find(|s| rest.starts_with(s.as_bytes()))?;
+        Some((i + s.len(), *s))
+    };
+    let edge = |i: Option<usize>| !i.and_then(|i| b.get(i)).is_some_and(u8::is_ascii_digit);
+    (0..b.len()).find_map(|i| {
+        if !edge(i.checked_sub(1)) {
+            return None;
+        }
+        let y = digits(i, 4)?;
+        let (m_at, sep) = after(i + 4, &["-", "/month=", "/", "_", ".", ""])?;
+        let m = digits(m_at, 2)?;
+        let second = if sep == "/month=" { "/day=" } else { sep };
+        let (d_at, _) = after(m_at + 2, &[second])?;
+        let d = digits(d_at, 2)?;
+        let ok = (1970..3000).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d);
+        (ok && edge(Some(d_at + 2))).then(|| format!("{y:04}-{m:02}-{d:02}"))
+    })
+}
+
+/// A schema and the inputs it is for.
+pub type Choice = (gvnix_ports::SchemaFor, Arc<Declared>);
+
+/// The first schema for an input. `key`: its key or path. `fields`: of its first records.
+pub fn choose<'a>(
+    all: &'a [Choice],
+    key: &str,
+    fields: &dyn Fn(&str) -> bool,
+) -> Option<&'a Arc<Declared>> {
+    let date = date_in(key);
+    all.iter()
+        .find(|(w, _)| {
+            w.from
+                .as_ref()
+                .is_none_or(|f| date.as_ref().is_some_and(|d| d >= f))
+                && w.key
+                    .as_ref()
+                    .is_none_or(|p| crate::inputs::fits(p.as_bytes(), key.as_bytes()))
+                && w.has.iter().all(|f| fields(f))
+        })
+        .map(|(_, d)| d)
+}
+
 impl Declared {
+    /// The fields and their types.
+    pub fn fields(&self) -> Vec<(String, Option<LogicalType>)> {
+        let f = self.schema.fields.iter();
+        f.map(|f| (f.path.to_string(), Some(f.ty))).collect()
+    }
+
     /// A decoded record as a row of the schema: keys the schema lacks are an error, numbers
     /// for `time`/`dur` fields are scaled by their unit, text times are read as RFC 3339.
     pub fn fit(&self, rec: gvnix_formats::Record) -> Result<Vec<Value>, String> {
-        let mut rec2 = Vec::with_capacity(rec.len());
-        for (k, v) in rec {
-            let Some(id) = self.schema.field_id(&k) else {
+        let rec: Result<_, String> = rec
+            .into_iter()
+            .map(|(k, v)| Ok((self.value(&k, v)?, k)).map(|(v, k)| (k, v)))
+            .collect();
+        gvnix_formats::fit(&self.schema, rec?).map_err(|e| e.0)
+    }
+
+    /// The value of the field `k` in its unit.
+    pub fn value(&self, k: &str, v: Value) -> Result<Value, String> {
+        {
+            let Some(id) = self.schema.field_id(k) else {
                 return Err(format!(
                     "field {} is not in the schema ({})",
-                    gvnix_applet_api::quote_arg(&k),
+                    gvnix_applet_api::quote_arg(k),
                     self.path.display()
                 ));
             };
             let f = &self.schema.fields[id as usize];
             let s = self.scale[id as usize];
-            let v = match (f.ty, v) {
+            Ok(match (f.ty, v) {
                 (LogicalType::Time, Value::Str(t)) => match gvnix_sql::timetext::parse(&t) {
                     Some(ns) => Value::Time(ns),
                     None => return Err(format!("field '{k}': '{t}' is not a time")),
@@ -214,10 +281,8 @@ impl Declared {
                     Value::I64(x.round() as i64)
                 }
                 (_, v) => v,
-            };
-            rec2.push((k, v));
+            })
         }
-        gvnix_formats::fit(&self.schema, rec2).map_err(|e| e.0)
     }
 }
 
@@ -266,6 +331,29 @@ mod tests {
                 .unwrap_err()
                 .contains("is not a time")
         );
+    }
+
+    #[test]
+    fn dates_in_names() {
+        for (n, want) in [
+            ("2027/01/03/app.gz", "2027-01-03"),
+            ("logs/app-2027-01-03.gz", "2027-01-03"),
+            ("app20270103.gz", "2027-01-03"),
+            ("l/year=2027/month=01/day=03/x", "2027-01-03"),
+            ("v2/1234-99-01/2026_12_31", "2026-12-31"),
+        ] {
+            assert_eq!(date_in(n).as_deref(), Some(want), "{n}");
+        }
+        for n in [
+            "2027/01/app.gz",
+            "120270103",
+            "202701031",
+            "2027-01/03",
+            "2027-13-01",
+            "é2027",
+        ] {
+            assert_eq!(date_in(n), None, "{n}");
+        }
     }
 
     #[test]

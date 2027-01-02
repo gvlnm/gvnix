@@ -131,6 +131,27 @@ gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://
   are read and the output is written; the message names the input, and the status is still 1. Records from before the failure are in the result.
 - Each input is one stream, plain or packed. A tar or zip archive is not: it has names and folders. One archive, as the only input,
   goes to the command that reads it: `gvnix tar -xO --port in=s3://… | gvnix from jsonl`.
+- **The fields can be declared in the port's profile**, for logs that say nothing about themselves. Each schema is a file
+  `~/.gvnix/schemas/NAME.yml`, the same that `--schema @NAME` reads. One is `schema: "@weblog"`. For the versions of a log, a list; each
+  input gets the first that fits it:
+
+  ```yaml
+  # ~/.gvnix/ports/s3/weblogs.yml
+  kind: s3
+  version: 1
+  bucket: logs
+  key: "2026/**.gz"
+  credential: "@cred:aws"
+  schemas:
+    - { schema: "@weblog-v2", from: 2026-07-01 }     # the date in its name is this or later
+    - { schema: "@weblog-v1", key: "2026/old/**" }   # its name
+    - { schema: "@weblog-v1", has: [code] }          # fields in its first 100 records
+  ```
+
+  The versions are put together by name, so `SELECT time, COALESCE(status, code) AS status` reads all of them. What fits no entry is read
+  by its first records; with `--schema-required` it is an error, before any row is written. `?schema=@NAME` on the command line goes
+  before `--schema`, and that before the profile; `?schema=none` turns the profile's off. `gvnix ports check` reads the schema files too, and
+  `gvnix explain` lists which schema is for what.
 - **Web addresses** are inputs too, alone or among others: `'in=https://h/logs/day1.jsonl.gz?day=1#cred=web&on_error=skip'`. What comes after
   `?` is the server's; **our settings come after `#`**, which is never sent. In a profile (`gvnix ports new http/NAME`) the address is
   `url:`, and `@http/NAME?order=any` takes settings as usual.

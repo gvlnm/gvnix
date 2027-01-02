@@ -246,6 +246,19 @@ fn reads(ports: &[super::InPort]) -> String {
         };
         let skip = if p.skip { " (skipped if it fails)" } else { "" };
         let _ = writeln!(s, "  input: {}{how}{skip}", p.name());
+        for (w, _) in p.schemas.iter() {
+            let mut when = Vec::new();
+            when.extend(w.from.iter().map(|d| format!("dated {d} or later")));
+            when.extend(w.key.iter().map(|k| format!("named {k}")));
+            if !w.has.is_empty() {
+                when.push(format!("with the fields {}", w.has.join(", ")));
+            }
+            let when = match when.is_empty() {
+                true => "any other".to_string(),
+                false => when.join(" and "),
+            };
+            let _ = writeln!(s, "    schema {}: {when}", w.schema);
+        }
     }
     s
 }

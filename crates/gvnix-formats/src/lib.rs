@@ -156,7 +156,8 @@ pub fn fit(schema: &Schema, rec: Record) -> Result<Vec<Value>, DecodeError> {
     Ok(row)
 }
 
-fn coerce(ty: LogicalType, v: Value) -> Result<Value, String> {
+/// `v` as a value of the type `ty`; an error when it is none.
+pub fn coerce(ty: LogicalType, v: Value) -> Result<Value, String> {
     use LogicalType as T;
     if matches!(v, Value::Null | Value::Absent) {
         return Ok(v);

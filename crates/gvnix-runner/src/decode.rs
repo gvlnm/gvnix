@@ -78,6 +78,8 @@ pub struct DecodeJob {
     pub env: gvnix_sql::Env,
     /// `--schema` (02 §13.2): the fields, declared instead of inferred.
     pub declared: Option<Arc<crate::schema_file::Declared>>,
+    /// `--schema-required`: an input that no schema is for is an error.
+    pub schema_required: bool,
     /// Input side (set at wiring): a message when the applet first reads from this stage.
     /// Until then nothing is read, so `cat FILE --in jsonl` neither waits on nor consumes
     /// standard input; if the applet ends without reading, the stage ends at once.
@@ -330,11 +332,12 @@ struct Fit {
 
 impl Fit {
     fn row(&self, mut rec: Record) -> Result<Vec<Value>, String> {
-        if let Some(d) = &self.declared {
-            return d.fit(rec);
-        }
+        // what nobody reads stops nothing
         if let Some(read) = &self.read {
             rec.retain(|(k, _)| read.iter().any(|r| r == k));
+        }
+        if let Some(d) = &self.declared {
+            return d.fit(rec);
         }
         for (k, _) in &rec {
             if self.schema.field_id(k).is_none() {
@@ -630,6 +633,8 @@ struct Head {
     r: Option<BufReader<Box<dyn Read + Send>>>,
     open: Option<crate::inputs::Open>,
     first: VecDeque<Record>,
+    /// The schema it chose from those of its port.
+    declared: Option<Arc<crate::schema_file::Declared>>,
     fields: Vec<(String, Option<LogicalType>)>,
     /// Nothing comes after `first`, or this error.
     end: bool,
@@ -693,12 +698,16 @@ fn together(
             };
             let fits = |t: LogicalType| {
                 let s = schema_of_one(n, t);
-                heads[..=i]
-                    .iter()
-                    .flat_map(|h| &h.first)
-                    .flatten()
-                    .filter(|(k, _)| k == n)
-                    .all(|(k, v)| gvnix_formats::fit(&s, vec![(k.clone(), v.clone())]).is_ok())
+                heads[..=i].iter().all(|h| {
+                    let mut of = h.first.iter().flatten().filter(|(k, _)| k == n);
+                    of.all(|(k, v)| {
+                        let v = match &h.declared {
+                            Some(d) => d.value(k, v.clone()),
+                            None => Ok(v.clone()),
+                        };
+                        v.is_ok_and(|v| gvnix_formats::fit(&s, vec![(k.clone(), v)]).is_ok())
+                    })
+                })
             };
             *had = Some(common(a, b, &fits).ok_or_else(|| {
                 let before = heads[..i]
@@ -727,7 +736,8 @@ fn schema_of_one(n: &str, t: LogicalType) -> Schema {
 /// Opens the decoder of an input and reads its first records.
 ///
 /// `look`: otherwise its fields are not asked. `keep`: it stays open until its rows are read.
-fn head(s: Source, fmt: &str, look: bool, keep: bool) -> Head {
+fn head(s: Source, fmt: &str, look: bool, keep: bool, required: bool) -> Head {
+    let look = look || s.schemas.iter().any(|(w, _)| !w.has.is_empty());
     let mut h = Head {
         name: s.name,
         plain: s.plain,
@@ -737,6 +747,7 @@ fn head(s: Source, fmt: &str, look: bool, keep: bool) -> Head {
         r: None,
         open: s.open,
         first: VecDeque::new(),
+        declared: None,
         fields: Vec::new(),
         end: false,
         failed: None,
@@ -750,7 +761,17 @@ fn head(s: Source, fmt: &str, look: bool, keep: bool) -> Head {
             Err(e) => (h.end, h.failed) = (true, Some(e.to_string())),
         }
     }
-    match fields_of(h.first.iter()) {
+    let has = |f: &str| h.first.iter().flatten().any(|(k, _)| k == f);
+    h.declared = crate::schema_file::choose(&s.schemas, &s.key, &has).cloned();
+    let fields = match &h.declared {
+        Some(d) => Ok(d.fields()),
+        // one that failed already says why
+        None if required && h.failed.is_none() => {
+            Err("no schema is for it (--schema-required)".into())
+        }
+        None => fields_of(h.first.iter()),
+    };
+    match fields {
         Ok(f) => h.fields = f,
         Err(m) => {
             h.first.clear();
@@ -795,6 +816,34 @@ fn rows_of(mut h: Head, fmt: &str, fit: &Fit, column: Option<usize>, to: &SyncSe
     }
     let name: Value = Value::Str(h.plain.as_str().into());
     let width = fit.schema.fields.len();
+    // where the fields of its own schema go, and as what
+    let own = h.declared.clone().map(|d| {
+        let to: Vec<_> = d
+            .schema
+            .fields
+            .iter()
+            .map(|f| {
+                let i = fit.schema.field_id(&f.path)? as usize;
+                Some((i, fit.schema.fields[i].ty))
+            })
+            .collect();
+        (d, to)
+    });
+    let row_of = |mut rec: Record| {
+        let Some((d, places)) = &own else {
+            return fit.row(rec);
+        };
+        if let Some(read) = &fit.read {
+            rec.retain(|(k, _)| read.iter().any(|r| r == k));
+        }
+        let mut row = vec![Value::Absent; width];
+        for (v, place) in d.fit(rec)?.into_iter().zip(places) {
+            if let Some((i, ty)) = place {
+                row[*i] = gvnix_formats::coerce(*ty, v)?;
+            }
+        }
+        Ok(row)
+    };
     let (mut rows, mut count) = (Vec::with_capacity(ROWS * width), 0);
     let m = loop {
         let rec = match h.first.pop_front() {
@@ -807,7 +856,7 @@ fn rows_of(mut h: Head, fmt: &str, fit: &Fit, column: Option<usize>, to: &SyncSe
             },
         };
         h.n += 1;
-        match fit.row(rec) {
+        match row_of(rec) {
             Ok(mut row) => {
                 if let Some(i) = column {
                     row[i] = name.clone();
@@ -851,9 +900,10 @@ fn run_sources(
     let keep = sources.len() <= crate::inputs::ALL_OPEN;
     let numbered: Vec<(usize, Source)> = sources.into_iter().enumerate().collect();
     let declared = job.declared.is_some();
+    let required = job.schema_required;
     let begin = spread(numbered, in_order, move |(i, s), to| {
         let look = i < LOOKED_AT && (keep || !declared);
-        let _ = to.send(head(s, &fmt, look, keep));
+        let _ = to.send(head(s, &fmt, look, keep, required));
     });
     let mut heads = Vec::new();
     match begin {
@@ -892,7 +942,9 @@ fn run_sources(
             for (n, _) in all.iter().filter(|(n, _)| asked(n) && n != SOURCE) {
                 let without: Vec<&str> = heads
                     .iter()
-                    .filter(|h| !h.first.is_empty() && !h.fields.iter().any(|(m, _)| m == n))
+                    // what a schema says is no surprise
+                    .filter(|h| !h.first.is_empty() && h.declared.is_none())
+                    .filter(|h| !h.fields.iter().any(|(m, _)| m == n))
                     .map(|h| h.name.as_str())
                     .collect();
                 if let Some(one) = without.first() {
@@ -1115,6 +1167,7 @@ mod tests {
             emit: Some("jsonl".into()),
             env: gvnix_sql::Env::new(0),
             declared: None,
+            schema_required: false,
             gate: None,
             routes: None,
             follow,

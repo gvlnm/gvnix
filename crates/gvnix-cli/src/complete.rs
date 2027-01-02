@@ -125,6 +125,7 @@ const COMMON: &[(&str, &str)] = &[
     ("crlf", "line ends of the input"),
     ("seed", "seed for random functions"),
     ("schema", "declared fields of the input"),
+    ("schema-required", "refuse an input without a schema"),
     ("store", "where large sorts keep their rows"),
     ("snapshot", "store the rows under a name"),
     ("snapshot-force", "the same, replacing an older one"),
@@ -141,7 +142,13 @@ const COMMON: &[(&str, &str)] = &[
 fn is_flag(name: &str) -> bool {
     matches!(
         name,
-        "dry-run" | "stats" | "explain" | "allow-inline-secrets" | "fail-on-change" | "examples"
+        "dry-run"
+            | "stats"
+            | "explain"
+            | "allow-inline-secrets"
+            | "fail-on-change"
+            | "schema-required"
+            | "examples"
     )
 }
 

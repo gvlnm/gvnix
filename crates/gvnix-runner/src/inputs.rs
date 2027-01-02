@@ -5,6 +5,7 @@
 //! joined ([`Joined`]); records are decoded by input, each with its own fields
 //! ([`crate::decode`]).
 
+use crate::schema_file::Choice;
 use gvnix_ports::{HttpTarget, NatsTarget, S3Target, Unpacking};
 use std::collections::VecDeque;
 use std::io::{self, Read};
@@ -32,6 +33,8 @@ pub(crate) struct InPort {
     pub any: bool,
     /// `parallel=N`
     pub parallel: Option<usize>,
+    /// The schemas its inputs choose from; empty: the first records decide.
+    pub schemas: Arc<Vec<Choice>>,
 }
 
 impl InPort {
@@ -50,6 +53,15 @@ impl InPort {
         match &self.from {
             From::File(p) => p.to_string_lossy().into_owned(), // lint: allow(lossy) a column of text
             _ => self.name(),
+        }
+    }
+
+    /// What the patterns of `schemas:` are held against: the key or path.
+    fn key(&self) -> String {
+        match &self.from {
+            From::S3(t) => t.key.clone(),
+            From::Http(t) => t.url.target.split('?').next().unwrap_or("").to_string(),
+            _ => self.plain(),
         }
     }
 
@@ -83,6 +95,7 @@ struct Found {
     how: Unpacking,
     skip: bool,
     client: Option<gvnix_s3::Client>,
+    schemas: Arc<Vec<Choice>>,
 }
 
 /// Finds what the `*` of a port stands for, in the order of the names.
@@ -92,6 +105,7 @@ fn found(p: &InPort, st: &crate::s3::Stage<'_>) -> Result<Vec<Found>, String> {
         how: p.how,
         skip: p.skip,
         client,
+        schemas: p.schemas.clone(),
     };
     let too_many = || format!("{}: more than {MOST} fit", p.name());
     let all = match &p.from {
@@ -138,7 +152,7 @@ fn found(p: &InPort, st: &crate::s3::Stage<'_>) -> Result<Vec<Found>, String> {
 }
 
 /// Whether `name` fits `pattern`: `*` is any text without a `/`, `**` any text.
-fn fits(pattern: &[u8], name: &[u8]) -> bool {
+pub(crate) fn fits(pattern: &[u8], name: &[u8]) -> bool {
     // the places in `name` that the pattern can have reached so far
     let mut at = vec![false; name.len() + 1];
     at[0] = true;
@@ -210,6 +224,7 @@ impl Found {
             skip: false,
             any: false,
             parallel: None,
+            schemas: self.schemas.clone(),
         }
     }
 
@@ -297,6 +312,8 @@ pub(crate) fn open_all(
             skip: false,
             r: crate::nats::reader(st, t)?,
             open: None,
+            key: String::new(),
+            schemas: Arc::default(),
         }]);
     }
     let mut all = Vec::new();
@@ -328,6 +345,8 @@ pub(crate) fn open_all(
                 skip: f.skip,
                 r,
                 open: Some(open),
+                key: f.port().key(),
+                schemas: f.schemas.clone(),
             }),
             Err(m) if f.skip => skipped.add(format!("{} (skipped)", named(&name, &m))),
             Err(m) => return Err(m),
@@ -423,6 +442,9 @@ pub struct Source {
     pub r: Box<dyn Read + Send>,
     /// To read it from its start again.
     pub open: Option<Open>,
+    /// Its key or path, and the schemas to choose from.
+    pub key: String,
+    pub schemas: Arc<Vec<Choice>>,
 }
 
 /// How several inputs are read.
@@ -598,6 +620,8 @@ pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<So
                 end: false,
             }),
             open: None,
+            key: String::new(),
+            schemas: Arc::default(),
         })
         .collect())
 }
@@ -708,6 +732,8 @@ mod tests {
             skip,
             r: Box::new(r),
             open: None,
+            key: String::new(),
+            schemas: Arc::default(),
         }
     }
 

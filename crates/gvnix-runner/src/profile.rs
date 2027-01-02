@@ -37,7 +37,7 @@ struct SchemeDef {
 const SCHEMES: &[SchemeDef] = &[
     SchemeDef {
         name: "file",
-        keys: &["path"],
+        keys: &["path", "schema", "schemas"],
         secret_keys: &[],
     },
     SchemeDef {
@@ -71,13 +71,15 @@ const SCHEMES: &[SchemeDef] = &[
             "path_style",
             "credential",
             "ca",
+            "schema",
+            "schemas",
         ],
         secret_keys: &[],
     },
     // 02 §7.1.5: input only; the credential is a reference
     SchemeDef {
         name: "http",
-        keys: &["url", "credential", "ca"],
+        keys: &["url", "credential", "ca", "schema", "schemas"],
         secret_keys: &[],
     },
     // 02 §7.1.2 (a preview in 0.1): output only; the credential is a reference
@@ -115,6 +117,7 @@ const SCHEMES: &[SchemeDef] = &[
             "max",
             "idle",
             "for",
+            "schema",
         ],
         secret_keys: &[],
     },
@@ -209,6 +212,85 @@ fn s3_target(merged: &Mapping, base: &Path) -> Result<PortTarget, String> {
         cred,
         ca: text("ca")?,
     })))
+}
+
+/// `schema: "@NAME"`, or `schemas:`, a list from the top: `{schema: "@NAME", from: DATE,
+/// key: PATTERN, has: [FIELD, …]}` (F47: versions of a log).
+fn schemas(merged: &Mapping, base: &Path) -> Result<Vec<gvnix_ports::SchemaFor>, String> {
+    use gvnix_ports::SchemaFor;
+    let bad = |m: String| format!("{}: {m}", base.display());
+    let at = |k: &str| merged.get(Value::String(k.into()));
+    let name = |v: &Value| -> Result<String, String> {
+        match v.as_str() {
+            Some(n) if n.strip_prefix('@').is_some_and(is_word) => Ok(n.to_string()),
+            _ => Err(bad(format!(
+                "schema is \"@NAME\" (the file schemas/NAME.yml), not {}",
+                show(v)
+            ))),
+        }
+    };
+    let list = match (at("schema"), at("schemas")) {
+        (None, None) => return Ok(Vec::new()),
+        (Some(_), Some(_)) => return Err(bad("schema: or schemas:, not both".into())),
+        (Some(v), None) => return Ok(vec![SchemaFor::all(&name(v)?)]),
+        (None, Some(Value::Sequence(l))) if !l.is_empty() => l,
+        (None, Some(_)) => {
+            return Err(bad(
+                "schemas is a list: - { schema: \"@NAME\", from: 2026-07-01 }".into(),
+            ));
+        }
+    };
+    let mut all: Vec<SchemaFor> = Vec::new();
+    for (i, e) in list.iter().enumerate() {
+        let bad = |m: String| bad(format!("schemas, entry {}: {m}", i + 1));
+        if all.last().is_some_and(SchemaFor::is_for_all) {
+            return Err(bad(
+                "never used: the one before it is for every input".into()
+            ));
+        }
+        let Value::Mapping(e) = e else {
+            return Err(bad(format!("{{ schema: \"@NAME\", … }}, not {}", show(e))));
+        };
+        let mut one = SchemaFor::default();
+        for (k, v) in e {
+            let word = || v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+            match k.as_str().unwrap_or("") {
+                "schema" => one.schema = name(v)?,
+                "from" => {
+                    let d = word().filter(|d| crate::schema_file::date_in(d).as_ref() == Some(d));
+                    one.from = Some(d.ok_or_else(|| {
+                        bad(format!("from is a date, YYYY-MM-DD, not {}", show(v)))
+                    })?);
+                }
+                "key" => {
+                    one.key = Some(
+                        word().ok_or_else(|| bad(format!("key is a pattern, not {}", show(v))))?,
+                    );
+                }
+                "has" => {
+                    let fields: Option<Vec<String>> = match v {
+                        Value::Sequence(l) => {
+                            l.iter().map(|f| f.as_str().map(str::to_string)).collect()
+                        }
+                        _ => word().map(|f| vec![f]),
+                    };
+                    one.has = fields
+                        .filter(|f| !f.is_empty())
+                        .ok_or_else(|| bad(format!("has is a list of fields, not {}", show(v))))?;
+                }
+                other => {
+                    return Err(bad(format!(
+                        "unknown key '{other}' (keys: schema, from, key, has)"
+                    )));
+                }
+            }
+        }
+        if one.schema.is_empty() {
+            return Err(bad("no schema:".into()));
+        }
+        all.push(one);
+    }
+    Ok(all)
 }
 
 /// An `http` profile's address (02 §7.1.5): `url` required, with its own query.
@@ -590,6 +672,7 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
         _ => PortTarget::Null,
     };
     let mut spec = PortSpec::to(target);
+    spec.schemas = schemas(&merged, &base)?;
     if let Some(o) = at("options") {
         let Value::Mapping(o) = o else {
             return Err(format!("{}: 'options' is a mapping", base.display()));
@@ -723,6 +806,7 @@ pub fn template(scheme: &str) -> Option<String> {
             "# ca: ~/.config/ubox-s3/tls/ca.pem  # a private CA for this endpoint only\n",
             "credential: \"@cred:my-s3\"          # $GVNIX_HOME/creds/my-s3.yml (0600):\n",
             "#   access_key_id, secret_access_key[, session_token], hosts: [...]\n",
+            "# schema: \"@weblog\"               # read: the fields, from ~/.gvnix/schemas/weblog.yml\n",
             "options: { format: jsonl }\n",
         ),
         "http" => concat!(
@@ -916,7 +1000,7 @@ mod tests {
         let e = resolve("@file/t", None, &dirs).unwrap_err();
         assert!(
             e.contains(
-                "unknown key 'pathh' for a file profile (keys: kind, version, options, path)"
+                "unknown key 'pathh' for a file profile (keys: kind, version, options, path, schema, schemas)"
             ),
             "{e}"
         );

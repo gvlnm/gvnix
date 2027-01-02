@@ -46,6 +46,8 @@ pub const RESERVED_EXACT: &[&str] = &[
     "crlf",
     "seed",
     "schema",
+    // `--schema-required` (api-0.171)
+    "schema-required",
     "store",
     "allow-inline-secrets",
     // 01 M5.7 (api-0.104)

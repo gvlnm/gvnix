@@ -25,6 +25,8 @@ pub struct GvnixOpts {
     pub seed: Option<String>,
     /// `--schema @NAME|FILE` (02 §13.2): the decoded records' fields.
     pub schema: Option<String>,
+    /// `--schema-required` (F47): an input without a schema is refused.
+    pub schema_required: bool,
     /// `--store memory|spill|sqlite|auto` (F16): where the stage's sorts, groups and
     /// distincts keep their rows; `GVNIX_STORE` otherwise.
     pub store: Option<String>,
@@ -93,6 +95,7 @@ const FLAGS: &[&str] = &[
     "stats",
     "explain",
     "allow-inline-secrets",
+    "schema-required",
     "fail-on-change",
 ];
 
@@ -145,6 +148,7 @@ fn merge(mut a: GvnixOpts, b: GvnixOpts) -> GvnixOpts {
     a.crlf = b.crlf.or(a.crlf);
     a.seed = b.seed.or(a.seed);
     a.schema = b.schema.or(a.schema);
+    a.schema_required |= b.schema_required;
     a.store = b.store.or(a.store);
     if b.snapshot.is_some() {
         a.snapshot_force = b.snapshot_force;
@@ -182,6 +186,7 @@ pub const CLAIMABLE: &[&str] = &[
     "crlf",
     "seed",
     "schema",
+    "schema-required",
     "store",
     "snapshot",
     "snapshot-force",
@@ -326,6 +331,7 @@ pub fn split_claimed(
                 "stats" => o.stats = true,
                 "explain" => o.explain = true,
                 "fail-on-change" => o.fail_on_change = true,
+                "schema-required" => o.schema_required = true,
                 _ => o.allow_inline_secrets = true,
             }
             continue;

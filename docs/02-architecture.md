@@ -817,6 +817,15 @@ options: { format: "fmt:{host}: {target} is {use_pct}% full" }
   the last day; the messages are left where they are).
 - **Tests:** a fake Bot API server (`crates/gvnix-cli/tests/telegram.rs`).
 
+#### Schemas of an input (since 0.1.9)
+
+`schema: "@NAME"` in the profile of a `file`, `s3`, `http` or `nats` port, or (not for `nats`) a list `schemas:` of `{schema, from, key, has}`,
+of which each input takes the first that fits: `from` is the earliest date in its name (`2027-01-03`, `2027/01/03`, `20270103`,
+`year=2027/month=01/day=03`), `key` a pattern for its key or path, `has` fields in its first 100 records. Precedence: `?schema=@NAME|FILE|none`,
+`--schema`, the profile. One schema for all inputs is the same as `--schema`, checked before the command runs. With several, the fields are known
+when the inputs are open, and are put together by name as those of any inputs; declared text stays text. `--schema-required`: an input that no
+schema is for is an error (`on_error=skip` passes it over). Every schema file named is read at plan time (`gvnix.schema.read`).
+
 #### 7.1.5 Web inputs (since 0.1.9)
 
 `--port in=https://HOST/PATH?QUERY#cred=NAME&ca=PATH&on_error=skip` (or `http://`), and profiles of kind `http` (`url:`, `credential:`,

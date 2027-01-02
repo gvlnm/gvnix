@@ -650,31 +650,31 @@ fn plan_once(
                             At::Auto => At::Input,
                             at => at,
                         });
-                        // `--schema` (02 §13.2): declared fields for the decoded records
-                        let declared = match gvnix.schema.as_deref() {
-                            None => None,
-                            Some(_)
-                                if in_spec.is_none() && applet.output_format(&parsed).is_none() =>
-                            {
-                                return Err(refuse(
-                                    format!(
-                                        "{name}: --schema describes decoded records: use it with --in FMT (or from FMT)"
-                                    ),
-                                    2,
-                                ));
-                            }
-                            Some(a) => {
-                                let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
-                                let d = crate::schema_file::load(a, &sess.cwd, &env)
-                                    .map_err(|m| refuse(format!("{name}: {m}"), 2))?;
-                                actions.push(
-                                    Action::new("gvnix.schema.read")
-                                        .class(ActionClass::Read)
-                                        .resource(Resource::Path(d.path.clone())),
-                                );
-                                Some(Arc::new(d))
-                            }
+                        // `--schema` (02 §13.2), or the schema of the port: declared fields
+                        // for the decoded records
+                        let records = in_spec.is_some() || applet.output_format(&parsed).is_some();
+                        let (one, port_schemas) = schemas(sess, &name, &gvnix, records)?;
+                        let mut load = |a: &str| -> Result<_, Refusal> {
+                            let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
+                            let d = crate::schema_file::load(a, &sess.cwd, &env)
+                                .map_err(|m| refuse(format!("{name}: {m}"), 2))?;
+                            actions.push(
+                                Action::new("gvnix.schema.read")
+                                    .class(ActionClass::Read)
+                                    .resource(Resource::Path(d.path.clone())),
+                            );
+                            Ok(Arc::new(d))
                         };
+                        let declared = one.as_deref().map(&mut load).transpose()?;
+                        let port_schemas = port_schemas
+                            .into_iter()
+                            .map(|l| {
+                                l.into_iter()
+                                    .map(|w| Ok((w.clone(), load(&w.schema)?)))
+                                    .collect::<Result<Vec<_>, Refusal>>()
+                                    .map(Arc::new)
+                            })
+                            .collect::<Result<Vec<_>, Refusal>>()?;
                         if let (Some(i), Some(At::Input)) = (&in_spec, in_at) {
                             // A decode stage in front: it reads what the applet would have
                             // (`<` included) and hands it records.
@@ -694,6 +694,7 @@ fn plan_once(
                                     env: stage_env.clone(),
                                     routes: None,
                                     declared: declared.clone(),
+                                    schema_required: gvnix.schema_required,
                                     gate: None,
                                     follow: false,
                                     sources: None,
@@ -771,6 +772,9 @@ fn plan_once(
                         actions.extend(applet.actions(&parsed, &plan));
                         let mut routing = route_plan(sess, &name, &gvnix, &mut actions)?;
                         in_ports[spec_i] = std::mem::take(&mut routing.input);
+                        for (p, l) in in_ports[spec_i].iter_mut().zip(port_schemas) {
+                            p.schemas = l;
+                        }
                         if in_spec.is_none() && wants_packed(applet.meta()) {
                             if in_ports[spec_i].len() > 1
                                 || in_ports[spec_i].iter().any(InPort::is_pattern)
@@ -1249,7 +1253,8 @@ fn plan_once(
                             });
                             let n = in_ports[spec_i].len();
                             let many = in_ports[spec_i].iter().any(InPort::is_pattern);
-                            n > 1 || many || (n == 1 && asked && !unbounded)
+                            let own = in_ports[spec_i].iter().any(|p| !p.schemas.is_empty());
+                            n > 1 || many || own || (n == 1 && asked && !unbounded)
                         });
                         if by_source && applet.output_format(&parsed).is_none() {
                             return Err(refuse(
@@ -1344,6 +1349,7 @@ fn plan_once(
                                     env: stage_env.clone(),
                                     routes: decode_routes,
                                     declared: declared.clone(),
+                                    schema_required: gvnix.schema_required,
                                     gate: None,
                                     follow: unbounded,
                                     sources: None,
@@ -1566,6 +1572,93 @@ impl gvnix_applet_api::TextFormatter for EmitFormatter {
     }
 }
 
+/// A port profile (`@scheme/name`), as the session and `--profile` have it.
+fn resolve_port(
+    sess: &Session,
+    o: &GvnixOpts,
+    uri: &str,
+) -> Result<crate::profile::Resolved, String> {
+    let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
+    let dirs = crate::config::search_path(&sess.cwd, &env);
+    let env_profile = env("GVNIX_PROFILE")
+        .and_then(|v| v.into_string().ok())
+        .filter(|v| !v.is_empty());
+    let prof = o.profile.clone().or(env_profile);
+    crate::profile::resolve(uri, prof.as_deref(), &dirs)
+}
+
+/// The schemas of a stage's inputs (F47): one for all, or a list for each `--port in=`.
+/// `?schema=` goes before `--schema`, and that before the port's profile.
+fn schemas(
+    sess: &Session,
+    name: &str,
+    o: &GvnixOpts,
+    records: bool,
+) -> Result<(Option<String>, Vec<Vec<gvnix_ports::SchemaFor>>), Refusal> {
+    use gvnix_ports::SchemaFor;
+    let no_records = |what: &str| {
+        refuse(
+            format!("{name}: {what} describes decoded records: use it with --in FMT (or from FMT)"),
+            2,
+        )
+    };
+    if !records {
+        if o.schema.is_some() {
+            return Err(no_records("--schema"));
+        }
+        if o.schema_required {
+            return Err(no_records("--schema-required"));
+        }
+    }
+    let mut all: Vec<Vec<SchemaFor>> = Vec::new();
+    for (_, uri) in o.ports.iter().filter(|(p, _)| p == "in") {
+        let spec = match uri.starts_with('@') {
+            true => resolve_port(sess, o, uri).map(|r| r.spec),
+            false => gvnix_ports::parse_port_uri(uri),
+        };
+        let Ok(spec) = spec else {
+            // told when the ports are bound
+            return Ok((o.schema.clone(), Vec::new()));
+        };
+        if spec.schema.is_some() && !records {
+            return Err(no_records("--port in: schema="));
+        }
+        let list = match (spec.schema.as_deref(), o.schema.as_deref()) {
+            (Some("none"), _) => Vec::new(),
+            (Some(s), _) | (None, Some(s)) => vec![SchemaFor::all(s)],
+            (None, None) => spec.schemas,
+        };
+        if list.is_empty() && o.schema_required {
+            return Err(refuse(
+                format!(
+                    "{name}: --port in: no schema for {} (--schema-required): schema= in the \
+                     port, schema: in its profile, or --schema",
+                    gvnix_auth::redact_command(&format!("in={uri}")).split_off(3)
+                ),
+                2,
+            ));
+        }
+        all.push(list);
+    }
+    if !records {
+        return Ok((None, Vec::new()));
+    }
+    if all.is_empty() && o.schema.is_none() && o.schema_required {
+        return Err(refuse(
+            format!("{name}: no schema for the input (--schema-required): --schema @NAME"),
+            2,
+        ));
+    }
+    match all.first().map(Vec::as_slice) {
+        None => Ok((o.schema.clone(), Vec::new())),
+        // the same for all: as --schema
+        Some([s]) if s.is_for_all() && all.iter().all(|l| l[..] == all[0][..]) => {
+            Ok((Some(s.schema.clone()), Vec::new()))
+        }
+        _ => Ok((None, all)),
+    }
+}
+
 /// The stage's `--port` bindings, checked against its rules (02 §6): every rule's port is
 /// bound, every bound port is used, and no port takes both rows and error records. File
 /// ports are `port.write` actions, authorized with the rest of the plan.
@@ -1601,16 +1694,7 @@ fn route_plan(
         let spec = if uri.starts_with('@') {
             // a port profile (02 §7.1, C4.9): reading it is an action; with a secret inside,
             // an action on that secret too
-            let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
-            let dirs = crate::config::search_path(&sess.cwd, &env);
-            let env_profile = sess
-                .env
-                .get(&OsString::from("GVNIX_PROFILE"))
-                .and_then(|v| v.to_str())
-                .filter(|v| !v.is_empty())
-                .map(str::to_string);
-            let prof = o.profile.clone().or(env_profile);
-            let r = crate::profile::resolve(uri, prof.as_deref(), &dirs)
+            let r = resolve_port(sess, o, uri)
                 .map_err(|m| refuse(format!("{name}: --port {p}: {m}"), 2))?;
             for f in &r.files {
                 actions.push(
@@ -1737,6 +1821,7 @@ fn route_plan(
                 skip,
                 any: spec.any_order,
                 parallel: spec.parallel,
+                schemas: Arc::default(),
             });
             if input.len() > 1 && input.iter().any(|i| matches!(i.from, InFrom::Nats(_))) {
                 return Err(refuse(
@@ -1748,9 +1833,9 @@ fn route_plan(
             }
             continue;
         }
-        if spec.any_order || spec.parallel.is_some() {
+        if spec.any_order || spec.parallel.is_some() || spec.schema.is_some() {
             return Err(refuse(
-                format!("{name}: --port {p}: order= and parallel= are for --port in="),
+                format!("{name}: --port {p}: order=, parallel= and schema= are for --port in="),
                 2,
             ));
         }
@@ -2882,7 +2967,8 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
         let mut in_s3: Option<Box<dyn io::Read + Send>> = None;
         let mut by_input = None;
         if !ports.is_empty() {
-            let several = sources.len() > 1 || !st.argv.is_empty();
+            let own = ports.iter().any(|p| !p.schemas.is_empty());
+            let several = sources.len() > 1 || own || !st.argv.is_empty();
             in_s3 = Some(match &st.kind {
                 Kind::Decode(_) if several => {
                     by_input = Some((

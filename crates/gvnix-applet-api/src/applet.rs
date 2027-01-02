@@ -144,7 +144,7 @@ pub trait AppletImpl: Send + Sync + 'static {
     /// `--in`. The splitter then leaves those names to the applet; their gvnix meaning is
     /// reached after the `--gvnix` marker (`tool --sql x --gvnix --sql "WHERE …"`). Only the
     /// exact reserved names may be claimed (`sql`, `select`, `port`, `emit`, `in`, `profile`,
-    /// `routes`, `crlf`, `seed`, `schema`, `store`, `snapshot`, `snapshot-force`, `diff`, `diff-ignore`,
+    /// `routes`, `crlf`, `seed`, `schema`, `schema-required`, `store`, `snapshot`, `snapshot-force`, `diff`, `diff-ignore`,
     /// `dry-run`, `stats`, `explain`, `fail-on-change`, `allow-inline-secrets`), never the
     /// `out_`/`err_`/`gvnix-` prefixes or the marker. Set only if the spec card says so.
     const CLAIMED_OPTIONS: &'static [&'static str] = &[];

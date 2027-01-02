@@ -381,6 +381,37 @@ pub struct PortSpec {
     pub any_order: bool,
     /// `?parallel=N` (`--port in=`): inputs that are read at the same time.
     pub parallel: Option<usize>,
+    /// `?schema=@NAME|FILE|none` (`--port in=`): the fields of its records.
+    pub schema: Option<String>,
+    /// A profile's `schema:` or `schemas:`: the first that fits an input counts.
+    pub schemas: Vec<SchemaFor>,
+}
+
+/// A schema, and the inputs it is for (all conditions that are given have to hold).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SchemaFor {
+    /// `@NAME`, or a file.
+    pub schema: String,
+    /// `YYYY-MM-DD`: the date in the name of the input is this or a later one.
+    pub from: Option<String>,
+    /// A pattern for the key or path of the input.
+    pub key: Option<String>,
+    /// Fields that the first records have.
+    pub has: Vec<String>,
+}
+
+impl SchemaFor {
+    /// For every input.
+    pub fn all(schema: &str) -> Self {
+        SchemaFor {
+            schema: schema.to_string(),
+            ..SchemaFor::default()
+        }
+    }
+
+    pub fn is_for_all(&self) -> bool {
+        self.from.is_none() && self.key.is_none() && self.has.is_empty()
+    }
 }
 
 impl PortSpec {
@@ -394,6 +425,8 @@ impl PortSpec {
             compress: Unpacking::Auto,
             any_order: false,
             parallel: None,
+            schema: None,
+            schemas: Vec::new(),
         }
     }
 
@@ -546,15 +579,7 @@ pub fn parse_port_uri(uri: &str) -> Result<PortSpec, String> {
             }
         }
     };
-    let mut spec = PortSpec {
-        target,
-        format: None,
-        append: false,
-        on_error: OnError::Fail,
-        compress: Unpacking::Auto,
-        any_order: false,
-        parallel: None,
-    };
+    let mut spec = PortSpec::to(target);
     if let Some(q) = query {
         apply_params(&mut spec, q).map_err(|m| format!("'{uri}': {m}"))?;
     }
@@ -807,6 +832,7 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
             Some(("parallel", n)) if matches!(n.parse(), Ok(1..=64)) => {
                 spec.parallel = n.parse().ok();
             }
+            Some(("schema", n)) if !n.is_empty() => spec.schema = Some(pct_decode(n)?),
             Some(("on_error", "skip")) => spec.on_error = OnError::Skip,
             Some(("on_error", "fail")) => spec.on_error = OnError::Fail,
             Some(("on_error", "drop")) => spec.on_error = OnError::Drop,
@@ -839,7 +865,7 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                     "unknown parameter '{kv}' (parameters: format=FMT, append=true, \
                      on_error=fail|drop|port:NAME (in: fail|skip), \
                      compress=auto|none|gzip|bzip2|xz|zstd; in: order=input|any, \
-                     parallel=1..64{s3})"
+                     parallel=1..64, schema=@NAME|FILE|none{s3})"
                 ));
             }
         }
