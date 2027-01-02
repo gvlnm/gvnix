@@ -41,7 +41,7 @@ and versions; their copyright stays with their authors.
 
 Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (MIT), `brush-interactive` (MIT), `brush-parser` (MIT), `brush-winnow-args-adapter` (MIT).
 
-## Crates from crates.io (289)
+## Crates from crates.io (291)
 
 | Crate | Version | License |
 |---|---|---|
@@ -121,6 +121,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |
 | fancy-regex | 0.20.2 | MIT |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
+| filetime | 0.2.30 | MIT/Apache-2.0 |
 | find-msvc-tools | 0.1.15 | MIT OR Apache-2.0 |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | fluent | 0.17.0 | Apache-2.0 OR MIT |
@@ -279,6 +280,7 @@ Path crates built from the copies above: `brush-builtins` (MIT), `brush-core` (M
 | syn | 3.0.9 | MIT OR Apache-2.0 |
 | synstructure | 0.14.0 | MIT |
 | tap | 1.0.1 | MIT |
+| tar | 0.4.47 | MIT OR Apache-2.0 |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | terminal_size | 0.4.4 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
