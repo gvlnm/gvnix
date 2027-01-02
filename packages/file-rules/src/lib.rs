@@ -1,6 +1,8 @@
 //! The database of the package `file-rules`: libmagic's rules, as the crate `magic-db` has them,
 //! mended, and those in `rules/` here. The same rules give the same bytes.
 
+#![cfg(target_os = "linux")]
+
 use ciborium::Value;
 use pure_magic::{MagicDb, MagicSource};
 use std::error::Error;

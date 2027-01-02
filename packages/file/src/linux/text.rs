@@ -1,6 +1,6 @@
 //! Names and lines as `file` writes them, and what it says about a text.
 
-use crate::encoding::Found;
+use super::encoding::Found;
 use std::fmt::Write as _;
 use unicode_width::UnicodeWidthStr as _;
 

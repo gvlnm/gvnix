@@ -48,7 +48,7 @@ pub fn error_text(e: &io::Error) -> String {
 
 fn bad(name: &OsStr, e: &io::Error, size: Option<u64>) -> What {
     let why = error_text(e);
-    let n = crate::text::printable(name.as_encoded_bytes());
+    let n = super::text::printable(name.as_encoded_bytes());
     What::Bad {
         text: format!("cannot open `{n}' ({why})"),
         why,
@@ -121,7 +121,7 @@ fn kind(p: &Path, m: &Metadata) -> (&'static str, String) {
     }
     if m.is_symlink() {
         let to = match std::fs::read_link(p) {
-            Ok(t) => crate::text::printable(t.as_os_str().as_encoded_bytes()),
+            Ok(t) => super::text::printable(t.as_os_str().as_encoded_bytes()),
             Err(e) => {
                 return (
                     "inode/symlink",

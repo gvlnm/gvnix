@@ -7,7 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[dependencies]
+# the package is data for every system, and made on Linux
+[target.'cfg(target_os = "linux")'.dependencies]
 ciborium = "0.2"
 # the two belong together: the database has the form of this pure-magic
 magic-db = "=0.7.2"

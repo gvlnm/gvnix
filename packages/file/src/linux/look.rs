@@ -5,9 +5,9 @@
 //! would not end them. So the reader here counts what it gives, and ends the run with a panic
 //! of its own that is caught; a panic of the rules is caught at the same place.
 
-use crate::encoding::{self, Encoding};
-use crate::inode::{self, What};
-use crate::{elf, text, zip};
+use super::encoding::{self, Encoding};
+use super::inode::{self, What};
+use super::{elf, text, zip};
 use pure_magic::MagicDb;
 use pure_magic::readers::{DataRead, DataReader};
 use serde::de::IgnoredAny;

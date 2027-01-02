@@ -141,7 +141,7 @@ fn linked(r: &mut impl DataRead, f: Form, at: u64, n: u64, size: u64, m: &mut Mo
         if kind == PT_INTERP {
             let b = part(r, at, len.min(4096)).unwrap_or_default();
             let b = b.split(|&c| c == 0).next().unwrap_or_default();
-            interpreter = Some(crate::text::printable(b));
+            interpreter = Some(super::text::printable(b));
         } else if kind == PT_DYNAMIC {
             dynamic = true;
             let w = if f.wide { 8 } else { 4 };
@@ -263,7 +263,7 @@ fn note(f: Form, b: &[u8], left: &mut usize, said: &mut Said, out: &mut String) 
             }
             (b"Go\0\0", 4) if !said.id && len < 128 => {
                 said.id = true;
-                let _ = write!(out, ", Go BuildID={}", crate::text::printable(data));
+                let _ = write!(out, ", Go BuildID={}", super::text::printable(data));
             }
             _ => {}
         }

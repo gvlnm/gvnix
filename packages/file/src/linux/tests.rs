@@ -1,7 +1,7 @@
-use crate::encoding::{self, Encoding};
-use crate::inode::What;
-use crate::look::{Kind, Rules, on_a_large_stack};
-use crate::text::{describe, printable, width};
+use super::encoding::{self, Encoding};
+use super::inode::What;
+use super::look::{Kind, Rules, on_a_large_stack};
+use super::text::{describe, printable, width};
 use pure_magic::{MagicDb, MagicSource};
 use std::io::Write as _;
 use std::sync::OnceLock;
