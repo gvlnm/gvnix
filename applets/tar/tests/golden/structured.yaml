@@ -1,34 +1,56 @@
-# Golden cases, suite `structured` (06 §4). Fill in args/files/stdin, then record the
-# expectation from GNU: `cargo xtask golden tar --record-from-gnu <id>`.
-# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+# Golden cases, suite `structured` (06 §4). The expectations come from GNU tar 1.35
+# (`cargo xtask golden tar --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. The archives in `fixtures/tar` were made by GNU tar, those with
+# hostile members by Python's tarfile.
 applet: tar
 suite: structured
 cases:
   - id: tar-jsonl
-    args: []
+    args: ["-tf", "gnu.tar", "--emit", "jsonl", "d/a", "d/hl", "d/sl", "d/sub"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
     skip_gnu: true
-    expect: null
+    expect: {"rows": [{"archive": "gnu.tar", "path": "d/a", "kind": "file", "flag": "0", "size": 3, "stored": 3, "mode": 416, "uid": 1234, "gid": 5678, "owner": "alice", "group": "staff", "mtime": 1580702706000000000, "format": "gnu"}, {"path": "d/hl", "kind": "hardlink", "flag": "1", "size": 0, "target": "d/a"}, {"path": "d/sl", "kind": "symlink", "target": "a"}, {"path": "d/sub", "kind": "dir", "mode": 448}, {"path": "d/sub/x", "kind": "file", "size": 3}], "absent": ["name"], "code": 0}
+
   - id: tar-describe
-    args: []
-    skip_gnu: true
-    expect: null
+    describe: ["-t"]
+    expect: {"present": ["archive", "path", "kind", "flag", "size", "stored", "mode", "uid", "gid", "owner", "group", "mtime", "target", "major", "minor", "format", "offset"]}
+
+  - id: tar-describe-bytes  # without -t the output is bytes
+    describe: ["-c", "a"]
+    expect: {"present": ["line", "lineno"]}
+
   - id: tar-sql-1
-    args: []
+    args: ["-tf", "gnu.tar", "--sql", "SELECT path, size WHERE kind = 'file' AND size > 3 ORDER BY size DESC, path"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
     skip_gnu: true
-    expect: null
+    expect: {"stdout": "d/llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll/llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll\t5\ntop\t4\n", "code": 0}
+
   - id: tar-sql-2
-    args: []
+    args: ["-tf", "sparse-1.0.tar", "--sql", "SELECT count(*) AS n, sum(size) AS size, sum(stored) AS stored"]
+    files: {"sparse-1.0.tar": {"file": "../fixtures/tar/sparse-1.0.tar"}}
     skip_gnu: true
-    expect: null
+    expect: {"code": 0}
+
   - id: tar-select
-    args: []
+    args: ["-tf", "gnu.tar", "--select", "path,mode", "--emit", "jsonl", "top"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
     skip_gnu: true
-    expect: null
+    expect: {"rows": [{"path": "top", "mode": 420}], "absent": ["size", "kind", "target"], "code": 0}
+
   - id: tar-route
-    args: []
+    args: ["-tf", "gnu.tar", "--out_Links=kind = 'symlink'", "--port", "Links=links.txt", "d/a", "d/sl", "d/out"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
     skip_gnu: true
-    expect: null
+    expect: {"stdout": "d/a\n", "files": {"links.txt": "d/out\nd/sl\n"}, "code": 0}
+
   - id: tar-unknown-field
-    args: []
+    args: ["-tf", "gnu.tar", "--sql", "WHERE nope = 1"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
     skip_gnu: true
-    expect: null
+    expect: {"stdout": "", "stderr": "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: archive, path, name, kind, flag, size, stored, mode, uid, gid, owner, group, mtime, target, major, minor, format, offset)\n", "code": 1}
+
+  - id: tar-err-route
+    args: ["-tf", "nope.tar", "--err_Missing=errno = 'ENOENT'", "--port", "Missing=m.txt"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
+    skip_gnu: true
+    expect: {"code": 2}

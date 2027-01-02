@@ -123,7 +123,7 @@ impl<'a> Shown<'a> {
             if name.is_empty() || numeric || m.format == Format::V7 {
                 id.to_string()
             } else {
-                String::from_utf8_lossy(name).into_owned() // lint: allow(lossy) display only
+                super::names::owner(name)
             }
         };
         Shown {
@@ -326,7 +326,7 @@ impl TextFormatter for Table {
                     _ => "-1".into(),
                 }
             } else {
-                String::from_utf8_lossy(n).into_owned() // lint: allow(lossy) display only
+                super::names::owner(n)
             }
         };
         let flag = bytes(r, TAR::FLAG).first().copied().unwrap_or(b'0');

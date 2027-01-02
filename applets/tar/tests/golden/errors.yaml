@@ -1,51 +1,281 @@
-# Golden cases, suite `errors` (06 §4). Fill in args/files/stdin, then record the
-# expectation from GNU: `cargo xtask golden tar --record-from-gnu <id>`.
-# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+# Golden cases, suite `errors` (06 §4). The expectations come from GNU tar 1.35
+# (`cargo xtask golden tar --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. The archives in `fixtures/tar` were made by GNU tar, those with
+# hostile members by Python's tarfile.
 applet: tar
 suite: errors
 cases:
-  - id: tar-cut  # an archive that ends early
-    args: []
-    files: {}
-    stdin: null
-    expect: null
+  - id: tar-cut
+    args: ["-xvf", "cut.tar"]
+    files: {"cut.tar": {"file": "../fixtures/tar/cut.tar"}}
+    expect:
+      stdout: |
+        d/a
+        big
+      stderr: |
+        <prog>: Unexpected EOF in archive
+        <prog>: Unexpected EOF in archive
+        <prog>: Error is not recoverable: exiting now
+      code: 2
+
+  - id: tar-cut-list
+    args: ["-tf", "cut.tar"]
+    files: {"cut.tar": {"file": "../fixtures/tar/cut.tar"}}
+    expect:
+      stdout: |
+        d/a
+        big
+      stderr: |
+        <prog>: Unexpected EOF in archive
+        <prog>: Error is not recoverable: exiting now
+      code: 2
+
+  - id: tar-cut-header
+    args: ["-tf", "cut-header.tar"]
+    files: {"cut-header.tar": {"file": "../fixtures/tar/cut-header.tar"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: This does not look like a tar archive
+        <prog>: Exiting with failure status due to previous errors
+      code: 2
+
+  - id: tar-damaged
+    args: ["-tf", "damaged.tar"]
+    files: {"damaged.tar": {"file": "../fixtures/tar/damaged.tar"}}
+    expect:
+      stdout: |
+        d/
+        d/a
+        d/empty/
+        d/hl
+        d/llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll/
+      stderr: ''
+      code: 0
+
+  - id: tar-not-an-archive
+    args: ["-tf", "a"]
+    files: {"a": "hello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: This does not look like a tar archive
+        <prog>: Skipping to next header
+        <prog>: Exiting with failure status due to previous errors
+      code: 2
+
   - id: tar-err-missing-file
-    args: []
-    files: {}
-    stdin: null
-    expect: null
+    args: ["-cf", "a.tar", "--sort=name", "--owner=alice:1234", "--group=staff:5678", "--mtime=@1000000000", "-b1", "nope", "a"]
+    files: {"a": "1\n"}
+    record_files: ["a.tar"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: Cannot stat: No such file or directory
+        <prog>: Exiting with failure status due to previous errors
+      code: 2
+      files:
+        a.tar: "a\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\00000644\00002322\00013056\000000000002\007346545000\0010154\0 0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0ustar  \0alice\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0staff\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\01\n\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+
+  - id: tar-err-missing-archive
+    args: ["-tf", "nope.tar"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope.tar: Cannot open: No such file or directory
+        <prog>: Error is not recoverable: exiting now
+      code: 2
+
   - id: tar-err-permission
-    args: []
-    files: {}
-    stdin: null
-    expect: null
+    args: ["-cf", "a.tar", "--sort=name", "--owner=alice:1234", "--group=staff:5678", "--mtime=@1000000000", "-b1", "p", "q", "a"]
+    files: {"a": "1\n", "p": {"content": "x\n", "mode": "0000"}, "q": {"dir": true, "mode": "0000"}}
+    record_files: ["a.tar"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: p: Cannot open: Permission denied
+        <prog>: q: Cannot open: Permission denied
+        <prog>: Exiting with failure status due to previous errors
+      code: 2
+      files:
+        a.tar: "a\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\00000644\00002322\00013056\000000000002\007346545000\0010154\0 0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0ustar  \0alice\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0staff\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\01\n\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+
+  - id: tar-err-permission-extract
+    args: ["-xf", "gnu.tar", "-C", "o", "top"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}, "o": {"dir": true, "mode": "0555"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: top: Cannot open: Permission denied
+        <prog>: Exiting with failure status due to previous errors
+      code: 2
+
   - id: tar-err-usage
-    args: []
-    files: {}
-    stdin: null
-    expect: null
-  - id: tar-auth-denied
-    args: []
-    env: { GVNIX_TEST_POLICY: deny }
+    args: ["-tf", "a", "--nope"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: unrecognized option '--nope'
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 64
+
+  - id: tar-err-no-mode
+    args: ["-f", "a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: You must specify one of the '-Acdtrux', '--delete' or '--test-label' options
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+
+  - id: tar-err-two-modes
+    args: ["-ctf", "a"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: You may not specify more than one '-Acdtrux', '--delete' or  '--test-label' option
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+
+  - id: tar-err-two-methods
+    args: ["-czjf", "a", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Conflicting compression options
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+
+  - id: tar-err-number
+    args: ["-tf", "a", "--strip-components=x"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: x: Invalid number of elements
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+
+  - id: tar-err-format
+    args: ["-cf", "a", "--format=foo", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: foo: Invalid archive format
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+
+  - id: tar-err-owner
+    args: ["-cf", "a", "--owner=a:b", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: b: Invalid owner or group ID
+        <prog>: Error is not recoverable: exiting now
+      code: 2
+
+  - id: tar-err-mode
+    args: ["-cf", "a", "--mode=zz", "b"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Invalid mode given on option
+        <prog>: Error is not recoverable: exiting now
+      code: 2
+
+  - id: tar-err-old-form
+    args: ["cbf"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Old option 'b' requires an argument.
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+
+  - id: tar-err-option-order
+    args: ["-cf", "a.tar", "--sort=name", "--owner=alice:1234", "--group=staff:5678", "--mtime=@1000000000", "-b1", "a", "--exclude=x"]
+    files: {"a": "1\n"}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: The following options were used after non-option arguments.  These options are positional and affect only arguments that follow them.  Please, rearrange them properly.
+        <prog>: --exclude ‘x’ has no effect
+        <prog>: Exiting with failure status due to previous errors
+      code: 2
+
+  - id: tar-err-sample-file  # the archive stays as it was
+    args: ["-cf", "a.tar", "--mtime=./nope", "a"]
+    files: {"a": "1\n", "a.tar": "old\n"}
+    record_files: ["a.tar"]
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: ./nope: Cannot stat: No such file or directory
+        <prog>: Date sample file not found
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+      files:
+        a.tar: |
+          old
+
+  - id: tar-err-append-packed
+    args: ["-rzf", "small.gzip", "small.gzip"]
+    files: {"small.gzip": {"file": "../fixtures/tar/small.gzip"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: Cannot update compressed archives
+        Try 'tar --help' or 'tar --usage' for more information.
+      code: 2
+
+  - id: tar-err-chdir
+    args: ["-xf", "gnu.tar", "-C", "nope"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: Cannot open: No such file or directory
+        <prog>: Error is not recoverable: exiting now
+      code: 2
+
+  - id: tar-err-not-found
+    args: ["-xf", "gnu.tar", "nope", "d/a", "--wildcards", "z*"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
+    expect:
+      stdout: ''
+      stderr: |
+        <prog>: nope: Not found in archive
+        <prog>: z*: Not found in archive
+        <prog>: Exiting with failure status due to previous errors
+      code: 2
+
+  - id: tar-auth-denied  # nothing is made
+    args: ["-xf", "gnu.tar"]
+    files: {"gnu.tar": {"file": "../fixtures/tar/gnu.tar"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
     skip_gnu: true
-    expect: { stdout: "", code: 126 }
-  - id: tar-actions-1  # actions table row 1
-    actions: []
+    expect: {"stdout": "", "code": 126}
+
+  - id: tar-actions-1
+    actions: ["-tf", "a.tar"]
     skip_gnu: true
-    expect: null
-  - id: tar-actions-2  # actions table row 2
-    actions: []
+    expect: {"actions": [{"name": "tar.read", "class": "Read", "resources": [{"path": "a.tar"}]}]}
+
+  - id: tar-actions-2
+    actions: ["-cf", "a.tar", "b", "c"]
     skip_gnu: true
-    expect: null
-  - id: tar-actions-3  # actions table row 3
-    actions: []
+    expect: {"actions": [{"name": "tar.read", "class": "Read", "resources": [{"path": "b"}, {"path": "c"}]}, {"name": "tar.write", "class": "Write", "resources": [{"path": "a.tar"}]}]}
+
+  - id: tar-actions-3  # -k: nothing is removed
+    actions: ["-xkf", "a.tar", "-C", "o"]
     skip_gnu: true
-    expect: null
-  - id: tar-actions-4  # actions table row 4
-    actions: []
+    expect: {"actions": [{"name": "tar.read", "class": "Read", "resources": [{"path": "a.tar"}]}, {"name": "tar.extract", "class": "Write", "resources": [{"path": "o"}]}]}
+
+  - id: tar-actions-4
+    actions: ["-xf", "a.tar", "--no-same-owner"]
     skip_gnu: true
-    expect: null
-  - id: tar-actions-5  # actions table row 5
-    actions: []
+    expect: {"actions": [{"name": "tar.read", "class": "Read", "resources": [{"path": "a.tar"}]}, {"name": "tar.extract", "class": "Write", "resources": [{"path": "."}]}, {"name": "tar.overwrite", "class": "Delete", "resources": [{"path": "."}]}]}
+
+  - id: tar-actions-5
+    actions: ["-xf", "a.tar", "--same-owner"]
     skip_gnu: true
-    expect: null
+    expect: {"actions": [{"name": "tar.read", "class": "Read", "resources": [{"path": "a.tar"}]}, {"name": "tar.extract", "class": "Write", "resources": [{"path": "."}]}, {"name": "tar.overwrite", "class": "Delete", "resources": [{"path": "."}]}, {"name": "tar.set_owner", "class": "Admin", "resources": [{"path": "."}]}]}

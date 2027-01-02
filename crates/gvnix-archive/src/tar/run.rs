@@ -65,9 +65,13 @@ fn list(run: &mut Run<'_>, start: Instant) -> Result<(), Halt> {
             } else {
                 &m.name
             };
-            let mut row = run.io.out().row();
+            let out = run.io.out();
+            let schema = out.schema().clone();
+            let mut row = out.row();
             for (id, v) in values(&a.file, &m, name, link) {
-                row = row.set(id, v);
+                if schema.is_present(id) {
+                    row = row.set(id, v);
+                }
             }
             if row.emit() == Flow::Stop {
                 return Err(Halt::Closed);

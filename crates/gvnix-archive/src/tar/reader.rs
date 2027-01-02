@@ -18,6 +18,11 @@ pub const NAME_LIMIT: u64 = 1 << 20;
 pub const PAX_LIMIT: u64 = 16 << 20;
 /// The most pieces of a file with holes.
 pub const MAP_LIMIT: usize = 1 << 20;
+/// A text of a global header, which counts for every member after it: without a limit a small
+/// archive of many members would make work without end.
+const GLOBAL_TEXT_LIMIT: usize = 4096;
+/// Things to tell about one pax header.
+const NOTE_LIMIT: usize = 1000;
 
 /// Where the bytes of an archive come from, unpacked.
 pub trait Pull {
@@ -475,7 +480,7 @@ impl<'a> Reader<'a> {
                     let v = self.whole(size, PAX_LIMIT, "An extended header")?;
                     let mut p = Pax::default();
                     self.records(&v, &mut p, false);
-                    self.global = p;
+                    self.keep_global(p);
                 }
                 _ => {
                     self.last = Last::Good;
@@ -485,6 +490,30 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+    }
+
+    /// What a global header says to all members after it. This is copied for each of them, so it
+    /// has to be small.
+    fn keep_global(&mut self, mut p: Pax) {
+        // the holes are of one file
+        (p.map, p.pieces, p.half) = (Vec::new(), None, None);
+        for (key, t) in [
+            ("path", &mut p.path),
+            ("linkpath", &mut p.link),
+            ("uname", &mut p.uname),
+            ("gname", &mut p.gname),
+            ("GNU.sparse.name", &mut p.sparse_name),
+        ] {
+            if let Some(n) = t.as_ref().map(Vec::len)
+                && n > GLOBAL_TEXT_LIMIT
+            {
+                *t = None;
+                self.error(format!(
+                    "{key} of {n} bytes in a global header: more than {GLOBAL_TEXT_LIMIT} are not used"
+                ));
+            }
+        }
+        self.global = p;
     }
 
     /// Puts a member together from its headers.
@@ -532,8 +561,6 @@ impl<'a> Reader<'a> {
             n
         });
         let mut pax = self.global.clone();
-        // the holes are of one file
-        (pax.map, pax.pieces, pax.half) = (Vec::new(), None, None);
         if let Some(b) = own {
             pax.any = true;
             self.records(b, &mut pax, true);
@@ -706,7 +733,12 @@ impl<'a> Reader<'a> {
     /// The records of a pax header: `LENGTH KEYWORD=VALUE\n`.
     fn records(&mut self, b: &[u8], p: &mut Pax, tell: bool) {
         let mut rest = b;
+        let most = self.notes.len() + NOTE_LIMIT;
         loop {
+            if self.notes.len() >= most {
+                self.error("Malformed extended header: the rest of it is not read");
+                return;
+            }
             let blanks = |b: &[u8]| b.iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
             let start = blanks(rest);
             let digits = rest[start..]
@@ -1026,6 +1058,49 @@ mod tests {
         .concat();
         let (_, notes, _) = read(&many);
         assert_eq!(notes[0], "x: malformed sparse archive member");
+    }
+
+    /// What a global header says is copied for every member: it stays small, whatever it is.
+    #[test]
+    fn a_global_header_costs_each_member_little() {
+        let long = "x".repeat(8 << 20);
+        let map = "0,1,".repeat(1 << 20) + "0,1";
+        for (key, value) in [
+            ("uname", &long),
+            ("gname", &long),
+            ("path", &long),
+            ("linkpath", &long),
+            ("GNU.sparse.name", &long),
+            ("GNU.sparse.map", &map),
+        ] {
+            let b = pax(&[("GNU.sparse.numblocks", "1048576"), (key, value)]);
+            let size = record("GNU.sparse.numblocks", "1048576").len() + record(key, value).len();
+            let mut a = head("g", flag::PAX_GLOBAL, size as u64);
+            a.extend(&b[b.len() - size.next_multiple_of(BLOCK)..]);
+            a.extend(head("f", flag::FILE, 0));
+            a.extend([0; 1024]);
+            let mut src = &a[..];
+            let mut r = Reader::new(&mut src);
+            let m = r.next_member().unwrap().unwrap();
+            assert_eq!(m.name, b"f", "{key}");
+            let g = &r.global;
+            let texts = [&g.path, &g.link, &g.uname, &g.gname, &g.sparse_name];
+            let kept: usize = texts.iter().map(|t| t.as_ref().map_or(0, Vec::len)).sum();
+            assert!(
+                kept <= 5 * GLOBAL_TEXT_LIMIT && g.map.capacity() == 0,
+                "{key}"
+            );
+            assert_eq!(r.notes.len(), 1, "{key}: {:?}", r.notes);
+        }
+    }
+
+    #[test]
+    fn a_broken_header_is_told_about_only_so_often() {
+        let b = "5 a=\n".repeat(100_000);
+        let mut src = &b""[..];
+        let mut r = Reader::new(&mut src);
+        r.records(b.as_bytes(), &mut Pax::default(), true);
+        assert_eq!(r.notes.len(), NOTE_LIMIT + 1);
     }
 
     #[test]

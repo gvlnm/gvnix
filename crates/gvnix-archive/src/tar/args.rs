@@ -474,12 +474,12 @@ const POSITIONAL: [&str; 16] = [
 ];
 
 /// Options of GNU tar that are refused (LIMITATIONS).
-const REFUSED: [(&str, Option<char>); 36] = [
+const REFUSED: [(&str, Option<char>); 35] = [
     ("catenate", Some('A')),
     ("concatenate", None),
     ("delete", None),
-    ("diff", Some('d')),
-    ("compare", None),
+    // `--diff` is the core's: a list against a snapshot
+    ("compare", Some('d')),
     ("test-label", None),
     ("sparse", Some('S')),
     ("incremental", Some('G')),
@@ -950,7 +950,8 @@ pub fn parse(table: &OptTable, c: &ParseCtx) -> Result<TarArgs, UsageError> {
         ignore_failed_read: false,
         show_transformed: false,
         full_time: false,
-        quiet: BTreeSet::new(),
+        // what GNU tar tells only when asked
+        quiet: BTreeSet::from(["missing-zero-blocks"]),
         tz: c.tz(),
         stdin_tty: c.stdin_tty,
         stdout_tty: c.stdout_tty,
@@ -1298,6 +1299,28 @@ fn warning(v: &OsStr, quiet: &mut BTreeSet<&'static str>) -> Result<(), UsageErr
         t.push_str(&format!("\n  - {}", quoted(w.as_bytes())));
     }
     Err(UsageError::raw(format!("tar: {t}\n"), 2))
+}
+
+/// Is this line of a list one of the options of tar, with a value where it needs one? Then it is
+/// not passed over.
+pub fn known_option(words: &[&[u8]]) -> bool {
+    let Some(first) = words.first() else {
+        return false;
+    };
+    let option = String::from_utf8_lossy(first); // lint: allow(lossy) compared with the options
+    let (name, value) = match option.split_once('=') {
+        Some((n, _)) => (n, true),
+        None => (&*option, words.len() > 1),
+    };
+    command("tar", "").get_arguments().any(|a| {
+        let named = match name.strip_prefix("--") {
+            Some(l) => {
+                a.get_long() == Some(l) || a.get_all_aliases().is_some_and(|v| v.contains(&l))
+            }
+            None => a.get_short() == name.chars().nth(1),
+        };
+        named && (value || !a.get_action().takes_values())
+    })
 }
 
 /// The options that a list (`-T`) may have on its lines.

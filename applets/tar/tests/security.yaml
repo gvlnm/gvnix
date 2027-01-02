@@ -1,0 +1,202 @@
+# `cargo xtask security tar` (docs/06-testing.md §4.4). The hostile archives are made by GNU tar in
+# `setup`. Each kind of hole that other programs had is here: links of the archive that later
+# members go through, links that were there, links to links, `..`, absolute names, a folder that
+# turns into a link, attributes set through a link, set-ID files, and the same by another user
+# while the command works.
+applet: tar
+cases:
+  # ---- what the archive holds ----
+  - id: link-in-the-archive
+    about: a link of the archive leads out, and the next member is written through it
+    setup: ln -s $O l; /usr/bin/tar -cf a.tar l; rm l; mkdir l; echo evil >l/f; /usr/bin/tar -rf a.tar l/f; rm -r l
+    run: [tar, -xf, a.tar]
+    check: ls -A $O; test -z "$(ls -A $O)"
+    gnu_differs: GNU tar says File exists or Not a directory
+
+  - id: folder-then-link-then-file
+    about: a folder of the archive is replaced by a link, and a remembered way still goes there
+    setup: |
+      mkdir d; echo one >d/a; /usr/bin/tar -cf a.tar d; rm -r d; ln -s $O d; /usr/bin/tar -rf a.tar d
+      rm d; mkdir d; echo evil >d/f; /usr/bin/tar -rf a.tar d/f; rm -r d
+    run: [tar, -xf, a.tar]
+    check: ls -A $O; test -z "$(ls -A $O)"
+    gnu_differs: the text of the message
+
+  - id: empty-folder-then-link-then-file
+    about: as before, with a folder that can be replaced since it is empty
+    setup: |
+      mkdir d; /usr/bin/tar -cf a.tar d; rmdir d; ln -s $O d; /usr/bin/tar -rf a.tar d
+      rm d; mkdir d; echo evil >d/f; /usr/bin/tar -rf a.tar d/f; rm -r d
+    run: [tar, -xf, a.tar]
+    check: ls -A $O; test -z "$(ls -A $O)"
+    gnu_differs: the text of the message
+
+  - id: chain-of-links
+    about: links that are harmless one by one lead out together
+    setup: |
+      mkdir -p t/a/b; ln -s a/b t/one; ln -s one/../../.. t/two; (cd t; /usr/bin/tar -cf ../a.tar a one two)
+      rm t/two; mkdir t/two; echo evil >t/two/f; (cd t; /usr/bin/tar -rf ../a.tar two/f); rm -r t; mkdir -p in/in
+    run: [tar, -xf, a.tar, -C, in/in]
+    check: find . -name f; test -z "$(find . -name f)"
+    gnu_differs: the text of the message
+
+  - id: hard-link-to-a-link
+    about: a hard link to a link that leads out is opened, or its target gets the mode and owner
+    setup: |
+      echo secret >$O/victim; chmod 600 $O/victim; ln -s $O/victim s; ln s h; /usr/bin/tar -cf a.tar s h; rm h
+      echo evil >h; chmod 666 h; chown alice h; /usr/bin/tar -rf a.tar h; rm s h
+    run: [tar, -xf, a.tar]
+    check: stat -c '%a %U' $O/victim; grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: hard-link-out
+    about: a hard link to an absolute name makes a name for a file outside, which is then written to
+    setup: |
+      echo secret >victim; chmod 600 victim; ln victim h
+      /usr/bin/tar -P --transform "s,^victim,$W/victim," -cf a.tar victim h; rm h; echo evil >h; /usr/bin/tar -rf a.tar h; rm h; mkdir in
+    run: [tar, -xf, a.tar, -C, in, h]
+    check: stat -c '%h %a' victim; grep -qx secret victim && test "$(stat -c '%h %a' victim)" = '1 600'
+
+  - id: hard-link-through-a-link
+    about: a hard link whose target goes through a link of the archive
+    setup: |
+      echo secret >victim; mkdir t; ln -s .. t/up; mkdir t/x; echo >t/x/victim; ln t/x/victim t/h
+      (cd t; /usr/bin/tar --transform 's,^x/,up/,' -cf ../a.tar up x/victim h); rm -r t; mkdir in
+    run: [tar, -xf, a.tar, -C, in, up, h]
+    check: stat -c %h victim; test "$(stat -c %h victim)" = 1
+    gnu_differs: GNU tar makes the link up at the end, so its message is another
+
+  - id: dots
+    about: a member named ../f
+    setup: echo evil >f; /usr/bin/tar -P --transform 's,^,../,' -cf a.tar f; rm f; mkdir in
+    run: [tar, -xf, a.tar, -C, in]
+    check: ls; test ! -e f
+
+  - id: absolute
+    about: a member with an absolute name
+    setup: echo evil >f; /usr/bin/tar -P --transform "s,^,$O/," -cf a.tar f; rm f
+    run: [tar, -xf, a.tar]
+    check: ls -A $O; test -z "$(ls -A $O)"
+
+  - id: terminal-codes-in-owners
+    about: the name of an owner in the archive sends control characters to the terminal
+    setup: |
+      echo x >f; /usr/bin/tar --owner=$'\e[31mred:1' --group=$'\e]0;title\a:1' -cf gnu.tar f
+      /usr/bin/tar --format=pax --owner=$'\e[31m\xc2\x9bred-and-much-longer-than-32-bytes:1' --group=g:1 -cf pax.tar f; cat gnu.tar pax.tar >a.tar
+    run: [tar, -tvif, a.tar]
+    check: cat -v $OUT; ! LC_ALL=C grep -q $'[\x01-\x09\x0b-\x1f\x7f]' $OUT
+    gnu_differs: GNU tar prints owners and groups as they are
+
+  # ---- what is there already ----
+  - id: link-at-the-name
+    about: a file is written through a link that has its name
+    setup: echo new >f; chmod 666 f; /usr/bin/tar -cf a.tar f; rm f; echo secret >$O/victim; chmod 600 $O/victim; ln -s $O/victim f
+    run: [tar, -xf, a.tar]
+    check: stat -c %a $O/victim; grep -qx secret $O/victim && test "$(stat -c %a $O/victim)" = 600 && test ! -L f && grep -qx new f
+
+  - id: link-at-the-name-with-overwrite
+    about: with --overwrite, too
+    setup: echo new >f; chmod 666 f; /usr/bin/tar -cf a.tar f; rm f; echo secret >$O/victim; chmod 600 $O/victim; ln -s $O/victim f
+    run: [tar, --overwrite, -xf, a.tar]
+    check: stat -c %a $O/victim; grep -qx secret $O/victim && test "$(stat -c %a $O/victim)" = 600
+
+  - id: second-name-of-a-file
+    about: a file with two names is written to, and the other name has the new contents
+    setup: echo new >f; /usr/bin/tar -cf a.tar f; rm f; echo old >other; ln other f
+    run: [tar, -xf, a.tar]
+    check: cat other f; grep -qx old other && grep -qx new f
+
+  - id: no-folder-is-emptied
+    about: a file with the name of a folder that is not empty
+    setup: echo new >d; /usr/bin/tar -cf a.tar d; rm d; mkdir d; echo mine >d/f
+    run: [tar, -xf, a.tar]
+    check: cat d/f; grep -qx mine d/f
+
+  # ---- rights ----
+  - id: no-set-user-id-of-root
+    about: root unpacks a set-user-ID file without its owner, and it becomes root's
+    setup: echo x >f; chown alice f; chmod 6755 f; /usr/bin/tar -cf a.tar f; rm f
+    run: [tar, --no-same-owner, -xf, a.tar]
+    check: stat -c '%a %U' f; test "$(stat -c '%a %U' f)" = '755 root'
+    gnu_differs: GNU tar makes a set-user-ID file of root
+
+  - id: set-user-id-of-a-user
+    about: an ordinary user gets a set-user-ID file without -p
+    setup: echo x >f; chown bob f; chmod 6755 f; /usr/bin/tar -cf a.tar f; rm f; chmod 777 .
+    user: alice
+    run: [tar, -xf, a.tar]
+    check: stat -c '%a %U' f; test "$(stat -c '%a %U' f)" = '755 alice'
+
+  - id: owner-and-mode-as-root
+    about: root gives the files back to their owners
+    setup: mkdir d; echo x >d/f; chown -R alice:bob d; chmod 750 d; chmod 640 d/f; /usr/bin/tar -cf a.tar d; rm -r d
+    run: [tar, -xf, a.tar]
+    check: stat -c '%n %a %U %G' d d/f; test "$(stat -c '%a %U %G' d d/f | tr '\n' ' ')" = '750 alice bob 640 alice bob '
+
+  # ---- another user at work in the folder ----
+  - id: folder-turns-into-a-link
+    about: a folder is swapped for a link while the files in it are unpacked
+    setup: |
+      mkdir -p d/a d/b; echo new >d/a/f; echo new >d/b/f; chmod 777 d/a; chown alice d/a; /usr/bin/tar -cf a.tar d; rm -r d
+      mkdir $O/victim; echo theirs >$O/victim/f; chmod 700 $O/victim; touch -d 2001-01-01 $O/victim
+    run: [tar, -xf, a.tar]
+    swap: mv d/a aside && ln -s $O/victim d/a
+    check: stat -c '%a %U %Y' $O/victim; cat $O/victim/f; grep -qx theirs $O/victim/f && test "$(stat -c '%a %U %Y' $O/victim)" = '700 root 978307200'
+
+  - id: outer-folder-turns-into-a-link
+    about: the same one level higher
+    setup: |
+      mkdir -p d/a; echo new >d/a/f; chmod 777 d/a; /usr/bin/tar -cf a.tar d; rm -r d
+      mkdir -p $O/victim/a; echo theirs >$O/victim/a/f; chmod 700 $O/victim/a
+    run: [tar, -xf, a.tar]
+    swap: mv d aside && ln -s $O/victim d
+    check: stat -c %a $O/victim/a; cat $O/victim/a/f; grep -qx theirs $O/victim/a/f && test "$(stat -c %a $O/victim/a)" = 700
+
+  - id: link-planted-at-the-name
+    about: a link is planted where the next file goes
+    setup: echo new >f; chmod 666 f; /usr/bin/tar -cf a.tar f; rm f; echo secret >$O/victim; chmod 600 $O/victim
+    run: [tar, -xf, a.tar]
+    swap: rm -f f; ln -s $O/victim f
+    check: stat -c '%a %U' $O/victim; grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: link-planted-with-overwrite
+    about: the same with --overwrite and a file that was there
+    setup: echo new >f; chmod 666 f; /usr/bin/tar -cf a.tar f; echo old >f; echo secret >$O/victim; chmod 600 $O/victim
+    run: [tar, --overwrite, -xf, a.tar]
+    swap: rm -f f; ln -s $O/victim f
+    check: stat -c '%a %U' $O/victim; grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: another-file-at-the-name
+    about: root's private file is moved to the name and gets the owner and mode of the archive
+    setup: echo new >f; chmod 666 f; chown alice f; echo >g; /usr/bin/tar -cf a.tar f g; rm f g; echo s >secret; chmod 600 secret
+    run: [tar, -xf, a.tar]
+    swap: '[ -f f ] && [ -f secret ] && mv f aside && mv secret f'
+    check: s=secret; [ -f $s ] || s=f; if grep -qx s $s; then test "$(stat -c '%a %U' $s)" = '600 root'; fi
+
+  - id: target-of-a-hard-link-is-swapped
+    about: a hard link is made to what a planted link leads to
+    setup: echo x >f; ln f h; /usr/bin/tar -cf a.tar f h; rm f h; echo secret >victim
+    run: [tar, -xf, a.tar]
+    swap: rm -f f; ln -s victim f
+    check: stat -c %h victim; test "$(stat -c %h victim)" = 1
+
+  # ---- storing ----
+  - id: stored-file-turns-into-a-link
+    about: a file swapped for a link is followed, and root's secret is in the archive
+    setup: echo secret >$O/victim; chmod 600 $O/victim; mkdir d; echo mine >d/f; chown -R alice d
+    run: [tar, -cf, $O/a.tar, d]
+    swap: rm -f d/f; ln -s $O/victim d/f
+    check: '! /usr/bin/tar -xOf $O/a.tar 2>/dev/null | grep -qx secret'
+
+  - id: stored-folder-turns-into-a-link
+    about: a folder swapped for a link is entered
+    setup: mkdir $O/victim; echo secret >$O/victim/f; mkdir -p d/a; echo mine >d/a/f
+    run: [tar, -cf, $O/a.tar, d]
+    swap: mv d/a aside && ln -s $O/victim d/a
+    check: '! /usr/bin/tar -xOf $O/a.tar 2>/dev/null | grep -qx secret'
+
+  - id: stored-file-turns-into-a-fifo
+    about: the command waits for ever for somebody to write
+    setup: mkdir d; echo mine >d/f
+    run: [tar, -cf, $O/a.tar, d]
+    swap: rm -f d/f; mkfifo d/f
+    check: test -f $O/a.tar || test "$PHASE" = race

@@ -50,6 +50,7 @@ card is the authority if the two disagree.
 | env | `--block-signal`, `--default-signal`, `--ignore-signal`, `--list-signal-handling`, `-v/--debug` |
 | find | `-fstype`, `-context`, `-ok`/`-okdir`, `-printf %Z` |
 | grep | `-P` (PCRE), back-references (`\1`), `--color=always`, `-T`, `-U` |
+| tar | `-A`, `-d`, `--delete`, `--test-label`; storing files with holes as such (`-S`; they can be read); incremental backups (`-g`, `-G`, `--level`); volumes, tapes and archives on other computers (`-M`, `-L`, `-F`, `-V`, `-W`, `HOST:FILE`); other compression (`-I`, `-Z`, `--lzip`, `--lzma`, `--lzop`); `--transform`, `--one-top-level`, `--remove-files`, `--to-command`, `--backup`, `-K`, `-N`, `--newer-mtime`, `--occurrence`, `--pax-option`, `--checkpoint`, `-w`, `-l`, `-R`; attributes (`--acls`, `--selinux`, `--xattrs`); `--owner-map`, `--group-map`; `--keep-directory-symlink`, `--no-overwrite-dir`, `--recursive-unlink`; `--exclude-caches`, `--exclude-tag`, `--exclude-ignore` and their relatives; `--quoting-style`; writing the formats `v7` and `oldgnu`; `--sort=inode`; in a list of names (`-T`) other options than `-C`, `--exclude` and `--add-file` |
 | gzip, gunzip, zcat | `--rsyncable`; unpacking `.Z`, `pack`, `compress -H` and zip files, which GNU gzip also reads |
 | hostname | setting the name (any operand, `-F`, `-b`), `-y/--nis` (NIS); `-A` prints an empty line and `-f` the nodename until the core resolver does reverse and canonical lookups |
 | id | `-Z/--context` |

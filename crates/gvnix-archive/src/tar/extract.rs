@@ -289,10 +289,15 @@ impl Extract {
             while at < end {
                 run.alive()?;
                 let n = (end - at).min(self.buf.len() as u64) as usize;
-                let n = r.data(&mut self.buf[..n]).map_err(|e| run.broken(e))?;
-                if n == 0 {
-                    return Err(run.broken(Fail::Ends));
-                }
+                let n = match r.data(&mut self.buf[..n]) {
+                    Ok(0) | Err(Fail::Ends) => {
+                        // GNU tar says it for the file and for the archive
+                        run.error("Unexpected EOF in archive");
+                        return Err(run.broken(Fail::Ends));
+                    }
+                    Ok(n) => n,
+                    Err(e) => return Err(run.broken(e)),
+                };
                 out(run, &self.buf[..n])?;
                 at += n as u64;
             }
@@ -743,10 +748,15 @@ impl Extract {
             while left > 0 {
                 run.alive()?;
                 let n = left.min(self.buf.len() as u64) as usize;
-                let n = r.data(&mut self.buf[..n]).map_err(|e| run.broken(e))?;
-                if n == 0 {
-                    return Err(run.broken(Fail::Ends));
-                }
+                let n = match r.data(&mut self.buf[..n]) {
+                    Ok(0) | Err(Fail::Ends) => {
+                        // GNU tar says it for the file and for the archive
+                        run.error("Unexpected EOF in archive");
+                        return Err(run.broken(Fail::Ends));
+                    }
+                    Ok(n) => n,
+                    Err(e) => return Err(run.broken(e)),
+                };
                 if let Err(e) = f.write_all(&self.buf[..n]) {
                     return Ok(Err(e));
                 }

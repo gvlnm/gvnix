@@ -550,13 +550,13 @@ impl Create {
         // an empty file that everybody may read is not opened
         let empty = meta.size == 0 && meta.mode.is_some_and(|m| m & 0o444 == 0o444);
         if meta.kind == FileKind::File && !empty {
-            let h = if a.dereference {
-                at.open_read()
-            } else {
-                at.open_read_nofollow()
-            };
+            // what took its name meanwhile, a pipe, too, is stored as what it is
+            let h = at.open_read_ready(a.dereference);
             match h.and_then(|h| Ok((h.metadata()?, h))) {
-                Ok((m, h)) => (meta, handle) = (m, Some(h)),
+                Ok((m, h)) => {
+                    handle = Some(h).filter(|_| m.kind == FileKind::File);
+                    meta = m;
+                }
                 Err(e) => {
                     self.gone(run, &name, top, "Cannot open", &e);
                     return Ok(None);
@@ -744,7 +744,8 @@ impl Create {
             };
         }
         let stamp = |t: Option<i64>| t.map(Stamp::of).unwrap_or_default();
-        let mut mtime = stamp(m.mtime);
+        let own_time = stamp(m.mtime);
+        let mut mtime = own_time;
         if let Some(t) = self.mtime {
             let later = (mtime.secs, mtime.nanos) > (t.secs, t.nanos);
             if !a.clamp || later {
@@ -788,6 +789,7 @@ impl Create {
             ctime: stamp(m.ctime),
             device,
             pax: (Vec::new(), 0),
+            own_time,
         }
     }
 
@@ -797,7 +799,7 @@ impl Create {
             if n.is_empty() {
                 id.to_string()
             } else {
-                String::from_utf8_lossy(n).into_owned() // lint: allow(lossy) display only
+                super::names::owner(n)
             }
         };
         run.show(&Shown {
@@ -814,7 +816,7 @@ impl Create {
             group: who(&e.gname, e.gid),
             size: e.size,
             device: e.device,
-            mtime: e.mtime,
+            mtime: e.own_time,
         })
     }
 

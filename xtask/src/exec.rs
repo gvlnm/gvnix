@@ -647,6 +647,7 @@ fn check_versions(tag: &str) -> Result<()> {
             "grep",
             "sed",
             "gzip",
+            "tar",
             "util-linux",
             "procps",
             "iproute2",

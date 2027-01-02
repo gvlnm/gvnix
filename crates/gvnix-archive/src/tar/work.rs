@@ -1,7 +1,7 @@
 //! What every mode of `tar` does: messages and the status, the names, the archive as a
 //! stream of bytes.
 
-use super::args::{Item, ListRule, TarArgs, clean, list_line};
+use super::args::{Item, ListRule, TarArgs, clean, known_option, list_line};
 use super::filter::{Method, Unpacked};
 use super::header::BLOCK;
 use super::list::{Lines, Shown};
@@ -130,6 +130,9 @@ impl<'a> Run<'a> {
 
     /// Reading the archive failed.
     pub fn broken(&mut self, f: Fail) -> Halt {
+        if self.ctx.cancelled() {
+            return Halt::Cancelled; // that is why
+        }
         match f {
             Fail::Ends => self.fatal("Unexpected EOF in archive"),
             Fail::Large(t) => self.fatal(t),
@@ -206,10 +209,9 @@ impl<'a> Run<'a> {
             ));
             return Err(self.hint());
         }
-        Ok(Raw::Stage(std::mem::replace(
-            self.io.input(0),
-            Input::empty(),
-        )))
+        let mut i = std::mem::replace(self.io.input(0), Input::empty());
+        self.ctx.end_waiting_reads(&mut i);
+        Ok(Raw::Stage(i))
     }
 
     /// Opens the archive for reading.
@@ -634,6 +636,14 @@ impl List {
                     .filter(|w| !w.is_empty())
                     .collect();
                 let Some(i) = list_line(&words, self.rule) else {
+                    if !known_option(&words) {
+                        run.error(format!(
+                            "{}:{}: unrecognized option",
+                            colon(self.name.as_encoded_bytes()),
+                            self.line
+                        ));
+                        continue;
+                    }
                     return Err(run.fatal(format!(
                         "{}:{}: only -C, --exclude and --add-file are supported by gvnix in a \
                          list of names; --verbatim-files-from takes the line as a name",

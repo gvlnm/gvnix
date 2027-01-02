@@ -24,6 +24,19 @@ pub fn colon(name: &[u8]) -> String {
     ))
 }
 
+/// The name of an owner or group in a listing. GNU tar prints it raw, so that an archive can send
+/// control characters to the terminal; here they are escaped as in names of files. A name without
+/// any stays as it is, with its backslash, too (`DOMAIN\user`).
+pub fn owner(name: &[u8]) -> String {
+    let safe = shown(name);
+    let backslashes = name.iter().filter(|b| **b == b'\\').count();
+    string(if safe.len() == name.len() + backslashes {
+        name.to_vec()
+    } else {
+        safe
+    })
+}
+
 /// A name in quotes.
 pub fn quoted(name: &[u8]) -> String {
     string(quotearg(
@@ -436,6 +449,16 @@ mod tests {
             rule,
         }
         .matches(n.as_bytes())
+    }
+
+    #[test]
+    fn owners_in_a_listing() {
+        for plain in ["alice", "a b", "DOMAIN\\alice", "a:b", "x$", ""] {
+            assert_eq!(owner(plain.as_bytes()), plain);
+        }
+        assert_eq!(owner(b"\x1b[31mroot"), "\\033[31mroot");
+        assert_eq!(owner(b"a\nb\\"), "a\\nb\\\\");
+        assert_eq!(owner(b"\x9b2J"), "\\2332J");
     }
 
     #[test]

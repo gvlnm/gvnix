@@ -143,7 +143,7 @@ Safety comes first; where we are stricter than GNU tar it says so.
 9. What an archive says about sizes is limited before memory is used: names 1 MiB, a pax header 16 MiB, a map of holes 1 Mi pieces; `.xz` 1 GiB and `.zst` 128 MiB of memory for unpacking.
 10. The size of a pax header counts for where the next member starts, whatever the plain header says.
 11. Damaged headers: `Skipping to next header`, the work goes on, status 2. An archive that ends inside of a member ends the command.
-12. Names in messages are quoted as GNU does, so that no control character reaches the terminal.
+12. Names in messages are quoted as GNU does, so that no control character reaches the terminal. **Stricter**: the owners and groups of `-tv`, too.
 13. Options work on the names after them. Behind the last name of `-c` they are an error, status 2.
 14. Status 1: a file changed or shrank while it was stored. 2: any error. 64: an option that does not exist.
 

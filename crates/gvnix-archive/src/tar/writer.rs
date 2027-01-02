@@ -18,6 +18,8 @@ pub struct Entry {
     pub original: Vec<u8>,
     /// The name of its pax header ([`pax_name`]), and the time of that.
     pub pax: (Vec<u8>, i64),
+    /// The file's own time, which `-vv` shows even if `--mtime` stores another.
+    pub own_time: Stamp,
     pub link: Vec<u8>,
     pub flag: u8,
     pub mode: u32,

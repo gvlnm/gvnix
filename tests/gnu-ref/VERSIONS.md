@@ -11,6 +11,7 @@ Every spec card's `gnu_ref` must name the upstream version here.
 | grep | 3.11-4build1 | GNU grep 3.11 |
 | sed | 4.9-2ubuntu0.24.04.1 | GNU sed 4.9 |
 | gzip | 1.12-1ubuntu3.2 | GNU gzip 1.12 (part of the base image) |
+| tar | 1.35+dfsg-3ubuntu0.4 | GNU tar 1.35 (part of the base image) |
 | util-linux | 2.39.3-9ubuntu6.6 | util-linux 2.39 |
 | procps | 2:4.0.4-4ubuntu3.3 | procps-ng 4.0.4 (M5.5: `ps`, `pgrep`, `pkill`) |
 | iproute2 | 6.1.0-1ubuntu6.4 | iproute2 6.1.0 (M5.6: `ss`, `ip`) |

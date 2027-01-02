@@ -21,7 +21,7 @@ gvnix df --sql "WHERE use_pct > 90"            # only the full file systems
 gvnix ls --examples                           # commented examples of any command
 ```
 
-Release 0.1 is a preview: 129 commands, each checked against the tool it replaces
+Release 0.1 is a preview: 130 commands, each checked against the tool it replaces
 (differential tests against the real GNU/procps/iproute2 tools, fuzzing, benchmarks).
 Where it differs, [LIMITATIONS](docs/LIMITATIONS.md) says so.
 
@@ -247,6 +247,7 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`hostname`](applets/hostname/USAGE.md) | Prints the host name and its parts | 0.1.0 |
 | [`pidof`](applets/pidof/USAGE.md) | Finds the process IDs of running programs | 0.1.1 |
 | [`retry`](applets/retry/USAGE.md) | Runs a command again and again | 0.3.0 |
+| [`tar`](applets/tar/USAGE.md) | Puts files and folders into one archive, lists what is in one, and unpacks it | 0.1.0 |
 | [`to`](applets/to/USAGE.md) | Writes rows as a file or byte stream: JSON lines, CSV, msgpack, … | 0.1.0 |
 | [`triage`](applets/triage/USAGE.md) | Passes rows through and routes them to ports by condition | 0.2.0 |
 | [`unxz`](applets/unxz/USAGE.md) | Unpacks `.xz` and `.lzma` files, each in its own place | 0.1.0 |

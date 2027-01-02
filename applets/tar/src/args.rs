@@ -6,7 +6,7 @@ use gvnix_archive::tar;
 pub use tar::TarArgs;
 
 pub fn command() -> clap::Command {
-    tar::command("tar", <crate::Tar as AppletImpl>::META.version)
+    tar::command("tar", <crate::Tar as AppletImpl>::META.version).infer_long_args(true)
 }
 
 /// clap's matches do not keep the order of the options; `tar::parse` reads them as typed.

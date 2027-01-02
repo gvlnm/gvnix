@@ -1,30 +1,167 @@
-# Golden cases, suite `pipeline` (06 §4). Fill in args/files/stdin, then record the
-# expectation from GNU: `cargo xtask golden tar --record-from-gnu <id>`.
-# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+# Golden cases, suite `pipeline` (06 §4). The expectations come from GNU tar 1.35
+# (`cargo xtask golden tar --record-from-gnu`), except for the `skip_gnu: true` cases,
+# which are written by hand. The archives in `fixtures/tar` were made by GNU tar, those with
+# hostile members by Python's tarfile.
 applet: tar
 suite: pipeline
 cases:
+  - id: tar-long-names-pax
+    pipeline: "tar -cf - --format=pax --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn | tar -tvf -"
+    files: {"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn": "x\n"}
+
   - id: tar-middle-stage
-    pipeline: "cat a.txt | tar | cat"
-    files: {}
-    expect: null
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 d top | tar -tvf - | cat"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-1
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu -v d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-2
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu -h d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-3
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu -P d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-4
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu --mode=a+r,u-w d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-5
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu -b1 d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-6
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu -b64 d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-7
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu --numeric-owner d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-8
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu --exclude=a d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-9
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu --no-recursion d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-10
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=gnu --mtime=@1000000000.123456789 d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-11
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar -v d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-12
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar -h d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-13
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar -P d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-14
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar --mode=a+r,u-w d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-15
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar -b1 d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-16
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar -b64 d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-17
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar --numeric-owner d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-18
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar --exclude=a d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-19
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar --no-recursion d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-20
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=ustar --mtime=@1000000000.123456789 d top | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-21  # pax: the times of access and change are stored, too, so the bytes cannot be compared
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=pax -v d top | tar -tvf - --full-time --numeric-owner"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-22  # pax: the times of access and change are stored, too, so the bytes cannot be compared
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=pax -P d top | tar -tvf - --full-time --numeric-owner"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-23  # pax: the times of access and change are stored, too, so the bytes cannot be compared
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=pax --mtime=@1000000000.123456789 d top | tar -tvf - --full-time --numeric-owner"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-bytes-24  # pax: the times of access and change are stored, too, so the bytes cannot be compared
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 --format=pax --owner=a:3000000 d top | tar -tvf - --full-time --numeric-owner"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-there-and-back
+    pipeline: "tar -cf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 d top | tar -xvOf - | cat"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-through-gzip
+    pipeline: "tar -czf - --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 d top | gzip -dc | cksum"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+
+  - id: tar-through-bzip2
+    pipeline: "tar -cf - --bzip2 --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 d top | bzip2 -dc | tar -tf -"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+    skip_gnu: true
+    expect: {"stdout": "d/\nd/a\nd/b/\nd/b/x\nd/l\ntop\n", "stderr": "", "code": 0}
+
+  - id: tar-through-xz
+    pipeline: "tar -cf - --xz --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 d top | xz -dc | tar -tf -"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+    skip_gnu: true
+    expect: {"stdout": "d/\nd/a\nd/b/\nd/b/x\nd/l\ntop\n", "stderr": "", "code": 0}
+
+  - id: tar-through-zstd
+    pipeline: "tar -cf - --zstd --sort=name --owner=alice:1 --group=staff:2 --mtime=@1000000000 d top | zstd -dc | tar -tf -"
+    files: {"d/a": {"content": "aa\n", "mode": "0640", "mtime": 1580702706}, "d/b/x": {"content": "xx\n", "mode": "0755", "mtime": 1580702706}, "d/l": {"symlink": "a"}, "top": {"content": "top\n", "mtime": 1580702706}, "d": {"dir": true, "mode": "0755", "mtime": 1580702706}, "d/b": {"dir": true, "mode": "0700", "mtime": 1580702706}}
+    skip_gnu: true
+    expect: {"stdout": "d/\nd/a\nd/b/\nd/b/x\nd/l\ntop\n", "stderr": "", "code": 0}
+
   - id: tar-early-close
-    pipeline: "cat a.txt | tar | cat"
-    files: {}
-    expect: null
+    pipeline: "tar -cf - {corpus:1g-lines} | head -c 1 | wc -c"
+    skip_gnu: true
+    expect: {"stdout": "1\n", "max_ms": 4000}
+
   - id: tar-bounded-mem
-    pipeline: "cat a.txt | tar | cat"
-    files: {}
-    expect: null
+    pipeline: "tar -cf - {corpus:1g-lines} | tar -xOf - | cat > /dev/null"
+    skip_gnu: true
+    timeout_ms: 180000
+    expect: {"code": 0, "max_rss_growth_mib": 64}
+
   - id: tar-pipefail
-    pipeline: "cat a.txt | tar | cat"
-    files: {}
-    expect: null
+    pipeline: "cat a | tar -xOf nope | cat"
+    files: {"a": "A\n"}
+    env: {"GVNIX_PIPEFAIL": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: nope: Cannot open: No such file or directory\n<prog>: Error is not recoverable: exiting now\n", "code": 2}
+
   - id: tar-cancel
-    pipeline: "cat a.txt | tar | cat"
-    files: {}
-    expect: null
+    pipeline: "tar -cf - {corpus:1g-lines} {corpus:1g-lines} {corpus:1g-lines} {corpus:1g-lines} | xz -T1 | cat > /dev/null"
+    skip_gnu: true
+    signal: {"after_ms": 300}
+    timeout_ms: 10000
+    expect: {"code": 130, "max_ms": 1500}
+
   - id: tar-panic-isolation
-    pipeline: "cat a.txt | tar | cat"
-    files: {}
-    expect: null
+    pipeline: "tar -cf - {corpus:1g-lines} | head -n 1"
+    env: {"GVNIX_TEST_PANIC": "tar"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 70, "max_ms": 5000}
