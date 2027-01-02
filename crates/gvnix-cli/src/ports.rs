@@ -119,6 +119,7 @@ pub fn main(sess: &Session, args: &[OsString]) -> u8 {
                 match &r.spec.on_error {
                     gvnix_ports::OnError::Fail => {}
                     gvnix_ports::OnError::Drop => q.push("on_error=drop".into()),
+                    gvnix_ports::OnError::Skip => q.push("on_error=skip".into()),
                     gvnix_ports::OnError::Port(y) => q.push(format!("on_error=port:{y}")),
                 }
                 if !q.is_empty() {

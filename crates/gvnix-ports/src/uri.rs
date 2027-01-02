@@ -285,6 +285,8 @@ pub enum OnError {
     Drop,
     /// Send them to another port of the same stage (a dead-letter port).
     Port(String),
+    /// `--port in=` only: the other inputs are read when this one fails (exit 1 at the end).
+    Skip,
 }
 
 /// A compression format of `?compress=`.
@@ -710,6 +712,7 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
             Some(("compress", "bzip2")) => spec.compress = Unpacking::As(Packing::Bzip2),
             Some(("compress", "xz")) => spec.compress = Unpacking::As(Packing::Xz),
             Some(("compress", "zstd")) => spec.compress = Unpacking::As(Packing::Zstd),
+            Some(("on_error", "skip")) => spec.on_error = OnError::Skip,
             Some(("on_error", "fail")) => spec.on_error = OnError::Fail,
             Some(("on_error", "drop")) => spec.on_error = OnError::Drop,
             Some(("on_error", p)) if p.strip_prefix("port:").is_some_and(|n| !n.is_empty()) => {
@@ -738,7 +741,7 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                 };
                 return Err(format!(
                     "unknown parameter '{kv}' (parameters: format=FMT, append=true, \
-                     on_error=fail|drop|port:NAME, \
+                     on_error=fail|drop|port:NAME (in: fail|skip), \
                      compress=auto|none|gzip|bzip2|xz|zstd{s3})"
                 ));
             }

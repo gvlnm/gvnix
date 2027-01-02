@@ -210,7 +210,7 @@ an error before anything runs (exit 2). Conditions run after `--sql`, on its row
 
 Parameters: `?format=jsonl` (any `--emit` format, default: the command's), `?append=true`,
 `?on_error=fail|drop|port:Y` (what a failed write does: stop, drop the row, or send it to
-port Y), `?compress=auto|none|gzip|bzip2|xz|zstd` (default `auto`: a file or object whose name ends in `.gz`, `.bz2`,
+port Y; `in=`, which can be given several times: `fail` or `skip` that input), `?compress=auto|none|gzip|bzip2|xz|zstd` (default `auto`: a file or object whose name ends in `.gz`, `.bz2`,
 `.xz` or `.zst` is packed, and a packed S3 input is unpacked).
 
 ```sh

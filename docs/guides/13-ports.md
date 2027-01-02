@@ -11,7 +11,7 @@ has **ports**: `--port out=URI` sends its rows to that URI instead of standard o
 
 | URI | Where |
 |---|---|
-| `file:path` or a bare `path` | a file (`?append=true` to add to it) |
+| `file:path` or a bare `path` | a file (`?append=true` to add to it), written or read |
 | `fd:3` | an inherited descriptor (`3>out.txt` in the shell) |
 | `null:`, `stdout:`, `stderr:` | discard, or the process's own streams |
 | `s3://bucket/key?endpoint=URL&cred=NAME` | an S3 object, written or read |
@@ -106,6 +106,25 @@ gvnix from jsonl --port 'in=s3://demo-bucket/day1.jsonl.gz?endpoint=http://local
 - A download that is cut short or damaged is an error, with status 1.
 - `?compress=none` turns all this off; `?compress=gzip`, `bzip2`, `xz` or `zstd` asks for a format, whatever the name.
 - With `?append=true` the new part follows the old one in the same file; `gunzip` and the others read both.
+
+### Several inputs
+
+*From 0.1.9.* `--port in=` can be given more than once: objects from different stores, and files, packed or not.
+
+```
+gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://logs-b/day1.jsonl.zst?cred=b&endpoint=https://s3.example' --port in=file:today.jsonl --sql "SELECT source, count(*) AS n WHERE status >= 500 GROUP BY source"
+```
+
+- They are read one after the other, in the order given. All are opened first: when one is not there, nothing is written.
+- `source` is the input a row came from. It is there only when the query names it (and a field of that name in the data goes first).
+- **The fields may differ.** They are put together by name, from the first 100 records of each input, or its own CSV header. A field that
+  an input does not have is NULL in its rows; a note tells it when the query names that field.
+- **Only the fields a query reads have to agree.** An `id` that is a number here and a list there stops `SELECT *`, but not
+  `SELECT time, level`. Whole numbers and fractions go together, and so do numbers and texts that are numbers.
+- When an input fails, the command stops with status 1, and an S3 output is not written. With `?on_error=skip` on that input, the others
+  are read and the output is written; the message names the input, and the status is still 1. Records from before the failure are in the result.
+- Commands that read lines (`grep`, `wc`, `sort`) get the inputs as one text. Commands about the bytes of one input, such as
+  `sha256sum`, take one.
 
 ## 3. MQTT: an alarm per host, to a broker
 
@@ -313,6 +332,7 @@ names a credential.
 The network ports are **previews** in 0.1; their URIs and profile keys may still change.
 
 - TLS (`https://`, `mqtts://`, NATS TLS) on Linux only.
+- Several inputs: no `*`, `http://` or NATS among them yet, and they are read one at a time.
 - S3: one object per port (no prefixes or listings), no anonymous reads, a fixed 8 MiB part size.
 - MQTT: publish only, MQTT 3.1.1, QoS 0 or 1.
 - NATS: user/password or token (no NKEY or JWT `.creds`), no cluster failover, no request-reply.

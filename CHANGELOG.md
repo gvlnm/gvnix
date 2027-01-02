@@ -12,6 +12,10 @@ What changed for users of gvnix. Each command has its own version and a detailed
   file; before, it wrote plain text under that name. What is packed already is not packed again. `--port in=s3://…` unpacks by
   the first bytes, except for commands about the bytes themselves, such as `gunzip` and `sha256sum`. `?compress=none` turns it
   off, `?compress=gzip|bzip2|xz|zstd` asks for a format. See [guide 13](docs/guides/13-ports.md).
+- **New: several inputs.** `--port in=` can be given more than once, for S3 objects and files. Each input has its own fields, which are put
+  together by name; only those a query reads have to agree. `source` names the input of a row, and `?on_error=skip` goes on without an
+  input that fails. Before, only the last `--port in=` was read, without a word. See [guide 13](docs/guides/13-ports.md).
+- **Changed:** a field that first appears after the first 100 records is an error only when the query reads it.
 - Fixed: `--port out=…` added a newline when the output did not end with one. Text was not harmed; packed and other binary files
   were: `gzip` reported them as damaged. A command whose whole output goes to a file or an S3 object now writes its own bytes
   there, as `> FILE` does. To write such files with 0.1.8 or older, use `> FILE`.
@@ -21,7 +25,6 @@ What changed for users of gvnix. Each command has its own version and a detailed
   (`--memlimit`) and packing on several threads (`-T`). `xz -l` gives rows. See [xz's usage](applets/xz/USAGE.md).
 - New commands: `zstd`, `unzstd` and `zstdcat`, compatible with zstd 1.5.5: fast, with levels from `--fast` to `--ultra -22` and
   packing on several threads (`-T0`). `zstd -l` gives rows. See [zstd's usage](applets/zstd/USAGE.md).
-- Fixed: with two `--port in=…` only the last one was read, without a message. This is an error now.
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.

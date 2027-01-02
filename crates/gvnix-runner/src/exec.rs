@@ -12,6 +12,7 @@
 
 use crate::config::Config;
 use crate::decode::At;
+use crate::inputs::{From as InFrom, InPort};
 use crate::pipeline::{Redir, RedirKind, StageSpec};
 use crate::split::{GvnixOpts, split_for};
 use gvnix_applet_api::{
@@ -299,34 +300,12 @@ struct ErrRoutes {
     ports: Vec<(String, gvnix_ports::PortSpec, Option<String>)>,
 }
 
-/// `--port in=URI` (02 §7.1, §7.1.3): what the first stage reads instead of stdin.
-#[derive(Clone, Debug)]
-pub(crate) enum InPort {
-    /// The object, and how it is unpacked.
-    S3(Box<gvnix_ports::S3Target>, gvnix_ports::Unpacking),
-    Nats(Box<gvnix_ports::NatsTarget>),
-}
-
-impl InPort {
-    fn uri(&self) -> String {
-        match self {
-            InPort::S3(t, _) => t.uri(),
-            InPort::Nats(t) => t.uri(),
-        }
-    }
-
-    /// A subscription with no `max=`, `idle=` or `for=` never ends (02 §13.2).
-    fn unbounded(&self) -> bool {
-        matches!(self, InPort::Nats(t) if !t.bounded())
-    }
-}
-
 /// The `--port` bindings of one stage, split by the kind of rule that uses them.
 struct RoutePlan {
     out: Vec<(String, gvnix_ports::PortSpec)>,
     err: Vec<(String, gvnix_ports::PortSpec)>,
     /// `--port in=URI`: what the stage reads instead of stdin.
-    input: Option<InPort>,
+    input: Vec<InPort>,
 }
 
 struct Stage {
@@ -350,8 +329,8 @@ struct Stage {
     store: Option<gvnix_plan::Backend>,
     /// Profile and inline-secret permission (api-0.119; `RunCtx::cred`).
     secrets: gvnix_applet_api::SecretOpts,
-    /// `--port in=s3://…` (02 §7.1): the first stage reads this object instead of stdin.
-    in_port: Option<InPort>,
+    /// `--port in=…` (02 §7.1): what the first stage reads instead of stdin, in this order.
+    in_port: Vec<InPort>,
     /// `--port out=URI` in place of stdout, for the command's own bytes (whole_output_port).
     out_port: Option<(String, gvnix_ports::PortSpec)>,
     /// Its output is encoded bytes (`--emit jsonl`, …): the next stage reads bytes, as from
@@ -516,7 +495,7 @@ fn plan_once(
     let mut seeds: Vec<Option<u64>> = vec![None; specs.len()];
     let mut stores: Vec<Option<gvnix_plan::Backend>> = vec![None; specs.len()];
     let mut secret_opts: Vec<gvnix_applet_api::SecretOpts> = vec![Default::default(); specs.len()];
-    let mut in_ports: Vec<Option<InPort>> = vec![None; specs.len()];
+    let mut in_ports: Vec<Vec<InPort>> = vec![Vec::new(); specs.len()];
     // Stages followed by a plain `to` (no query of its own): `to` encodes whatever rows it is
     // given, with the schema they carry, so a decode (`from jsonl f | to csv`) may pass rows
     // whose fields are known only at run time (without `--schema`).
@@ -530,6 +509,8 @@ fn plan_once(
         };
         let name = prog_name(a0);
         let mut query_stage: Option<Stage> = None;
+        // the query stage reads the input, and the applet does not run
+        let mut direct = false;
         let mut out_port = None;
         let (mut rows_in, mut rows_out) = (false, false);
         let mut lowering = gvnix_plan::PlanFragment::None;
@@ -715,6 +696,7 @@ fn plan_once(
                                     declared: declared.clone(),
                                     gate: None,
                                     follow: false,
+                                    sources: None,
                                 })),
                                 schema: Schema::text(),
                                 rows_in: false,
@@ -724,7 +706,7 @@ fn plan_once(
                                 seed: seeds[spec_i],
                                 store: stores[spec_i],
                                 secrets: secret_opts[spec_i].clone(),
-                                in_port: None,
+                                in_port: Vec::new(),
                                 out_port: None,
                                 encoded: false,
                             });
@@ -788,13 +770,23 @@ fn plan_once(
                         let plan = ctx_for(input_rows);
                         actions.extend(applet.actions(&parsed, &plan));
                         let mut routing = route_plan(sess, &name, &gvnix, &mut actions)?;
-                        in_ports[spec_i] = routing.input.take();
-                        if in_spec.is_none()
-                            && wants_packed(applet.meta())
-                            && let Some(InPort::S3(_, how)) = &mut in_ports[spec_i]
-                            && *how == gvnix_ports::Unpacking::Auto
-                        {
-                            *how = gvnix_ports::Unpacking::None;
+                        in_ports[spec_i] = std::mem::take(&mut routing.input);
+                        if in_spec.is_none() && wants_packed(applet.meta()) {
+                            if in_ports[spec_i].len() > 1 {
+                                return Err(refuse(
+                                    format!(
+                                        "{name}: --port in: {name} is about the bytes of one \
+                                         input; several inputs are for commands that read lines \
+                                         or records"
+                                    ),
+                                    2,
+                                ));
+                            }
+                            for p in &mut in_ports[spec_i] {
+                                if p.how == gvnix_ports::Unpacking::Auto {
+                                    p.how = gvnix_ports::Unpacking::None;
+                                }
+                            }
                         }
                         let mut query = stage_query(sess, &name, &gvnix, &mut actions)?;
                         // `--snapshot`/`--diff` (01 M5.7): the applet's own rows, stored or
@@ -909,7 +901,7 @@ fn plan_once(
                         // a subscription that never ends (02 §7.1.3) makes the stage's
                         // output endless too
                         let unbounded = applet.unbounded(&parsed)
-                            || in_ports[spec_i].as_ref().is_some_and(InPort::unbounded);
+                            || in_ports[spec_i].iter().any(InPort::unbounded);
                         if unbounded
                             && let Some((origin, what)) = query
                                 .as_ref()
@@ -1193,7 +1185,7 @@ fn plan_once(
                                 seed: seeds[spec_i],
                                 store: stores[spec_i],
                                 secrets: secret_opts[spec_i].clone(),
-                                in_port: None,
+                                in_port: Vec::new(),
                                 out_port: None,
                                 encoded,
                                 schema: compiled.schema.clone(),
@@ -1243,6 +1235,49 @@ fn plan_once(
                                 ports,
                             }))
                         };
+                        // `from FORMAT` only hands its input on. With several inputs (or for
+                        // the column `source`) the decoder reads them itself: each has its
+                        // own fields, its own CSV header and its own end.
+                        let by_source = decode_after.as_ref().is_some_and(|(_, q)| {
+                            let asked = q.as_ref().is_some_and(|q| match q.need() {
+                                Need::Fields(f) | Need::AllPlus(f) => {
+                                    f.iter().any(|n| n == crate::decode::SOURCE)
+                                }
+                                Need::All => false,
+                            });
+                            let n = in_ports[spec_i].len();
+                            n > 1 || (n == 1 && asked && !unbounded)
+                        });
+                        if by_source && applet.output_format(&parsed).is_none() {
+                            return Err(refuse(
+                                format!(
+                                    "{name}: --in …,at=output takes one input; for several use \
+                                     at=input, or: gvnix from FORMAT --port in=… --port in=…"
+                                ),
+                                2,
+                            ));
+                        }
+                        if by_source
+                            && applet
+                                .actions(&parsed, &plan)
+                                .iter()
+                                .any(|a| !a.resources.is_empty())
+                        {
+                            return Err(refuse(
+                                format!(
+                                    "{name}: --port in= and a FILE both give the input (a file \
+                                     can be one of several: --port in=file:NAME)"
+                                ),
+                                2,
+                            ));
+                        }
+                        if by_source && err_routes.is_some() {
+                            return Err(refuse(
+                                format!("{name}: --err_… does not work with several inputs yet"),
+                                2,
+                            ));
+                        }
+                        direct = by_source;
                         if let Some((fmt, q)) = decode_after {
                             let emit = gvnix.emit.clone().unwrap_or_else(|| fmt.clone());
                             // declared fields: the query, routes and --emit are checked now,
@@ -1308,6 +1343,7 @@ fn plan_once(
                                     declared: declared.clone(),
                                     gate: None,
                                     follow: unbounded,
+                                    sources: None,
                                 })),
                                 schema: match (&decl_out, rows_after) {
                                     (Some(s), true) => s.clone(),
@@ -1325,7 +1361,7 @@ fn plan_once(
                                 seed: seeds[spec_i],
                                 store: stores[spec_i],
                                 secrets: secret_opts[spec_i].clone(),
-                                in_port: None,
+                                in_port: Vec::new(),
                                 out_port: None,
                                 encoded: !rows_after,
                             });
@@ -1359,6 +1395,12 @@ fn plan_once(
             q.redirs = redirs.iter().filter(|r| r.fd != 0).cloned().collect();
             redirs.retain(|r| r.fd != 1);
             upstream = q.schema.clone();
+            if direct {
+                q.argv = spec.argv;
+                q.in_port = std::mem::take(&mut in_ports[spec_i]);
+                stages.push(q);
+                continue;
+            }
             stages.push(Stage {
                 prog: name,
                 argv: spec.argv,
@@ -1372,7 +1414,7 @@ fn plan_once(
                 seed: seeds[spec_i],
                 store: stores[spec_i],
                 secrets: secret_opts[spec_i].clone(),
-                in_port: in_ports[spec_i].take(),
+                in_port: std::mem::take(&mut in_ports[spec_i]),
                 out_port: out_port.take(),
                 encoded: false,
             });
@@ -1392,7 +1434,7 @@ fn plan_once(
             seed: seeds[spec_i],
             store: stores[spec_i],
             secrets: secret_opts[spec_i].clone(),
-            in_port: in_ports[spec_i].take(),
+            in_port: std::mem::take(&mut in_ports[spec_i]),
             out_port: out_port.take(),
             encoded: false,
         });
@@ -1531,9 +1573,9 @@ fn route_plan(
     actions: &mut Vec<Action>,
 ) -> Result<RoutePlan, Refusal> {
     let mut bound: Vec<(String, gvnix_ports::PortSpec)> = Vec::new();
-    let mut input: Option<InPort> = None;
+    let mut input: Vec<InPort> = Vec::new();
     for (p, uri) in &o.ports {
-        if bound.iter().any(|(n, _)| n == p) || (p == "in" && input.is_some()) {
+        if bound.iter().any(|(n, _)| n == p) {
             return Err(refuse(format!("{name}: --port {p}: bound twice"), 2));
         }
         // 02 §10: a password inside a URI is refused (development: --allow-inline-secrets),
@@ -1591,9 +1633,13 @@ fn route_plan(
             })?
         };
         if let gvnix_ports::PortTarget::File(f) = &spec.target {
+            let (action, class) = match p == "in" {
+                true => ("port.read", ActionClass::Read),
+                false => ("port.write", ActionClass::Write),
+            };
             actions.push(
-                Action::new("port.write")
-                    .class(ActionClass::Write)
+                Action::new(action)
+                    .class(class)
                     .resource(Resource::Path(gvnix_sys::absolutize(&sess.cwd, f))),
             );
         }
@@ -1624,14 +1670,24 @@ fn route_plan(
                     2,
                 ));
             }
-            input = Some(match spec.target {
+            let skip = match &spec.on_error {
+                gvnix_ports::OnError::Fail => false,
+                gvnix_ports::OnError::Skip => true,
+                _ => {
+                    return Err(refuse(
+                        format!("{name}: --port in: on_error= is fail or skip for an input"),
+                        2,
+                    ));
+                }
+            };
+            let from = match spec.target {
                 gvnix_ports::PortTarget::S3(t) => {
                     actions.push(
                         Action::new("s3.get")
                             .class(ActionClass::Read)
                             .resource(Resource::Host(t.uri())),
                     );
-                    InPort::S3(t, spec.compress)
+                    InFrom::S3(t)
                 }
                 gvnix_ports::PortTarget::Nats(t) => {
                     gvnix_nats::valid_filter(&t.subject).map_err(|m| {
@@ -1642,19 +1698,39 @@ fn route_plan(
                             .class(ActionClass::Read)
                             .resource(Resource::Host(t.uri())),
                     );
-                    InPort::Nats(t)
+                    InFrom::Nats(t)
                 }
+                gvnix_ports::PortTarget::File(f) => InFrom::File(f),
                 _ => {
                     return Err(refuse(
                         format!(
-                            "{name}: --port in: takes an s3:// object or a nats:// subject (for \
-                             a file, use < FILE)"
+                            "{name}: --port in: takes an s3:// object, a file or a nats:// \
+                             subject"
                         ),
                         2,
                     ));
                 }
+            };
+            input.push(InPort {
+                from,
+                how: spec.compress,
+                skip,
             });
+            if input.len() > 1 && input.iter().any(|i| matches!(i.from, InFrom::Nats(_))) {
+                return Err(refuse(
+                    format!(
+                        "{name}: --port in: a nats:// subject cannot be one of several inputs yet"
+                    ),
+                    2,
+                ));
+            }
             continue;
+        }
+        if spec.on_error == gvnix_ports::OnError::Skip {
+            return Err(refuse(
+                format!("{name}: --port {p}: on_error=skip is for --port in="),
+                2,
+            ));
         }
         if let gvnix_ports::PortTarget::S3(t) = &spec.target {
             // 02 §7.1: the object; each connection is a net.connect at run time
@@ -1735,7 +1811,7 @@ fn route_plan(
     let mut plan = RoutePlan {
         out: Vec::new(),
         err: Vec::new(),
-        input: input.take(),
+        input,
     };
     let backs = |p: &str| -> (bool, bool) {
         match dead_for(p) {
@@ -1779,7 +1855,7 @@ fn port_policy(
         on_error: ports
             .iter()
             .map(|(_, s)| match &s.on_error {
-                gvnix_ports::OnError::Fail => OnFail::Stop,
+                gvnix_ports::OnError::Fail | gvnix_ports::OnError::Skip => OnFail::Stop,
                 gvnix_ports::OnError::Drop => OnFail::Drop,
                 gvnix_ports::OnError::Port(y) => {
                     OnFail::To(names.iter().position(|n| n == y).unwrap_or(0))
@@ -2425,6 +2501,7 @@ struct NativeJob {
     kind: Kind,
     io: StageIo,
     ctx: RunCtx,
+    skipped: crate::inputs::Skipped,
 }
 
 enum Running {
@@ -2443,6 +2520,29 @@ fn static_name(applet: &'static dyn DynApplet) -> &'static str {
     applet.meta().name
 }
 
+/// The end of a stage that may have passed over inputs (`on_error=skip`). They are told, and
+/// the status is not 0, but what was written counts: an object is there.
+fn finish_skipped(
+    prog: &'static str,
+    failure: u8,
+    r: Result<Status, gvnix_applet_api::RunError>,
+    io: &mut StageIo,
+    skipped: &crate::inputs::Skipped,
+) -> Status {
+    let skipped = skipped.take();
+    if !skipped.is_empty() {
+        let _ = io.out().flush();
+    }
+    for m in &skipped {
+        let _ = io.err().line(format!("{prog}: {m}").as_bytes());
+    }
+    let st = finish_run(prog, failure, r, io);
+    match skipped.is_empty() {
+        true => st,
+        false => Status::worst(st, Status::code(1)),
+    }
+}
+
 /// Runs one native stage to completion (on whatever thread calls it).
 fn run_job(job: NativeJob, panic_test: Option<&str>) -> Status {
     let NativeJob {
@@ -2450,6 +2550,7 @@ fn run_job(job: NativeJob, panic_test: Option<&str>) -> Status {
         kind,
         mut io,
         mut ctx,
+        skipped,
         ..
     } = job;
     match kind {
@@ -2476,7 +2577,7 @@ fn run_job(job: NativeJob, panic_test: Option<&str>) -> Status {
             }
             io.set_platforms(applet.meta().platforms);
             let r = applet.run(&parsed, &mut ctx, &mut io);
-            finish_run(prog, applet.failure_exit(), r, &mut io)
+            finish_skipped(prog, applet.failure_exit(), r, &mut io, &skipped)
         }
         Kind::Query {
             compiled,
@@ -2493,8 +2594,9 @@ fn run_job(job: NativeJob, panic_test: Option<&str>) -> Status {
             finish_run(prog, 1, Ok(st), &mut io)
         }
         Kind::Decode(j) => {
-            let st = crate::decode::run_decode(&j, &mut io);
-            finish_run(prog, 1, Ok(st), &mut io)
+            let mut j = j;
+            let st = crate::decode::run_decode(&mut j, &mut io, &|| ctx.cancelled());
+            finish_skipped(prog, 1, Ok(st), &mut io, &skipped)
         }
         Kind::Legacy | Kind::External => Status::internal(),
     }
@@ -2659,9 +2761,10 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
     }
     // `--port in=s3://…` (02 §7.1): the first written stage's input, whichever of its
     // stages reads first (an input-side decode, else the applet)
-    let mut in_port = None;
+    let mut in_port = Vec::new();
     for st in stages.iter_mut() {
-        if let Some(t) = st.in_port.take() {
+        let t = std::mem::take(&mut st.in_port);
+        if !t.is_empty() {
             if st.spec != 0 {
                 return Err(refuse(
                     format!(
@@ -2672,7 +2775,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                     2,
                 ));
             }
-            in_port = Some(t);
+            in_port = t;
         }
     }
     let mut stages = stages.into_iter().enumerate().peekable();
@@ -2684,13 +2787,13 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
         let err_redir = redir(&st, 2);
         if i == 0
             && in_redir.is_some()
-            && let Some(t) = &in_port
+            && let Some(t) = in_port.first()
         {
             return Err(refuse(
                 format!(
                     "{}: --port in={} and a < redirection both give the input",
                     st.prog,
-                    t.uri()
+                    t.name()
                 ),
                 2,
             ));
@@ -2698,29 +2801,47 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
         let in_file = in_redir
             .map(|r| open_redir(&authz, &sess.cwd, r))
             .transpose()?;
-        let mut in_s3 = match (i, in_port.take()) {
-            (0, Some(t)) => {
-                let stage = crate::s3::Stage {
-                    authz: &authz,
-                    env: &sess.env,
-                    name: &st.prog,
-                    secrets: &st.secrets,
-                    cancel: &cancel,
-                    cwd: &sess.cwd,
-                };
-                Some(
-                    match &t {
-                        InPort::S3(t, how) => crate::s3::reader(&stage, t).map(|r| match how {
-                            gvnix_ports::Unpacking::None => r,
-                            how => Box::new(gvnix_compress::stream::Unpacked::new(*how, r)),
-                        }),
-                        InPort::Nats(t) => crate::nats::reader(&stage, t),
-                    }
-                    .map_err(|m| refuse(format!("{}: {m}", st.prog), 1))?,
-                )
+        let skipped = crate::inputs::Skipped::default();
+        let ports = std::mem::take(&mut in_port);
+        let mut sources = Vec::new();
+        for p in &ports {
+            let stage = crate::s3::Stage {
+                authz: &authz,
+                env: &sess.env,
+                name: &st.prog,
+                secrets: &st.secrets,
+                cancel: &cancel,
+                cwd: &sess.cwd,
+            };
+            match p.open(&stage) {
+                Ok(r) => sources.push(crate::inputs::Source {
+                    name: p.name(),
+                    skip: p.skip,
+                    r,
+                }),
+                Err(m) if p.skip => {
+                    skipped.add(format!("{} (skipped)", crate::inputs::named(&p.name(), &m)));
+                }
+                Err(m) => return Err(refuse(format!("{}: {m}", st.prog), 1)),
             }
-            _ => None,
-        };
+        }
+        let mut in_s3: Option<Box<dyn io::Read + Send>> = None;
+        let mut by_input = None;
+        if !ports.is_empty() {
+            let several = ports.len() > 1 || !st.argv.is_empty();
+            in_s3 = Some(match &st.kind {
+                Kind::Decode(_) if several => {
+                    by_input = Some((sources, skipped.clone()));
+                    Box::new(io::empty())
+                }
+                // a subscription is not joined to anything, and waits as it is
+                _ if ports[0].unbounded() => match sources.pop() {
+                    Some(s) => s.r,
+                    None => Box::new(io::empty()),
+                },
+                _ => Box::new(crate::inputs::Joined::new(sources, skipped.clone())),
+            });
+        }
         let out_file = out_redir
             .map(|r| open_redir(&authz, &sess.cwd, r))
             .transpose()?;
@@ -2907,6 +3028,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                     }
                 }
                 Kind::Decode(j) => {
+                    j.sources = by_input.take();
                     // the formatters come when the fields are known (crate::decode)
                     if let Some(r) = &j.routes {
                         for (pname, spec) in &r.ports {
@@ -2969,6 +3091,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                     .with_store(st.store)
                     .with_secrets(st.secrets.clone()),
                 io,
+                skipped,
             });
             running.push(Running::Thread);
             continue;

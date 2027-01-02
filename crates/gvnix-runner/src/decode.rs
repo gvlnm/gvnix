@@ -14,11 +14,13 @@
 //! name holding a control character stops the stage with the error (exit 1); nothing is
 //! skipped silently. Messages quote names and never echo raw input.
 
+use crate::inputs::{Skipped, Source};
 use gvnix_applet_api::{Flow, Input, StageIo, TextFormatter, quote_arg};
 use gvnix_core::{ErrRecord, FieldCost, FieldDef, LogicalType, Schema, SchemaId, Status, Value};
 use gvnix_formats::Record;
-use gvnix_plan::StageQuery;
-use std::io::{self, BufRead, Read};
+use gvnix_plan::{Need, StageQuery};
+use std::collections::VecDeque;
+use std::io::{self, BufRead, BufReader, Read};
 use std::sync::Arc;
 
 /// Records read before the field list is fixed.
@@ -87,6 +89,9 @@ pub struct DecodeJob {
     /// and a record that does not decode or fit is an error record on `:err`, not the end
     /// of the stage (02 §13.2).
     pub follow: bool,
+    /// Several `--port in=` (set at wiring), each decoded with its own fields; the stage's
+    /// own input is not read then.
+    pub sources: Option<(Vec<Source>, Skipped)>,
 }
 
 /// The routing of a decode stage (02 §6 on decoded records).
@@ -244,39 +249,44 @@ fn type_of(v: &Value) -> Option<LogicalType> {
     })
 }
 
-/// The schema of the first records: `gvnix.text@1` when they are `{line[, lineno]}` (so a
-/// text applet's own rows come back as text), else `gvnix.in@1` with every name seen, typed by
-/// its first non-null value (an integer field that also holds a fraction is `F64`).
-pub fn infer(recs: &[Record]) -> Result<Arc<Schema>, String> {
-    let mut names: Vec<String> = Vec::new();
-    let mut types: Vec<Option<LogicalType>> = Vec::new();
+/// The names of the records' fields in the order they first appear, each with the type of its
+/// first value that is not null (an integer field that also holds a fraction is `F64`).
+fn fields_of<'a>(
+    recs: impl Iterator<Item = &'a Record>,
+) -> Result<Vec<(String, Option<LogicalType>)>, String> {
+    let mut fields: Vec<(String, Option<LogicalType>)> = Vec::new();
     for r in recs {
         for (k, v) in r {
             check_name(k)?;
-            let i = match names.iter().position(|n| n == k) {
+            let i = match fields.iter().position(|(n, _)| n == k) {
                 Some(i) => i,
                 None => {
-                    names.push(k.clone());
-                    types.push(None);
-                    names.len() - 1
+                    fields.push((k.clone(), None));
+                    fields.len() - 1
                 }
             };
-            match (types[i], type_of(v)) {
-                (None, t) => types[i] = t,
+            match (fields[i].1, type_of(v)) {
+                (None, t) => fields[i].1 = t,
                 (Some(LogicalType::I64 | LogicalType::U64), Some(LogicalType::F64)) => {
-                    types[i] = Some(LogicalType::F64)
+                    fields[i].1 = Some(LogicalType::F64)
                 }
                 _ => {}
             }
         }
     }
-    let text = Schema::text();
-    if names.iter().any(|n| n == "line") && names.iter().all(|n| n == "line" || n == "lineno") {
-        return Ok(text);
+    Ok(fields)
+}
+
+/// `gvnix.text@1` for `{line[, lineno]}` (so a text applet's own rows come back as text), else
+/// `gvnix.in@1`.
+fn schema_of(fields: &[(String, Option<LogicalType>)]) -> Arc<Schema> {
+    if fields.iter().any(|(n, _)| n == "line")
+        && fields.iter().all(|(n, _)| n == "line" || n == "lineno")
+    {
+        return Schema::text();
     }
-    let fields = names
+    let fields = fields
         .iter()
-        .zip(types)
         .map(|(n, t)| {
             FieldDef::new(
                 n,
@@ -286,21 +296,89 @@ pub fn infer(recs: &[Record]) -> Result<Arc<Schema>, String> {
             )
         })
         .collect();
-    Ok(Arc::new(Schema::new(
-        SchemaId::new("gvnix.in", "1"),
-        fields,
-    )))
+    Arc::new(Schema::new(SchemaId::new("gvnix.in", "1"), fields))
+}
+
+/// The schema of the first records.
+pub fn infer(recs: &[Record]) -> Result<Arc<Schema>, String> {
+    Ok(schema_of(&fields_of(recs.iter())?))
+}
+
+/// The column with the name of a row's input. It is there only for a query that names it.
+pub const SOURCE: &str = "source";
+
+/// The fields a stage's query names; `None` when it takes all there are. What a query does not
+/// read is not compared and stops nothing (duck typing, F47).
+fn read_by(job: &DecodeJob) -> Option<Vec<String>> {
+    match job.query.as_ref()?.need() {
+        Need::Fields(f) => Some(f),
+        Need::All | Need::AllPlus(_) => None,
+    }
+}
+
+/// How records become rows.
+struct Fit<'a> {
+    job: &'a DecodeJob,
+    schema: Arc<Schema>,
+    read: Option<Vec<String>>,
+    infer_n: usize,
+}
+
+impl Fit<'_> {
+    fn row(&self, mut rec: Record) -> Result<Vec<Value>, String> {
+        if let Some(d) = &self.job.declared {
+            return d.fit(rec);
+        }
+        if let Some(read) = &self.read {
+            rec.retain(|(k, _)| read.iter().any(|r| r == k));
+        }
+        for (k, _) in &rec {
+            if self.schema.field_id(k).is_none() {
+                check_name(k)?;
+                let from = if self.job.follow {
+                    "the fields of a followed input are those of its first record; \
+                     --schema @NAME fixes them"
+                        .to_string()
+                } else {
+                    format!(
+                        "the fields are taken from the first {} records",
+                        self.infer_n
+                    )
+                };
+                return Err(format!(
+                    "field {} first appears here ({from})",
+                    quote_arg(k)
+                ));
+            }
+        }
+        gvnix_formats::fit(&self.schema, rec).map_err(|e| e.to_string())
+    }
+}
+
+/// What comes next, once the fields are known.
+enum Next {
+    Row(Vec<Value>),
+    End,
+    /// Reported as an error record; the stream goes on.
+    Bad(String),
+    /// Stops the stage, after what there is was written.
+    Fatal(String),
+    Cancelled,
 }
 
 /// Runs a decode stage: bytes in, records decoded, rows out (through the stage's query
 /// at `at=output`).
-pub fn run_decode(job: &DecodeJob, io: &mut StageIo) -> Status {
+pub fn run_decode(job: &mut DecodeJob, io: &mut StageIo, cancel: &dyn Fn() -> bool) -> Status {
     if let Some(g) = &job.gate
         && g.recv().is_err()
     {
         // the applet never read its input (it read FILE operands): nothing to decode
         return Status::OK;
     }
+    if let Some((sources, skipped)) = job.sources.take() {
+        return run_sources(job, io, sources, &skipped, cancel);
+    }
+    let job = &*job;
     let prog = job.prog;
     let what = job.label.clone();
     let Ok(mut dec) = gvnix_formats::decoder(&job.fmt) else {
@@ -310,7 +388,6 @@ pub fn run_decode(job: &DecodeJob, io: &mut StageIo) -> Status {
     // wait for a hundred log lines).
     let infer_n = if job.follow { 1 } else { INFER };
     let mut first: Vec<Record> = Vec::new();
-    let mut n_rec = 0u64;
     let mut more = true;
     // Bytes read past the last record of the first pass go on to the second.
     let mut buf: Vec<u8> = Vec::new();
@@ -322,10 +399,7 @@ pub fn run_decode(job: &DecodeJob, io: &mut StageIo) -> Status {
         let mut res = Ok(());
         while first.len() < infer_n {
             match step(&mut dec, job, io.input(0), &mut buf, &mut pos) {
-                Step::Rec(rec) => {
-                    n_rec += 1;
-                    first.push(rec);
-                }
+                Step::Rec(rec) => first.push(rec),
                 Step::End => {
                     more = false;
                     break;
@@ -355,10 +429,67 @@ pub fn run_decode(job: &DecodeJob, io: &mut StageIo) -> Status {
             Err(m) => return fail(prog, io, format!("{what}: {m}")),
         },
     };
+    let fit = Fit {
+        job,
+        schema: schema.clone(),
+        read: read_by(job),
+        infer_n,
+    };
+    let mut first = first.into_iter();
+    let mut n_rec = 0u64;
+    let mut next = |io: &mut StageIo| -> Next {
+        let rec = match first.next() {
+            Some(r) => r,
+            None => {
+                if let Some(m) = pending.take() {
+                    return Next::Fatal(m);
+                }
+                if !more {
+                    return Next::End;
+                }
+                // about to wait for a slow producer (`tail -F x.jsonl --in jsonl,at=output`):
+                // let out what is decoded
+                if pos >= buf.len() && io.input(0).would_block() {
+                    let (_, out, ports) = io.route_split(0);
+                    if out.flush() == Flow::Stop {
+                        return Next::End;
+                    }
+                    for p in ports.iter_mut() {
+                        let _ = p.flush();
+                    }
+                }
+                match step(&mut dec, job, io.input(0), &mut buf, &mut pos) {
+                    Step::Rec(r) => r,
+                    Step::End => return Next::End,
+                    Step::Bad(m) => return Next::Bad(m),
+                    Step::Fatal(m) => return Next::Fatal(m),
+                }
+            }
+        };
+        n_rec += 1;
+        match fit.row(rec) {
+            Ok(r) => Next::Row(r),
+            // following: the record is reported, the stream goes on
+            Err(m) if job.follow => Next::Bad(format!("{what}: record {n_rec}: {m}")),
+            Err(m) => Next::Fatal(format!("{what}: record {n_rec}: {m}")),
+        }
+    };
+    run_rows(job, io, &schema, early_bad, &mut next)
+}
+
+/// The part of a decode stage after the fields are known: query, routes, output.
+fn run_rows(
+    job: &DecodeJob,
+    io: &mut StageIo,
+    schema: &Arc<Schema>,
+    early_bad: Vec<String>,
+    next: &mut dyn FnMut(&mut StageIo) -> Next,
+) -> Status {
+    let prog = job.prog;
     // The plan over the decoded fields, now that they are known.
     let compiled = match &job.query {
         Some(q) => match q.compile(
-            &schema,
+            schema,
             gvnix_sql::FunctionRegistry::builtin(),
             gvnix_core::PlatformSet::current(),
         ) {
@@ -421,7 +552,6 @@ pub fn run_decode(job: &DecodeJob, io: &mut StageIo) -> Status {
         let _ = io.err_record(ErrRecord::new(prog, &m));
     }
 
-    let mut stopped = false;
     // A key a record lacks is NULL ("computed, no value", 02 §2.1): rows have no per-row
     // absence, so JSONL in comes back with `null` for it.
     let write = |o: &mut gvnix_applet_api::Output, row: &[Value]| {
@@ -436,101 +566,28 @@ pub fn run_decode(job: &DecodeJob, io: &mut StageIo) -> Status {
             None => write(out, &row),
         }
     };
-    let mut feed = |rec: Record,
-                    n: u64,
-                    out: &mut gvnix_applet_api::Output,
-                    ports: &mut [gvnix_applet_api::Output]|
-     -> Result<bool, String> {
-        if let Some(d) = &job.declared {
-            let row = d.fit(rec).map_err(|e| format!("{what}: record {n}: {e}"))?;
-            return Ok(match &mut exec {
-                Some(x) => x.push(row, &mut |r| put(out, ports, r)),
-                None => put(out, ports, row),
-            });
-        }
-        for (k, _) in &rec {
-            if schema.field_id(k).is_none() {
-                check_name(k).map_err(|m| format!("{what}: record {n}: {m}"))?;
-                let from = if job.follow {
-                    "the fields of a followed input are those of its first record; \
-                     --schema @NAME fixes them"
-                        .to_string()
-                } else {
-                    format!("the fields are taken from the first {infer_n} records")
-                };
-                return Err(format!(
-                    "{what}: record {n}: field {} first appears here ({from})",
-                    quote_arg(k)
-                ));
-            }
-        }
-        let row =
-            gvnix_formats::fit(&schema, rec).map_err(|e| format!("{what}: record {n}: {e}"))?;
-        Ok(match &mut exec {
-            Some(x) => x.push(row, &mut |r| put(out, ports, r)),
-            None => put(out, ports, row),
-        })
-    };
     let mut error = None;
-    for (i, rec) in first.into_iter().enumerate() {
-        let (_, out, ports) = io.route_split(0);
-        match feed(rec, i as u64 + 1, out, ports) {
-            Ok(true) => {}
-            Ok(false) => {
-                stopped = true;
-                break;
+    loop {
+        match next(io) {
+            Next::Row(row) => {
+                let (_, out, ports) = io.route_split(0);
+                let go = match &mut exec {
+                    Some(x) => x.push(row, &mut |r| put(out, ports, r)),
+                    None => put(out, ports, row),
+                };
+                if !go {
+                    break;
+                }
             }
-            // following: the record is reported, the stream goes on
-            Err(m) if job.follow => {
+            Next::End => break,
+            Next::Bad(m) => {
                 let _ = io.err_record(ErrRecord::new(prog, &m));
             }
-            Err(m) => {
+            Next::Fatal(m) => {
                 error = Some(m);
                 break;
             }
-        }
-    }
-    if error.is_none() && !stopped {
-        error = pending;
-    }
-    if more && !stopped && error.is_none() {
-        loop {
-            // about to wait for a slow producer (`tail -F x.jsonl --in jsonl,at=output`):
-            // let out what is decoded
-            if pos >= buf.len() && io.input(0).would_block() {
-                let (_, out, ports) = io.route_split(0);
-                if out.flush() == Flow::Stop {
-                    break;
-                }
-                for p in ports.iter_mut() {
-                    let _ = p.flush();
-                }
-            }
-            match step(&mut dec, job, io.input(0), &mut buf, &mut pos) {
-                Step::Rec(rec) => {
-                    n_rec += 1;
-                    let (_, out, ports) = io.route_split(0);
-                    match feed(rec, n_rec, out, ports) {
-                        Ok(true) => {}
-                        Ok(false) => break,
-                        Err(m) if job.follow => {
-                            let _ = io.err_record(ErrRecord::new(prog, &m));
-                        }
-                        Err(m) => {
-                            error = Some(m);
-                            break;
-                        }
-                    }
-                }
-                Step::End => break,
-                Step::Bad(m) => {
-                    let _ = io.err_record(ErrRecord::new(prog, &m));
-                }
-                Step::Fatal(m) => {
-                    error = Some(m);
-                    break;
-                }
-            }
+            Next::Cancelled => return Status::cancelled(),
         }
     }
 
@@ -552,6 +609,262 @@ pub fn run_decode(job: &DecodeJob, io: &mut StageIo) -> Status {
         Some(m) => fail(prog, io, m),
         None => crate::query::routing_status(prog, fatal, io),
     }
+}
+
+/// The beginning of one of several inputs.
+struct Head {
+    name: String,
+    skip: bool,
+    dec: Box<dyn gvnix_formats::Decoder>,
+    r: BufReader<Box<dyn Read + Send>>,
+    first: VecDeque<Record>,
+    fields: Vec<(String, Option<LogicalType>)>,
+    /// Nothing comes after `first`, or this error.
+    end: bool,
+    failed: Option<String>,
+    n: u64,
+}
+
+fn type_word(t: LogicalType) -> &'static str {
+    use LogicalType as T;
+    match t {
+        T::Bool => "true or false",
+        T::I64 | T::U64 => "a whole number",
+        T::F64 => "a number",
+        T::Time => "a time",
+        T::Dur => "a duration",
+        T::List => "a list",
+        _ => "text",
+    }
+}
+
+/// The type of a field that is `a` in the inputs before and `b` in this one; `None` when they
+/// do not go together. `fits` says whether all values seen so far can be read as a type. A
+/// number never turns into text.
+fn common(
+    a: LogicalType,
+    b: LogicalType,
+    fits: &dyn Fn(LogicalType) -> bool,
+) -> Option<LogicalType> {
+    use LogicalType as T;
+    let whole = |t| matches!(t, T::I64 | T::U64);
+    match (a, b) {
+        _ if a == b => Some(a),
+        (T::F64, x) | (x, T::F64) if whole(x) => Some(T::F64),
+        _ if whole(a) && whole(b) => [T::I64, T::U64].into_iter().find(|t| fits(*t)),
+        (T::StrOrBytes, x) | (x, T::StrOrBytes) if x != T::List => {
+            let more = if whole(x) { T::F64 } else { x };
+            [x, more].into_iter().find(|t| fits(*t))
+        }
+        _ => None,
+    }
+}
+
+/// Puts the fields of the inputs together by name. Only those in `read` have to agree.
+fn together(
+    heads: &[Head],
+    read: Option<&[String]>,
+) -> Result<Vec<(String, Option<LogicalType>)>, String> {
+    let mut all: Vec<(String, Option<LogicalType>)> = Vec::new();
+    for (i, h) in heads.iter().enumerate() {
+        for (n, t) in &h.fields {
+            let Some((_, had)) = all.iter_mut().find(|(m, _)| m == n) else {
+                all.push((n.clone(), *t));
+                continue;
+            };
+            if read.is_some_and(|r| !r.contains(n)) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (*had, *t) else {
+                *had = had.or(*t);
+                continue;
+            };
+            let fits = |t: LogicalType| {
+                let s = schema_of_one(n, t);
+                heads[..=i]
+                    .iter()
+                    .flat_map(|h| &h.first)
+                    .flatten()
+                    .filter(|(k, _)| k == n)
+                    .all(|(k, v)| gvnix_formats::fit(&s, vec![(k.clone(), v.clone())]).is_ok())
+            };
+            *had = Some(common(a, b, &fits).ok_or_else(|| {
+                let before = heads[..i]
+                    .iter()
+                    .find(|h| h.fields.iter().any(|(m, t)| m == n && t.is_some()));
+                format!(
+                    "field {} is {} in {} and {} in {}; a query that does not read it can take \
+                     both",
+                    quote_arg(n),
+                    type_word(a),
+                    before.map_or("another input", |h| &h.name),
+                    type_word(b),
+                    h.name
+                )
+            })?);
+        }
+    }
+    Ok(all)
+}
+
+fn schema_of_one(n: &str, t: LogicalType) -> Schema {
+    let f = FieldDef::new(n, t, FieldCost::Free, "");
+    Schema::new(SchemaId::new("gvnix.in", "1"), vec![f])
+}
+
+/// Several inputs, one after the other, as one stream of rows.
+fn run_sources(
+    job: &DecodeJob,
+    io: &mut StageIo,
+    sources: Vec<Source>,
+    skipped: &Skipped,
+    cancel: &dyn Fn() -> bool,
+) -> Status {
+    let (prog, what) = (job.prog, &job.label);
+    let mut heads = Vec::new();
+    for s in sources {
+        let Ok(dec) = gvnix_formats::decoder(&job.fmt) else {
+            return fail(prog, io, format!("{what}: unknown format"));
+        };
+        let mut h = Head {
+            name: s.name,
+            skip: s.skip,
+            dec,
+            r: BufReader::with_capacity(64 * 1024, s.r),
+            first: VecDeque::new(),
+            fields: Vec::new(),
+            end: false,
+            failed: None,
+            n: 0,
+        };
+        while h.first.len() < INFER && !h.end {
+            if cancel() {
+                return Status::cancelled();
+            }
+            match h.dec.next(&mut h.r) {
+                Ok(Some(r)) => h.first.push_back(r),
+                Ok(None) => h.end = true,
+                Err(e) => (h.end, h.failed) = (true, Some(e.to_string())),
+            }
+        }
+        match fields_of(h.first.iter()) {
+            Ok(f) => h.fields = f,
+            Err(m) => {
+                h.first.clear();
+                (h.end, h.failed) = (true, Some(m));
+            }
+        }
+        if h.first.is_empty()
+            && !h.skip
+            && let Some(m) = &h.failed
+        {
+            // nothing was written yet
+            return fail(
+                prog,
+                io,
+                format!("{what}: {}", crate::inputs::named(&h.name, m)),
+            );
+        }
+        heads.push(h);
+    }
+    let mut read = read_by(job);
+    let mut column = None;
+    let schema = match &job.declared {
+        Some(d) => d.schema.clone(),
+        None => {
+            let mut all = match together(&heads, read.as_deref()) {
+                Ok(a) => a,
+                Err(m) => return fail(prog, io, format!("{what}: {m}")),
+            };
+            let asked = |f: &str| read.as_ref().is_some_and(|r| r.iter().any(|x| x == f));
+            // a field of that name in the data is the data's
+            if asked(SOURCE) && !all.iter().any(|(n, _)| n == SOURCE) {
+                column = Some(all.len());
+                all.push((SOURCE.into(), Some(LogicalType::StrOrBytes)));
+            }
+            for (n, _) in all.iter().filter(|(n, _)| asked(n) && n != SOURCE) {
+                let without: Vec<&str> = heads
+                    .iter()
+                    .filter(|h| !h.first.is_empty() && !h.fields.iter().any(|(m, _)| m == n))
+                    .map(|h| h.name.as_str())
+                    .collect();
+                if let Some(one) = without.first() {
+                    let more = match without.len() {
+                        1 => String::new(),
+                        k => format!(" and {} more", k - 1),
+                    };
+                    let _ = io.err().line(
+                        format!(
+                            "{prog}: note: {what}: field {} is not in the first records of \
+                             {one}{more}: NULL there",
+                            quote_arg(n)
+                        )
+                        .as_bytes(),
+                    );
+                }
+            }
+            schema_of(&all)
+        }
+    };
+    if column.is_some()
+        && let Some(r) = &mut read
+    {
+        // a later field of that name is not the column
+        r.retain(|n| n != SOURCE);
+    }
+    let fit = Fit {
+        job,
+        schema: schema.clone(),
+        read,
+        infer_n: INFER,
+    };
+    let mut heads = heads.into_iter();
+    let mut now = heads.next();
+    let mut next = |_: &mut StageIo| -> Next {
+        loop {
+            if cancel() {
+                return Next::Cancelled;
+            }
+            let Some(h) = &mut now else {
+                return Next::End;
+            };
+            let rec = match h.first.pop_front() {
+                Some(r) => Some(r),
+                None if h.end => None,
+                None => match h.dec.next(&mut h.r) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        h.failed = Some(e.to_string());
+                        None
+                    }
+                },
+            };
+            let m = match rec {
+                Some(rec) => {
+                    h.n += 1;
+                    match fit.row(rec) {
+                        Ok(mut row) => {
+                            if let Some(i) = column {
+                                row[i] = Value::Str(h.name.as_str().into());
+                            }
+                            return Next::Row(row);
+                        }
+                        Err(m) => Some(format!("record {}: {m}", h.n)),
+                    }
+                }
+                None => h.failed.take(),
+            };
+            if let Some(m) = m {
+                let m = crate::inputs::named(&h.name, &m);
+                if !h.skip {
+                    return Next::Fatal(format!("{what}: {m}"));
+                }
+                skipped.add(format!("{what}: {m} (the rest of it is skipped)"));
+            }
+            now = heads.next();
+        }
+    };
+    run_rows(job, io, &schema, Vec::new(), &mut next)
 }
 
 /// The applet's end of an input-side decode edge: its first read opens the gate
@@ -576,6 +889,24 @@ impl gvnix_ports::InPort for Gated {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn types_that_go_together() {
+        use LogicalType as T;
+        let yes = |_| true;
+        let no = |_| false;
+        assert_eq!(common(T::I64, T::F64, &no), Some(T::F64));
+        assert_eq!(common(T::Bool, T::Bool, &no), Some(T::Bool));
+        // text turns into a number if all of it is one, and a number never into text
+        assert_eq!(common(T::StrOrBytes, T::I64, &yes), Some(T::I64));
+        assert_eq!(
+            common(T::I64, T::StrOrBytes, &|t| t == T::F64),
+            Some(T::F64)
+        );
+        assert_eq!(common(T::I64, T::StrOrBytes, &no), None);
+        assert_eq!(common(T::List, T::StrOrBytes, &yes), None);
+        assert_eq!(common(T::Bool, T::I64, &yes), None);
+    }
     use gvnix_core::Frame;
 
     #[test]
@@ -687,7 +1018,8 @@ mod tests {
             w(&out),
             w(&err),
         );
-        let job = DecodeJob {
+        let mut job = DecodeJob {
+            sources: None,
             prog: "tail",
             label: format!("--in {fmt}"),
             fmt: fmt.into(),
@@ -699,7 +1031,7 @@ mod tests {
             routes: None,
             follow,
         };
-        let st = run_decode(&job, &mut io);
+        let st = run_decode(&mut job, &mut io, &|| false);
         let st = Status::worst(io.status(), st);
         let _ = io.finish_out(st);
         drop(io);

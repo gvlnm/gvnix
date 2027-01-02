@@ -5,6 +5,9 @@ pub mod config;
 pub mod decode;
 mod exec;
 pub mod graph;
+/// Private; public for [`decode::DecodeJob`] only.
+#[doc(hidden)]
+pub mod inputs;
 mod mqtt;
 mod nats;
 pub mod pipeline;

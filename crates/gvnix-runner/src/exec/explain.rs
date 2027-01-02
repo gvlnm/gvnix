@@ -214,6 +214,7 @@ fn port(name: &str, spec: &gvnix_ports::PortSpec) -> String {
     }
     match &spec.on_error {
         gvnix_ports::OnError::Fail => {}
+        gvnix_ports::OnError::Skip => q.push("on_error=skip".into()),
         gvnix_ports::OnError::Drop => q.push("on_error=drop".into()),
         gvnix_ports::OnError::Port(y) => q.push(format!("on_error=port:{y}")),
     }
@@ -230,6 +231,21 @@ fn rule_line(out: &mut String, r: &gvnix_plan::RouteCond, err: bool, ports: &[(S
         .find(|(n, _)| *n == r.port)
         .map_or(r.port.clone(), |(_, p)| p.clone());
     let _ = writeln!(out, "    route {}={} -> {to}", r.flag(err), shq(&r.cond));
+}
+
+/// The `--port in=` of a stage, in the order they are read.
+fn reads(ports: &[super::InPort]) -> String {
+    let mut s = String::new();
+    for p in ports {
+        let how = match p.how {
+            gvnix_ports::Unpacking::Auto => " (unpacked, if it is packed)".to_string(),
+            gvnix_ports::Unpacking::None => String::new(),
+            gvnix_ports::Unpacking::As(k) => format!(" (unpacked: {})", k.name()),
+        };
+        let skip = if p.skip { " (skipped if it fails)" } else { "" };
+        let _ = writeln!(s, "  input: {}{how}{skip}", p.name());
+    }
+    s
 }
 
 /// The plan, one block per stage.
@@ -259,7 +275,10 @@ pub(super) fn render(stages: &[Stage], actions: &[Action]) -> String {
                 n += 1;
                 header(&mut out, n, &args, &mut first);
                 let _ = writeln!(out, "  runs: in process");
-                let _ = writeln!(out, "  input: {input}");
+                match st.in_port.is_empty() {
+                    true => out.push_str(&format!("  input: {input}\n")),
+                    false => out.push_str(&reads(&st.in_port)),
+                }
                 let output = if st.rows_out {
                     format!("rows {}", fields(&st.schema))
                 } else {
@@ -348,9 +367,19 @@ pub(super) fn render(stages: &[Stage], actions: &[Action]) -> String {
                 ));
             }
             Kind::Decode(j) => {
+                // several inputs: the applet itself has nothing to do
+                let whose = if st.argv.is_empty() {
+                    "the applet writes"
+                } else {
+                    n += 1;
+                    header(&mut out, n, &args, &mut first);
+                    let _ = writeln!(out, "  runs: in process");
+                    out.push_str(&reads(&st.in_port));
+                    "of each input"
+                };
                 let _ = writeln!(
                     out,
-                    "  + decode: {} records the applet writes ({})",
+                    "  + decode: {} records {whose} ({})",
                     j.fmt,
                     fields_from(j)
                 );

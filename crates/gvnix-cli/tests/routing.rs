@@ -639,3 +639,139 @@ fn ports_pack_by_name() {
         "error records are not packed",
     );
 }
+
+fn told(d: &Path, args: &[&str], stdin: &[u8]) -> (String, String, i32) {
+    let o = gvnix(d, args, stdin);
+    let t = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    (t(&o.stdout), t(&o.stderr), o.status.code().unwrap())
+}
+
+/// Two versions of a log: a field more, another order, another type, packed or not.
+fn two_logs(d: &Path) -> Vec<&'static str> {
+    std::fs::write(
+        d.join("v1.jsonl"),
+        "{\"time\":1,\"status\":200,\"id\":7}\n{\"time\":2,\"status\":500,\"id\":8}",
+    )
+    .unwrap();
+    let v2 = b"{\"status\":503,\"level\":\"ERROR\",\"time\":3,\"id\":[1]}\n";
+    ok(d, &["gzip", "-c", "--port", "out=file:v2.gz"], v2);
+    vec!["--port", "in=file:v1.jsonl", "--port", "in=file:v2.gz"]
+}
+
+#[test]
+fn several_inputs_with_different_fields() {
+    let d = tmp();
+    let i = two_logs(d.path());
+    let with = |a: &[&'static str], b: &[&'static str]| [a, &i, b].concat();
+    let (out, err, code) = told(
+        d.path(),
+        &with(
+            &["from", "jsonl"],
+            &[
+                "--sql",
+                "SELECT source, time, level WHERE status >= 500",
+                "--emit",
+                "csv",
+            ],
+        ),
+        b"",
+    );
+    assert_eq!(out, "source,time,level\nv1.jsonl,2,\nv2.gz,3,ERROR\n");
+    assert_eq!(
+        err,
+        "from: note: jsonl: field ‘level’ is not in the first records of v1.jsonl: NULL there\n"
+    );
+    assert_eq!(code, 0);
+    // `id` has two types: only a query that reads it minds
+    refused(
+        d.path(),
+        &with(&["from", "jsonl"], &[]),
+        1,
+        "field ‘id’ is a whole number in v1.jsonl",
+    );
+    // as text: the line without an end is not joined to the next
+    assert_eq!(ok(d.path(), &with(&["wc", "-l"], &[]), b""), "3\n");
+    assert!(ok(d.path(), &with(&["cat"], &[]), b"").contains("\"id\":8}\n{\"status\":503"));
+    // the bytes of one input
+    refused(d.path(), &with(&["md5sum"], &[]), 2, "bytes of one input");
+    refused(
+        d.path(),
+        &with(&["from", "jsonl", "v1.jsonl"], &[]),
+        2,
+        "both give the input",
+    );
+    let plan = ok(d.path(), &with(&["from", "jsonl"], &["--explain"]), b"");
+    assert!(
+        plan.contains("input: v1.jsonl") && plan.contains("input: v2.gz"),
+        "{plan}"
+    );
+}
+
+#[test]
+fn csv_inputs_have_a_header_each() {
+    let d = tmp();
+    std::fs::write(d.path().join("1.csv"), "a,b\n1,x\n").unwrap();
+    std::fs::write(d.path().join("2.csv"), "b,c,a\ny,9,2\n").unwrap();
+    let i = [
+        "from",
+        "csv",
+        "--port",
+        "in=file:1.csv",
+        "--port",
+        "in=file:2.csv",
+    ];
+    assert_eq!(ok(d.path(), &i, b""), "a,b,c\n1,x,\n2,y,9\n");
+    // the values of a CSV file are text
+    let rows = [&i[..], &["--sql", "SELECT source, a WHERE a = '2'"]].concat();
+    assert_eq!(ok(d.path(), &rows, b""), "source,a\n2.csv,2\n");
+}
+
+#[test]
+fn a_failed_input_stops_or_is_skipped() {
+    let d = tmp();
+    let i = two_logs(d.path());
+    let all = std::fs::read(d.path().join("v2.gz")).unwrap();
+    std::fs::write(d.path().join("cut.gz"), &all[..all.len() - 9]).unwrap();
+    for (bad, says) in [
+        ("in=file:nope", "nope: No such file or directory"),
+        ("in=file:cut.gz", "cut.gz: unpacking gzip"),
+    ] {
+        let q = ["--sql", "SELECT status", "--port", "out=file:out.txt"];
+        let _ = std::fs::remove_file(d.path().join("out.txt"));
+        let stop = [&["from", "jsonl", "--port", bad], &i[..], &q].concat();
+        refused(d.path(), &stop, 1, says);
+        let skip = format!("{bad}?on_error=skip");
+        let go = [&["from", "jsonl", "--port", &skip], &i[..], &q].concat();
+        let (_, err, code) = told(d.path(), &go, b"");
+        assert!(
+            code == 1 && err.contains(says) && err.contains("skipped"),
+            "{err}"
+        );
+        let out = read(d.path(), "out.txt");
+        assert!(
+            out.ends_with("{\"status\":200}\n{\"status\":500}\n{\"status\":503}\n"),
+            "{out}"
+        );
+    }
+    refused(
+        d.path(),
+        &["seq", "2", "--port", "out=file:x?on_error=skip"],
+        2,
+        "is for --port in=",
+    );
+}
+
+/// A field that is not read stops nothing, also when it comes late.
+#[test]
+fn a_late_field_matters_only_to_a_query_that_reads_it() {
+    let d = tmp();
+    let mut s = "{\"a\":1}\n".repeat(150);
+    s.push_str("{\"a\":2,\"late\":true}\n");
+    let q = ["from", "jsonl", "--sql", "SELECT sum(a) AS s"];
+    assert_eq!(ok(d.path(), &q, s.as_bytes()), "{\"s\":152}\n");
+    let (_, err, code) = told(d.path(), &["from", "jsonl"], s.as_bytes());
+    assert!(
+        code == 1 && err.contains("record 151: field ‘late’ first appears here"),
+        "{err}"
+    );
+}

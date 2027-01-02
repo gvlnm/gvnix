@@ -143,19 +143,53 @@ fn a_checksum_and_gunzip_get_the_packed_bytes() {
     assert!(out.starts_with('\u{1f}'));
 }
 
-/// Until 0.1.8 the last one was read and the others were not, without a word.
+/// Objects and files together; a missing one leaves no output object, `on_error=skip` does.
 #[test]
-fn a_second_input_is_refused() {
+fn several_objects_are_one_input() {
     let t = T::new();
-    t.s3.put_object("bkt", "a", b"a\n");
-    t.s3.put_object("bkt", "b", b"b\n");
-    let (a, b) = (
-        format!("in={}", t.uri("bkt/a")),
-        format!("in={}", t.uri("bkt/b")),
+    for (k, v) in [("1.gz", "3"), ("2.zst", "4")] {
+        t.run(&[
+            "seq",
+            v,
+            "--port",
+            &format!("out={}", t.uri(&format!("bkt/{k}"))),
+        ]);
+    }
+    std::fs::write(t.d.path().join("f"), "9\n").unwrap();
+    let one = format!("in={}", t.uri("bkt/1.gz"));
+    let two = format!("in={}", t.uri("bkt/2.zst"));
+    let none = format!("in={}", t.uri("bkt/none"));
+    let to = format!("out={}", t.uri("bkt/o"));
+    let all = ["--port", &one, "--port", "in=file:f", "--port", &two];
+    let (out, err, code) = t.run(&[&["cat"], &all[..]].concat());
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("1\n2\n3\n9\n1\n2\n3\n4\n", "", 0)
     );
-    let (out, err, code) = t.run(&["cat", "--port", &a, "--port", &b]);
-    assert_eq!((out.as_str(), code), ("", 2));
-    assert_eq!(err, "cat: --port in: bound twice\n");
+
+    for (k, v) in [("a.jsonl", "{\"n\":1}"), ("b.jsonl", "{\"m\":5,\"n\":2}")] {
+        t.s3.put_object("bkt", k, v.as_bytes());
+    }
+    let a = format!("in={}", t.uri("bkt/a.jsonl"));
+    let b = format!("in={}", t.uri("bkt/b.jsonl"));
+    let q = "SELECT source, n";
+    let run = |bad: &str| {
+        t.run(&[
+            "from", "jsonl", "--port", &a, "--port", bad, "--port", &b, "--sql", q, "--port", &to,
+        ])
+    };
+    let (_, err, code) = run(&none);
+    assert!(code == 1 && err.contains("s3://bkt/none"), "{err}");
+    assert!(t.s3.object("bkt", "o").is_none());
+    let (_, err, code) = run(&format!("{none}&on_error=skip"));
+    assert!(
+        code == 1 && err.contains("s3://bkt/none") && err.contains("(skipped)"),
+        "{err}"
+    );
+    assert_eq!(
+        String::from_utf8(t.s3.object("bkt", "o").unwrap()).unwrap(),
+        "{\"source\":\"s3://bkt/a.jsonl\",\"n\":1}\n{\"source\":\"s3://bkt/b.jsonl\",\"n\":2}\n"
+    );
 }
 
 /// The command's own bytes, not its lines: no newline is added to what does not end in one.
