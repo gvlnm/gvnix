@@ -74,6 +74,8 @@ const ALLOWED_IF_LISTED: &[&str] = &[
     "gvnix-http",
     // gzip and its family: the program they share
     "gvnix-compress",
+    // tar: the format and the program
+    "gvnix-archive",
     "sha2",
     "md-5",
     "base64",

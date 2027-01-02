@@ -103,6 +103,7 @@ use applet_sync as _;
 use applet_sysctl as _;
 use applet_tac as _;
 use applet_tail as _;
+use applet_tar as _;
 use applet_tee as _;
 use applet_test as _;
 use applet_to as _;

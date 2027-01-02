@@ -21,6 +21,7 @@ milestone = "M5"
 gvnix-core = { path = "crates/gvnix-core" }
 gvnix-applet-api = { path = "crates/gvnix-applet-api" }
 gvnix-cli = { path = "crates/gvnix-cli" }
+gvnix-archive = { path = "crates/gvnix-archive" }
 gvnix-compress = { path = "crates/gvnix-compress" }
 gvnix-test = { path = "crates/gvnix-test" }
 gvnix-ports = { path = "crates/gvnix-ports" }
@@ -97,6 +98,8 @@ rusqlite = { version = "0.42", features = ["bundled"] }
 zstd = { version = "0.13", default-features = false }
 jiff-tzdb = "=0.1.10"
 bzip2 = "0.6.1"
+# The layout of tar headers (and, in the tests, a second reader and writer). Used by gvnix-archive.
+tar = { version = "0.4.47", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # .xz and .lzma. Used by gvnix-compress.
 lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "encoder", "optimization", "xz"] }

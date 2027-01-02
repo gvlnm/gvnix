@@ -1,0 +1,51 @@
+# Golden cases, suite `errors` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden tar --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: tar
+suite: errors
+cases:
+  - id: tar-cut  # an archive that ends early
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-err-missing-file
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-err-permission
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-err-usage
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-auth-denied
+    args: []
+    env: { GVNIX_TEST_POLICY: deny }
+    skip_gnu: true
+    expect: { stdout: "", code: 126 }
+  - id: tar-actions-1  # actions table row 1
+    actions: []
+    skip_gnu: true
+    expect: null
+  - id: tar-actions-2  # actions table row 2
+    actions: []
+    skip_gnu: true
+    expect: null
+  - id: tar-actions-3  # actions table row 3
+    actions: []
+    skip_gnu: true
+    expect: null
+  - id: tar-actions-4  # actions table row 4
+    actions: []
+    skip_gnu: true
+    expect: null
+  - id: tar-actions-5  # actions table row 5
+    actions: []
+    skip_gnu: true
+    expect: null

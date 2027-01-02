@@ -136,6 +136,7 @@ applet-sync = { path = "../../applets/sync" }
 applet-sysctl = { path = "../../applets/sysctl" }
 applet-tac = { path = "../../applets/tac" }
 applet-tail = { path = "../../applets/tail" }
+applet-tar = { path = "../../applets/tar" }
 applet-tee = { path = "../../applets/tee" }
 applet-test = { path = "../../applets/test" }
 applet-to = { path = "../../applets/to" }

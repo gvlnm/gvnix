@@ -145,6 +145,7 @@ Recommended order for Qwen (simple → complex; each one exercises more of the A
 | 129 | [`zstd`](zstd.md) | Claude | M6 | Transform | n/a in the reference image: zstd 1.5.5 (Ubuntu 24.04, the host's), compared by hand | portable |
 | 130 | [`unzstd`](unzstd.md) | Claude | M6 | Transform | n/a in the reference image: zstd 1.5.5 (Ubuntu 24.04, the host's), compared by hand | portable |
 | 131 | [`zstdcat`](zstdcat.md) | Claude | M6 | Transform | n/a in the reference image: zstd 1.5.5 (Ubuntu 24.04, the host's), compared by hand | portable |
+| 132 | [`tar`](tar.md) | Claude | M6 | Transform | GNU tar 1.35 | portable |
 
 ## By milestone
 
@@ -153,7 +154,7 @@ Recommended order for Qwen (simple → complex; each one exercises more of the A
 - **M3**: `ls` (Claude)
 - **M5**: `uniq` (Qwen), `paste` (Qwen), `join` (Qwen), `comm` (Qwen), `split` (Qwen), `grep` (Qwen), `cp` (Qwen), `mv` (Qwen), `rm` (Qwen), `mkdir` (Qwen), `ln` (Qwen), `touch` (Qwen), `stat` (Qwen), `du` (Qwen), `df` (Qwen), `chmod` (Qwen), `chown` (Qwen), `realpath` (Qwen), `mktemp` (Qwen), `sha256sum` (Qwen), `date` (Qwen), `env` (Qwen), `id` (Qwen), `shuf` (Qwen), `sort` (Claude), `find` (Claude), `sed` (Claude)
 - **M4**: `from` (Claude; minimal, owner's request 2026-11-14 — the rest of its card in M6)
-- **M6**: `to` (Claude), `sql` (Claude), `map` (Claude), `triage` (Claude; was `route`), `retry` (Claude, 0.1 subset), `gzip`, `gunzip`, `zcat`, `bzip2`, `bunzip2`, `bzcat`, `xz`, `unxz`, `xzcat`, `zstd`, `unzstd`, `zstdcat` (Claude)
+- **M6**: `to` (Claude), `sql` (Claude), `map` (Claude), `triage` (Claude; was `route`), `retry` (Claude, 0.1 subset), `gzip`, `gunzip`, `zcat`, `bzip2`, `bunzip2`, `bzcat`, `xz`, `unxz`, `xzcat`, `zstd`, `unzstd`, `zstdcat`, `tar` (Claude)
 
 ## Tooling fixtures (not counted)
 

@@ -1,0 +1,24 @@
+[package]
+name = "gvnix-archive"
+description = "The archive formats of gvnix's commands: tar (reading, writing and safe unpacking)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-applet-api.workspace = true
+gvnix-compress.workspace = true
+gvnix-sys.workspace = true
+memchr.workspace = true
+tar.workspace = true
+
+[features]
+desktop = ["gvnix-compress/desktop"]
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

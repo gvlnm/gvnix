@@ -1,0 +1,36 @@
+# Golden cases, suite `text` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden tar --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: tar
+suite: text
+cases:
+  - id: tar-list  # `-t`
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-list-long  # `-tv` of every kind of member
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-create  # the bytes of an archive
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-extract  # files and folders
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-old-form  # `tar xf`
+    args: []
+    files: {}
+    stdin: null
+    expect: null
+  - id: tar-gz  # recognised without `-z`
+    args: []
+    files: {}
+    stdin: null
+    expect: null

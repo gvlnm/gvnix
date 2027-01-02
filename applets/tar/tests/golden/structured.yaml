@@ -1,0 +1,34 @@
+# Golden cases, suite `structured` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden tar --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: tar
+suite: structured
+cases:
+  - id: tar-jsonl
+    args: []
+    skip_gnu: true
+    expect: null
+  - id: tar-describe
+    args: []
+    skip_gnu: true
+    expect: null
+  - id: tar-sql-1
+    args: []
+    skip_gnu: true
+    expect: null
+  - id: tar-sql-2
+    args: []
+    skip_gnu: true
+    expect: null
+  - id: tar-select
+    args: []
+    skip_gnu: true
+    expect: null
+  - id: tar-route
+    args: []
+    skip_gnu: true
+    expect: null
+  - id: tar-unknown-field
+    args: []
+    skip_gnu: true
+    expect: null

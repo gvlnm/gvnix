@@ -1,0 +1,30 @@
+# Golden cases, suite `pipeline` (06 §4). Fill in args/files/stdin, then record the
+# expectation from GNU: `cargo xtask golden tar --record-from-gnu <id>`.
+# Never write expected output by hand (except `skip_gnu: true` cases, reviewed by Claude).
+applet: tar
+suite: pipeline
+cases:
+  - id: tar-middle-stage
+    pipeline: "cat a.txt | tar | cat"
+    files: {}
+    expect: null
+  - id: tar-early-close
+    pipeline: "cat a.txt | tar | cat"
+    files: {}
+    expect: null
+  - id: tar-bounded-mem
+    pipeline: "cat a.txt | tar | cat"
+    files: {}
+    expect: null
+  - id: tar-pipefail
+    pipeline: "cat a.txt | tar | cat"
+    files: {}
+    expect: null
+  - id: tar-cancel
+    pipeline: "cat a.txt | tar | cat"
+    files: {}
+    expect: null
+  - id: tar-panic-isolation
+    pipeline: "cat a.txt | tar | cat"
+    files: {}
+    expect: null
