@@ -14,6 +14,7 @@ pub use args::{Format, Limit, Mode, Show, Threads, XzArgs, command, parse, usage
 pub use codec::{Decoder, Fail, Settings, Sizes, Unpack, encode, preset};
 pub use index::{Info, info};
 pub use list::{describe, formatter};
+pub use lzma_rust2::CheckType;
 pub use run::run;
 
 use crate::opts::os_from_bytes;
