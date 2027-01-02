@@ -1223,6 +1223,13 @@ impl RunCtx {
         gvnix_sys::on_end_signals(self.cancelled.clone()).map_err(RunError::Io)
     }
 
+    /// A read of `i`, a pipe or a terminal, that waits when the stage is cancelled fails then
+    /// (api-0.172). For a stage that catches signals: otherwise one that waits for its input
+    /// would see them only when the next bytes come. Ask [`RunCtx::cancelled`] after an error.
+    pub fn end_waiting_reads(&self, i: &mut crate::Input) {
+        i.end_reads_with(self.cancelled.clone());
+    }
+
     /// The signal [`RunCtx::catch_stop_signals`] or [`RunCtx::catch_end_signals`] caught
     /// (2 SIGINT, 15 SIGTERM, 1 SIGHUP), if any.
     pub fn stop_signal(&self) -> Option<i32> {

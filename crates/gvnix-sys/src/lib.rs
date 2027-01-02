@@ -697,6 +697,19 @@ pub fn open_read_nofollow(p: &Path) -> io::Result<File> {
     imp::open_read_nofollow(p)
 }
 
+/// Opens `p`, which was a plain file a moment ago, for reading (api-0.172): when a FIFO took its
+/// name, this does not wait for somebody to write into it (`O_NONBLOCK`, without an effect on
+/// files). The caller looks at the kind of what it got.
+pub fn open_read_ready(p: &Path, follow: bool) -> io::Result<File> {
+    imp::open_read_ready(p, follow)
+}
+
+/// Waits up to `ms` milliseconds until a read of `f` would not wait (api-0.172): data, the end or
+/// an error is there. `true` at once where that cannot be asked (Windows).
+pub fn wait_readable(f: &File, ms: i32) -> bool {
+    imp::wait_readable(f, ms)
+}
+
 /// `mknod`: creates a FIFO, character device, block device or socket at `p` (api-0.87, mv's
 /// CONTRACT_REQUEST §1). `rdev` is the device it stands for (0 for a FIFO or a socket);
 /// any other kind is `InvalidInput`. A FIFO needs no privilege; a device usually does

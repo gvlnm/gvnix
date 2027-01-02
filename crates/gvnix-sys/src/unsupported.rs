@@ -218,6 +218,18 @@ pub fn open_read_nofollow(p: &Path) -> io::Result<File> {
     File::open(p)
 }
 
+pub fn open_read_ready(p: &Path, follow: bool) -> io::Result<File> {
+    if follow {
+        File::open(p)
+    } else {
+        open_read_nofollow(p)
+    }
+}
+
+pub fn wait_readable(_f: &File, _ms: i32) -> bool {
+    true
+}
+
 pub fn mknod(_p: &Path, _kind: crate::FileKind, _mode: u32, _rdev: u64) -> io::Result<()> {
     Err(unsupported("mknod"))
 }
@@ -779,6 +791,14 @@ impl DirFd {
 
     pub fn open_read_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<std::fs::File> {
         std::fs::File::open(self.entry(name, follow)?)
+    }
+
+    pub fn open_read_ready_at(
+        &self,
+        name: &std::ffi::OsStr,
+        follow: bool,
+    ) -> io::Result<std::fs::File> {
+        self.open_read_at(name, follow)
     }
 
     pub fn open_write_at(

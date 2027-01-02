@@ -7,7 +7,7 @@ use crate::{
 use std::ffi::{CStr, CString};
 use std::fs::{File, Metadata};
 use std::io;
-use std::os::fd::{BorrowedFd, RawFd};
+use std::os::fd::{AsRawFd as _, BorrowedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
@@ -87,6 +87,19 @@ fn reader_gone(fd: RawFd) -> bool {
     // SAFETY: one valid pollfd; timeout 0 never blocks.
     let n = unsafe { libc::poll(&mut pfd, 1, 0) };
     n > 0 && pfd.revents & (libc::POLLERR | libc::POLLHUP) != 0
+}
+
+/// See [`crate::wait_readable`].
+pub fn wait_readable(f: &File, ms: i32) -> bool {
+    let mut pfd = libc::pollfd {
+        fd: f.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd, open as long as `f` is borrowed.
+    let n = unsafe { libc::poll(&mut pfd, 1, ms) };
+    // an error is for the read to report; a signal is no news yet
+    n > 0 || n < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted
 }
 
 fn fd_of(s: Stream) -> RawFd {
@@ -1113,6 +1126,15 @@ pub fn open_read_nofollow(p: &Path) -> io::Result<File> {
     std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
+        .open(p)
+}
+
+/// See [`crate::open_read_ready`].
+pub fn open_read_ready(p: &Path, follow: bool) -> io::Result<File> {
+    let nofollow = if follow { 0 } else { libc::O_NOFOLLOW };
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nofollow | libc::O_NONBLOCK)
         .open(p)
 }
 
@@ -2851,6 +2873,12 @@ impl DirFd {
     pub fn open_read_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<File> {
         let flags = libc::O_RDONLY | if follow { 0 } else { libc::O_NOFOLLOW };
         self.open_at(name, flags, 0)
+    }
+
+    /// [`DirFd::open_read_at`] that does not wait for a FIFO's writer (api-0.172).
+    pub fn open_read_ready_at(&self, name: &std::ffi::OsStr, follow: bool) -> io::Result<File> {
+        let nofollow = if follow { 0 } else { libc::O_NOFOLLOW };
+        self.open_at(name, libc::O_RDONLY | libc::O_NONBLOCK | nofollow, 0)
     }
 
     /// `openat(O_WRONLY)` of an entry (api-0.151). `exclusive` creates it and refuses any

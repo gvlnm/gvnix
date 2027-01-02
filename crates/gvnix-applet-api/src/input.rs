@@ -10,6 +10,7 @@ use gvnix_core::{Batch, Frame, Schema, Value};
 use gvnix_ports::InPort;
 use gvnix_sys::FileMeta;
 use std::io::{self, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Read size for byte streams.
@@ -62,6 +63,8 @@ pub(crate) struct Core {
     at_boundary: bool,
     /// The most the next OS read asks for ([`FIRST_READ`] up to [`READ_SIZE`]).
     read_size: usize,
+    /// Ends a read that waits ([`Input::end_reads_with`]).
+    cancelled: Option<Arc<AtomicBool>>,
 }
 
 impl Core {
@@ -82,6 +85,7 @@ impl Core {
             stop_at_boundary: false,
             at_boundary: false,
             read_size: FIRST_READ,
+            cancelled: None,
         }
     }
 
@@ -133,6 +137,15 @@ impl Core {
                 Src::Empty => self.eof = true,
                 Src::Reader(_) | Src::File(_) | Src::OwnedFile(_) => {
                     self.frame = None;
+                    if let (Some(c), Src::File(f) | Src::OwnedFile(f)) =
+                        (&self.cancelled, &self.src)
+                    {
+                        while !gvnix_sys::wait_readable(f, 100) {
+                            if c.load(Ordering::Relaxed) {
+                                return Err(io::Error::other("cancelled"));
+                            }
+                        }
+                    }
                     let size = want.clamp(1, READ_SIZE).min(self.read_size);
                     if self.buf.len() < size {
                         self.buf.resize(size, 0);
@@ -461,6 +474,11 @@ impl Input {
             Src::File(f) => f.try_clone().ok(),
             _ => None,
         }
+    }
+
+    /// See [`crate::ctx::RunCtx::end_waiting_reads`].
+    pub(crate) fn end_reads_with(&mut self, cancelled: Arc<AtomicBool>) {
+        self.guard().cancelled = Some(cancelled);
     }
 
     /// Makes a stream boundary (`Frame::Boundary`, api-0.38: `tail -F` reopened or found

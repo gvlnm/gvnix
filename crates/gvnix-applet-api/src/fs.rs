@@ -647,6 +647,23 @@ impl<'a> At<'a> {
         }
     }
 
+    /// Opens the entry, which was a plain file a moment ago (api-0.172): a FIFO that took its
+    /// name is opened, too, without waiting for a writer. Look at [`ReadHandle::metadata`]
+    /// before reading. `follow == false` refuses a symbolic link.
+    pub fn open_read_ready(&self, follow: bool) -> io::Result<ReadHandle> {
+        let f = match self.dir {
+            Some((d, n)) => {
+                d.check_as(n, ActionClass::Read, follow)?;
+                d.node.with(|d| d.open_read_ready_at(n, follow))?
+            }
+            None => {
+                let abs = self.fs.check(self.path, ActionClass::Read)?;
+                gvnix_sys::open_read_ready(&abs, follow)?
+            }
+        };
+        Ok(ReadHandle { f })
+    }
+
     /// Opens the entry, a directory, for a walk (api-0.152); a link is refused.
     pub fn open_dir(&self) -> io::Result<DirHandle> {
         match self.dir {
