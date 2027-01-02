@@ -10,7 +10,9 @@
 //! `cred=`, `ca=`, `tls=`, `name=`, `js=`, `expect_stream=`, `kv=`, `heartbeat=`, `timeout=`
 //! and, read, `queue=`, `max=`, `idle=`, `for=`.
 //! `telegram://CHAT[,CHAT]` (02 §7.1.4; output only) takes `cred=`, `chat=`, `silent=`, `each=`,
-//! `max=`, `timeout=`, `thread=` and `api=`. Other network schemes are F4.
+//! `max=`, `timeout=`, `thread=` and `api=`. `https://HOST/PATH?QUERY#cred=NAME&ca=PATH` and
+//! `http://…` (02 §7.1.5; input only): the query is the server's, ours come after the `#`.
+//! Other network schemes are F4.
 
 use std::path::PathBuf;
 
@@ -25,11 +27,38 @@ pub enum PortTarget {
     Nats(Box<NatsTarget>),
     /// People and groups that a Telegram bot writes to (02 §7.1.4, api-0.166).
     Telegram(Box<TelegramTarget>),
+    /// A page or file of a web server, read only (02 §7.1.5, api-0.171).
+    Http(Box<HttpTarget>),
     File(PathBuf),
     Fd(i32),
     Null,
     Stdout,
     Stderr,
+}
+
+/// A page or file of a web server (02 §7.1.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpTarget {
+    pub url: gvnix_http::url::Url,
+    /// The credential's name (fields `username` and `password`, or `token`).
+    pub cred: Option<String>,
+    /// A PEM file of CA certificates trusted for this server (as [`S3Target::ca`]).
+    pub ca: Option<String>,
+}
+
+impl HttpTarget {
+    pub fn parse(url: &str) -> Result<Self, String> {
+        Ok(HttpTarget {
+            url: gvnix_http::url::Url::parse(url).map_err(|e| e.message)?,
+            cred: None,
+            ca: None,
+        })
+    }
+
+    /// As messages and actions show it: without its query.
+    pub fn uri(&self) -> String {
+        self.url.masked()
+    }
 }
 
 /// An S3 object and how to reach it (02 §7.1).
@@ -355,6 +384,19 @@ pub struct PortSpec {
 }
 
 impl PortSpec {
+    /// A target with no settings.
+    pub fn to(target: PortTarget) -> Self {
+        PortSpec {
+            target,
+            format: None,
+            append: false,
+            on_error: OnError::Fail,
+            compress: Unpacking::Auto,
+            any_order: false,
+            parallel: None,
+        }
+    }
+
     /// How this output packs, and whether also data that is packed already.
     pub fn packing(&self) -> Option<(Packing, bool)> {
         match (self.compress, &self.target) {
@@ -370,9 +412,40 @@ impl PortSpec {
     }
 }
 
+/// `https://HOST/PATH?QUERY#cred=NAME&…`. A query belongs to the server; what comes after the
+/// `#` is never sent, so our parameters are there. Messages do not repeat the query.
+fn parse_web(uri: &str) -> Result<PortSpec, String> {
+    let (url, ours) = uri.split_once('#').unwrap_or((uri, ""));
+    let t = HttpTarget::parse(url)
+        .map_err(|m| format!("{}: {m}", url.split(['?', '@']).next().unwrap_or("")))?;
+    let name = t.uri();
+    let query = t.url.target.split_once('?').map(|(_, q)| q.to_string());
+    let mut spec = PortSpec::to(PortTarget::Http(Box::new(t)));
+    for kv in query.iter().flat_map(|q| q.split('&')) {
+        let k = kv.split('=').next().unwrap_or("");
+        if !matches!(k, "" | "format" | "append" | "schema")
+            && apply_params(&mut spec.clone(), kv).is_ok()
+        {
+            return Err(format!(
+                "{name}: {k}= would be sent to the server: settings of the port come after a # \
+                 (https://HOST/PATH#{k}=…); if it is the server's, write its first letter as \
+                 %{:02X}",
+                k.as_bytes()[0]
+            ));
+        }
+    }
+    apply_params(&mut spec, ours).map_err(|m| format!("{name}: {m}"))?;
+    check(&spec)?;
+    Ok(spec)
+}
+
 /// Parses one URI. A scheme is letters/digits/`+-.` of length ≥ 2 before `:` (so `C:\x` and
 /// `./a:b` are paths); `file:` with a path that itself holds `:` keeps it.
 pub fn parse_port_uri(uri: &str) -> Result<PortSpec, String> {
+    let low = uri.get(..8).unwrap_or(uri).to_ascii_lowercase();
+    if low.starts_with("http://") || low.starts_with("https://") {
+        return parse_web(uri);
+    }
     let (body, query) = match uri.split_once('?') {
         Some((b, q)) => (b, Some(q)),
         None => (uri, None),
@@ -467,7 +540,7 @@ pub fn parse_port_uri(uri: &str) -> Result<PortSpec, String> {
                 other => {
                     return Err(format!(
                         "'{uri}': scheme '{other}' is not available yet (schemes: file:, fd:, \
-                         null:, stdout:, stderr:, s3:, mqtt:, mqtts:, nats:, telegram:; write file:{body} for a path with a colon)"
+                         null:, stdout:, stderr:, s3:, https:, http:, mqtt:, mqtts:, nats:, telegram:; write file:{body} for a path with a colon)"
                     ));
                 }
             }
@@ -526,6 +599,17 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                 }
                 _ => {}
             }
+        }
+        if let PortTarget::Http(t) = &mut spec.target
+            && let Some((k @ ("cred" | "ca"), v)) = kv.split_once('=')
+            && !v.is_empty()
+        {
+            let v = pct_decode(v)?;
+            match k {
+                "cred" => t.cred = Some(v.strip_prefix("@cred:").unwrap_or(&v).to_string()),
+                _ => t.ca = Some(v),
+            }
+            continue;
         }
         if let PortTarget::Mqtt(t) = &mut spec.target
             && let Some((k, v)) = kv.split_once('=')
@@ -739,6 +823,7 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                         ", topic=T, qos=0|1, retain=true|false, cred=NAME, ca=PATH, client_id=ID, \
                          will=TEXT, keepalive=SECONDS"
                     }
+                    PortTarget::Http(_) => ", cred=NAME, ca=PATH",
                     PortTarget::Nats(_) => {
                         ", subject=S, cred=NAME, ca=PATH, tls=true|false, name=N, js=true|false, \
                          expect_stream=NAME, kv=BUCKET, heartbeat=SECONDS, timeout=SECONDS, \
@@ -860,6 +945,26 @@ pub fn check(spec: &PortSpec) -> Result<(), String> {
             return Err(format!("{}: expect_stream= is for js=true or kv=", t.uri()));
         }
     }
+    if let PortTarget::Http(t) = &spec.target {
+        let u = t.uri();
+        if t.url.userinfo.is_some() {
+            return Err(format!(
+                "{u}: a login in the address: keep it in a secret and write #cred=NAME"
+            ));
+        }
+        if spec.append {
+            return Err(format!("{u}: append= is for files"));
+        }
+        if t.ca.is_some() && !t.url.https {
+            return Err(format!("{u}: ca= is for https://"));
+        }
+        if t.cred.is_some() && !t.url.https && !t.url.is_here() {
+            return Err(format!(
+                "{u}: a credential would be sent in the clear: only https:// (http:// on this \
+                 computer)"
+            ));
+        }
+    }
     if let PortTarget::S3(t) = &spec.target {
         if t.key.is_empty() || t.key.ends_with('/') {
             return Err(format!(
@@ -918,6 +1023,42 @@ mod tests {
 
     fn t(u: &str) -> PortTarget {
         parse_port_uri(u).unwrap().target
+    }
+
+    #[test]
+    fn web_addresses() {
+        let t = |u: &str| parse_port_uri(u).unwrap();
+        let s =
+            t("https://h:8443/a.gz?day=3&format=json&order=up#cred=@cred:w&order=any&ca=~/c.pem");
+        let PortTarget::Http(h) = &s.target else {
+            panic!("{s:?}");
+        };
+        assert_eq!(h.url.target, "/a.gz?day=3&format=json&order=up");
+        assert_eq!(h.uri(), "https://h:8443/a.gz?…");
+        assert_eq!(
+            (h.cred.as_deref(), h.ca.as_deref()),
+            (Some("w"), Some("~/c.pem"))
+        );
+        assert!(s.any_order && s.format.is_none());
+        t("HTTP://localhost/x#cred=w");
+        t("https://h/x?%63red=w");
+        for (u, want) in [
+            (
+                "https://h/x?k=CANARY&cred=w",
+                "cred= would be sent to the server",
+            ),
+            ("https://h/x?on_error=skip", "on_error= would be sent"),
+            ("http://h/x?k=CANARY#cred=w", "in the clear"),
+            ("http://127.evil.test/x#cred=w", "in the clear"),
+            ("http://h/x#ca=c.pem", "ca= is for https"),
+            ("https://u:CANARY@h/x", "a login in the address"),
+            ("https://h/x?k=CANARY#key=v", "unknown parameter 'key=v'"),
+            ("https://?k=CANARY", "No host part"),
+            ("https://h/a b?k=CANARY", "Malformed"),
+        ] {
+            let e = parse_port_uri(u).unwrap_err();
+            assert!(e.contains(want) && !e.contains("CANARY"), "{u}: {e}");
+        }
     }
 
     #[test]

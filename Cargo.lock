@@ -2565,6 +2565,7 @@ dependencies = [
  "bytes",
  "crossbeam-channel",
  "gvnix-core",
+ "gvnix-http",
  "tempfile",
 ]
 
@@ -2572,6 +2573,7 @@ dependencies = [
 name = "gvnix-runner"
 version = "0.1.8"
 dependencies = [
+ "base64",
  "bytes",
  "gvnix-applet-api",
  "gvnix-auth",

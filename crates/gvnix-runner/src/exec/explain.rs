@@ -59,6 +59,7 @@ pub(super) fn asked(specs: &[StageSpec], explain: bool) -> Result<Ask, super::Re
 
 /// A word as a shell would need it written back.
 fn shq(w: &str) -> String {
+    let w = &*gvnix_auth::redact_command(w);
     if !w.is_empty()
         && w.chars()
             .all(|c| c.is_ascii_alphanumeric() || "_-./=:,@%+".contains(c))
@@ -125,6 +126,7 @@ fn port(name: &str, spec: &gvnix_ports::PortSpec) -> String {
         T::Mqtt(t) => format!("{name}={}", t.uri()),
         T::Nats(t) => format!("{name}={}/{}", t.server(), t.subject),
         T::Telegram(t) => format!("{name}={}", t.uri()),
+        T::Http(t) => format!("{name}={}", t.uri()),
     };
     let mut q = Vec::new();
     if let Some(f) = &spec.format {

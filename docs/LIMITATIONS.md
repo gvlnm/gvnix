@@ -165,6 +165,8 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
 - **S3:** one object per out port, no anonymous reads, a fixed 8 MiB part
   size. A process killed by SIGKILL leaves an incomplete multipart upload behind (a bucket
   lifecycle rule removes those); Ctrl-C aborts it.
+- **Web addresses** (`in=https://…`): reading with GET only, no proxy, no headers of your own, no `*`. HTTP/1.1. A server that
+  answers with a page for people (a login form) in place of the data is noticed only by the decoder.
 - **Packed ports** (`compress=`): not for error records (`--err_X`) and messages. Rows that are packed are on the disk
   only when the command ends or a block is full, so a packed file is not for following a log. Killed by SIGKILL, it has no end: `gunzip`
   gives what is there and reports an error. Bytes after the end of a packed input are an error.

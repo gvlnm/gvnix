@@ -5,7 +5,7 @@
 //! joined ([`Joined`]); records are decoded by input, each with its own fields
 //! ([`crate::decode`]).
 
-use gvnix_ports::{NatsTarget, S3Target, Unpacking};
+use gvnix_ports::{HttpTarget, NatsTarget, S3Target, Unpacking};
 use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -18,6 +18,7 @@ pub(crate) enum From {
     S3(Box<S3Target>),
     File(PathBuf),
     Nats(Box<NatsTarget>),
+    Http(Box<HttpTarget>),
 }
 
 /// One `--port in=URI`.
@@ -40,6 +41,7 @@ impl InPort {
             From::S3(t) => t.uri(),
             From::File(p) => gvnix_applet_api::quote_path(p),
             From::Nats(t) => t.uri(),
+            From::Http(t) => t.uri(),
         }
     }
 
@@ -61,7 +63,7 @@ impl InPort {
         match &self.from {
             From::S3(t) => t.key.contains('*'),
             From::File(p) => p.as_os_str().as_encoded_bytes().contains(&b'*'),
-            From::Nats(_) => false,
+            From::Nats(_) | From::Http(_) => false,
         }
     }
 }
@@ -233,6 +235,7 @@ impl Found {
                     Ok(Box::new(f))
                 })
             }
+            (From::Http(t), _) => crate::web::opener(st, t)?,
             _ => return Err(format!("{}: cannot be opened", self.port().name())),
         };
         let how = self.how;
@@ -527,22 +530,21 @@ pub(crate) fn spread<T: Send + 'static, R: Send + 'static>(
 
 /// The bytes of an input, read ahead by a thread.
 struct Ahead {
+    /// An empty piece is the end. Without one, the thread died.
     from: Receiver<io::Result<Vec<u8>>>,
-    died: Arc<AtomicBool>,
     piece: Vec<u8>,
     at: usize,
+    end: bool,
 }
 
 impl Read for Ahead {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        if self.at == self.piece.len() {
+        if self.at == self.piece.len() && !self.end {
             match self.from.recv() {
                 Ok(p) => (self.piece, self.at) = (p?, 0),
-                Err(_) if self.died.load(Ordering::Relaxed) => {
-                    return Err(io::Error::other("reading it stopped"));
-                }
-                Err(_) => return Ok(0),
+                Err(_) => return Err(io::Error::other("reading it stopped")),
             }
+            self.end = self.piece.is_empty();
         }
         let n = b.len().min(self.piece.len() - self.at);
         b[..n].copy_from_slice(&self.piece[self.at..self.at + n]);
@@ -565,22 +567,22 @@ pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<So
     let r = spread(inputs, t, |mut r, to: &SyncSender<io::Result<Vec<u8>>>| {
         loop {
             let mut b = vec![0; PIECE];
+            let mut end = false;
             let p = match r.read(&mut b) {
-                Ok(0) => return,
                 Ok(n) => {
+                    end = n == 0;
                     b.truncate(n);
                     Ok(b)
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => Err(e),
             };
-            let last = p.is_err();
-            if to.send(p).is_err() || last {
+            end |= p.is_err();
+            if to.send(p).is_err() || end {
                 return;
             }
         }
     })?;
-    let died = r.died;
     let all = r.now.into_iter().chain(r.from);
     Ok(named
         .into_iter()
@@ -591,9 +593,9 @@ pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<So
             skip,
             r: Box::new(Ahead {
                 from,
-                died: died.clone(),
                 piece: Vec::new(),
                 at: 0,
+                end: false,
             }),
             open: None,
         })
@@ -788,10 +790,13 @@ mod tests {
             at_once: 2,
             any: false,
         };
-        let s = vec![src("good", false, &b"a\n"[..]), src("bad", false, Dies)];
-        let r = Joined::new(read_ahead(s, t).unwrap(), Skipped::default())
-            .read_to_string(&mut String::new());
-        assert_eq!(r.unwrap_err().to_string(), "bad: reading it stopped");
+        // often: which of the two ends first is a matter of chance
+        for _ in 0..50 {
+            let s = vec![src("good", false, &b"a\n"[..]), src("bad", false, Dies)];
+            let r = Joined::new(read_ahead(s, t).unwrap(), Skipped::default())
+                .read_to_string(&mut String::new());
+            assert_eq!(r.unwrap_err().to_string(), "bad: reading it stopped");
+        }
         for any in [false, true] {
             let t = Together { at_once: 2, any };
             let r = std::panic::catch_unwind(|| {

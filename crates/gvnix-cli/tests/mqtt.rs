@@ -245,7 +245,10 @@ fn error_ports_and_inputs_are_refused() {
     );
     let (_, err, code) = t.run(&["cat", "--port", &format!("in={}", t.uri("t"))]);
     assert_eq!(code, 2);
-    assert!(err.contains("--port in: takes an s3:// object"), "{err}");
+    assert!(
+        err.contains("--port in: takes a file, an s3:// object"),
+        "{err}"
+    );
 }
 
 impl T {

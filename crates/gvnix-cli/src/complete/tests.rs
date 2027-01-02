@@ -39,6 +39,8 @@ fn each_kind_of_word() {
         ("ls --out_BIG=\"si", &["--out_BIG=size"], &[]),
         ("ls --port ", &["out=", "err="], &[]),
         ("ls --port out=s", &["out=s3://"], &["out=mqtt://"]),
+        ("ls --port out=h", &[], &["out=https://"]),
+        ("wc --port in=h", &["in=https://"], &[]),
         ("cat x | gvnix sort --che", &["--check="], &[]),
         ("gvnix ls __p__ so", &["sort"], &["ports"]),
         ("gvnix ls __p__ sort --rev", &["--reverse"], &[]),

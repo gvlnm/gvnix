@@ -131,6 +131,14 @@ gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://
   are read and the output is written; the message names the input, and the status is still 1. Records from before the failure are in the result.
 - Each input is one stream, plain or packed. A tar or zip archive is not: it has names and folders. One archive, as the only input,
   goes to the command that reads it: `gvnix tar -xO --port in=s3://… | gvnix from jsonl`.
+- **Web addresses** are inputs too, alone or among others: `'in=https://h/logs/day1.jsonl.gz?day=1#cred=web&on_error=skip'`. What comes after
+  `?` is the server's; **our settings come after `#`**, which is never sent. In a profile (`gvnix ports new http/NAME`) the address is
+  `url:`, and `@http/NAME?order=any` takes settings as usual.
+- A web login is a secret with `username` and `password`, or `token`. It goes over https only (http on this computer), and to that server
+  only, also when it redirects. From https a redirect to http is refused. Messages, `source` and the audit log show `?…` in place of
+  the query, as it may hold a key.
+- A lost web connection is taken up again where it ended when the server says that the file is still the same (`ETag`, `Last-Modified`).
+  Otherwise it is an error: never a file put together from two versions.
 - Commands that read lines (`grep`, `wc`, `sort`) get the inputs as one text. Commands about the bytes of one input, such as
   `sha256sum`, take one.
 
@@ -340,7 +348,8 @@ names a credential.
 The network ports are **previews** in 0.1; their URIs and profile keys may still change.
 
 - TLS (`https://`, `mqtts://`, NATS TLS) on Linux only.
-- Several inputs: no `http://` or NATS among them yet.
+- Several inputs: no NATS among them yet.
+- Web addresses: reading only (GET); no `*`, no proxy, no headers of your own. For those, `gvnix curl … | gvnix from …`.
 - S3: one object per out port, no anonymous reads, a fixed 8 MiB part size.
 - MQTT: publish only, MQTT 3.1.1, QoS 0 or 1.
 - NATS: user/password or token (no NKEY or JWT `.creds`), no cluster failover, no request-reply.

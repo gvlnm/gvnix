@@ -2,6 +2,8 @@
 //! connection): enough for S3, MQTT over TLS and gvnix's `curl`. TLS by rustls with the
 //! system's roots, a private CA, or (`curl -k`) no verification.
 
+pub mod url;
+
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;

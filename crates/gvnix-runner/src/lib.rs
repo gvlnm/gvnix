@@ -20,6 +20,7 @@ pub mod snapshot;
 pub mod split;
 mod table;
 mod telegram;
+mod web;
 
 pub use exec::{
     Refusal, RunOpts, Session, TelegramChat, authorize_exec, authorize_install_links,

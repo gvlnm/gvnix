@@ -1655,6 +1655,15 @@ fn route_plan(
                     .resource(Resource::Path(crate::s3::ca_path(&sess.env, &sess.cwd, ca))),
             );
         }
+        if let gvnix_ports::PortTarget::Http(t) = &spec.target
+            && let Some(ca) = &t.ca
+        {
+            actions.push(
+                Action::new("http.ca.read")
+                    .class(ActionClass::Read)
+                    .resource(Resource::Path(crate::s3::ca_path(&sess.env, &sess.cwd, ca))),
+            );
+        }
         if let gvnix_ports::PortTarget::Nats(t) = &spec.target
             && let Some(ca) = &t.ca
         {
@@ -1703,12 +1712,20 @@ fn route_plan(
                     );
                     InFrom::Nats(t)
                 }
+                gvnix_ports::PortTarget::Http(t) => {
+                    actions.push(
+                        Action::new("http.get")
+                            .class(ActionClass::Read)
+                            .resource(Resource::Host(t.uri())),
+                    );
+                    InFrom::Http(t)
+                }
                 gvnix_ports::PortTarget::File(f) => InFrom::File(f),
                 _ => {
                     return Err(refuse(
                         format!(
-                            "{name}: --port in: takes an s3:// object, a file or a nats:// \
-                             subject"
+                            "{name}: --port in: takes a file, an s3:// object, an https:// \
+                             address or a nats:// subject"
                         ),
                         2,
                     ));
@@ -1740,6 +1757,15 @@ fn route_plan(
         if spec.on_error == gvnix_ports::OnError::Skip {
             return Err(refuse(
                 format!("{name}: --port {p}: on_error=skip is for --port in="),
+                2,
+            ));
+        }
+        if let gvnix_ports::PortTarget::Http(t) = &spec.target {
+            return Err(refuse(
+                format!(
+                    "{name}: --port {p}: {}: a web address is for --port in=",
+                    t.uri()
+                ),
                 2,
             ));
         }
@@ -1940,6 +1966,12 @@ fn port_writer(
                      (in this release)",
                     t.uri()
                 ),
+                2,
+            ));
+        }
+        T::Http(t) => {
+            return Err(refuse(
+                format!("gvnix: --port {}: a web address is for --port in=", t.uri()),
                 2,
             ));
         }
@@ -2866,7 +2898,8 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                     None => Box::new(io::empty()),
                 },
                 _ => {
-                    if ports.iter().any(|p| p.any) {
+                    // one input is in its order anyway
+                    if sources.len() > 1 && ports.iter().any(|p| p.any) {
                         return Err(refuse(
                             format!(
                                 "{}: --port in: order=any is for records (from FORMAT); text \

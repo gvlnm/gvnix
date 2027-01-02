@@ -19,6 +19,7 @@ gvnix-nats.workspace = true
 gvnix-http.workspace = true
 serde_json.workspace = true
 secrecy.workspace = true
+base64 = "0.22.1"
 gvnix-sys.workspace = true
 gvnix-auth.workspace = true
 gvnix-plan.workspace = true

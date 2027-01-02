@@ -12,7 +12,7 @@ pub mod platform;
 mod run;
 mod schema;
 mod upstream;
-mod url;
+use gvnix_http::url;
 
 use gvnix_applet_api::prelude::*;
 

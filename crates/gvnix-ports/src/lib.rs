@@ -11,8 +11,8 @@ pub mod spill;
 pub mod uri;
 pub use spill::{SpillConfig, SpillIn, SpillOut, SpillStats, spill_pair};
 pub use uri::{
-    MqttTarget, NatsTarget, OnError, Packing, PortSpec, PortTarget, S3Target, TelegramTarget,
-    Unpacking, apply_params, check, parse_port_uri, split_host_port, valid_bucket,
+    HttpTarget, MqttTarget, NatsTarget, OnError, Packing, PortSpec, PortTarget, S3Target,
+    TelegramTarget, Unpacking, apply_params, check, parse_port_uri, split_host_port, valid_bucket,
 };
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};

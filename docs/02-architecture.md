@@ -817,6 +817,21 @@ options: { format: "fmt:{host}: {target} is {use_pct}% full" }
   the last day; the messages are left where they are).
 - **Tests:** a fake Bot API server (`crates/gvnix-cli/tests/telegram.rs`).
 
+#### 7.1.5 Web inputs (since 0.1.9)
+
+`--port in=https://HOST/PATH?QUERY#cred=NAME&ca=PATH&on_error=skip` (or `http://`), and profiles of kind `http` (`url:`, `credential:`,
+`ca:`). Input only.
+
+- **The `#`.** A query is the server's, and a signed address must arrive unchanged. What follows a `#` is never sent to a server, so our
+  parameters are there. One of ours in the query (`?cred=`) is refused with that explanation.
+- **Logins.** `username` and `password` (Basic) or `token` (Bearer), bound to the host, sent only to the same scheme, host and port: not
+  after a redirect elsewhere. Over http only to this computer. `user:password@` in the address is refused.
+- **Redirects:** at most 10, never from https to http. Each is an action `http.get`, each connection a `net.connect` on its address.
+- **The query is not shown:** messages, `source`, `explain`, actions and the audited command line have `?…` or `?***`.
+- **Lost connections.** Taken up again with `Range` and `If-Range` (a strong `ETag`, else `Last-Modified`); without these, or when the
+  file changed, an error. 429 and 5xx are tried three times. 30 s without data is an error.
+- Actions: `http.get`, `http.ca.read`, `net.connect`, `secret.read`.
+
 ## 8. Transport
 
 ```rust

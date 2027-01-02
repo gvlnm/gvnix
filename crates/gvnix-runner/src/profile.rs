@@ -8,7 +8,7 @@
 //! and lists its secret keys: a file holding one must be mode 0600 and owned by the user,
 //! or it is refused. The result is the same `PortSpec` an ad-hoc URI gives.
 
-use gvnix_ports::{OnError, PortSpec, PortTarget};
+use gvnix_ports::{PortSpec, PortTarget};
 use serde_norway::{Mapping, Value};
 use std::path::{Path, PathBuf};
 
@@ -72,6 +72,12 @@ const SCHEMES: &[SchemeDef] = &[
             "credential",
             "ca",
         ],
+        secret_keys: &[],
+    },
+    // 02 §7.1.5: input only; the credential is a reference
+    SchemeDef {
+        name: "http",
+        keys: &["url", "credential", "ca"],
         secret_keys: &[],
     },
     // 02 §7.1.2 (a preview in 0.1): output only; the credential is a reference
@@ -203,6 +209,33 @@ fn s3_target(merged: &Mapping, base: &Path) -> Result<PortTarget, String> {
         cred,
         ca: text("ca")?,
     })))
+}
+
+/// An `http` profile's address (02 §7.1.5): `url` required, with its own query.
+fn http_target(merged: &Mapping, base: &Path) -> Result<PortTarget, String> {
+    let bad = |m: String| format!("{}: {m}", base.display());
+    let text = |k: &str| -> Result<Option<String>, String> {
+        match merged.get(Value::String(k.into())) {
+            None => Ok(None),
+            Some(Value::String(v)) if !v.is_empty() => Ok(Some(v.clone())),
+            Some(other) => Err(bad(format!(
+                "'{k}' is a non-empty string, not {}",
+                show(other)
+            ))),
+        }
+    };
+    let url = text("url")?
+        .filter(|u| u.contains("://"))
+        .ok_or_else(|| bad("an http profile needs 'url: https://HOST/PATH'".into()))?;
+    if url.contains('#') {
+        return Err(bad(
+            "url: nothing after a # here; credential: and ca: have lines of their own".into(),
+        ));
+    }
+    let mut t = gvnix_ports::HttpTarget::parse(&url).map_err(|m| bad(format!("url: {m}")))?;
+    t.cred = cred_ref(text("credential")?, base)?;
+    t.ca = text("ca")?;
+    Ok(PortTarget::Http(Box::new(t)))
 }
 
 /// An `mqtt` profile's broker (02 §7.1.2): `broker` required (`mqtt[s]://HOST[:PORT]`),
@@ -442,7 +475,7 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
     let Some(def) = SCHEMES.iter().find(|d| d.name == scheme) else {
         return Err(format!(
             "'{uri}': scheme '{scheme}' has no profiles yet (schemes: file, fd, null, stdout, \
-             stderr, s3, mqtt, nats, telegram)"
+             stderr, s3, http, mqtt, nats, telegram)"
         ));
     };
     let base = dirs
@@ -510,7 +543,7 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
     }
     for (k, _) in &merged {
         let k = k.as_str().unwrap_or("");
-        if matches!(scheme, "s3" | "mqtt" | "nats" | "telegram")
+        if matches!(scheme, "s3" | "http" | "mqtt" | "nats" | "telegram")
             && [
                 "access_key_id",
                 "secret_access_key",
@@ -550,20 +583,13 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
         "stdout" => PortTarget::Stdout,
         "stderr" => PortTarget::Stderr,
         "s3" => s3_target(&merged, &base)?,
+        "http" => http_target(&merged, &base)?,
         "mqtt" => mqtt_target(&merged, &base)?,
         "nats" => nats_target(&merged, &base)?,
         "telegram" => telegram_target(&merged, &base)?,
         _ => PortTarget::Null,
     };
-    let mut spec = PortSpec {
-        target,
-        format: None,
-        append: false,
-        on_error: OnError::Fail,
-        compress: gvnix_ports::Unpacking::Auto,
-        any_order: false,
-        parallel: None,
-    };
+    let mut spec = PortSpec::to(target);
     if let Some(o) = at("options") {
         let Value::Mapping(o) = o else {
             return Err(format!("{}: 'options' is a mapping", base.display()));
@@ -698,6 +724,13 @@ pub fn template(scheme: &str) -> Option<String> {
             "credential: \"@cred:my-s3\"          # $GVNIX_HOME/creds/my-s3.yml (0600):\n",
             "#   access_key_id, secret_access_key[, session_token], hosts: [...]\n",
             "options: { format: jsonl }\n",
+        ),
+        "http" => concat!(
+            "url: https://logs.example/today.jsonl.gz   # with its query, if it has one\n",
+            "# credential: \"@cred:my-web\"      # $GVNIX_HOME/creds/my-web.yml (0600):\n",
+            "#   username, password (or token), hosts: [...]; https only\n",
+            "# ca: ~/.config/my-ca.pem          # a private CA for this server only\n",
+            "# options: { on_error: skip }      # for --port in= only\n",
         ),
         "mqtt" => concat!(
             "broker: mqtt://broker.lan          # mqtts://host:8883 for TLS\n",

@@ -122,6 +122,24 @@ impl Url {
         )
     }
 
+    /// The URL as messages, the audit log and the column `source` have it: without a login and
+    /// without its query, which may hold a key (`?X-Amz-Signature=…`).
+    pub fn masked(&self) -> String {
+        let shown = self.display();
+        match shown.split_once('?') {
+            Some((path, _)) => format!("{path}?…"),
+            None => shown,
+        }
+    }
+
+    /// Whether the host is this computer.
+    pub fn is_here(&self) -> bool {
+        match self.host.parse::<std::net::IpAddr>() {
+            Ok(ip) => ip.is_loopback(),
+            Err(_) => self.host.eq_ignore_ascii_case("localhost"),
+        }
+    }
+
     /// `-G`: `data` appended to the query.
     pub fn with_query(&self, data: &str) -> Url {
         let mut u = self.clone();
@@ -187,6 +205,11 @@ mod tests {
         assert_eq!(u.userinfo.as_deref(), Some("u:p"));
         assert_eq!(u.display(), "http://h/");
         assert_eq!(Url::parse("http://h?x").unwrap().target, "/?x");
+        let u = Url::parse("https://u:p@h/a?key=secret").unwrap();
+        assert_eq!(u.masked(), "https://h/a?…");
+        assert!(!u.is_here() && !Url::parse("http://127.evil.test/").unwrap().is_here());
+        assert!(Url::parse("http://LocalHost:1/").unwrap().is_here());
+        assert!(Url::parse("http://[::1]/").unwrap().is_here());
     }
 
     #[test]

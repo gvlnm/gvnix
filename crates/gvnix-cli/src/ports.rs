@@ -39,6 +39,7 @@ fn target(t: &PortTarget) -> String {
         PortTarget::Mqtt(t) => t.uri(),
         PortTarget::Nats(t) => t.uri(),
         PortTarget::Telegram(t) => t.uri(),
+        PortTarget::Http(t) => t.uri(),
     }
 }
 
@@ -229,6 +230,7 @@ fn try_port(sess: &Session, t: &PortTarget, prof: Option<&str>) -> Result<String
         PortTarget::Null | PortTarget::Stdout | PortTarget::Stderr => Ok(String::new()),
         // the preview (02 §7.1) checks an S3 object when a stage opens it
         PortTarget::S3(_) => Ok("(not reached: gvnix ports test does not contact S3 yet)".into()),
+        PortTarget::Http(_) => Ok("(not reached: gvnix ports test does not contact it yet)".into()),
         PortTarget::Mqtt(_) => {
             Ok("(not reached: gvnix ports test does not contact MQTT brokers yet)".into())
         }

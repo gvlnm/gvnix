@@ -196,7 +196,7 @@ pub fn redact_command(command: &str) -> String {
             i += 2;
             continue;
         }
-        out.push(redact_url(w));
+        out.push(redact_input(&redact_url(w)));
         i += 1;
     }
     out.join(" ")
@@ -209,6 +209,26 @@ fn redact_user(u: &str) -> String {
     match u.split_once(':') {
         Some((name, _)) => format!("{name}:***"),
         None => u.to_string(),
+    }
+}
+
+/// `--port in=https://h/p?QUERY#…`: the query may hold a key (a signed address).
+fn redact_input(w: &str) -> String {
+    let low = w.to_ascii_lowercase();
+    let web = ["in=http://", "in=https://"];
+    if !web
+        .iter()
+        .any(|s| low.starts_with(s) || low.contains(&format!("={s}")))
+    {
+        return w.to_string();
+    }
+    let (url, ours) = w.split_once('#').unwrap_or((w, ""));
+    let Some((path, _)) = url.split_once('?') else {
+        return w.to_string();
+    };
+    match ours {
+        "" => format!("{path}?***"),
+        o => format!("{path}?***#{o}"),
     }
 }
 
@@ -258,6 +278,14 @@ mod tests {
         let r = redact_command(&c);
         assert!(!r.contains(CANARY), "{r}");
         let keep = "curl -u @cred:svc --oauth2-bearer @cred:api -H Authorization: Bearer {@cred:api.token} https://h/";
+        assert_eq!(redact_command(keep), keep);
+        for p in ["--port ", "--port="] {
+            assert_eq!(
+                redact_command(&format!("cat {p}in=https://h/a?sig={CANARY}#cred=w -n")),
+                format!("cat {p}in=https://h/a?***#cred=w -n")
+            );
+        }
+        let keep = "cat --port in=https://h/a#cred=w --port in=s3://b/k?cred=w";
         assert_eq!(redact_command(keep), keep);
         assert_eq!(redact_command("ls -l /etc"), "ls -l /etc");
         assert_eq!(

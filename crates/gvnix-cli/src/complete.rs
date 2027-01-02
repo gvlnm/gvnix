@@ -527,7 +527,13 @@ fn common_value(
             let mut all = Answer::of(&before, uri, ports().iter().map(|p| format!("@{p}")));
             // one that goes on (`s3://`) keeps the space away from all of them
             let schemes = gvnix_runner::profile::schemes();
-            let s = Answer::of(&before, uri, schemes.iter().map(|s| format!("{s}://")));
+            // web addresses are inputs
+            let schemes = schemes.iter().filter(|s| port == "in" || **s != "http");
+            let s = schemes.map(|s| match *s {
+                "http" => "https://".to_string(),
+                s => format!("{s}://"),
+            });
+            let s = Answer::of(&before, uri, s);
             all.open = all.items.is_empty();
             all.items.extend(s.items);
             if all.items.is_empty() {
