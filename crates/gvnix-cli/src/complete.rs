@@ -403,6 +403,7 @@ fn options(a: &'static dyn DynApplet, cur: &str, common: &dyn Fn(&str) -> bool) 
             // a value that only `--opt=VALUE` can give, or that has a list, goes on with `=`
             let takes = arg.get_num_args().is_some_and(|n| n.takes_values())
                 || arg.get_action().takes_values();
+            let optional = arg.get_num_args().is_some_and(|n| n.min_values() == 0);
             if !l.starts_with(cur) {
                 continue;
             }
@@ -410,7 +411,12 @@ fn options(a: &'static dyn DynApplet, cur: &str, common: &dyn Fn(&str) -> bool) 
             let some = |v: &&str| !refused(a, &format!("{l}={v}"));
             if takes && list.is_some_and(|v| v.iter().any(some)) {
                 open.push((format!("{l}="), help.clone()));
-            } else if !refused(a, &if takes { format!("{l}=1") } else { l.clone() }) {
+            } else if !takes || optional {
+                // tar's `--totals` is there, its `--totals=SIGNAL` is not
+                if !refused(a, &l) {
+                    items.push((l, help.clone()));
+                }
+            } else if !refused(a, &format!("{l}=1")) {
                 items.push((l, help.clone()));
             }
         }

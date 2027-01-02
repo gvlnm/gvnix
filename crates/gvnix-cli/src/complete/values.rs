@@ -82,7 +82,11 @@ const VALUES: &[Row] = &[
         &["mode", "ownership", "timestamps", "links", "xattr", "all"],
     ),
     ("*", "--backup", BACKUP),
-    ("*", "--update", &["all", "none", "older"]),
+    // tar's takes none
+    ("cp", "--update", &["all", "none", "older"]),
+    ("mv", "--update", &["all", "none", "older"]),
+    ("tar", "--format", &["gnu", "pax", "posix", "ustar"]),
+    ("tar", "--sort", &["none", "name"]),
     (
         "du",
         "--time",

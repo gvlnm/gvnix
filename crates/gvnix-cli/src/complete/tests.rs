@@ -130,12 +130,14 @@ fn every_value_is_taken() {
             }
             for w in words(&format!("gvnix {name} {l}=")) {
                 n += 1;
-                let taken = [&[][..], &["1"], &["1", "2"]].iter().any(|operands| {
-                    let mut argv = vec![name, &w];
-                    argv.extend(*operands);
-                    let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
-                    crate::query::parse(a, &argv).is_ok()
-                });
+                let taken = [&[][..], &["1"], &["1", "2"], &["-c", "1"]]
+                    .iter()
+                    .any(|operands| {
+                        let mut argv = vec![name, &w];
+                        argv.extend(*operands);
+                        let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
+                        crate::query::parse(a, &argv).is_ok()
+                    });
                 if !taken {
                     wrong.push(format!("{name} {w}"));
                 }
