@@ -1,9 +1,46 @@
 #![no_main]
-// G9: any bytes as an archive: listed, its contents to the output, and unpacked into an empty
+// G9: any bytes as an archive, and real archives with some bytes changed and the sums of their
+// headers put right again, since a header with a wrong sum is not looked at any further: listed, its contents to the output, and unpacked into an empty
 // folder of the scratch directory. What is next to that folder must stay as it is.
 use libfuzzer_sys::fuzz_target;
 
-fuzz_target!(|data: &[u8]| {
+const REAL: [&[u8]; 9] = [
+    include_bytes!("../../tests/fixtures/tar/gnu.tar"),
+    include_bytes!("../../tests/fixtures/tar/pax.tar"),
+    include_bytes!("../../tests/fixtures/tar/ustar.tar"),
+    include_bytes!("../../tests/fixtures/tar/link.tar"),
+    include_bytes!("../../tests/fixtures/tar/out.tar"),
+    include_bytes!("../../tests/fixtures/tar/odd.tar"),
+    include_bytes!("../../tests/fixtures/tar/sparse-gnu.tar"),
+    include_bytes!("../../tests/fixtures/tar/sparse-0.1.tar"),
+    include_bytes!("../../tests/fixtures/tar/sparse-1.0.tar"),
+];
+
+/// The first byte picks an archive; each group of three is a place and what goes there.
+fn archive(data: &[u8]) -> Vec<u8> {
+    let Some((first, rest)) = data.split_first() else {
+        return Vec::new();
+    };
+    let Some(real) = REAL.get(usize::from(*first)) else {
+        return data.to_vec();
+    };
+    let mut v = real.to_vec();
+    for c in rest.chunks_exact(3) {
+        let at = usize::from(u16::from_le_bytes([c[0], c[1]])) % v.len();
+        v[at] = c[2];
+    }
+    for b in v.chunks_exact_mut(512) {
+        if b[257..262] == *b"ustar" {
+            b[148..156].fill(b' ');
+            let sum: u32 = b.iter().map(|x| u32::from(*x)).sum();
+            b[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        }
+    }
+    v
+}
+
+fuzz_target!(|bytes: &[u8]| {
+    let data = &archive(bytes)[..];
     let run = gvnix_applet_api::testing::run::<applet_tar::Tar>;
     let list = run(&["-tv"], data);
     assert!(list.code == 0 || list.code == 2, "{}", list.code);
