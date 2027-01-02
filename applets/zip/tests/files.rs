@@ -265,6 +265,25 @@ fn other_members_stay_byte_for_byte() {
     assert!(at.read_bytes("c.zip").ends_with(b" and\nmore"));
 }
 
+/// A member whose header has another name than the index: whoever reads the result would have
+/// to choose, and its size may not fit any more. (Found by fuzzing.)
+#[test]
+fn a_header_with_another_name_is_not_taken_over() {
+    let (at, ts) = at_and_ts!();
+    at.write("new", "new\n");
+    let front = include_bytes!("../../unzip/tests/fixtures/zip/front.zip");
+    // the length of the name, and the name itself
+    for (place, to) in [(41, 0), (45, b'b')] {
+        let mut v = front.to_vec();
+        assert!(v[place] == 1 || v[place] == b'a');
+        v[place] = to;
+        at.write_bytes("x.zip", &v);
+        let r = ts.ucmd().args(&["-q", "x.zip", "new"]).fails_with_code(3);
+        r.stderr_contains("different names");
+        assert!(at.read_bytes("x.zip") == v);
+    }
+}
+
 /// The archive that is there keeps its rights, and a link to it stays a link.
 #[test]
 fn an_archive_that_is_changed_stays_itself() {

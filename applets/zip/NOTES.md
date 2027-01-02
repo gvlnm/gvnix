@@ -21,8 +21,8 @@ what is listed here.
 - **`../` is cut off** from names, with a message. zip 3.0 stores it.
 - **A link that leads to a folder above it** is not followed. Other links are, as in zip 3.0: without `-y` a link out of the folder brings
   in all that it leads to, which may be much. `-y` stores links as links.
-- **A damaged archive** is never changed: each member that is taken over must have the header that the index describes, and members
-  must not lie in each other. `-F` and `-FF` of zip 3.0 can repair one.
+- **A damaged archive** is never changed: each member that is taken over must have the header that the index describes, with
+  the same name, and members must not lie in each other. zip 3.0 only warns about another name. `-F` and `-FF` of zip 3.0 can repair one.
 - **`-m`** removes a file only if it is what was stored. It gets another name first and is looked at again, so that a file that was put
   in its place meanwhile is not removed. The new archive is on the disk before that.
 - **`-T`** reads the new archive with gvnix's own reader; zip 3.0 starts another program.

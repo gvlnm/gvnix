@@ -1036,7 +1036,14 @@ impl<'a> Work<'a> {
         x: &Index,
         e: &Entry<'_>,
     ) -> Result<(), Halt> {
-        let h = match x.header(f, e) {
+        let h = x.header(f, e).and_then(|h| {
+            if h.name == e.name {
+                Ok(h)
+            } else {
+                Err("its header and the index say different names".into())
+            }
+        });
+        let h = match h {
             Ok(h) => h,
             Err(t) => {
                 let t = format!(

@@ -20,7 +20,13 @@ cases:
     args: ["x.zip", "q"]
     files: {"x.zip": {"file": "../../../unzip/tests/fixtures/zip/differs.zip"}, "q": "1"}
     skip_gnu: true
-    expect: {"stdout": "", "stderr": "zip error: x.zip: b: its header and the index say different sizes or checksums; nothing was changed\n", "code": 3}
+    expect: {"stdout": "", "stderr": "zip error: x.zip: a: its header and the index say different names; nothing was changed\n", "code": 3}
+
+  - id: zip-damaged-sizes
+    args: ["-d", "x.zip", "a"]
+    files: {"x.zip": {"file": "../../../unzip/tests/fixtures/zip/differs.zip"}, "q": "1"}
+    skip_gnu: true
+    expect: {"stdout": "deleting: a\n", "stderr": "zip error: x.zip: b: its header and the index say different sizes or checksums; nothing was changed\n", "code": 3}
 
   - id: zip-damaged-overlap
     args: ["x.zip", "q"]
