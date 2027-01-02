@@ -145,3 +145,13 @@ opt-level = 3
 
 [profile.dev.package."*"]
 debug = false
+
+# Compression is twenty times slower without it, and the tests pack 64 MiB.
+[profile.dev.package.lzma-rust2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.libbz2-rs-sys]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
