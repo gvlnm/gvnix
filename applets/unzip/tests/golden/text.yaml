@@ -1,0 +1,226 @@
+# Golden cases, suite `text` (06 §4). The reference image has no unzip, so every case
+# is `skip_gnu`: its expectation was compared with Info-ZIP unzip 6.0 on a machine that has it, and the
+# differences are those of NOTES.md. `plain.zip` and `with.zip` in `fixtures/zip` were made by Info-ZIP zip
+# 3.0, the others byte by byte with a script.
+applet: unzip
+suite: text
+cases:
+  - id: unzip-list
+    args: ["-l", "plain"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        0  2020-02-03 04:05   d/\n        0  2020-02-03 04:05   d/s/\n      692  2020-02-03 04:05   d/s/n\n        3  2020-02-03 04:05   d/é\n        1  2020-02-03 04:05   d/l\n        0  2020-02-03 04:05   d/zero\n        3  2020-02-03 04:05   d/a\n---------                     -------\n      699                     7 files\n", "stderr": "", "code": 0}
+
+  - id: unzip-list-long
+    args: ["-v", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n Length   Method    Size  Cmpr    Date    Time   CRC-32   Name\n--------  ------  ------- ---- ---------- ----- --------  ----\n       0  Stored        0   0% 2020-02-03 04:05 00000000  d/\n       0  Stored        0   0% 2020-02-03 04:05 00000000  d/s/\n     692  Defl:N      331  52% 2020-02-03 04:05 3428ef98  d/s/n\n       3  Stored        3   0% 2020-02-03 04:05 f3b81fb5  d/é\n       1  Stored        1   0% 2020-02-03 04:05 e8b7be43  d/l\n       0  Stored        0   0% 2020-02-03 04:05 00000000  d/zero\n       3  Stored        3   0% 2020-02-03 04:05 2a67cbfd  d/a\n--------          -------  ---                            -------\n     699              338  52%                            7 files\n", "stderr": "", "code": 0}
+
+  - id: unzip-list-quiet
+    args: ["-lq", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "  Length      Date    Time    Name\n---------  ---------- -----   ----\n        0  2020-02-03 04:05   d/\n        0  2020-02-03 04:05   d/s/\n      692  2020-02-03 04:05   d/s/n\n        3  2020-02-03 04:05   d/é\n        1  2020-02-03 04:05   d/l\n        0  2020-02-03 04:05   d/zero\n        3  2020-02-03 04:05   d/a\n---------                     -------\n      699                     7 files\n", "stderr": "", "code": 0}
+
+  - id: unzip-list-quieter
+    args: ["-lqq", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "        0  2020-02-03 04:05   d/\n        0  2020-02-03 04:05   d/s/\n      692  2020-02-03 04:05   d/s/n\n        3  2020-02-03 04:05   d/é\n        1  2020-02-03 04:05   d/l\n        0  2020-02-03 04:05   d/zero\n        3  2020-02-03 04:05   d/a\n", "stderr": "", "code": 0}
+
+  - id: unzip-list-some
+    args: ["-l", "plain.zip", "d/s*", "-x", "*n"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        0  2020-02-03 04:05   d/s/\n---------                     -------\n        0                     1 file\n", "stderr": "", "code": 0}
+
+  - id: unzip-list-ignore-case
+    args: ["-lC", "plain.zip", "D/A"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        3  2020-02-03 04:05   d/a\n---------                     -------\n        3                     1 file\n", "stderr": "", "code": 0}
+
+  - id: unzip-list-comment  # control characters are shown
+    args: ["-l", "comment.zip"]
+    files: {"comment.zip": {"file": "../fixtures/zip/comment.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  comment.zip\ntitle ^[]0;x^G and\nmore\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        1  2020-02-03 04:05   a\nred ^[[31m\n---------                     -------\n        1                     1 file\n", "stderr": "", "code": 0}
+
+  - id: unzip-comment
+    args: ["-z", "comment.zip"]
+    files: {"comment.zip": {"file": "../fixtures/zip/comment.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  comment.zip\ntitle ^[]0;x^G and\nmore\n", "stderr": "", "code": 0}
+
+  - id: unzip-zipinfo
+    args: ["-Z", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\nZip file size: 946 bytes, number of entries: 7\ndrwxrwxr-x  3.0 unx        0 b- stor 20-Feb-03 04:05 d/\ndrwxrwxr-x  3.0 unx        0 b- stor 20-Feb-03 04:05 d/s/\n-rwxr-xr-x  3.0 unx      692 t- defN 20-Feb-03 04:05 d/s/n\n-rw-rw-r--  3.0 unx        3 t- stor 20-Feb-03 04:05 d/é\nlrwxrwxrwx  3.0 unx        1 b- stor 20-Feb-03 04:05 d/l\n-rw-------  3.0 unx        0 b- stor 20-Feb-03 04:05 d/zero\n-rw-rw-r--  3.0 unx        3 t- stor 20-Feb-03 04:05 d/a\n7 files, 699 bytes uncompressed, 338 bytes compressed:  51.6%\n", "stderr": "", "code": 0}
+
+  - id: unzip-zipinfo-names
+    args: ["-Z1", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "d/\nd/s/\nd/s/n\nd/é\nd/l\nd/zero\nd/a\n", "stderr": "", "code": 0}
+
+  - id: unzip-zipinfo-some
+    args: ["-Z", "plain.zip", "d/a"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "-rw-rw-r--  3.0 unx        3 t- stor 20-Feb-03 04:05 d/a\n", "stderr": "", "code": 0}
+
+  - id: unzip-zipinfo-head
+    args: ["-Zh", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\nZip file size: 946 bytes, number of entries: 7\n", "stderr": "", "code": 0}
+
+  - id: unzip-zipinfo-total
+    args: ["-Zt", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "7 files, 699 bytes uncompressed, 338 bytes compressed:  51.6%\n", "stderr": "", "code": 0}
+
+  - id: unzip-zipinfo-with  # additional fields
+    args: ["-Z", "with.zip"]
+    files: {"with.zip": {"file": "../fixtures/zip/with.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  with.zip\nZip file size: 1310 bytes, number of entries: 7\ndrwxrwxr-x  3.0 unx        0 bx stor 20-Feb-03 04:05 d/\ndrwxrwxr-x  3.0 unx        0 bx stor 20-Feb-03 04:05 d/s/\n-rwxr-xr-x  3.0 unx      692 tx defN 20-Feb-03 04:05 d/s/n\n-rw-rw-r--  3.0 unx        3 tx stor 20-Feb-03 04:05 d/é\nlrwxrwxrwx  3.0 unx        1 bx stor 20-Feb-03 04:05 d/l\n-rw-------  3.0 unx        0 bx stor 20-Feb-03 04:05 d/zero\n-rw-rw-r--  3.0 unx        3 tx stor 20-Feb-03 04:05 d/a\n7 files, 699 bytes uncompressed, 338 bytes compressed:  51.6%\n", "stderr": "", "code": 0}
+
+  - id: unzip-test
+    args: ["-t", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n    testing: d/                       OK\n    testing: d/s/                     OK\n    testing: d/s/n                    OK\n    testing: d/é                      OK\n    testing: d/l                      OK\n    testing: d/zero                   OK\n    testing: d/a                      OK\nNo errors detected in compressed data of plain.zip.\n", "stderr": "", "code": 0}
+
+  - id: unzip-test-quiet
+    args: ["-tq", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "No errors detected in compressed data of plain.zip.\n", "stderr": "", "code": 0}
+
+  - id: unzip-test-quieter
+    args: ["-tqq", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: unzip-test-some
+    args: ["-t", "plain.zip", "d/a"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n    testing: d/a                      OK\nNo errors detected in plain.zip for the 1 file tested.\n", "stderr": "", "code": 0}
+
+  - id: unzip-pipe
+    args: ["-p", "plain.zip", "d/a", "d/é"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "é\naa\n", "stderr": "", "code": 0}
+
+  - id: unzip-screen
+    args: ["-c", "plain.zip", "d/a", "d/zero"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n extracting: d/zero                  \n\n extracting: d/a                     \naa\n\n", "stderr": "", "code": 0}
+
+  - id: unzip-screen-quiet
+    args: ["-cq", "plain.zip", "d/a"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "aa\n", "stderr": "", "code": 0}
+
+  - id: unzip-extract
+    args: ["plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n   creating: d/\n   creating: d/s/\n  inflating: d/s/n                   \n extracting: d/é                     \n    linking: d/l                     -> a \n extracting: d/zero                  \n extracting: d/a                     \n", "stderr": "", "code": 0, "files": {"d/a": "aa\n", "d/zero": "", "d/é": "é\n"}}
+
+  - id: unzip-extract-to
+    args: ["-q", "plain.zip", "-d", "new"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0, "files": {"new/d/a": "aa\n"}}
+
+  - id: unzip-extract-some
+    args: ["plain", "*/a", "-d", "o"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n extracting: o/d/a                   \n", "stderr": "", "code": 0, "files": {"o/d/a": "aa\n"}}
+
+  - id: unzip-extract-flat
+    args: ["-j", "plain.zip", "-x", "*/l"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n  inflating: n                       \n extracting: é                       \n extracting: zero                    \n extracting: a                       \n", "stderr": "", "code": 0, "files": {"a": "aa\n", "zero": ""}}
+
+  - id: unzip-never
+    args: ["-n", "plain.zip", "d/a"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "d/a": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n", "stderr": "", "code": 0, "files": {"d/a": "old\n"}}
+
+  - id: unzip-over
+    args: ["-o", "plain.zip", "d/a"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "d/a": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n extracting: d/a                     \n", "stderr": "", "code": 0, "files": {"d/a": "aa\n"}}
+
+  - id: unzip-ask
+    args: ["twice.zip"]
+    files: {"twice.zip": {"file": "../fixtures/zip/twice.zip"}, "a": "old\n"}
+    stdin: "n\ny\n"
+    skip_gnu: true
+    expect: {"stdout": "Archive:  twice.zip\n extracting: a                       \n", "stderr": "replace a? [y]es, [n]o, [A]ll, [N]one, [r]ename: replace a? [y]es, [n]o, [A]ll, [N]one, [r]ename: ", "code": 0, "files": {"a": "two\n"}}
+
+  - id: unzip-ask-rename
+    args: ["plain.zip", "d/a"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "d/a": "old\n"}
+    stdin: "r\nd/b\n"
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n extracting: d/b                     \n", "stderr": "replace d/a? [y]es, [n]o, [A]ll, [N]one, [r]ename: new name: ", "code": 0, "files": {"d/a": "old\n", "d/b": "aa\n"}}
+
+  - id: unzip-ask-all
+    args: ["plain.zip", "d/a", "d/zero"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "d/a": "old\n", "d/zero": "old\n"}
+    stdin: "what\nA\n"
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n extracting: d/zero                  \n extracting: d/a                     \n", "stderr": "replace d/zero? [y]es, [n]o, [A]ll, [N]one, [r]ename: error:  invalid response [what]\nreplace d/zero? [y]es, [n]o, [A]ll, [N]one, [r]ename: ", "code": 0, "files": {"d/a": "aa\n", "d/zero": ""}}
+
+  - id: unzip-ask-nobody  # nothing is replaced
+    args: ["plain.zip", "d/a", "d/zero"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "d/a": "old\n", "d/zero": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n", "stderr": "replace d/zero? [y]es, [n]o, [A]ll, [N]one, [r]ename:  NULL\n(EOF or read error, treating as \"[N]one\" ...)\n", "code": 1, "files": {"d/a": "old\n", "d/zero": "old\n"}}
+
+  - id: unzip-freshen
+    args: ["-fo", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "d/a": {"content": "old\n", "mtime": 1000000000}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n extracting: d/a                     \n", "stderr": "", "code": 0, "files": {"d/a": "aa\n"}}
+
+  - id: unzip-update
+    args: ["-uo", "plain.zip", "d/a", "d/zero"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "d/a": {"content": "mine\n", "mtime": 1700000000}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n extracting: d/zero                  \n", "stderr": "", "code": 0, "files": {"d/a": "mine\n", "d/zero": ""}}
+
+  - id: unzip-methods  # Info-ZIP reads three of the six
+    args: ["methods.zip"]
+    files: {"methods.zip": {"file": "../fixtures/zip/methods.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  methods.zip\n extracting: stored                  \n  inflating: deflate                 \n bunzipping: bzip2                   \n extracting: lzma                    \n extracting: zstd                    \n extracting: xz                      \n", "stderr": "", "code": 0, "files": {"lzma": "hello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\n", "zstd": "hello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\n", "xz": "hello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\n", "bzip2": "hello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\nhello hello hello hello hello\n"}}
+
+  - id: unzip-stdin  # a program in front, and from the input
+    args: ["-p", "-", "a"]
+    files: {}
+    stdin: {"hex": "23212f62696e2f73680a657869740a504b0304140000000000a320435053fc516702000000020000000100000061310a504b01021403140000000000a320435053fc51670200000002000000010000000000000000000000a4810f00000061504b050600000000010001002f000000300000000000"}
+    skip_gnu: true
+    expect: {"stdout": "1\n", "stderr": "", "code": 0}
+
+  - id: unzip-about
+    args: ["-v"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "UnZip 6.00 is what this unzip is compatible with; it is part of gvnix.\nMethods: stored, deflate, bzip2, lzma, zstd, xz. Encrypted members are not read.\n", "stderr": "", "code": 0}

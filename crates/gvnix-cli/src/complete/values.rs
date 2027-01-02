@@ -88,6 +88,11 @@ const VALUES: &[Row] = &[
     ("tar", "--format", &["gnu", "pax", "posix", "ustar"]),
     ("tar", "--sort", &["none", "name"]),
     (
+        "zip",
+        "--compression-method",
+        &["store", "deflate", "bzip2"],
+    ),
+    (
         "du",
         "--time",
         &["atime", "access", "use", "ctime", "status"],

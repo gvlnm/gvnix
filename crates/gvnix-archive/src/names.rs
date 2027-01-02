@@ -56,6 +56,13 @@ pub fn no_slashes(name: &[u8]) -> &[u8] {
     &name[..n]
 }
 
+/// The parts of a name. `.` is none.
+pub fn parts(name: &[u8]) -> Vec<&[u8]> {
+    name.split(|b| *b == b'/')
+        .filter(|p| !p.is_empty() && *p != b".")
+        .collect()
+}
+
 /// Whether one of the parts is `..`.
 pub fn has_dotdot(name: &[u8]) -> bool {
     name.split(|b| *b == b'/').any(|p| p == b"..")

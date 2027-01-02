@@ -1,0 +1,90 @@
+# Golden cases, suite `edge` (06 §4). The reference image has no zip, so every case
+# is `skip_gnu`: its expectation was compared with Info-ZIP zip 3.0 on a machine that has it, and the
+# differences are those of NOTES.md. Packed bytes differ from the original's, so no case holds ours.
+applet: zip
+suite: edge
+cases:
+  - id: zip-dotdot  # a device is not stored
+    args: ["x", "in/../t/a", "/dev/null"]
+    files: {"t/a": {"content": "hello\n", "mtime": 1580702706}, "t/b": {"content": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "mtime": 1580702706}, "t": {"dir": true, "mtime": 1580702706}, "in": {"dir": true}}
+    skip_gnu: true
+    expect: {"stdout": "  adding: t/a (stored 0%)\n", "stderr": "\tzip warning: Removing leading `in/../' from member names\n\tzip warning: ignoring special file: /dev/null\n", "code": 0}
+
+  - id: zip-twice
+    args: ["-j", "x", "a", "d/a"]
+    files: {"a": "1", "d/a": "2"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\tzip warning:   first full name: a\n                      second full name: d/a\n                     name in zip file repeated: a\n                     this may be a result of using -j\nzip error: Invalid command arguments (cannot repeat names in zip file)\n", "code": 16}
+
+  - id: zip-same-twice
+    args: ["x", "a", "./a"]
+    files: {"a": "1"}
+    skip_gnu: true
+    expect: {"stdout": "  adding: a (stored 0%)\n", "stderr": "", "code": 0}
+
+  - id: zip-itself
+    args: ["-r", "t/x", "t"]
+    files: {"t/x.zip": {"file": "../../../unzip/tests/fixtures/zip/plain.zip"}, "t/a": {"content": "hello\n", "mtime": 1580702706}, "t/b": {"content": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "mtime": 1580702706}, "t": {"dir": true, "mtime": 1580702706}}
+    skip_gnu: true
+    expect: {"stdout": "  adding: t/ (stored 0%)\n  adding: t/a (stored 0%)\n  adding: t/b (deflated 99%)\n", "stderr": "", "code": 0}
+
+  - id: zip-front  # a program in front stays
+    args: ["x.zip", "b"]
+    files: {"x.zip": {"file": "../../../unzip/tests/fixtures/zip/front.zip"}, "b": "1"}
+    skip_gnu: true
+    expect: {"stdout": "  adding: b (stored 0%)\n", "stderr": "", "code": 0}
+
+  - id: zip-odd-names
+    args: ["x", "-rq", "--", "-a"]
+    files: {"-a": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: zip-codes
+    args: ["x", "a\u001b[31mred"]
+    files: {"a\u001b[31mred": "1"}
+    skip_gnu: true
+    expect: {"stdout": "  adding: a^[[31mred (stored 0%)\n", "stderr": "", "code": 0}
+
+  - id: zip-link-loop
+    args: ["-r", "x", "d"]
+    files: {"d/a": "1", "d/l": {"symlink": "."}}
+    skip_gnu: true
+    expect: {"stdout": "  adding: d/ (stored 0%)\n  adding: d/a (stored 0%)\n  adding: d/l/ (stored 0%)\n", "stderr": "\tzip warning: a link leads back to a folder above it: d/l\n", "code": 0}
+
+  - id: zip-dangling
+    args: ["-r", "x", "d"]
+    files: {"d": {"dir": true, "mode": "0755"}, "d/l": {"symlink": "nope"}}
+    skip_gnu: true
+    expect: {"stdout": "  adding: d/ (stored 0%)\n", "stderr": "\tzip warning: name not matched: d/l\n", "code": 0}
+
+  - id: zip-link
+    args: ["-y", "x", "l"]
+    files: {"l": {"symlink": "nope"}}
+    skip_gnu: true
+    expect: {"stdout": "  adding: l (stored 0%)\n", "stderr": "", "code": 0}
+
+  - id: zip-no-list
+    args: ["x", "-@"]
+    files: {}
+    stdin: ""
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Nothing to do! (x.zip)\n", "code": 12}
+
+  - id: zip-pattern-name
+    args: ["x", "*"]
+    files: {"*": "1"}
+    skip_gnu: true
+    expect: {"stdout": "  adding: * (stored 0%)\n", "stderr": "", "code": 0}
+
+  - id: zip-help
+    args: ["--help"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "Put files into a zip archive, or change what is in one.\n\nUsage: zip [options] archive [names...] [-x patterns] [-i patterns]\n\nOptions:\n  -r, --recurse-paths\n          folders with everything that is in them\n  -j, --junk-paths\n          store the last part of names only\n  -D, --no-dir-entries\n          store no folders as members of their own\n  -u, --update\n          add files, and replace those that are newer\n  -f, --freshen\n          replace members by newer files, add nothing\n  -d, --delete\n          delete members whose names match\n  -m, --move\n          remove the files once the archive is complete\n  -x, --exclude <exclude>\n          leave out names that match, up to the next option or @\n  -i, --include <include>\n          take only names that match, up to the next option or @\n  -@, --names-stdin\n          read names from the input, one on each line\n  -y, --symlinks\n          store symbolic links as links, not what they lead to\n  -X, --no-extra\n          store no owners, and times only as MS-DOS has them\n  -T, --test\n          test the new archive before it takes the place of the old one\n  -q, --quiet\n          print nothing but errors\n  -v, --verbose\n          print sizes; alone: the version\n  -0, --store\n          do not pack\n  -1, --compress-1\n          pack fast\n  -2, --compress-2\n          level 2\n  -3, --compress-3\n          level 3\n  -4, --compress-4\n          level 4\n  -5, --compress-5\n          level 5\n  -6, --compress-6\n          the default\n  -7, --compress-7\n          level 7\n  -8, --compress-8\n          level 8\n  -9, --compress-9\n          pack well\n  -Z, --compression-method <compression-method>\n          store, deflate or bzip2\n  -n, --suffixes <suffixes>\n          do not pack files with these endings (.gz:.jpg)\n      --no-wild\n          names and patterns are names, not patterns\n  -g, --grow\n          no effect: the archive is always written anew\n  -h\n          the same as --help\n      --help\n          display this help and exit\n      --version\n          output version information and exit\n\nExamples:\n  zip -r a.zip folder              store a folder and everything in it\n  zip -r a.zip . -x '*.o' '.git/*'   without some of it\n  zip -u a.zip report.txt          replace a member if the file is newer\n  zip -d a.zip 'old/*'             delete members\n  zip -r - folder | ssh host 'cat > a.zip'\n\nPatterns are compared with the whole stored name; * matches slashes, too.\nAn existing archive is replaced only when the new one is complete.\n", "stderr": "", "code": 0}
+
+  - id: zip-help-short
+    args: ["-h"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "Put files into a zip archive, or change what is in one.\n\nUsage: zip [options] archive [names...] [-x patterns] [-i patterns]\n\nOptions:\n  -r, --recurse-paths\n          folders with everything that is in them\n  -j, --junk-paths\n          store the last part of names only\n  -D, --no-dir-entries\n          store no folders as members of their own\n  -u, --update\n          add files, and replace those that are newer\n  -f, --freshen\n          replace members by newer files, add nothing\n  -d, --delete\n          delete members whose names match\n  -m, --move\n          remove the files once the archive is complete\n  -x, --exclude <exclude>\n          leave out names that match, up to the next option or @\n  -i, --include <include>\n          take only names that match, up to the next option or @\n  -@, --names-stdin\n          read names from the input, one on each line\n  -y, --symlinks\n          store symbolic links as links, not what they lead to\n  -X, --no-extra\n          store no owners, and times only as MS-DOS has them\n  -T, --test\n          test the new archive before it takes the place of the old one\n  -q, --quiet\n          print nothing but errors\n  -v, --verbose\n          print sizes; alone: the version\n  -0, --store\n          do not pack\n  -1, --compress-1\n          pack fast\n  -2, --compress-2\n          level 2\n  -3, --compress-3\n          level 3\n  -4, --compress-4\n          level 4\n  -5, --compress-5\n          level 5\n  -6, --compress-6\n          the default\n  -7, --compress-7\n          level 7\n  -8, --compress-8\n          level 8\n  -9, --compress-9\n          pack well\n  -Z, --compression-method <compression-method>\n          store, deflate or bzip2\n  -n, --suffixes <suffixes>\n          do not pack files with these endings (.gz:.jpg)\n      --no-wild\n          names and patterns are names, not patterns\n  -g, --grow\n          no effect: the archive is always written anew\n  -h\n          the same as --help\n      --help\n          display this help and exit\n      --version\n          output version information and exit\n\nExamples:\n  zip -r a.zip folder              store a folder and everything in it\n  zip -r a.zip . -x '*.o' '.git/*'   without some of it\n  zip -u a.zip report.txt          replace a member if the file is newer\n  zip -d a.zip 'old/*'             delete members\n  zip -r - folder | ssh host 'cat > a.zip'\n\nPatterns are compared with the whole stored name; * matches slashes, too.\nAn existing archive is replaced only when the new one is complete.\n", "stderr": "", "code": 0}

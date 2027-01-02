@@ -1,0 +1,135 @@
+# Golden cases, suite `errors` (06 §4). The reference image has no zip, so every case
+# is `skip_gnu`: its expectation was compared with Info-ZIP zip 3.0 on a machine that has it, and the
+# differences are those of NOTES.md. Packed bytes differ from the original's, so no case holds ours.
+applet: zip
+suite: errors
+cases:
+  - id: zip-damaged  # it stays as it is
+    args: ["x.zip", "a"]
+    files: {"x.zip": "hello\n", "a": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: x.zip: not a zip archive, or its end is missing: there is no end record; nothing was changed\n", "code": 3, "files": {"x.zip": "hello\n"}}
+
+  - id: zip-damaged-cut
+    args: ["x.zip", "a"]
+    files: {"x.zip": {"file": "../../../unzip/tests/fixtures/zip/cut.zip"}, "a": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: x.zip: not a zip archive, or its end is missing: there is no end record; nothing was changed\n", "code": 3}
+
+  - id: zip-damaged-differs
+    args: ["x.zip", "q"]
+    files: {"x.zip": {"file": "../../../unzip/tests/fixtures/zip/differs.zip"}, "q": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: x.zip: b: its header and the index say different sizes or checksums; nothing was changed\n", "code": 3}
+
+  - id: zip-damaged-overlap
+    args: ["x.zip", "q"]
+    files: {"x.zip": {"file": "../../../unzip/tests/fixtures/zip/overlap.zip"}, "q": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: x.zip: its members lie in each other; nothing was changed\n", "code": 3}
+
+  - id: zip-err-missing-file
+    args: ["x", "nope"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\tzip warning: name not matched: nope\nzip error: Nothing to do! (x.zip)\n", "code": 12}
+
+  - id: zip-err-missing-some
+    args: ["x", "nope", "a"]
+    files: {"a": "1"}
+    skip_gnu: true
+    expect: {"stdout": "  adding: a (stored 0%)\n", "stderr": "\tzip warning: name not matched: nope\n", "code": 0}
+
+  - id: zip-err-permission
+    args: ["x", "p", "a"]
+    files: {"a": "1", "p": {"content": "x", "mode": "0000"}}
+    skip_gnu: true
+    expect: {"stdout": "  adding: a (stored 0%)\n", "stderr": "\tzip warning: could not open for reading: p: Permission denied\n\tzip warning: Not all files were readable: 1 of 2\n", "code": 18}
+
+  - id: zip-err-permission-archive
+    args: ["d/x", "a"]
+    files: {"a": "1", "d": {"dir": true, "mode": "0555"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Could not create output file (d/x.zip): Permission denied\n", "code": 15}
+
+  - id: zip-err-delete
+    args: ["-d", "x", "nope"]
+    files: {"x.zip": {"file": "../../../unzip/tests/fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\tzip warning: name not matched: nope\nzip error: Nothing to do! (x.zip)\n", "code": 12}
+
+  - id: zip-err-no-archive
+    args: ["-d", "x", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\tzip warning: x.zip not found or empty\nzip error: Nothing to do! (x.zip)\n", "code": 12}
+
+  - id: zip-err-freshen
+    args: ["-f", "x", "a"]
+    files: {"a": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "\tzip warning: x.zip not found or empty\nzip error: Nothing to do! (x.zip)\n", "code": 12}
+
+  - id: zip-err-usage
+    args: ["-Q", "x", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Invalid command arguments (short option 'Q' not supported)\n", "code": 16}
+
+  - id: zip-err-long
+    args: ["--nope", "x"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Invalid command arguments (long option 'nope' not supported)\n", "code": 16}
+
+  - id: zip-err-encrypt
+    args: ["-e", "x", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Invalid command arguments (-e is not supported by gvnix: the encryption of zip 3.0 is broken since 1994, and unzip 6.0 reads no other; encrypt the whole archive with another tool)\n", "code": 16}
+
+  - id: zip-err-method
+    args: ["-Z", "lzma", "x", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Invalid command arguments (unknown compression method: lzma)\n", "code": 16}
+
+  - id: zip-err-value
+    args: ["x", "a", "-i"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Invalid command arguments (option -i requires a value)\n", "code": 16}
+
+  - id: zip-err-no-names
+    args: ["x"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zip error: Nothing to do! (x.zip)\n", "code": 12}
+
+  - id: zip-err-folder
+    args: ["d/", "a"]
+    files: {"d": {"dir": true}, "a": "1"}
+    skip_gnu: true
+    expect: {"stdout": "  adding: a (stored 0%)\n", "stderr": "", "code": 0}
+
+  - id: zip-auth-denied  # nothing is made
+    args: ["x", "a"]
+    files: {"a": "1"}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 126}
+
+  - id: zip-actions-1  # always
+    actions: ["x", "a"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "zip.read", "class": "Read", "resources": [{"path": "x.zip"}, {"path": "a"}]}, {"name": "zip.write", "class": "Write", "resources": [{"path": "x.zip"}]}]}
+
+  - id: zip-actions-2  # the archive to the output
+    actions: ["-", "a"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "zip.read", "class": "Read", "resources": [{"path": "a"}]}, {"name": "zip.write", "class": "Write", "resources": []}]}
+
+  - id: zip-actions-3
+    actions: ["-m", "x", "a"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "zip.read", "class": "Read", "resources": [{"path": "x.zip"}, {"path": "a"}]}, {"name": "zip.write", "class": "Write", "resources": [{"path": "x.zip"}]}, {"name": "zip.remove", "class": "Delete", "resources": [{"path": "a"}]}]}

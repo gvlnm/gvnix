@@ -1,0 +1,126 @@
+# Golden cases, suite `edge` (06 §4). The reference image has no unzip, so every case
+# is `skip_gnu`: its expectation was compared with Info-ZIP unzip 6.0 on a machine that has it, and the
+# differences are those of NOTES.md. `plain.zip` and `with.zip` in `fixtures/zip` were made by Info-ZIP zip
+# 3.0, the others byte by byte with a script.
+applet: unzip
+suite: edge
+cases:
+  - id: unzip-dotdot
+    args: ["dots.zip", "-d", "in/in"]
+    files: {"dots.zip": {"file": "../fixtures/zip/dots.zip"}, "in": {"dir": true}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  dots.zip\n extracting: in/in/up                \n extracting: in/in/abs               \n extracting: in/in/a/b               \n extracting: in/in/ok                \n", "stderr": "warning:  skipped \"../\" path component(s) in ../up\nwarning:  stripped absolute path spec from /abs\nwarning:  skipped \"../\" path component(s) in a/../../b\nwarning:  skipped \"../\" path component(s) in ..\n<prog>: ..: there is no such name here\n", "code": 2, "files": {"in/in/up": "1", "in/in/abs": "2", "in/in/a/b": "3", "in/in/ok": "4"}}
+
+  - id: unzip-through-link  # l leads out, l/f goes through it
+    args: ["link.zip", "-d", "o"]
+    files: {"link.zip": {"file": "../fixtures/zip/link.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  link.zip\n    linking: o/l                     -> .. \n extracting: o/ok                    \n", "stderr": "<prog>: o/l/f: cannot unpack: l is a symbolic link, and gvnix does not unpack through links\n", "code": 2, "files": {"o/ok": "x"}}
+
+  - id: unzip-overlap
+    args: ["overlap.zip"]
+    files: {"overlap.zip": {"file": "../fixtures/zip/overlap.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  overlap.zip\n", "stderr": "<prog>: overlap.zip: invalid zip file with members that lie in each other (possible zip bomb)\n", "code": 12}
+
+  - id: unzip-overlap-list
+    args: ["-l", "overlap.zip"]
+    files: {"overlap.zip": {"file": "../fixtures/zip/overlap.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  overlap.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n       30  2020-02-03 04:05   a\n       30  2020-02-03 04:05   b\n---------                     -------\n       60                     2 files\n", "stderr": "warning [overlap.zip]:  members that lie in each other (possible zip bomb)\n", "code": 1}
+
+  - id: unzip-differs  # the index counts
+    args: ["differs.zip"]
+    files: {"differs.zip": {"file": "../fixtures/zip/differs.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  differs.zip\n extracting: a                       \n extracting: c                       \n", "stderr": "a:  mismatching \"local\" filename (z),\n         continuing with \"central\" filename version\n<prog>: b: damaged member: its header and the index say different sizes or checksums\n", "code": 2, "files": {"a": "1", "c": "3"}}
+
+  - id: unzip-empty
+    args: ["-l", "empty.zip"]
+    files: {"empty.zip": {"file": "../fixtures/zip/empty.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  empty.zip\n", "stderr": "warning [empty.zip]:  zipfile is empty\n", "code": 1}
+
+  - id: unzip-empty-zipinfo
+    args: ["-Z", "empty.zip"]
+    files: {"empty.zip": {"file": "../fixtures/zip/empty.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  empty.zip\nZip file size: 22 bytes, number of entries: 0\nEmpty zipfile.\n", "stderr": "", "code": 1}
+
+  - id: unzip-front  # no message with a correct index; see NOTES
+    args: ["-l", "front.zip"]
+    files: {"front.zip": {"file": "../fixtures/zip/front.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  front.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        2  2020-02-03 04:05   a\n---------                     -------\n        2                     1 file\n", "stderr": "", "code": 0}
+
+  - id: unzip-twice
+    args: ["-o", "twice.zip"]
+    files: {"twice.zip": {"file": "../fixtures/zip/twice.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  twice.zip\n extracting: a                       \n extracting: a                       \n", "stderr": "", "code": 0, "files": {"a": "two\n"}}
+
+  - id: unzip-codes  # the name is kept, its message is safe
+    args: ["codes.zip", "-x", "b*"]
+    files: {"codes.zip": {"file": "../fixtures/zip/codes.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  codes.zip\n extracting: a^[[31mred              \n", "stderr": "", "code": 0}
+
+  - id: unzip-dos-names  # code page 437, backslashes, the Unicode field
+    args: ["-l", "dos.zip"]
+    files: {"dos.zip": {"file": "../fixtures/zip/dos.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  dos.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        1  2020-02-03 04:05   d/été.txt\n        0  2020-02-03 04:05   d/\n        1  2020-02-03 04:05   ro\n        1  2020-02-03 04:05   ñ€-\n        1  2020-02-03 04:05   ü\n        1  2020-02-03 04:05   ?\n---------                     -------\n        5                     6 files\n", "stderr": "", "code": 0}
+
+  - id: unzip-dos-zipinfo
+    args: ["-Z", "dos.zip"]
+    files: {"dos.zip": {"file": "../fixtures/zip/dos.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  dos.zip\nZip file size: 547 bytes, number of entries: 6\n-rw-rw-rw-  2.0 fat        1 b- stor 20-Feb-03 04:05 d/été.txt\ndrwxrwxrwx  2.0 fat        0 b- stor 20-Feb-03 04:05 d/\n-r--r--r--  2.0 fat        1 b- stor 20-Feb-03 04:05 ro\n-rw-r--r--  2.0 unx        1 bx stor 20-Feb-03 04:05 ñ€-\n-rw-r--r--  2.0 unx        1 b- stor 20-Feb-03 04:05 ü\n-rw-r--r--  2.0 unx        1 b- stor 20-Feb-03 04:05 ?\n6 files, 5 bytes uncompressed, 5 bytes compressed:  0.0%\n", "stderr": "", "code": 0}
+
+  - id: unzip-odd-names  # NUL, no name at all, dots
+    args: ["names.zip"]
+    files: {"names.zip": {"file": "../fixtures/zip/names.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  names.zip\n extracting: x/y                     \n", "stderr": "<prog>: a^@b: there is no such name here\n<prog>: : there is no such name here\n", "code": 2, "files": {"x/y": "3"}}
+
+  - id: unzip-odd-links
+    args: ["longlink.zip"]
+    files: {"longlink.zip": {"file": "../fixtures/zip/longlink.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  longlink.zip\n", "stderr": "<prog>: l: damaged member: a link that leads nowhere\n<prog>: n: damaged member: a link that leads nowhere\n<prog>: e: damaged member: a link that leads nowhere\n", "code": 2}
+
+  - id: unzip-file-and-folder
+    args: ["filefolder.zip"]
+    files: {"filefolder.zip": {"file": "../fixtures/zip/filefolder.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  filefolder.zip\n extracting: a                       \n extracting: c/d                     \n", "stderr": "<prog>: a/b: cannot unpack: a file has the name of a folder on the way\n<prog>: c: cannot unpack: a folder has the name\n", "code": 2, "files": {"a": "1", "c/d": "3"}}
+
+  - id: unzip-not-zero
+    args: ["-l", "plain.zip", "nope"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n---------                     -------\n        0                     0 files\n", "stderr": "", "code": 11}
+
+  - id: unzip-dash-names
+    args: ["-l", "--", "-x.zip"]
+    files: {"-x.zip": {"file": "../fixtures/zip/front.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  -x.zip\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n        2  2020-02-03 04:05   a\n---------                     -------\n        2                     1 file\n", "stderr": "", "code": 0}
+
+  - id: unzip-help
+    args: ["--help"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "List, test and unpack the members of a zip archive.\n\nUsage: unzip [options] archive [members...] [-x members] [-d folder]\n\nOptions:\n  -l, --list                   list the members\n  -v, --verbose                list them with more columns; alone: the version\n  -Z, --zipinfo                list them as zipinfo does (-Z1: only names)\n  -t, --test                   test the members\n  -p, --pipe                   write the contents to the output, nothing else\n  -c, --stdout                 the same with names\n  -z, --comment                print the comment of the archive\n  -f, --freshen                replace files that are older, make none\n  -u, --update                 replace files that are older, and make new ones\n  -x, --exclude <exclude>      without the members that match\n  -d, --directory <directory>  unpack into this folder\n  -n, --never-overwrite        never replace a file\n  -o, --overwrite              replace files without asking\n  -j, --junk-paths             no folders: everything into one\n  -C, --ignore-case            names match in upper and lower case\n  -q, --quiet                  print less; -qq: nothing\n  -X, --restore-owner          give files to the owners in the archive\n  -K, --keep-special           keep set-user-ID, set-group-ID and sticky bits\n  -D, --no-dir-times           no stored times for folders; -DD: for nothing\n  -b, --binary                 no effect: contents are never changed\n      --max-ratio <max-ratio>  refuse archives that grow more than N times\n                               (default 200, from 1 GiB on; 0: no limit)\n      --max-input <max-input>  how much of an input from a pipe or the network\n                               is stored (default 8G)\n  -h                           the same as --help\n      --help                   display this help and exit\n      --version                output version information and exit\n\nExamples:\n  unzip -l a.zip                   what is in it\n  unzip a.zip -d folder            unpack it into a folder\n  unzip a.zip '*.txt' -x 'old/*'   only some of it\n  unzip -p a.zip data.csv | sort   a member as a stream\n  unzip -l a.zip --sql 'WHERE size > 1000000 ORDER BY size DESC'\n  curl -s URL | unzip -l -         from a pipe\n\nPatterns are compared with the whole name; * matches slashes, too.\nNothing is written outside of the folder, whatever names and links the archive\nhas.\n", "stderr": "", "code": 0}
+
+  - id: unzip-help-short
+    args: ["-h"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "List, test and unpack the members of a zip archive.\n\nUsage: unzip [options] archive [members...] [-x members] [-d folder]\n\nOptions:\n  -l, --list                   list the members\n  -v, --verbose                list them with more columns; alone: the version\n  -Z, --zipinfo                list them as zipinfo does (-Z1: only names)\n  -t, --test                   test the members\n  -p, --pipe                   write the contents to the output, nothing else\n  -c, --stdout                 the same with names\n  -z, --comment                print the comment of the archive\n  -f, --freshen                replace files that are older, make none\n  -u, --update                 replace files that are older, and make new ones\n  -x, --exclude <exclude>      without the members that match\n  -d, --directory <directory>  unpack into this folder\n  -n, --never-overwrite        never replace a file\n  -o, --overwrite              replace files without asking\n  -j, --junk-paths             no folders: everything into one\n  -C, --ignore-case            names match in upper and lower case\n  -q, --quiet                  print less; -qq: nothing\n  -X, --restore-owner          give files to the owners in the archive\n  -K, --keep-special           keep set-user-ID, set-group-ID and sticky bits\n  -D, --no-dir-times           no stored times for folders; -DD: for nothing\n  -b, --binary                 no effect: contents are never changed\n      --max-ratio <max-ratio>  refuse archives that grow more than N times\n                               (default 200, from 1 GiB on; 0: no limit)\n      --max-input <max-input>  how much of an input from a pipe or the network\n                               is stored (default 8G)\n  -h                           the same as --help\n      --help                   display this help and exit\n      --version                output version information and exit\n\nExamples:\n  unzip -l a.zip                   what is in it\n  unzip a.zip -d folder            unpack it into a folder\n  unzip a.zip '*.txt' -x 'old/*'   only some of it\n  unzip -p a.zip data.csv | sort   a member as a stream\n  unzip -l a.zip --sql 'WHERE size > 1000000 ORDER BY size DESC'\n  curl -s URL | unzip -l -         from a pipe\n\nPatterns are compared with the whole name; * matches slashes, too.\nNothing is written outside of the folder, whatever names and links the archive\nhas.\n", "stderr": "", "code": 0}
+
+  - id: unzip-help-zipinfo  # a heading here, no help
+    args: ["-Z", "-h", "plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\nZip file size: 946 bytes, number of entries: 7\n", "stderr": "", "code": 0}

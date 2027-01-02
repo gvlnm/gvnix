@@ -808,6 +808,16 @@ fn an_archive_is_not_one_of_several_inputs() {
         let one = gvnix(d.path(), &["cat", "--port", f], b"");
         assert!(one.status.success() && !one.stdout.is_empty());
     }
+    // as the only input it goes to the command that reads it, which stores it first
+    std::fs::write(d.path().join("f"), "one\n").unwrap();
+    let zip = ["zip", "-q", "--store", "-", "f", "--port", "out=file:y.zip"];
+    ok(d.path(), &zip, b"");
+    let o = gvnix(
+        d.path(),
+        &["unzip", "-p", "-", "f", "--port", "in=file:y.zip"],
+        b"",
+    );
+    assert!(o.status.success() && o.stdout == b"one\n");
 }
 
 /// Inputs are read at the same time. The rows keep the order of the inputs, unless

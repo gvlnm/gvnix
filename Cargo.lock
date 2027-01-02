@@ -1219,6 +1219,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet-unzip"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-archive",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
 name = "applet-unzstd"
 version = "0.1.0"
 dependencies = [
@@ -1308,6 +1319,17 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-zip"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-archive",
  "gvnix-compress",
  "gvnix-test",
 ]
@@ -2472,9 +2494,12 @@ dependencies = [
 name = "gvnix-archive"
 version = "0.1.8"
 dependencies = [
+ "bzip2",
+ "flate2",
  "gvnix-applet-api",
  "gvnix-compress",
  "gvnix-sys",
+ "lzma-rust2",
  "memchr",
  "tar",
  "tempfile",
@@ -2612,6 +2637,7 @@ dependencies = [
  "applet-uniq",
  "applet-unlink",
  "applet-unxz",
+ "applet-unzip",
  "applet-unzstd",
  "applet-updatedb",
  "applet-uptime",
@@ -2622,6 +2648,7 @@ dependencies = [
  "applet-xzcat",
  "applet-yes",
  "applet-zcat",
+ "applet-zip",
  "applet-zstd",
  "applet-zstdcat",
  "flate2",

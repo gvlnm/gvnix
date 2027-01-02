@@ -130,7 +130,8 @@ gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://
 - When an input fails, the command stops with status 1, and an S3 output is not written. With `?on_error=skip` on that input, the others
   are read and the output is written; the message names the input, and the status is still 1. Records from before the failure are in the result.
 - Each input is one stream, plain or packed. A tar or zip archive is not: it has names and folders. One archive, as the only input,
-  goes to the command that reads it: `gvnix tar -xO --port in=s3://… | gvnix from jsonl`.
+  goes to the command that reads it: `gvnix tar -xO --port in=s3://… | gvnix from jsonl`, or
+  `gvnix unzip -p - data.jsonl --port in=s3://… | gvnix from jsonl`. `unzip` stores the archive first, because a zip has its index at the end.
 - **The fields can be declared in the port's profile**, for logs that say nothing about themselves. Each schema is a file
   `~/.gvnix/schemas/NAME.yml`, the same that `--schema @NAME` reads. One is `schema: "@weblog"`. For the versions of a log, a list; each
   input gets the first that fits it:

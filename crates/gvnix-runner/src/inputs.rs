@@ -424,6 +424,9 @@ impl Read for NoArchive {
                 let how = match (self.only, kind) {
                     (Only::Streams, _) => "several inputs are for plain or packed streams",
                     (_, "tar") => "unpack it first: gvnix tar -xO --port in=… | gvnix from FORMAT",
+                    (_, "zip") => {
+                        "unpack it first: gvnix unzip -p - MEMBER --port in=… | gvnix from FORMAT"
+                    }
                     _ => "unpack it first",
                 };
                 return Err(io::Error::new(

@@ -1,0 +1,70 @@
+# Golden cases, suite `structured` (06 §4). The reference image has no unzip, so every case
+# is `skip_gnu`: its expectation was compared with Info-ZIP unzip 6.0 on a machine that has it, and the
+# differences are those of NOTES.md. `plain.zip` and `with.zip` in `fixtures/zip` were made by Info-ZIP zip
+# 3.0, the others byte by byte with a script.
+applet: unzip
+suite: structured
+cases:
+  - id: unzip-jsonl
+    args: ["-l", "plain.zip", "--emit", "jsonl", "d/s/*", "d/l"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"rows": [{"archive": "plain.zip", "path": "d/s/", "kind": "dir", "size": 0}, {"path": "d/s/n", "kind": "file", "size": 692, "method": "deflate", "coded": "Defl:N", "mode": 493, "mtime": 1580702706000000000, "encrypted": false}, {"path": "d/l", "kind": "symlink", "size": 1}], "absent": ["bits"], "code": 0}
+
+  - id: unzip-describe
+    describe: ["-l", "a"]
+    skip_gnu: true
+    expect: {"present": ["archive", "path", "kind", "size", "packed", "method", "coded", "mode", "uid", "gid", "mtime", "crc", "encrypted", "comment", "made", "marks", "offset"]}
+
+  - id: unzip-describe-bytes  # without a list the output is bytes
+    describe: ["a"]
+    skip_gnu: true
+    expect: {"present": ["line", "lineno"]}
+
+  - id: unzip-sql-1
+    args: ["-l", "plain.zip", "--sql", "SELECT path, size WHERE kind = 'file' ORDER BY size DESC LIMIT 2"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "d/s/n\t692\nd/é\t3\n", "stderr": "", "code": 0}
+
+  - id: unzip-sql-2
+    args: ["-l", "methods.zip", "--sql", "SELECT method, sum(size) AS size GROUP BY method ORDER BY method"]
+    files: {"methods.zip": {"file": "../fixtures/zip/methods.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "bzip2\t270\ndeflate\t270\nlzma\t270\nstored\t30\nxz\t270\nzstd\t270\n", "stderr": "", "code": 0}
+
+  - id: unzip-select
+    args: ["-l", "plain.zip", "d/a", "--select", "path,mode", "--emit", "jsonl"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"rows": [{"path": "d/a", "mode": 436}], "absent": ["size", "kind"], "code": 0}
+
+  - id: unzip-bits  # only when asked for
+    args: ["-l", "plain.zip", "d/a", "--select", "bits", "--emit", "jsonl"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"rows": [{"bits": 33204}], "code": 0}
+
+  - id: unzip-route
+    args: ["-Z1", "plain.zip", "--out_Links=kind = 'symlink'", "--port", "Links=links.txt"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "d/\nd/s/\nd/s/n\nd/é\nd/zero\nd/a\n", "stderr": "", "code": 0, "files": {"links.txt": "d/l\n"}}
+
+  - id: unzip-unknown-field
+    args: ["-l", "plain.zip", "--sql", "WHERE nope = 1"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: archive, path, kind, size, packed, method, coded, mode, uid, gid, mtime, crc, encrypted, comment, made, marks, offset, bits)\n", "code": 1}
+
+  - id: unzip-err-route
+    args: ["-l", "nope.zip", "--err_Missing=errno IS NULL", "--port", "Missing=m.txt"]
+    files: {}
+    skip_gnu: true
+    expect: {"code": 9}
+
+  - id: unzip-hidden-control  # rows have the name as it is
+    args: ["-l", "codes.zip", "--emit", "jsonl", "a*"]
+    files: {"codes.zip": {"file": "../fixtures/zip/codes.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "{\"archive\":\"codes.zip\",\"path\":\"a\\u001b[31mred\",\"kind\":\"file\",\"size\":1,\"packed\":1,\"method\":\"stored\",\"coded\":\"Stored\",\"mode\":420,\"uid\":null,\"gid\":null,\"mtime\":1580702706000000000,\"crc\":\"83dcefb7\",\"encrypted\":false,\"comment\":null,\"made\":\"2.0 unx\",\"marks\":\"b-\",\"offset\":0}\n", "stderr": "", "code": 0}

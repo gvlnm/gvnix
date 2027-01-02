@@ -3,8 +3,9 @@
 //! as it is, by the first bytes.
 
 use gvnix_applet_api::Committing;
-use gvnix_ports::{Packing, Unpacking};
-use std::io::{self, Read, Write};
+pub use gvnix_ports::Packing;
+use gvnix_ports::Unpacking;
+use std::io::{self, BufRead, Read, Write};
 
 /// The most bytes that [`packed_as`] looks at.
 const LOOK: usize = 10;
@@ -240,6 +241,25 @@ impl Committing for Kept {
         self.0.flush()
     }
     fn abort(&mut self) {}
+}
+
+/// One stream of `p`, for archives that pack their members.
+pub fn decoder<'r>(p: Packing, r: impl BufRead + 'r) -> io::Result<Box<dyn Read + 'r>> {
+    Ok(match p {
+        Packing::Gzip => Box::new(flate2::bufread::GzDecoder::new(r)),
+        Packing::Bzip2 => Box::new(bzip2::bufread::BzDecoder::new(r)),
+        Packing::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(r, false, XZ_MEMORY_KB)),
+        #[cfg(any(
+            target_os = "linux",
+            all(any(target_os = "macos", windows), feature = "desktop")
+        ))]
+        Packing::Zstd => Box::new(zstd::stream::read::Decoder::with_buffer(r)?),
+        #[cfg(not(any(
+            target_os = "linux",
+            all(any(target_os = "macos", windows), feature = "desktop")
+        )))]
+        Packing::Zstd => return Err(no_zstd()),
+    })
 }
 
 type Input = Box<dyn Read + Send>;

@@ -235,7 +235,7 @@ impl Lines {
 }
 
 /// `rwxr-xr-x`, with the special bits.
-fn permissions(m: u32) -> String {
+pub(crate) fn permissions(m: u32) -> String {
     let mut s = String::with_capacity(9);
     for (i, c) in "rwxrwxrwx".chars().enumerate() {
         let on = m >> (8 - i) & 1 != 0;

@@ -119,6 +119,7 @@ use applet_unexpand as _;
 use applet_uniq as _;
 use applet_unlink as _;
 use applet_unxz as _;
+use applet_unzip as _;
 use applet_unzstd as _;
 use applet_updatedb as _;
 use applet_uptime as _;
@@ -129,6 +130,7 @@ use applet_xz as _;
 use applet_xzcat as _;
 use applet_yes as _;
 use applet_zcat as _;
+use applet_zip as _;
 use applet_zstd as _;
 use applet_zstdcat as _;
 // END applets

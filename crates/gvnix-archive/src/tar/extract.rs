@@ -19,61 +19,18 @@
 use super::args::Old;
 use super::header::Stamp;
 use super::list::Shown;
-use super::names::{Cuts, colon, has_dotdot, quoted, strip, transformed};
+use super::names::{Cuts, colon, has_dotdot, parts, quoted, strip, transformed};
 use super::reader::{Fail, Kind, Member, Piece, Reader};
 use super::work::{Halt, Run, Wanted};
+use crate::place::{Later, Lost, Place, Places, SET_ID, Settle, Told, Unfinished, exists};
 use gvnix_applet_api::fs::{At, FileMeta, LinkKind, Pinned, WriteHandle, makedev};
 use gvnix_applet_api::prelude::*;
 use gvnix_compress::frame::CHUNK;
 use gvnix_compress::opts::os_from_bytes;
 use gvnix_sys::SetTime;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::{self, Seek, SeekFrom, Write};
-use std::rc::Rc;
 use std::time::Instant;
-
-/// Folders whose mode and time are set at the end. With more, those that the work has left
-/// behind get them earlier.
-const LATER: usize = 65_536;
-
-const SET_ID: u32 = 0o6000;
-
-/// A folder that gets its mode, owner and time when its members are in it.
-struct Later {
-    id: Option<(u64, u64)>,
-    /// `None`: it stays.
-    mode: Option<u32>,
-    owner: Option<(u32, u32)>,
-    mtime: Option<Stamp>,
-}
-
-/// A folder of `-C`, and the open folders on the way to the last member.
-struct Base {
-    path: PathBuf,
-    dir: Option<Rc<DirHandle>>,
-    way: Vec<(Vec<u8>, Rc<DirHandle>)>,
-}
-
-/// Where a member goes: its folder, and its name there.
-struct Place {
-    dir: Rc<DirHandle>,
-    leaf: OsString,
-}
-
-/// Why there is no such place.
-enum Lost {
-    Io(io::Error),
-    /// There is a symbolic link on the way.
-    Link(Vec<u8>),
-    /// A name that means something else on this system.
-    Name,
-}
-
-impl From<io::Error> for Lost {
-    fn from(e: io::Error) -> Lost {
-        Lost::Io(e)
-    }
-}
 
 /// What to do about something that is at the name already.
 enum Next {
@@ -84,31 +41,11 @@ enum Next {
     Failed(io::Error),
 }
 
-/// A file that is not complete: it goes when this is dropped.
-struct Unfinished {
-    place: Place,
-    file: Option<WriteHandle>,
-    /// It was there before (`--overwrite`).
-    stays: bool,
-}
-
-impl Drop for Unfinished {
-    fn drop(&mut self) {
-        // closed first: Windows does not remove an open file
-        if self.file.take().is_some() && !self.stays {
-            let _ = self.place.dir.remove_at(&self.place.leaf, false);
-        }
-    }
-}
-
 struct Extract {
-    bases: Vec<Base>,
-    later: BTreeMap<(usize, Vec<u8>), Later>,
+    places: Places,
     cuts: Cuts,
     users: HashMap<Vec<u8>, Option<u32>>,
     groups: HashMap<Vec<u8>, Option<u32>>,
-    umask: u32,
-    root: bool,
     same_owner: bool,
     same_mode: bool,
     /// Nanoseconds since 1970.
@@ -122,20 +59,14 @@ pub(super) fn extract(run: &mut Run<'_>, start: Instant) -> Result<(), Halt> {
     run.aside = a.to_stdout;
     let root = gvnix_sys::euid() == Some(0);
     let mut x = Extract {
-        bases: std::mem::take(&mut wanted.dirs)
-            .into_iter()
-            .map(|path| Base {
-                path,
-                dir: None,
-                way: Vec::new(),
-            })
-            .collect(),
-        later: BTreeMap::new(),
+        places: Places::new(
+            std::mem::take(&mut wanted.dirs),
+            run.ctx.sys().umask(),
+            root,
+        ),
         cuts: Cuts::default(),
         users: HashMap::new(),
         groups: HashMap::new(),
-        umask: run.ctx.sys().umask() & 0o777,
-        root,
         same_owner: a.same_owner.unwrap_or(root),
         same_mode: a.same_mode.unwrap_or(root),
         now: run.ctx.wall_clock(),
@@ -145,9 +76,9 @@ pub(super) fn extract(run: &mut Run<'_>, start: Instant) -> Result<(), Halt> {
     if wanted.any() {
         x.base(run, 0)?;
     } else {
-        x.base(run, x.bases.len() - 1)?;
+        x.base(run, x.places.len() - 1)?;
     }
-    let count = x.bases.len();
+    let count = x.places.len();
     run.with_archive(|run, r| {
         let end = x.all(run, r, &mut wanted, count);
         // folders are finished whatever happened to the rest
@@ -182,21 +113,14 @@ impl Extract {
         }
     }
 
-    /// The folder of a `-C`.
-    fn base(&mut self, run: &mut Run<'_>, i: usize) -> Result<Rc<DirHandle>, Halt> {
-        if let Some(d) = &self.bases[i].dir {
-            return Ok(d.clone());
-        }
-        let p = &self.bases[i].path;
-        let here = Path::new(".");
-        let p = if p.as_os_str().is_empty() { here } else { p };
-        match run.ctx.fs().enter_dir(p, true) {
-            Ok(d) => {
-                let d = Rc::new(d);
-                self.bases[i].dir = Some(d.clone());
-                Ok(d)
+    /// Opens the folder of a `-C`.
+    fn base(&mut self, run: &mut Run<'_>, i: usize) -> Result<(), Halt> {
+        match self.places.base(run.ctx.fs(), i) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                let p = self.places.path(i).as_os_str();
+                Err(run.fatal_io(p.as_encoded_bytes(), "Cannot open", &e))
             }
-            Err(e) => Err(run.fatal_io(p.as_os_str().as_encoded_bytes(), "Cannot open", &e)),
         }
     }
 
@@ -256,6 +180,10 @@ impl Extract {
             );
         }
         let name = super::names::no_slashes(&name);
+        if self.places.full() {
+            let key = (base, self.key(run, name));
+            self.settle(run, Some(&key));
+        }
         match m.kind {
             Kind::Dir => self.folder(run, m, base, name),
             Kind::Hardlink => self.hard_link(run, base, name, link),
@@ -305,13 +233,6 @@ impl Extract {
         Ok(())
     }
 
-    /// The parts of a name. `.` is none.
-    fn parts(name: &[u8]) -> Vec<&[u8]> {
-        name.split(|b| *b == b'/')
-            .filter(|p| !p.is_empty() && *p != b".")
-            .collect()
-    }
-
     /// Finds the place of a member, and makes the folders on the way if `make` says so.
     fn place(
         &mut self,
@@ -320,149 +241,19 @@ impl Extract {
         name: &[u8],
         make: bool,
     ) -> Result<Result<Place, Lost>, Halt> {
-        let top = self.base(run, base)?;
-        if run.a.absolute {
-            return Ok(self.trusted(run, base, name, make));
-        }
-        let parts = Self::parts(name);
-        if cfg!(windows) && parts.iter().any(|p| !fine_on_windows(p)) {
-            return Ok(Err(Lost::Name));
-        }
-        let Some((leaf, way)) = parts.split_last() else {
-            return Ok(Ok(Place {
-                dir: top,
-                leaf: OsString::new(),
-            }));
-        };
-        // `Cuts::safe` has removed them; if it ever does not, nothing is unpacked
-        if parts.contains(&&b".."[..]) {
-            return Ok(Err(Lost::Name));
-        }
-        let known = self.bases[base]
-            .way
-            .iter()
-            .zip(way)
-            .take_while(|((n, _), p)| n == *p)
-            .count();
-        self.bases[base].way.truncate(known);
-        for i in known..way.len() {
-            let up = self.bases[base]
-                .way
-                .last()
-                .map_or_else(|| top.clone(), |(_, d)| d.clone());
-            let n = os_from_bytes(way[i]);
-            let here = || way[..=i].join(&b'/');
-            let d = match enter(&up, &n, &here) {
-                Err(Lost::Io(e)) if make && e.kind() == io::ErrorKind::NotFound => {
-                    match self.make_way(run, &up, &n, &here(), base)? {
-                        Ok(d) => d,
-                        Err(e) => return Ok(Err(e)),
-                    }
-                }
-                Err(e) => return Ok(Err(e)),
-                Ok(d) => d,
-            };
-            self.bases[base].way.push((way[i].to_vec(), Rc::new(d)));
-        }
-        let dir = self.bases[base].way.last().map_or(top, |(_, d)| d.clone());
-        Ok(Ok(Place {
-            dir,
-            leaf: os_from_bytes(leaf),
-        }))
-    }
-
-    /// Makes a folder that no member has asked for.
-    fn make_way(
-        &mut self,
-        run: &mut Run<'_>,
-        up: &DirHandle,
-        n: &OsStr,
-        name: &[u8],
-        base: usize,
-    ) -> Result<Result<DirHandle, Lost>, Halt> {
-        let want = 0o777 & !self.umask;
-        let p = match run
-            .ctx
-            .fs()
-            .at(Some(up), Path::new(n))
-            .create_dir_pinned(0o777)
-        {
-            Ok(p) => p,
-            // somebody else was faster
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                return Ok(enter(up, n, &|| name.to_vec()));
-            }
-            Err(e) => return Ok(Err(e.into())),
-        };
-        if run.a.verbose > 1 {
-            let l = run.lines.made(name, want);
-            run.print(&l)?;
-        }
-        // with a umask that takes the own rights away, too, they come back at the end
-        if !self.root && want & 0o700 != 0o700 {
-            let r = p.set_mode(want | 0o700).and_then(|()| p.metadata());
-            match r {
-                Ok(m) => self.remember(
-                    run,
-                    (base, name.to_vec()),
-                    Later {
-                        id: m.identity(),
-                        mode: Some(want),
-                        owner: None,
-                        mtime: None,
-                    },
-                ),
-                Err(e) => return Ok(Err(e.into())),
-            }
-        }
-        Ok(up
-            .enter_dir_at(n, false)
-            .and_then(|d| p.holds(d))
-            .map_err(Lost::Io))
-    }
-
-    /// The place of a member with `-P`: links and `..` lead where they lead.
-    fn trusted(
-        &mut self,
-        run: &mut Run<'_>,
-        base: usize,
-        name: &[u8],
-        make: bool,
-    ) -> Result<Place, Lost> {
+        self.base(run, base)?;
         let fs = run.ctx.fs();
-        let cut = memchr::memrchr(b'/', name);
-        let (way, leaf) = match cut {
-            Some(0) => (&b"/"[..], &name[1..]),
-            Some(i) => (&name[..i], &name[i + 1..]),
-            None => (&b"."[..], name),
-        };
-        let (way, leaf) = match leaf {
-            b"" | b"." | b".." => (name, &b""[..]),
-            l => (way, l),
-        };
-        let b = &mut self.bases[base];
-        if let [(n, d)] = &b.way[..]
-            && n == way
-        {
-            return Ok(Place {
-                dir: d.clone(),
-                leaf: os_from_bytes(leaf),
-            });
+        if run.a.absolute {
+            return Ok(self.places.trusted(fs, base, name, make));
         }
-        let path = b.path.join(os_from_bytes(way));
-        let d = match fs.enter_dir(&path, true) {
-            Err(e) if make && e.kind() == io::ErrorKind::NotFound => {
-                fs.create_dir(&path, None, true)?;
-                fs.enter_dir(&path, true)?
+        let found = self.places.find(fs, base, name, make);
+        for (n, mode) in self.places.take_made() {
+            if run.a.verbose > 1 {
+                let l = run.lines.made(&n, mode);
+                run.print(&l)?;
             }
-            r => r?,
-        };
-        let d = Rc::new(d);
-        b.way = vec![(way.to_vec(), d.clone())];
-        Ok(Place {
-            dir: d,
-            leaf: os_from_bytes(leaf),
-        })
+        }
+        Ok(found)
     }
 
     /// Says why there is no place.
@@ -532,43 +323,13 @@ impl Extract {
         match gone {
             Ok(()) => {
                 if dir {
-                    self.later.remove(&(base, Self::parts(name).join(&b'/')));
-                    // the way to the last member may have led through it
-                    self.bases.iter_mut().for_each(|b| b.way.clear());
+                    self.places.removed(base, name);
                 }
                 Next::Again
             }
             // a folder with something in it stays
             Err(_) if dir => Next::Failed(e),
             Err(e) => Next::Failed(e),
-        }
-    }
-
-    fn check_time(&self, run: &mut Run<'_>, name: &[u8], t: Stamp) {
-        let text = || super::list::time(t, run.a.tz, true);
-        if t.secs < 0 {
-            let s = format!("{}: implausibly old time stamp {}", colon(name), text());
-            run.warn("timestamp", s);
-            return;
-        }
-        let ahead = i128::from(t.secs) * 1_000_000_000 + i128::from(t.nanos) - i128::from(self.now);
-        if ahead > 0 {
-            // the clock may have gone on since the start
-            let now = run.ctx.wall_clock();
-            let ahead = ahead + i128::from(self.now) - i128::from(now);
-            if ahead > 0 {
-                let secs = Stamp {
-                    secs: (ahead / 1_000_000_000) as i64,
-                    nanos: (ahead % 1_000_000_000) as u32,
-                };
-                let s = format!(
-                    "{}: time stamp {} is {} s in the future",
-                    colon(name),
-                    text(),
-                    super::writer::decimal(secs)
-                );
-                run.warn("timestamp", s);
-            }
         }
     }
 
@@ -601,11 +362,11 @@ impl Extract {
     /// The mode a member gets. `owned`: it has the owner of the archive.
     fn mode(&self, run: &Run<'_>, m: &Member, owned: bool) -> u32 {
         if !self.same_mode {
-            return m.mode & 0o777 & !self.umask;
+            return m.mode & 0o777 & !self.places.umask;
         }
         // Set-ID bits give the rights of the owner. When that is not the one in the archive,
         // they stay only if -p was asked for.
-        if owned || (run.a.same_mode == Some(true) && !self.root) {
+        if owned || (run.a.same_mode == Some(true) && !self.places.root) {
             m.mode & 0o7777
         } else {
             m.mode & 0o7777 & !SET_ID
@@ -713,7 +474,7 @@ impl Extract {
         }
         if !run.a.touch {
             match f.set_times_to(SetTime::Keep, at_time(m.mtime)) {
-                Ok(()) => self.check_time(run, name, m.mtime),
+                Ok(()) => check_time(run, self.now, name, m.mtime),
                 Err(e) => run.failed(name, "Cannot utime", &e),
             }
         }
@@ -795,8 +556,12 @@ impl Extract {
             loop {
                 let at = run.ctx.fs().at(Some(&place.dir), Path::new(&place.leaf));
                 // the own rights are needed to put something in it
-                let first = m.mode & 0o777 & !self.umask;
-                let first = if self.root { first } else { first | 0o700 };
+                let first = m.mode & 0o777 & !self.places.umask;
+                let first = if self.places.root {
+                    first
+                } else {
+                    first | 0o700
+                };
                 // private while it has the wrong owner
                 let mask = if self.same_owner { 0o700 } else { 0o777 };
                 let made = at.create_dir_pinned(first & mask);
@@ -833,7 +598,7 @@ impl Extract {
             }
         };
         let now = meta.mode.unwrap_or(0) & 0o7777;
-        if !self.root && now & 0o700 != 0o700 && !place.leaf.is_empty() {
+        if !self.places.root && now & 0o700 != 0o700 && !place.leaf.is_empty() {
             // its own rights come back at the end
             let at = run.ctx.fs().at(Some(&place.dir), Path::new(&place.leaf));
             let _ = at.set_mode(now | 0o700);
@@ -844,9 +609,9 @@ impl Extract {
             id: meta.identity(),
             mode: Some(self.mode(run, m, owner.is_some())),
             owner,
-            mtime: (!run.a.touch).then_some(m.mtime),
+            mtime: (!run.a.touch).then_some((m.mtime.secs, m.mtime.nanos)),
         };
-        self.remember(run, key, later);
+        self.places.remember(key, later);
         Ok(())
     }
 
@@ -854,90 +619,28 @@ impl Extract {
         if run.a.absolute {
             name.to_vec()
         } else {
-            Self::parts(name).join(&b'/')
+            parts(name).join(&b'/')
         }
     }
 
-    fn remember(&mut self, run: &mut Run<'_>, key: (usize, Vec<u8>), l: Later) {
-        if self.later.len() >= LATER {
-            self.settle(run, Some(&key));
-        }
-        self.later.insert(key, l);
-    }
-
-    /// Gives folders their mode, owner and time, the inner ones first. With `but`, those on
-    /// the way to it have to wait.
+    /// Gives folders what was stored for them; with `but`, not those on the way to it.
     fn settle(&mut self, run: &mut Run<'_>, but: Option<&(usize, Vec<u8>)>) {
-        let mut wait = BTreeMap::new();
-        for (k, l) in std::mem::take(&mut self.later).into_iter().rev() {
-            let on_the_way = but.is_some_and(|(b, n)| {
-                *b == k.0
-                    && n.starts_with(&k.1)
-                    && (k.1.is_empty() || n.len() == k.1.len() || n[k.1.len()] == b'/')
-            });
-            if on_the_way {
-                wait.insert(k, l);
-                continue;
-            }
-            self.finish_folder(run, k.0, &k.1, &l);
-        }
-        self.later = wait;
-    }
-
-    fn finish_folder(&mut self, run: &mut Run<'_>, base: usize, name: &[u8], l: &Later) {
-        let told: &[u8] = if name.is_empty() { b"." } else { name };
+        let how = Settle {
+            trusted: run.a.absolute,
+            keep_special: !self.same_mode,
+        };
+        let now = self.now;
         let fs = run.ctx.fs();
-        let found = match self.place(run, base, name, false) {
-            // the folder of -C itself, which may be reached through links
-            Ok(Ok(p)) if p.leaf.is_empty() => {
-                let p = self.bases[base].path.join(os_from_bytes(name));
-                let here = Path::new(".");
-                let p = if p.as_os_str().is_empty() { here } else { &p };
-                fs.at(None, p).pin_following().ok()
-            }
-            Ok(Ok(p)) => fs.at(Some(&p.dir), Path::new(&p.leaf)).pin().ok(),
-            Ok(Err(_)) => None,
-            // it was told
-            Err(_) => return,
-        };
-        let same = |d: &Pinned| {
-            d.metadata()
-                .is_ok_and(|m| m.kind == FileKind::Dir && m.identity() == l.id)
-        };
-        let Some(d) = found.filter(same) else {
-            run.error(format!(
+        self.places.settle(fs, but, how, &mut |name, t| match t {
+            Told::Gone => run.error(format!(
                 "{}: Directory renamed before its status could be extracted",
-                colon(told)
-            ));
-            return;
-        };
-        if let Some(t) = l.mtime {
-            match d.set_times(SetTime::Keep, at_time(t)) {
-                Ok(()) => self.check_time(run, told, t),
-                Err(e) => run.failed(told, "Cannot utime", &e),
-            }
-        }
-        let mut lost = false;
-        if let Some((uid, gid)) = l.owner
-            && let Err(e) = d.set_owner(Some(uid), Some(gid))
-        {
-            lost = true;
-            no_owner(run, told, uid, gid, &e);
-        }
-        if let Some(mode) = l.mode {
-            let mut mode = if lost { mode & !SET_ID } else { mode };
-            // without -p the set-group-ID bit that the folder took from the one above stays
-            if !self.same_mode
-                && let Ok(m) = d.metadata()
-            {
-                mode |= m.mode.unwrap_or(0) & 0o7000;
-            }
-            if let Err(e) = d.set_mode(mode)
-                && !cfg!(windows)
-            {
-                run.failed(told, &cannot_mode(mode), &e);
-            }
-        }
+                colon(name)
+            )),
+            Told::Timed((secs, nanos)) => check_time(run, now, name, Stamp { secs, nanos }),
+            Told::Time(e) => run.failed(name, "Cannot utime", &e),
+            Told::Owner(uid, gid, e) => no_owner(run, name, uid, gid, &e),
+            Told::Mode(mode, e) => run.failed(name, &cannot_mode(mode), &e),
+        });
     }
 
     fn hard_link(
@@ -1086,22 +789,13 @@ impl Extract {
         }
         if !run.a.touch {
             match p.set_times(SetTime::Keep, at_time(m.mtime)) {
-                Ok(()) => self.check_time(run, name, m.mtime),
+                Ok(()) => check_time(run, self.now, name, m.mtime),
                 Err(e) if link && e.kind() == io::ErrorKind::Unsupported => {}
                 Err(e) => run.failed(name, "Cannot utime", &e),
             }
         }
         Ok(())
     }
-}
-
-/// Opens a folder in `up`, never through a link. `here`: its name, for the message.
-fn enter(up: &DirHandle, n: &OsStr, here: &dyn Fn() -> Vec<u8>) -> Result<DirHandle, Lost> {
-    up.enter_dir_at(n, false)
-        .map_err(|e| match up.metadata_at(n, false) {
-            Ok(m) if m.kind == FileKind::Symlink => Lost::Link(here()),
-            _ => Lost::Io(e),
-        })
 }
 
 /// `--skip-old-files -v`.
@@ -1114,11 +808,32 @@ fn skipping(run: &mut Run<'_>, name: &[u8]) {
     }
 }
 
-/// Creating a file where a folder is gives another error than on the other systems.
-fn exists(e: io::Error) -> io::Error {
-    match e.kind() {
-        io::ErrorKind::IsADirectory => io::ErrorKind::AlreadyExists.into(),
-        _ => e,
+/// Tells about times that cannot be right. `start`: the clock when the work began.
+fn check_time(run: &mut Run<'_>, start: i64, name: &[u8], t: Stamp) {
+    let text = || super::list::time(t, run.a.tz, true);
+    if t.secs < 0 {
+        let s = format!("{}: implausibly old time stamp {}", colon(name), text());
+        run.warn("timestamp", s);
+        return;
+    }
+    let ahead = i128::from(t.secs) * 1_000_000_000 + i128::from(t.nanos) - i128::from(start);
+    if ahead > 0 {
+        // the clock may have gone on since the start
+        let now = run.ctx.wall_clock();
+        let ahead = ahead + i128::from(start) - i128::from(now);
+        if ahead > 0 {
+            let secs = Stamp {
+                secs: (ahead / 1_000_000_000) as i64,
+                nanos: (ahead % 1_000_000_000) as u32,
+            };
+            let s = format!(
+                "{}: time stamp {} is {} s in the future",
+                colon(name),
+                text(),
+                super::writer::decimal(secs)
+            );
+            run.warn("timestamp", s);
+        }
     }
 }
 
@@ -1149,51 +864,14 @@ fn out(run: &mut Run<'_>, b: &[u8]) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Whether a part of a name is only a name on Windows: no drive, no stream, no device, none of
-/// the characters that separate, and no end that Windows cuts off.
-fn fine_on_windows(p: &[u8]) -> bool {
-    if p.iter()
-        .any(|b| *b < 32 || matches!(b, b'\\' | b':' | b'<' | b'>' | b'"' | b'|' | b'?' | b'*'))
-        || matches!(p.last(), Some(b'.' | b' '))
-    {
-        return false;
-    }
-    let stem = p.split(|b| *b == b'.').next().unwrap_or(p);
-    let stem = stem.trim_ascii_end().to_ascii_uppercase();
-    let numbered = |n: &[u8]| {
-        stem.strip_prefix(n)
-            .is_some_and(|r| matches!(r, [b'0'..=b'9'] | [0xc2, 0xb9 | 0xb2 | 0xb3]))
-    };
-    !(matches!(
-        &stem[..],
-        b"CON" | b"PRN" | b"AUX" | b"NUL" | b"CONIN$" | b"CONOUT$"
-    ) || numbered(b"COM")
-        || numbered(b"LPT"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn names_on_windows() {
-        for n in [
-            "a", "a.b", "con1", "COMx", "com", "nulls", "ä", ".hidden", "a b",
-        ] {
-            assert!(fine_on_windows(n.as_bytes()), "{n}");
-        }
-        for n in [
-            "C:", "a:b", "a\\b", "nul", "NUL.txt", "com1", "LPT9.x", "a.", "a ", "aux .c", "COM¹",
-            "a\n",
-        ] {
-            assert!(!fine_on_windows(n.as_bytes()), "{n}");
-        }
-    }
-
-    #[test]
     fn parts_of_a_name() {
-        assert_eq!(Extract::parts(b"./a//b/./c/"), [b"a", b"b", b"c"]);
-        assert!(Extract::parts(b"./.").is_empty());
+        assert_eq!(parts(b"./a//b/./c/"), [b"a", b"b", b"c"]);
+        assert!(parts(b"./.").is_empty());
     }
 
     #[test]

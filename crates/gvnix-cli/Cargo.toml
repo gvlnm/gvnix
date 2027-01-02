@@ -153,6 +153,7 @@ applet-unexpand = { path = "../../applets/unexpand" }
 applet-uniq = { path = "../../applets/uniq" }
 applet-unlink = { path = "../../applets/unlink" }
 applet-unxz = { path = "../../applets/unxz" }
+applet-unzip = { path = "../../applets/unzip" }
 applet-unzstd = { path = "../../applets/unzstd" }
 applet-updatedb = { path = "../../applets/updatedb" }
 applet-uptime = { path = "../../applets/uptime" }
@@ -163,6 +164,7 @@ applet-xz = { path = "../../applets/xz" }
 applet-xzcat = { path = "../../applets/xzcat" }
 applet-yes = { path = "../../applets/yes" }
 applet-zcat = { path = "../../applets/zcat" }
+applet-zip = { path = "../../applets/zip" }
 applet-zstd = { path = "../../applets/zstd" }
 applet-zstdcat = { path = "../../applets/zstdcat" }
 # END applets

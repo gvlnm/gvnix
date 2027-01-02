@@ -1,0 +1,49 @@
+# Golden cases, suite `pipeline` (06 §4). The reference image has no unzip, so every case
+# is `skip_gnu`: its expectation was compared with Info-ZIP unzip 6.0 on a machine that has it, and the
+# differences are those of NOTES.md. `plain.zip` and `with.zip` in `fixtures/zip` were made by Info-ZIP zip
+# 3.0, the others byte by byte with a script.
+applet: unzip
+suite: pipeline
+cases:
+  - id: unzip-middle-stage
+    pipeline: "cat plain.zip | unzip -p - d/a | cat"
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "aa\n", "code": 0}
+
+  - id: unzip-roundtrip
+    pipeline: "seq 1 50000 | zip -q - - | unzip -p - | cksum"
+    skip_gnu: true
+    expect: {"stdout": "2937936293 288894\n", "code": 0}
+
+  - id: unzip-early-close
+    pipeline: "zip -q - {corpus:numbers-1e6} | unzip -p - | head -c 1 | wc -c"
+    skip_gnu: true
+    expect: {"stdout": "1\n", "max_ms": 5000}
+
+  - id: unzip-bounded-mem
+    pipeline: "head -c 64M {corpus:1g-lines} | zip -q0 - - | unzip -p - | cat > /dev/null"
+    timeout_ms: 180000
+    skip_gnu: true
+    expect: {"code": 0, "max_rss_growth_mib": 64}
+
+  - id: unzip-pipefail
+    pipeline: "cat a | unzip -p nope | cat"
+    files: {"a": "A\n"}
+    env: {"GVNIX_PIPEFAIL": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: cannot find or open nope, nope.zip or nope.ZIP.\n", "code": 9}
+
+  - id: unzip-cancel  # an archive that never ends
+    pipeline: "cat /dev/zero | unzip -p - | cat > /dev/null"
+    signal: {"after_ms": 300}
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: {"code": 130, "max_ms": 1500}
+
+  - id: unzip-panic-isolation
+    pipeline: "cat plain.zip | unzip -p - | head -n 1"
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    env: {"GVNIX_TEST_PANIC": "unzip"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 70, "max_ms": 5000}

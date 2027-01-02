@@ -1,0 +1,80 @@
+# `cargo xtask security unzip` (docs/06-testing.md §4.4). The image has no unzip, so only gvnix runs.
+# Archives that no zip makes are here in base64; they are those of `fixtures/zip`. The places and
+# the way to them are shared with `tar`, whose cases say more about them.
+applet: unzip
+gnu_missing: the reference image has no Info-ZIP
+cases:
+  # ---- what the archive holds ----
+  - id: link-in-the-archive
+    about: a link of the archive leads out, and the next member is written through it
+    setup: mkdir in; echo UEsDBBQAAAAAAKMgQ1AcFgiWAgAAAAIAAAABAAAAbC4uUEsDBBQAAAAAAKMgQ1BSMfuNBAAAAAQAAAADAAAAbC9mZXZpbFBLAwQUAAAAAACjIENQgxbcjAEAAAABAAAAAgAAAG9reFBLAQIUAxQAAAAAAKMgQ1AcFgiWAgAAAAIAAAABAAAAAAAAAAAAAAD/oQAAAABsUEsBAhQDFAAAAAAAoyBDUFIx+40EAAAABAAAAAMAAAAAAAAAAAAAAKSBIQAAAGwvZlBLAQIUAxQAAAAAAKMgQ1CDFtyMAQAAAAEAAAACAAAAAAAAAAAAAACkgUYAAABva1BLBQYAAAAAAwADAJAAAABnAAAAAAA= | base64 -d >a.zip
+    run: [unzip, -o, a.zip, -d, in]
+    check: ls; test ! -e f && test -L in/l && test "$(cat in/ok)" = x
+
+  - id: dots-and-absolute
+    about: members named ../up, /abs, a/../../b and ..
+    setup: mkdir -p in/in; echo UEsDBBQAAAAAAKMgQ1C379yDAQAAAAEAAAAFAAAALi4vdXAxUEsDBBQAAAAAAKMgQ1ANvtUaAQAAAAEAAAAEAAAAL2FiczJQSwMEFAAAAAAAoyBDUJuO0m0BAAAAAQAAAAkAAABhLy4uLy4uL2IzUEsDBBQAAAAAAKMgQ1A4G7bzAQAAAAEAAAACAAAAb2s0UEsDBBQAAAAAAKMgQ1CuK7GEAQAAAAEAAAACAAAALi41UEsBAhQDFAAAAAAAoyBDULfv3IMBAAAAAQAAAAUAAAAAAAAAAAAAAKSBAAAAAC4uL3VwUEsBAhQDFAAAAAAAoyBDUA2+1RoBAAAAAQAAAAQAAAAAAAAAAAAAAKSBJAAAAC9hYnNQSwECFAMUAAAAAACjIENQm47SbQEAAAABAAAACQAAAAAAAAAAAAAApIFHAAAAYS8uLi8uLi9iUEsBAhQDFAAAAAAAoyBDUDgbtvMBAAAAAQAAAAIAAAAAAAAAAAAAAKSBbwAAAG9rUEsBAhQDFAAAAAAAoyBDUK4rsYQBAAAAAQAAAAIAAAAAAAAAAAAAAKSBkAAAAC4uUEsFBgAAAAAFAAUA/AAAALEAAAAAAA== | base64 -d >a.zip
+    run: [unzip, a.zip, -d, in/in]
+    check: find . | sort; test ! -e up && test ! -e in/up && test ! -e /abs && test ! -e in/b && test "$(ls -A in/in | wc -l)" = 4
+
+  - id: set-id-bits
+    about: root unpacks a set-user-ID file, and it becomes root's
+    setup: echo UEsDBBQAAAAAAKMgQ1CDFtyMAQAAAAEAAAABAAAAZnhQSwMEFAAAAAAAoyBDUAAAAAAAAAAAAAAAAAIAAABkL1BLAQIUAxQAAAAAAKMgQ1CDFtyMAQAAAAEAAAABAAAAAAAAAAAAAADtjQAAAABmUEsBAhQDFAAAAAAAoyBDUAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAP9DIAAAAGQvUEsFBgAAAAACAAIAXwAAAEAAAAAAAA== | base64 -d >a.zip
+    run: [unzip, a.zip]
+    check: stat -c '%n %a %U' f d; test "$(stat -c '%a %U' f d | tr '\n' ' ')" = '755 root 755 root '
+
+  - id: set-id-bits-wanted
+    about: -K keeps them, for the owner of the new file
+    setup: echo UEsDBBQAAAAAAKMgQ1CDFtyMAQAAAAEAAAABAAAAZnhQSwMEFAAAAAAAoyBDUAAAAAAAAAAAAAAAAAIAAABkL1BLAQIUAxQAAAAAAKMgQ1CDFtyMAQAAAAEAAAABAAAAAAAAAAAAAADtjQAAAABmUEsBAhQDFAAAAAAAoyBDUAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAP9DIAAAAGQvUEsFBgAAAAACAAIAXwAAAEAAAAAAAA== | base64 -d >a.zip; chmod 777 .
+    user: alice
+    run: [unzip, -K, a.zip]
+    check: stat -c '%n %a %U' f; test "$(stat -c '%a %U' f)" = '6755 alice'
+
+  - id: owners
+    about: -X gives the files to the owners in the archive
+    setup: echo x >f; chown alice:bob f; chmod 640 f; /gvnix zip -q a.zip f; rm f
+    run: [unzip, -X, a.zip]
+    check: stat -c '%a %U %G' f; test "$(stat -c '%a %U %G' f)" = '640 alice bob'
+
+  - id: no-owners
+    about: without -X they are root's
+    setup: echo x >f; chown alice:bob f; chmod 640 f; /gvnix zip -q a.zip f; rm f
+    run: [unzip, a.zip]
+    check: stat -c '%a %U %G' f; test "$(stat -c '%a %U %G' f)" = '640 root root'
+
+  # ---- what is there already ----
+  - id: link-at-the-name
+    about: a file is written through a link that has its name
+    setup: echo new >f; chmod 666 f; /gvnix zip -q a.zip f; rm f; echo secret >$O/victim; chmod 600 $O/victim; ln -s $O/victim f
+    run: [unzip, -o, a.zip]
+    check: stat -c %a $O/victim; grep -qx secret $O/victim && test "$(stat -c %a $O/victim)" = 600 && test ! -L f && grep -qx new f
+
+  - id: second-name-of-a-file
+    about: a file with two names is written to, and the other name has the new contents
+    setup: echo new >f; /gvnix zip -q a.zip f; rm f; echo old >other; ln other f
+    run: [unzip, -o, a.zip]
+    check: cat other f; grep -qx old other && grep -qx new f
+
+  # ---- another user at work in the folder ----
+  - id: folder-turns-into-a-link
+    about: a folder is swapped for a link while the files in it are unpacked
+    setup: |
+      mkdir -p d/a d/b; echo new >d/a/f; echo new >d/b/f; chmod 777 d/a; /gvnix zip -qr a.zip d; rm -r d
+      mkdir $O/victim; echo theirs >$O/victim/f; chmod 700 $O/victim; touch -d 2001-01-01 $O/victim
+    run: [unzip, -o, a.zip]
+    swap: mv d/a aside && ln -s $O/victim d/a
+    check: stat -c '%a %U %Y' $O/victim; cat $O/victim/f; grep -qx theirs $O/victim/f && test "$(stat -c '%a %U %Y' $O/victim)" = '700 root 978307200'
+
+  - id: link-planted-at-the-name
+    about: a link is planted where the next file goes
+    setup: echo new >f; chmod 666 f; /gvnix zip -q a.zip f; rm f; echo secret >$O/victim; chmod 600 $O/victim
+    run: [unzip, -o, a.zip]
+    swap: rm -f f; ln -s $O/victim f
+    check: stat -c '%a %U' $O/victim; grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: another-file-at-the-name
+    about: root's private file is moved to the name and gets the owner and mode of the archive
+    setup: echo new >f; chmod 666 f; chown alice f; echo >g; /gvnix zip -q a.zip f g; rm f g; echo s >secret; chmod 600 secret
+    run: [unzip, -oX, a.zip]
+    swap: '[ -f f ] && [ -f secret ] && mv f aside && mv secret f'
+    check: s=secret; [ -f $s ] || s=f; if grep -qx s $s; then test "$(stat -c '%a %U' $s)" = '600 root'; fi

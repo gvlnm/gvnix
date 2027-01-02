@@ -1,0 +1,8 @@
+# G10 benchmarks (06 §9), from spec card §10. `args` exclude the program name;
+# `{corpus:<item>}` expands to a generated corpus file. The corpus has no zip archive, so this is
+# the start-up only; NOTES.md has the measurements with large archives.
+benches:
+  - id: unzip-1
+    args: ["-v"]
+    max_ratio_wall: 1.5
+    max_ratio_rss: 2.0

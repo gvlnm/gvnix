@@ -1,0 +1,166 @@
+# Golden cases, suite `errors` (06 §4). The reference image has no unzip, so every case
+# is `skip_gnu`: its expectation was compared with Info-ZIP unzip 6.0 on a machine that has it, and the
+# differences are those of NOTES.md. `plain.zip` and `with.zip` in `fixtures/zip` were made by Info-ZIP zip
+# 3.0, the others byte by byte with a script.
+applet: unzip
+suite: errors
+cases:
+  - id: unzip-crc  # what is damaged does not stay
+    args: ["crc.zip"]
+    files: {"crc.zip": {"file": "../fixtures/zip/crc.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  crc.zip\n extracting: a                       \n extracting: b                       \n  inflating: c                       \n", "stderr": "<prog>: a: bad CRC 3610a686  (should be 3610a687)\n<prog>: c: damaged member: its size is not what the index says\n", "code": 2, "files": {"b": "ok\n"}}
+
+  - id: unzip-crc-test
+    args: ["-t", "crc.zip"]
+    files: {"crc.zip": {"file": "../fixtures/zip/crc.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  crc.zip\n    testing: a                        bad CRC 3610a686  (should be 3610a687)\n    testing: b                        OK\n    testing: c                        damaged member: its size is not what the index says\nAt least one error was detected in crc.zip.\n", "stderr": "", "code": 2}
+
+  - id: unzip-crc-old-file  # the old file stays
+    args: ["-o", "crc.zip", "a"]
+    files: {"crc.zip": {"file": "../fixtures/zip/crc.zip"}, "a": "mine\n"}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  crc.zip\n extracting: a                       \n", "stderr": "<prog>: a: bad CRC 3610a686  (should be 3610a687)\n", "code": 2, "files": {"a": "mine\n"}}
+
+  - id: unzip-encrypted
+    args: ["encrypted.zip"]
+    files: {"encrypted.zip": {"file": "../fixtures/zip/encrypted.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  encrypted.zip\n extracting: open                    \n", "stderr": "   skipping: secret                  encrypted, which gvnix does not read\n   skipping: odd                     packed with method shrink, which gvnix does not read\n", "code": 81, "files": {"open": "2\n"}}
+
+  - id: unzip-encrypted-list
+    args: ["-v", "encrypted.zip"]
+    files: {"encrypted.zip": {"file": "../fixtures/zip/encrypted.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  encrypted.zip\n Length   Method    Size  Cmpr    Date    Time   CRC-32   Name\n--------  ------  ------- ---- ---------- ----- --------  ----\n       6  Stored        6   0% 2020-02-03 04:05 6c1527be  secret\n       2  Stored        2   0% 2020-02-03 04:05 4c7caf90  open\n       1  Shrunk        2 -100% 2020-02-03 04:05 8cdc1683  odd\n--------          -------  ---                            -------\n       9               10 -11%                            3 files\n", "stderr": "", "code": 0}
+
+  - id: unzip-none
+    args: ["-l", "a"]
+    files: {"a": "hello\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: a: not a zip archive, or its end is missing: there is no end record\n", "code": 9}
+
+  - id: unzip-cut
+    args: ["cut.zip"]
+    files: {"cut.zip": {"file": "../fixtures/zip/cut.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: cut.zip: not a zip archive, or its end is missing: there is no end record\n", "code": 9}
+
+  - id: unzip-err-missing-file
+    args: ["nope"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: cannot find or open nope, nope.zip or nope.ZIP.\n", "code": 9}
+
+  - id: unzip-err-permission
+    args: ["-l", "p.zip"]
+    files: {"p.zip": {"content": "x", "mode": "0000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: p.zip: Permission denied\n", "code": 9}
+
+  - id: unzip-err-permission-extract
+    args: ["plain.zip", "d/a", "-d", "o"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}, "o": {"dir": true, "mode": "0555"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n", "stderr": "<prog>: o/d/a: cannot unpack: Permission denied\n", "code": 2}
+
+  - id: unzip-err-folder
+    args: ["-l", "d"]
+    files: {"d": {"dir": true}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: d: is a directory\n", "code": 9}
+
+  - id: unzip-err-dir
+    args: ["plain.zip", "-d", "a/b"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n", "stderr": "<prog>: cannot create extraction directory: a/b: No such file or directory\n", "code": 2}
+
+  - id: unzip-err-no-match
+    args: ["plain.zip", "nope", "-d", "o"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    skip_gnu: true
+    expect: {"stdout": "Archive:  plain.zip\n", "stderr": "caution: filename not matched:  nope\n", "code": 11}
+
+  - id: unzip-err-usage
+    args: ["-Y", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: short option 'Y' not supported\n", "code": 10}
+
+  - id: unzip-err-long
+    args: ["--nope", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: long option 'nope' not supported\n", "code": 10}
+
+  - id: unzip-err-two
+    args: ["-lt", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: -l and -t do not fit together\n", "code": 10}
+
+  - id: unzip-err-no-name
+    args: ["-l"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: the name of the archive is missing (- for the input)\n", "code": 10}
+
+  - id: unzip-err-password
+    args: ["-P", "x", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: -P is not supported: gvnix reads no encrypted members\n", "code": 10}
+
+  - id: unzip-err-charset
+    args: ["-O", "cp866", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: -O (--dos-charset) is not supported by gvnix yet\n", "code": 10}
+
+  - id: unzip-err-outside
+    args: ["-:", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: -: is not supported: gvnix never unpacks outside of the folder\n", "code": 10}
+
+  - id: unzip-err-zipinfo
+    args: ["-Zm", "a"]
+    files: {}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: -Zm: of zipinfo, gvnix supports -1, -2, -s, -h and -t\n", "code": 10}
+
+  - id: unzip-err-max-input
+    args: ["-l", "-", "--max-input=10"]
+    files: {}
+    stdin: "xxxxxxxxxxx"
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: the input has more than 10 bytes; an archive has its index at the end, so it is stored first (--max-input=SIZE allows more)\n", "code": 3}
+
+  - id: unzip-auth-denied  # nothing is made
+    args: ["plain.zip"]
+    files: {"plain.zip": {"file": "../fixtures/zip/plain.zip"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 126}
+
+  - id: unzip-actions-1
+    actions: ["-l", "a.zip"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzip.read", "class": "Read", "resources": [{"path": "a.zip"}]}]}
+
+  - id: unzip-actions-2  # -n: nothing is replaced
+    actions: ["-n", "a.zip", "-d", "o"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzip.read", "class": "Read", "resources": [{"path": "a.zip"}]}, {"name": "unzip.extract", "class": "Write", "resources": [{"path": "o"}]}]}
+
+  - id: unzip-actions-3
+    actions: ["a.zip"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzip.read", "class": "Read", "resources": [{"path": "a.zip"}]}, {"name": "unzip.extract", "class": "Write", "resources": [{"path": "."}]}, {"name": "unzip.overwrite", "class": "Delete", "resources": [{"path": "."}]}]}
+
+  - id: unzip-actions-4
+    actions: ["-X", "a.zip"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzip.read", "class": "Read", "resources": [{"path": "a.zip"}]}, {"name": "unzip.extract", "class": "Write", "resources": [{"path": "."}]}, {"name": "unzip.overwrite", "class": "Delete", "resources": [{"path": "."}]}, {"name": "unzip.set_owner", "class": "Admin", "resources": [{"path": "."}]}]}

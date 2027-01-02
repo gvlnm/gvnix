@@ -1,0 +1,7 @@
+# GNU differential matrix (G5, spec card §9): the reference image has no zip, so there is nothing to
+# run it against. `applets/zip/tests/files.rs` exchanges archives with the machine's own.
+applet: zip
+operand: true
+inputs: [empty]
+matrix:
+  - []

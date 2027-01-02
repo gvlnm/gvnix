@@ -233,7 +233,7 @@ pub fn key_for(schema: &str) -> Option<&'static [&'static str]> {
         // updatedb's weekly databases (01 M5.7)
         "gvnix.locate" => &["path"],
         // tar -t (api-0.172): the members of one archive, or of several
-        "gvnix.tar" => &["archive", "path"],
+        "gvnix.tar" | "gvnix.zip" => &["archive", "path"],
         "coreutils.du" => &["path", "is_total"],
         "coreutils.df" => &["target"],
         "coreutils.stat" => &["path"],

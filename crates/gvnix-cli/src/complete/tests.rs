@@ -67,6 +67,8 @@ fn each_kind_of_word() {
         ("cp --target-directory=", Paths::Dirs),
         ("gvnix install-links --plain ", Paths::Dirs),
         ("grep -f ", Paths::Files),
+        ("unzip -l ", Paths::Files),
+        ("zip -r a.zip ", Paths::Files),
         ("echo a -", Paths::Files),
         ("kill ", Paths::None),
     ] {

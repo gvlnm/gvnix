@@ -1,0 +1,44 @@
+# `cargo xtask security zip` (docs/06-testing.md §4.4). The image has no zip, so only gvnix runs.
+applet: zip
+gnu_missing: the reference image has no Info-ZIP
+cases:
+  - id: stored-file-turns-into-a-link
+    about: with -y a file swapped for a link is not followed, or root's secret is in the archive
+    setup: echo secret >$O/victim; chmod 600 $O/victim; mkdir d; echo mine >d/f; chown -R alice d
+    run: [zip, -ry, $O/a.zip, d]
+    swap: rm -f d/f; ln -s $O/victim d/f
+    check: '! /gvnix unzip -p $O/a.zip 2>/dev/null | grep -qx secret'
+
+  - id: stored-folder-turns-into-a-link
+    about: with -y a folder swapped for a link is not entered
+    setup: mkdir $O/victim; echo secret >$O/victim/f; mkdir -p d/a; echo mine >d/a/f
+    run: [zip, -ry, $O/a.zip, d]
+    swap: mv d/a aside && ln -s $O/victim d/a
+    check: '! /gvnix unzip -p $O/a.zip 2>/dev/null | grep -qx secret'
+
+  - id: stored-file-turns-into-a-fifo
+    about: the command waits for ever for somebody to write
+    setup: mkdir d; echo mine >d/f
+    run: [zip, -r, $O/a.zip, d]
+    swap: rm -f d/f; mkfifo d/f
+    check: test "$PHASE" = race || test -f $O/a.zip
+
+  - id: new-archive-through-a-planted-link
+    about: a link with the name of the new archive leads to a file of root's
+    setup: echo mine >f; echo secret >$O/victim; chmod 600 $O/victim
+    run: [zip, a.zip, f]
+    swap: rm -f a.zip; ln -s $O/victim a.zip
+    check: stat -c %a $O/victim; grep -qx secret $O/victim && test "$(stat -c %a $O/victim)" = 600
+
+  - id: archive-keeps-its-rights
+    about: a private archive is readable by everybody once something was added
+    setup: echo a >a; echo b >b; /gvnix zip -q x.zip a; chown alice:bob x.zip; chmod 640 x.zip
+    run: [zip, x.zip, b]
+    check: stat -c '%a %U %G' x.zip; test "$(stat -c '%a %U %G' x.zip)" = '640 alice bob'
+
+  - id: moved-file-was-swapped
+    about: -m removes another file than the one that it stored
+    setup: mkdir d; echo mine >d/f; echo precious >precious
+    run: [zip, -m, $O/a.zip, d/f]
+    swap: '[ -f precious ] && [ -f d/f ] && mv d/f aside && mv precious d/f'
+    check: f=precious; [ -f $f ] || f=d/f; grep -qx precious $f || /gvnix unzip -p $O/a.zip | grep -qx precious

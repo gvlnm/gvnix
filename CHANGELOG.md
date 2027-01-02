@@ -46,6 +46,11 @@ What changed for users of gvnix. Each command has its own version and a detailed
   without another program. Nothing is unpacked outside of the folder, whatever names and links the archive has, and links in the
   folder are never followed. `tar -t` gives rows, so `--sql`, `--emit jsonl`, `--snapshot` and `--diff` work with it. See
   [tar's usage](applets/tar/USAGE.md).
+- New commands: `zip` and `unzip`, compatible with Info-ZIP zip 3.0 and unzip 6.0. An archive is replaced only when the new one is
+  complete. Nothing is unpacked outside of the folder; links in it are never followed, and archives that grow without end are stopped.
+  `unzip` also reads lzma, zstd and xz members, and archives from a pipe, a web address or S3 (`unzip -l - --port in=https://…`).
+  `unzip -l` gives rows, so `--sql`, `--emit jsonl`, `--snapshot` and `--diff` work with it. Encrypted archives are not read or written.
+  See the usage of [zip](applets/zip/USAGE.md) and [unzip](applets/unzip/USAGE.md).
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.

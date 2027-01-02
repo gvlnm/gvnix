@@ -1,6 +1,6 @@
 [package]
 name = "gvnix-archive"
-description = "The archive formats of gvnix's commands: tar (reading, writing and safe unpacking)"
+description = "The archive formats of gvnix's commands: tar and zip (reading, writing and safe unpacking)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,9 @@ publish.workspace = true
 gvnix-applet-api.workspace = true
 gvnix-compress.workspace = true
 gvnix-sys.workspace = true
+bzip2.workspace = true
+flate2.workspace = true
+lzma-rust2.workspace = true
 memchr.workspace = true
 tar.workspace = true
 
