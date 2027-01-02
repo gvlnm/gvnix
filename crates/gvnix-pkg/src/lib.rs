@@ -9,6 +9,7 @@ pub mod cmd;
 pub mod db;
 pub mod fetch;
 pub mod format;
+mod known;
 pub mod make;
 pub mod place;
 pub mod run;

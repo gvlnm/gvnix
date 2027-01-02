@@ -1,0 +1,49 @@
+# Rules that libmagic's do not have, or not for all forms, for the types that gvnix's users meet.
+# The form is magic(5). A first line `#!` says more than anything in the text: these come before
+# the rules that guess from the content.
+
+# shells: with any folder, through env, with options
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?(da|a)?sh([[:space:]]|$)	POSIX shell script text executable
+!:strength +250
+!:mime	text/x-shellscript
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?bash([[:space:]]|$)	Bourne-Again shell script text executable
+!:strength +250
+!:mime	text/x-shellscript
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?fish([[:space:]]|$)	fish shell script text executable
+!:strength +250
+!:mime	text/x-shellscript
+
+# languages
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?perl[0-9.]*([[:space:]]|$)	Perl script text executable
+!:strength +250
+!:mime	text/x-perl
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?(python|pypy)[0-9.]*([[:space:]]|$)	Python script text executable
+!:strength +250
+!:mime	text/x-script.python
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?ruby[0-9.]*([[:space:]]|$)	Ruby script text executable
+!:strength +250
+!:mime	text/x-ruby
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?(node|nodejs|deno|bun)([[:space:]]|$)	Node.js script text executable
+!:strength +250
+!:mime	text/javascript
+0	string	#!
+>2	regex/1l	\^[[:space:]]*([^[:space:]]*/)?(env[[:space:]]+(-S[[:space:]]+)?)?php[0-9.]*([[:space:]]|$)	PHP script text executable
+!:strength +250
+!:mime	text/x-php
+
+# Typst: libmagic's rule also takes a comment of a shell script for it
+0	regex/100l	\^[[:space:]]*#(set[[:space:]]+[a-z.]+\\(|let[[:space:]]+[a-zA-Z_-]+(\\(.*\\))?[[:space:]]*=|show([[:space:]]+[^:]+)?:)	Typst source text
+!:strength +45
+!:mime	text/vnd.typst
+!:ext	typ
+
+# FORTRAN: from the seventh column
+0	regex/100l	\^([[:space:]]{6}[[:space:]]*|[[:space:]]*)(program|subroutine|PROGRAM|SUBROUTINE|Program|Subroutine)[[:space:]]+[a-zA-Z][a-zA-Z0-9_]*[[:space:]]*(\\(.*\\))?[[:space:]]*$	FORTRAN program text
+!:mime	text/x-fortran

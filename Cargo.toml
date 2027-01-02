@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "applets/*", "xtask"]
+members = ["crates/*", "applets/*", "packages/*", "xtask"]
 exclude = ["vendor", "third_party", "applets/*/fuzz", "target"]
 
 [workspace.package]
@@ -37,6 +37,7 @@ gvnix-vault = { path = "crates/gvnix-vault" }
 gvnix-serve = { path = "crates/gvnix-serve" }
 gvnix-sign = { path = "crates/gvnix-sign" }
 gvnix-pkg = { path = "crates/gvnix-pkg" }
+gvnix-program = { path = "crates/gvnix-program" }
 gvnix-seal = { path = "crates/gvnix-seal" }
 gvnix-secrets = { path = "crates/gvnix-secrets" }
 gvnix-macros = { path = "crates/gvnix-macros" }

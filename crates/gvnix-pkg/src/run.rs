@@ -7,7 +7,7 @@
 //! stderr  messages, as they are; the exit status is the command's
 //! ```
 
-use crate::format::{CommandDef, OptionDef, Signed};
+use crate::format::{CommandDef, InputUse, OptionDef, Signed};
 use crate::place::{Env, Found, Place, Whose};
 use clap::{Arg, ArgAction};
 use gvnix_applet_api::getopt::OptTable;
@@ -185,7 +185,8 @@ impl Packaged {
 
     fn new(f: &Found, signed: Signed, c: &CommandDef) -> Packaged {
         let name = forever(&f.name);
-        let kind = match (c.read_only, c.input) {
+        let input = c.input != InputUse::Never;
+        let kind = match (c.read_only, input) {
             (false, _) => AppletKind::Effect,
             (true, true) => AppletKind::Transform,
             (true, false) => AppletKind::Source,
@@ -233,7 +234,7 @@ impl Packaged {
             signed,
         };
         let mut p = Packaged {
-            meta: meta(name, version, kind, c.input),
+            meta: meta(name, version, kind, input),
             what: Ok(good),
             options: Arc::new(OptTable::new(&clap::Command::new(name))),
         };
@@ -321,6 +322,23 @@ impl Parsed {
             }
         }
         Ok(Parsed { options, operands })
+    }
+
+    /// The values of options with `file: true`.
+    fn files(&self, c: &CommandDef) -> Vec<OsString> {
+        let is_file = |n: &str| c.options.iter().any(|o| o.file && o.name == *n);
+        let mut v = Vec::new();
+        for (_, g) in self.options.iter().filter(|(n, _)| is_file(n)) {
+            let all = match g {
+                Given::Many(all) => all.as_slice(),
+                one => std::slice::from_ref(one),
+            };
+            v.extend(all.iter().filter_map(|g| match g {
+                Given::Text(s) => Some(s.clone()),
+                _ => None,
+            }));
+        }
+        v
     }
 }
 
@@ -474,6 +492,7 @@ impl DynApplet for Packaged {
         };
         let program = g.signed.package.program().unwrap_or_default();
         let mut read = Action::new(g.read).class(ActionClass::Read);
+        read = read.paths(&p.files(c));
         if c.operands.as_ref().is_some_and(|o| o.files) {
             read = read.paths(&p.operands);
         }
@@ -556,7 +575,12 @@ impl DynApplet for Packaged {
             &needs,
         );
         let mut child = ctx.spawn_external_piped(program.as_os_str(), &[], &EnvDelta::default())?;
-        child.feed(first, c.input.then(|| io.input(0)));
+        let input = match c.input {
+            InputUse::Never => false,
+            InputUse::Always => true,
+            InputUse::OnRequest => p.operands.iter().chain(&p.files(c)).any(|f| f == "-"),
+        };
+        child.feed(first, input.then(|| io.input(0)));
         let out = child
             .output()
             .ok_or_else(|| RunError::Other("the program has no output".into()))?;

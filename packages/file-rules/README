@@ -1,0 +1,5 @@
+file-rules: the rules by which `gvnix file` knows types of files.
+
+data/magic.db   libmagic's rules and a few of gvnix's, made ready for gvnix-file
+
+A new type needs new rules, not a new program. Source: packages/file-rules in gvnix's repository.

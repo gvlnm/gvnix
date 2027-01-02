@@ -79,6 +79,8 @@ pub fn package(dir: &Path, s: Signer<'_>) -> Result<Made, String> {
             platform: p.platform,
             kind: p.kind,
             needs: p.needs,
+            about: p.about,
+            license: p.license,
         },
         bytes,
     })

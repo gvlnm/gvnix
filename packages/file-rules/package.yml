@@ -1,0 +1,7 @@
+form: 1
+name: file-rules
+version: VERSION
+kind: data
+platform: any
+license: BSD-2-Clause
+about: the rules of `gvnix file`, from libmagic

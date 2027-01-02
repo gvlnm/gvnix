@@ -1,0 +1,29 @@
+form: 1
+name: file
+version: VERSION
+kind: command
+platform: PLATFORM
+license: GPL-3.0-or-later
+about: what files hold, by their content
+needs: [file-rules]
+command:
+  read_only: true
+  input: on-request
+  options:
+    - { name: brief, short: b, about: "no file names in the text" }
+    - { name: mime, short: i, about: "the MIME type and the encoding, as text/plain; charset=utf-8" }
+    - { name: mime-type, about: the MIME type }
+    - { name: mime-encoding, about: the encoding }
+    - { name: dereference, short: L, about: "follow links: what they lead to" }
+    - { name: files0-from, about: "the names of the files, each ended by NUL, from FILE (-: standard input)", value: FILE, file: true }
+  operands: { name: FILE, about: "a file; - is standard input", files: true }
+  fields:
+    - { name: file, type: path, about: the name as it was given }
+    - { name: mime, type: text, about: "its MIME type, as image/png" }
+    - { name: encoding, type: text, about: "us-ascii, utf-8, ...; binary" }
+    - { name: description, type: text, about: what it is }
+    - { name: extensions, type: list, about: the usual endings of such names }
+    - { name: size, type: int, about: its bytes }
+    - { name: error, type: text, about: why it could not be looked at }
+    - { name: line, type: text, about: "the text that the options ask for, as `file` prints it", extra: true }
+  text: "{line}"

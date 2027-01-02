@@ -875,26 +875,34 @@ fn policy_and_audit() {
     let t = T::new();
     t.release(&[t.hello(HELLO_YML)]);
     let refuse = |rule: &str, args: &[&str]| {
-        let p = format!(r#"{{"version":1,"rules":[{{"name":"no","reason":"not here",{rule}}}]}}"#);
+        let p = format!(r#"{{"version":1,"deny":[{{{rule}}}]}}"#);
         out(t.command(args).env("GVNIX_RESTRICT_POLICY", p))
     };
+    // a policy that gvnix cannot read refuses everything: this one is read, and refuses nothing
+    let o = refuse(r#""actions":["no.such"]"#, &["pkg", "list"]);
+    assert_eq!((o.code, o.err.as_str()), (0, ""));
     let o = refuse(r#""actions":["pkg.install"]"#, &["pkg", "install", "hello"]);
     assert_eq!(o.code, 126, "{}", o.err);
     assert!(!t.installed("hello").exists());
     t.ok(&["pkg", "install", "hello"]);
     for rule in [
         r#""actions":["pkg.run"]"#,
-        r#""actions":["pkg.run"],"paths":["*/hello/bin/gvnix-hello"]"#,
+        r#""actions":["pkg.run"],"paths":["/**/hello/bin/gvnix-hello"]"#,
         r#""applets":["hello"]"#,
         r#""actions":["gvnix.exec"]"#,
     ] {
         let _ = std::fs::remove_file(t.p("request"));
         let o = refuse(rule, &["hello"]);
         assert_eq!(o.code, 126, "{rule}: {}", o.err);
+        assert!(!o.err.contains("unknown field"), "{}", o.err);
         assert!(!t.p("request").exists(), "{rule}");
     }
+    assert_eq!(
+        refuse(r#""class":"read","paths":["/**/secret"]"#, &["hello", "x"]).code,
+        0
+    );
     let o = refuse(
-        r#""class":"Read","paths":["*/secret"]"#,
+        r#""class":"read","paths":["/**/secret"]"#,
         &["hello", "secret"],
     );
     assert_eq!(o.code, 126, "{}", o.err);
@@ -974,12 +982,100 @@ fn from_an_address() {
         "status 404",
     );
     // the policy is asked about the address
-    let p = r#"{"version":1,"rules":[{"name":"no","reason":"no net","class":"Net"}]}"#;
+    let p = r#"{"version":1,"deny":[{"class":"net"}]}"#;
     let o = out(t
         .command(&["pkg", "install", "words"])
         .env("GVNIX_RESTRICT_POLICY", p));
-    assert_ne!(o.code, 0);
+    assert!(o.code != 0 && o.err.contains("127.0.0.1"), "{}", o.err);
     assert!(!t.installed("words").exists());
+}
+
+/// `input: on-request`: the program gets the input only when `-` is named; the files of options
+/// are asked for too.
+#[test]
+fn input_on_request() {
+    let t = T::new();
+    let yml = HELLO_YML
+        .replace("input: true", "input: on-request")
+        .replace(
+            "  operands:",
+            "    - { name: list, about: names, value: FILE, file: true }\n  operands:",
+        );
+    t.release(&[t.hello(&yml)]);
+    t.ok(&["pkg", "install", "hello"]);
+    let got = |args: &[&str]| {
+        let mut c = t.command(args);
+        let mut c = c
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let _ = c.stdin.take().unwrap().write_all(b"the input");
+        assert!(c.wait().unwrap().success());
+        std::fs::read(t.p("request"))
+            .unwrap()
+            .ends_with(b"the input")
+    };
+    assert!(!got(&["hello"]));
+    assert!(!got(&["hello", "x", "--list", "y", "--tone", "warm"]));
+    assert!(got(&["hello", "x", "-"]));
+    assert!(got(&["hello", "--list", "-"]));
+    let p = r#"{"version":1,"deny":[{"actions":["hello.read"],"paths":["/**/y"]}]}"#;
+    for (file, code) in [("x", 0), ("y", 126)] {
+        let o = out(t
+            .command(&["hello", "--list", file])
+            .env("GVNIX_RESTRICT_POLICY", p));
+        assert_eq!(o.code, code, "{file}: {}", o.err);
+    }
+    t.hello(&HELLO_YML.replace("input: true", "input: maybe"));
+    let m = make::package(&t.p("src/hello"), t.signer()).unwrap_err();
+    assert!(m.contains("want true, false or on-request"), "{m}");
+}
+
+/// What the release offers is fetched only when asked for, and remembered for a missing command.
+#[test]
+fn what_the_release_offers() {
+    let t = T::new();
+    t.release(&[t.hello(HELLO_YML), t.words("words", "")]);
+    t.no(&["hello"], "(see 'gvnix --list')");
+    let r = t.rows(&["pkg", "list", "--available"]);
+    assert_eq!(r.len(), 2);
+    assert_eq!(
+        (
+            &r[0]["name"],
+            &r[0]["status"],
+            &r[0]["about"],
+            &r[0]["license"]
+        ),
+        (
+            &"hello".into(),
+            &"available".into(),
+            &"says hello".into(),
+            &"MIT".into()
+        )
+    );
+    assert!(
+        r[0]["size"].as_u64().unwrap() > 100 && r[0]["source"].as_str().unwrap().ends_with(".tgz")
+    );
+    assert_eq!(t.ok(&["pkg", "list"]), "");
+    t.no(&["hello"], "a package has it: gvnix pkg install hello");
+    t.no(&["words"], "(see 'gvnix --list')");
+    t.no(&["pkg", "list", "--available", "x"], "x: no such package");
+    t.no(&["pkg", "install", "--available", "x"], "goes with `list`");
+    t.ok(&["pkg", "install", "hello"]);
+    let r = t.rows(&["pkg", "list", "--available", "hello"]);
+    assert_eq!(
+        (&r[0]["status"], &r[0]["place"]),
+        (&"installed".into(), &"user".into())
+    );
+    t.ok(&["pkg", "remove", "hello"]);
+
+    // a list that somebody changed says nothing
+    let p = t.p("home/db/gvnix_pkg.list");
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replace("says hello", "says hallo")).unwrap();
+    t.no(&["hello"], "(see 'gvnix --list')");
 }
 
 /// The same files give the same package.

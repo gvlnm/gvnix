@@ -1,0 +1,29 @@
+[package]
+name = "gvnix-file"
+description = "The package `file`: what a file holds, by its content (a program of its own, never linked into gvnix)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gvnix-program.workspace = true
+# read before use (docs/02 §13.4); the next version is read again before it is taken
+pure-magic = "=0.5.2"
+serde.workspace = true
+serde_json.workspace = true
+unicode-width = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+gvnix-file-rules = { path = "../file-rules" }
+gvnix-pkg.workspace = true
+gvnix-sign.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

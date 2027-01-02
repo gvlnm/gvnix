@@ -1368,7 +1368,7 @@ its key and signature files, also for the Public snippets). The guide is [22](gu
 | `LICENSE`, `README` | |
 | `bin/gvnix-NAME`, `data/…` | the program; the data |
 
-A release has one list of its packages, `gvnix-packages-VERSION.json` with its `.sig`: name, platform, size, SHA-256 and needs. A
+A release has one list of its packages, `gvnix-packages-VERSION.json` with its `.sig`: name, platform, size, SHA-256, needs, about and license. A
 package's version is the version of gvnix. Another one is not installed, and after an update of gvnix not run: the message is
 the line to type, `gvnix pkg update`. `needs` are names of the same release, without versions.
 
@@ -1394,7 +1394,8 @@ signed files.
 - A package is made ready beside the others and renamed into its place together with the change of the record. After a command that
   was killed, the next one puts the old package back or removes what is left.
 - The signature, `package.yml`, the program and the data of what it needs are checked at every run, the other files by `verify`.
-- Nothing is fetched unless `install` or `update` is typed. Not in the page of `gvnix serve` either: `pkg` is an `Effect`.
+- Nothing is fetched unless `install`, `update` or `list --available` is typed. The last list is kept with its signature in `db/gvnix_pkg.list`, and read, with the signature
+  checked, only when a command is unknown: to say that a package has it. Not in the page of `gvnix serve` either: `pkg` is an `Effect`.
 
 **Policy and audit**: `pkg.list`, `pkg.verify`, `pkg.install` (update too), `pkg.remove`, `pkg.rebuild`; `net.connect` for each address. A command of a package
 asks for `pkg.run` with its program as the resource, whose path has the package and its version, for `NAME.read` with the files it is given, and, as every program that is
@@ -1415,7 +1416,8 @@ options never start the program. To run it, gvnix writes one MessagePack map to 
 | `folder` | the package's folder |
 | `needs` | package → folder, for each that it needs |
 
-With `input: true` the bytes of the command's input follow the map. The program writes its rows to stdout, a MessagePack map for each (§13); gvnix does
+With `input: true` the bytes of the command's input follow the map; with `input: on-request` only when `-` is an operand or the value of an
+option with `file: true`, so that a command in a `while read` loop does not eat the loop's input. Such options are files for the policy, as operands with `files: true` are. The program writes its rows to stdout, a MessagePack map for each (§13); gvnix does
 the rest: `--sql`, `--emit`, ports, routes. A field that `package.yml` does not have, or a value of another type, ends the command with an error. Messages go
 to stderr as they are, and the exit status is the program's. The text form is the template `text:` (as `--emit 'fmt:…'`). A program that
 has text of its own puts it into a field marked `extra: true`, and `text: "{line}"` prints it.
@@ -1423,7 +1425,40 @@ has text of its own puts it into a field marked `extra: true`, and `text: "{line
 `gvnix_applet_api::find` asks the packages for a name only after the built-in commands, so those start as fast as before.
 
 **Making packages**: `cargo xtask packages keygen ID --out DIR`, then `cargo xtask packages make --key FILE|- --id ID --out DIR FOLDER…` packs folders and writes the signed
-list. The same files give the same bytes. All packages of a release, for all platforms, go into one call.
+list. The same files give the same bytes. All packages of a release, for all platforms, go into one call. Without folders, `make` builds gvnix's own packages first, for
+linux x86_64 and aarch64 (`packages build --out DIR` only builds their folders): static programs without paths of the computer they were built on, and a `LICENSE` with
+the text of every crate in the program. It needs zig and cargo-zigbuild.
+
+**In Rust**, `gvnix-program` is the program's side of contract A: it reads the request and writes rows. It uses nothing but the standard library.
+
+### 13.4 `file` and its rules
+
+`packages/file` is the program `gvnix-file`; `packages/file-rules` makes the data `data/magic.db`. They are two packages, so that new rules need no new program. Neither
+is part of the binary `gvnix`, and no crate of `gvnix` depends on them.
+
+**The rules** are libmagic's, as the crate `magic-db` has them. The generator mends a few that are wrong or too loose and adds some of ours (`rules/`: the first
+lines of scripts, Typst, FORTRAN). Each change names the rule it is for, and the build fails when that is not there any more, so an update of `magic-db` cannot drop
+one silently.
+
+**The engine** is `pure-magic`, in Rust, at one exact version: an update means the review and the comparison again. Read for 0.5.2: no writes, no network, no C. But
+a rule can call others and search megabytes, so a made file can take exponential time; some arithmetic can panic; and its test for JSON builds the whole tree in memory. So
+`gvnix-file` does not rely on it:
+
+| For each file | Limit |
+|---|---|
+| one look of a rule at the file | 1 MiB |
+| all looks together | 2 GiB of work, each look counted as 4 KiB at least |
+| time | 10 s |
+| a panic in a rule | caught; the row has an `error`, the next file follows |
+| JSON | checked before the rules, without a tree, up to 7 MiB |
+| description | 4 KiB, control characters as `\ooo` |
+| standard input | 1 MiB |
+
+Encoding, line ends, ELF programs, the use of ZIP files (jar, Office, apk) and everything about links, FIFOs and devices are our own code. A file is looked at with `lstat`, opened without waiting,
+and looked at again through the handle: only a regular file is read.
+
+Tested with 858,000 broken files (none held it up or ended it; 35 MiB of memory at most), and compared with `file` 5.45 on 11,000 files
+([LIMITATIONS](LIMITATIONS.md) §17).
 
 ---
 

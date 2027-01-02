@@ -160,9 +160,9 @@ pub struct CommandDef {
     /// The command changes nothing. Only then the page of `gvnix serve` runs it.
     #[serde(default)]
     pub read_only: bool,
-    /// The bytes of the input follow the request.
+    /// Whether the bytes of the input follow the request.
     #[serde(default)]
-    pub input: bool,
+    pub input: InputUse,
     #[serde(default)]
     pub options: Vec<OptionDef>,
     pub operands: Option<OperandsDef>,
@@ -172,6 +172,38 @@ pub struct CommandDef {
     pub filters: Vec<String>,
     /// The text of a row, as `--emit 'fmt:…'` has it. Without it: the fields, tabs between them.
     pub text: Option<String>,
+}
+
+/// `input:`, one of `false`, `true` and `on-request`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(try_from = "InputYml")]
+pub enum InputUse {
+    #[default]
+    Never,
+    Always,
+    /// Only when `-` is one of the operands, or the value of an option with `file: true`:
+    /// otherwise the command takes nothing from a loop that reads the same input.
+    OnRequest,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum InputYml {
+    Flag(bool),
+    Word(String),
+}
+
+impl TryFrom<InputYml> for InputUse {
+    type Error = String;
+
+    fn try_from(v: InputYml) -> Result<InputUse, String> {
+        match v {
+            InputYml::Flag(false) => Ok(InputUse::Never),
+            InputYml::Flag(true) => Ok(InputUse::Always),
+            InputYml::Word(w) if w == "on-request" => Ok(InputUse::OnRequest),
+            InputYml::Word(w) => Err(format!("input: {w:?}: want true, false or on-request")),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
@@ -192,6 +224,9 @@ pub struct OptionDef {
     /// May be given more than once.
     #[serde(default)]
     pub repeat: bool,
+    /// The value is a file that the command reads: the policy is asked about it.
+    #[serde(default)]
+    pub file: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
@@ -375,7 +410,7 @@ impl CommandDef {
                     o.name
                 ));
             }
-            if o.value.is_none() && (o.number || !o.values.is_empty()) {
+            if o.value.is_none() && (o.number || o.file || !o.values.is_empty()) {
                 return Err(format!("option {:?}: `value` is missing", o.name));
             }
             plain(&o.name, &o.about)?;
@@ -510,6 +545,11 @@ pub struct Entry {
     pub sha256: String,
     #[serde(default)]
     pub needs: Vec<String>,
+    /// For `gvnix pkg list --available`, as in its `package.yml`.
+    #[serde(default)]
+    pub about: String,
+    #[serde(default)]
+    pub license: String,
 }
 
 impl List {
@@ -534,8 +574,18 @@ impl List {
             if !ok {
                 return Err(format!("a bad entry: {:?}", e.name));
             }
+            plain(&e.name, &e.about)?;
+            plain(&e.name, &e.license)?;
         }
         Ok(l)
+    }
+
+    /// The packages for this system.
+    pub fn here(&self) -> impl Iterator<Item = &Entry> {
+        let here = platform();
+        self.packages
+            .iter()
+            .filter(move |e| e.platform == here || e.platform == "any")
     }
 
     /// The package `name` for this system.
@@ -827,6 +877,8 @@ command:
             size: 1,
             sha256: "0".repeat(64),
             needs: needs.iter().map(|n| n.to_string()).collect(),
+            about: String::new(),
+            license: String::new(),
         };
         let mut l = List {
             form: 1,

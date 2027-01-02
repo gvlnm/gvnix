@@ -1,0 +1,17 @@
+[package]
+name = "gvnix-file-rules"
+description = "The package `file-rules`: makes the database that `gvnix file` reads, from libmagic's rules and ours"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ciborium = "0.2"
+# the two belong together: the database has the form of this pure-magic
+magic-db = "=0.7.2"
+pure-magic = "=0.5.2"
+
+[lints]
+workspace = true

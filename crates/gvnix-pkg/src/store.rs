@@ -58,17 +58,7 @@ impl std::fmt::Debug for Store<'_> {
 
 impl<'a> Store<'a> {
     pub fn open(ctx: &'a RunCtx, place: &'a Place, keys: Vec<PublicKey>) -> Result<Self, String> {
-        // the user's own folder is private, the system's packages are for all
-        let root = if place.whose == Whose::System {
-            0o755
-        } else {
-            0o700
-        };
-        let fs = ctx.fs();
-        if fs.metadata(&place.root, true).is_err() {
-            fs.create_dir(&place.root, Some(root), true)
-                .map_err(told(&place.root))?;
-        }
+        new_root(ctx, place)?;
         place.check_owner(&place.dir)?;
         new_dir(ctx, &place.dir)?;
         place.check_owner(&place.dir)?;
@@ -456,8 +446,23 @@ impl<R: io::BufRead> Pull for Gz<R> {
     }
 }
 
+/// The place's own folder: the user's is private, the system's packages are for all.
+pub(crate) fn new_root(ctx: &RunCtx, place: &Place) -> Result<(), String> {
+    let mode = if place.whose == Whose::System {
+        0o755
+    } else {
+        0o700
+    };
+    let fs = ctx.fs();
+    if fs.metadata(&place.root, true).is_err() {
+        fs.create_dir(&place.root, Some(mode), true)
+            .map_err(told(&place.root))?;
+    }
+    Ok(())
+}
+
 /// A folder that only its owner changes; fine when it is there.
-fn new_dir(ctx: &RunCtx, p: &Path) -> Result<(), String> {
+pub(crate) fn new_dir(ctx: &RunCtx, p: &Path) -> Result<(), String> {
     match ctx.fs().create_dir(p, Some(0o755), false) {
         Ok(()) => ctx.fs().set_mode(p, 0o755, false).map_err(told(p)),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),

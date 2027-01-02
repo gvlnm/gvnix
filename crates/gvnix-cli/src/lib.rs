@@ -344,7 +344,10 @@ pub fn main() -> ExitCode {
             code(run_words(&sess, argv, opts))
         }
         other => {
-            eprintln!("gvnix: unknown applet '{other}' (see 'gvnix --list')");
+            match gvnix_pkg::cmd::hint(other, &|k| std::env::var_os(k)) {
+                Some(l) => eprintln!("gvnix: unknown applet '{other}': a package has it: {l}"),
+                None => eprintln!("gvnix: unknown applet '{other}' (see 'gvnix --list')"),
+            }
             ExitCode::from(127)
         }
     }

@@ -1,0 +1,8 @@
+file: what files hold, by their content.
+
+  gvnix file ~/Downloads/*
+  gvnix file ~/Downloads/* --sql "WHERE mime LIKE 'image/%' AND size > 1000000"
+  find . -type f -print0 | gvnix file --files0-from=- --emit jsonl
+
+It opens regular files only, and only to read them. Guide: docs/guides/22-packages.md in gvnix's
+repository; source: packages/file there. The rules are in the package file-rules.

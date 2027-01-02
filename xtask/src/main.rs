@@ -78,8 +78,11 @@ Workspace:
   snippets sign --key FILE --id ID [BUNDLE]   sign the Public bundle (default snippets/public/public.snippets.yml)
   snippets check                     gvnix serve --check --run on a small home: every snippet loads and runs
   packages keygen <id> --out DIR     a key pair for packages (kept outside the repository)
-  packages make --key FILE|- --id ID --out DIR FOLDER...
-                                     the packages and the signed list of this release, from folders with their files
+  packages build --out DIR           the folders of our own packages (packages/), for linux x86_64 and aarch64
+                                     (needs cargo-zigbuild and zig)
+  packages make --key FILE|- --id ID --out DIR [FOLDER...]
+                                     the packages and the signed list of this release: our own, or those in the
+                                     folders
   selftest                           committed demo scaffold == generator output
   ci-full                            everything main must pass
 ";
@@ -416,6 +419,12 @@ fn real_main() -> Result<bool> {
                     a.done()?;
                     packages::keygen(&id, out)?;
                 }
+                "build" => {
+                    a.done()?;
+                    for d in packages::build(out)? {
+                        println!("{}", d.display());
+                    }
+                }
                 "make" => {
                     let key = a.opt("--key")?.context("--key FILE is needed")?;
                     let id = a.opt("--id")?.context("--id ID is needed")?;
@@ -425,7 +434,7 @@ fn real_main() -> Result<bool> {
                     a.done()?;
                     packages::make(&key, &id, out, &folders)?;
                 }
-                s => bail!("packages {s}: keygen or make"),
+                s => bail!("packages {s}: keygen, build or make"),
             }
             true
         }

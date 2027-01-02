@@ -39,19 +39,26 @@ pub fn is_taken(name: &str) -> bool {
     RESERVED.contains(&name) || gvnix_applet_api::built_in(name).is_some()
 }
 
+/// For a command that is not there: the line that installs it, when a list of the release that
+/// was fetched before has it. Nothing is fetched here.
+pub fn hint(name: &str, env: Env<'_>) -> Option<String> {
+    let there = good_name(name) && crate::known::offers(name, env, &crate::settings());
+    there.then(|| format!("gvnix pkg install {name}"))
+}
+
 gvnix_applet_api::define_schema! {
     pub PKG = "gvnix.pkg" @ 1 {
         name      : Str  [Free] "the package",
         version   : Str  [Free] "its version: the release of gvnix that it belongs to",
         place     : Str  [Free] "system (for all users) or user",
-        status    : Str  [Free] "installed, old (of an earlier gvnix: not run), current (nothing to do), updated, removed, ok, bad",
+        status    : Str  [Free] "installed, available (of the release, not installed), old (of an earlier gvnix: not run), current (nothing to do), updated, removed, ok, bad",
         current   : Bool [Free] "whether it is of this gvnix's release",
         kind      : Str  [Free] "command or data",
         about     : Str  [Free] "what it is for",
         license   : Str  [Free] "its licence",
         needs     : List [Free] "packages that it needs",
         files     : U64  [Free] "how many files it has",
-        size      : U64  [Free] "bytes of all its files",
+        size      : U64  [Free] "bytes of all its files; of the packed file when it is not installed",
         key       : Str  [Free] "the key that signed it",
         source    : Str  [Free] "where it came from",
         installed : Time [Free] "when it was installed",
@@ -76,6 +83,7 @@ pub struct Args {
     whose: Option<Whose>,
     from: Option<String>,
     rebuild: bool,
+    available: bool,
 }
 
 pub struct Pkg;
@@ -83,6 +91,7 @@ pub struct Pkg;
 const LONG: &str = "\
 Commands:
   gvnix pkg list                 what is installed
+  gvnix pkg list --available     what the release of this gvnix has
   gvnix pkg install NAME...      from the release of this gvnix, with what it needs
   gvnix pkg install ./FILE.tgz   from a file
   gvnix pkg update [NAME...]     after an update of gvnix: the packages of its release
@@ -91,8 +100,8 @@ Commands:
 
 Only packages signed by a trusted key are installed: gvnix's own, those in
 /etc/gvnix/keys, and for your own packages those in ~/.gvnix/keys. root installs
-for all users, everyone else for themselves. Nothing is fetched by any other
-command.";
+for all users, everyone else for themselves. Only install, update and
+list --available fetch anything.";
 
 fn is_file(n: &OsStr) -> bool {
     n.to_str()
@@ -145,6 +154,10 @@ impl AppletImpl for Pkg {
                     .help("where the release is: https://…, or a folder"),
             )
             .arg(flag(
+                "available",
+                "list: what the release has, installed or not (fetches its list)",
+            ))
+            .arg(flag(
                 "rebuild",
                 "verify: make the record gvnix_pkg.db again from the files",
             ))
@@ -189,14 +202,20 @@ impl AppletImpl for Pkg {
             },
             from: m.get_one::<String>("from").cloned(),
             rebuild: m.get_flag("rebuild"),
+            available: m.get_flag("available"),
         };
+        if a.available && what != Do::List {
+            return Err(UsageError::new("--available goes with `list`"));
+        }
         if a.rebuild && (what != Do::Verify || !a.names.is_empty()) {
             return Err(UsageError::new(
                 "--rebuild goes with `verify`, without names",
             ));
         }
-        if a.from.is_some() && !matches!(what, Do::Install | Do::Update) {
-            return Err(UsageError::new("--from goes with `install` and `update`"));
+        if a.from.is_some() && !a.available && !matches!(what, Do::Install | Do::Update) {
+            return Err(UsageError::new(
+                "--from goes with `install`, `update` and `list --available`",
+            ));
         }
         if let Some(f) = &a.from {
             Source::parse(f).map_err(UsageError::new)?;
@@ -209,7 +228,7 @@ impl AppletImpl for Pkg {
             ActionDef {
                 name: "pkg.list",
                 class: ActionClass::Read,
-                doc: "list the installed packages",
+                doc: "list the installed packages, and those of the release",
             },
             ActionDef {
                 name: "pkg.verify",
@@ -279,6 +298,7 @@ impl AppletImpl for Pkg {
             io,
         };
         match a.what {
+            Do::List if a.available => w.available(),
             Do::List => w.list(),
             Do::Install => w.install(),
             Do::Update => w.update(),
@@ -551,7 +571,63 @@ impl Work<'_, '_> {
         let text = src.text(self.ctx, &name, l.list)?;
         let sig = src.text(self.ctx, &format!("{name}.sig"), l.text)?;
         let sig = String::from_utf8(sig).map_err(|_| format!("{name}.sig: not text"))?;
-        List::open(&text, &sig, &keys).map_err(|m| format!("{}: {m}", src.shown(&name)))
+        let list =
+            List::open(&text, &sig, &keys).map_err(|m| format!("{}: {m}", src.shown(&name)))?;
+        crate::known::keep(self.ctx, p, &text, &sig);
+        Ok(list)
+    }
+
+    /// What the release has for this system.
+    fn available(&mut self) -> Result<(), String> {
+        let p = self.target()?;
+        let src = self.source()?;
+        let list = self.release(&src, &p)?;
+        let mut seen = Vec::new();
+        for e in list.here() {
+            if !self.a.names.is_empty() && !self.a.names.iter().any(|n| *n == *e.name) {
+                continue;
+            }
+            seen.push(e.name.clone());
+            let at = self.shown().into_iter().find_map(|q| {
+                let f = q.found();
+                f.into_iter().find(|f| f.name == e.name && f.current())
+            });
+            let text = |s: &str| match s {
+                "" => Value::Null,
+                s => Value::from(s),
+            };
+            let file = crate::format::file_name(&e.name, VERSION, &e.platform);
+            let _ = self.io.out().emit_values(vec![
+                e.name.as_str().into(),
+                VERSION.into(),
+                at.as_ref().map_or(Value::Null, |f| f.whose.word().into()),
+                if at.is_some() {
+                    "installed"
+                } else {
+                    "available"
+                }
+                .into(),
+                true.into(),
+                e.kind.word().into(),
+                text(&e.about),
+                text(&e.license),
+                Value::List(e.needs.iter().map(|n| n.as_str().into()).collect()),
+                Value::Null,
+                e.size.into(),
+                Value::Null,
+                src.shown(&file).as_str().into(),
+                Value::Null,
+                at.map_or(Value::Null, |f| f.dir.as_os_str().into()),
+                Value::Null,
+            ]);
+        }
+        for n in &self.a.names {
+            let n = n.to_string_lossy(); // lint: allow(lossy) checked: a plain name
+            if !seen.iter().any(|s| *s == n) {
+                self.fail(format!("{n}: no such package in gvnix {VERSION}"));
+            }
+        }
+        Ok(())
     }
 
     /// Why a package of this name cannot be in `p`.

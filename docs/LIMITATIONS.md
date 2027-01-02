@@ -514,11 +514,24 @@ Windows Home or Windows 10, so do not use it on files you have no other copy of.
 
 `gvnix pkg` ([guide 22](guides/22-packages.md)) installs commands that are separate programs.
 
-- **There are no packages yet, and no key of gvnix's own.** Until its releases have packages, only those signed with a key of yours can be installed.
+- **gvnix has no key of its own yet.** Until its releases have signed packages (`file`, `file-rules`), only those signed with a key of yours can be installed.
 - "One program, and a policy for all it does" holds only without command packages. A policy decides whether a package's command runs and which files it is given;
   what the program does then, it does by itself. gvnix's image has none. `{"actions": ["pkg.run"]}` in a policy refuses them all.
 - They are programs of this system: a policy for `exec`, a `noexec` mount or a missing interpreter stops them.
 - A package that a user installed can be changed by every program of that user. Changes are found at the next run or `verify`, not prevented.
-- `pkg list` shows what is installed, not what the release offers. A command that is not installed is unknown: gvnix does not say that a package has it.
+- That a package has a missing command is said for `gvnix NAME` only, not in `gvnix run` and `gvnix sh`, and only after a list was fetched by `install`, `update` or
+  `list --available`.
 - `gvnix --list`, `install-links` and the page of `gvnix serve` do not show packages' commands.
 - macOS and Windows: only in the builds of the releases, and not tested there yet. On Windows the owners of folders are not checked.
+
+**`gvnix file`**, compared with `file` 5.45 on 10,000 files of a system and of source trees: the same encoding for all, the same MIME type for 92 %, the
+same description for 93 % apart from how times are written. The differences:
+
+- Its rules are newer than those of 5.45. They know Rust, Typst, Python modules, PEM and others that 5.45 calls text, and some types have other names: `text/javascript`, `font/ttf`,
+  `application/vnd.rar`. They also guess wrongly in other cases: a README full of Rust examples may be "Rust", a C header "C source".
+- Times are `2026-06-16 …`, not `Tue Jun 16 …`. No page count for PDF, no font names for TrueType. Details of WebP, TIFF in JPEG, ZIP and PE are worded otherwise.
+- Scripts are known by their first line: `Perl script, ASCII text executable`.
+- Not there: `-z` (look into packed files), `-m`, `-k`, `-s`, `-f` and the other options of `file`. Names from `--files0-from` are not padded to one width, and
+  `-` in such a list is a file of that name.
+- At most 7 MiB of a file are looked at, at most 64 KiB for its encoding, and at most 1 MiB of standard input.
+- A policy is asked about the files on the command line and the list, not about the names in a list, and not about what a link leads to with `-L`.
