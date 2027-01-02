@@ -99,6 +99,16 @@ impl<'a> Work<'a> {
         }
     }
 
+    /// Runs `f` on the stage input and the new file.
+    pub fn feed<R>(
+        &mut self,
+        p: &mut Partial<'_>,
+        f: impl FnOnce(&mut Source<'_>, &mut dyn Target) -> R,
+    ) -> R {
+        let mut r = StageReader(self.io.input(0).chunks());
+        f(&mut Source::new(&mut r), &mut ToFile { p, ctx: self.ctx })
+    }
+
     /// The stage's output, or nowhere.
     pub fn stage(&mut self, discard: bool) -> Stage<'_> {
         Stage {
@@ -109,12 +119,14 @@ impl<'a> Work<'a> {
     }
 
     /// Creates `out`. When there is something of that name, `replace` says whether it goes.
-    /// `Ok(None)`: it stays. `dir` is the directory of `name`, the source.
+    /// `Ok(None)`: it stays. `dir` is the directory of `name`, the source. `private`: nobody
+    /// else can read it until it has the mode of its source.
     pub fn create<'d>(
         &mut self,
         out: &Path,
         name: &Path,
         dir: Option<&'d DirHandle>,
+        private: bool,
         mut replace: impl FnMut(&mut Self) -> bool,
     ) -> Result<Option<Partial<'d>>, NotMade>
     where
@@ -124,7 +136,7 @@ impl<'a> Work<'a> {
         // a suffix with a slash in it (`-S /x`) names a file somewhere else
         let dir = dir.filter(|_| out.parent() == name.parent());
         loop {
-            let e = match Partial::create(fs, dir, out) {
+            let e = match Partial::create(fs, dir, out, private) {
                 Ok(p) => return Ok(Some(p)),
                 Err(e) => e,
             };

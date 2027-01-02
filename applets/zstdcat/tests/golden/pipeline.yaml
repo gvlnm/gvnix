@@ -1,0 +1,42 @@
+# Golden cases, suite `pipeline` (06 §4). The reference image has no zstd, so every case is
+# `skip_gnu`: its expectation was compared with zstd 1.5.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: zstdcat
+suite: pipeline
+cases:
+  - id: zstdcat-middle-stage
+    pipeline: "cat a.zst | zstdcat | cat"
+    files: {"a.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd9128b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\nworldworldworldworld\n", "code": 0}
+
+  - id: zstdcat-early-close
+    pipeline: "seq 1 100000000 | zstd | zstdcat | head -n 2"
+    skip_gnu: true
+    expect: {"stdout": "1\n2\n", "code": 0, "max_ms": 5000}
+
+  - id: zstdcat-bounded-mem
+    pipeline: "head -c 64M {corpus:1g-lines} | zstd | zstdcat > /dev/null"
+    timeout_ms: 180000
+    skip_gnu: true
+    expect: {"code": 0, "max_rss_growth_mib": 64}
+
+  - id: zstdcat-pipefail
+    pipeline: "cat a.zst | zstdcat -c nope | cat"
+    files: {"a.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    env: {"GVNIX_PIPEFAIL": "1"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: can't stat nope : No such file or directory -- ignored \n", "code": 1}
+
+  - id: zstdcat-cancel
+    pipeline: "cat /dev/zero | zstd | zstdcat | cat > /dev/null"
+    signal: {"after_ms": 300}
+    timeout_ms: 10000
+    skip_gnu: true
+    expect: {"code": 130, "max_ms": 1500}
+
+  - id: zstdcat-panic-isolation
+    pipeline: "seq 1 100000000 | zstd | zstdcat | head -n 1"
+    env: {"GVNIX_TEST_PANIC": "zstdcat"}
+    skip_gnu: true
+    expect: {"stdout": "", "code": 70, "max_ms": 5000}

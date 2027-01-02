@@ -44,6 +44,7 @@ card is the authority if the two disagree.
 |---|---|
 | bzip2, bunzip2, bzcat | the list of blocks of `-vv`; the program `bzip2recover` |
 | xz, unxz, xzcat | `--format=raw` and `lzip`; the filters (`--lzma1`, `--lzma2`, `--x86`, `--delta` …; files made with one of them can be unpacked); `--files`, `--files0`; `--block-list`; `--flush-timeout`; `--ignore-check`; `--robot`; `--info-memory`; the details of `-lv`; unpacking on several threads; the names `lzma`, `unlzma` and `lzcat` (`xz --format=lzma`) |
+| zstd, unzstd, zstdcat | Dictionaries (`-D`, `--train…`, `--maxdict`, `--dictID`, `--patch-from`); the benchmarks (`-b`, `-e`, `-i`, `-S`, `-s`, `-p`, `-P`); `--filelist`; `--output-dir-flat`, `--output-dir-mirror`; `--adapt`; `--zstd=`; `--stream-size`, `--size-hint`, `--target-compressed-block-size`; `--[no-]compress-literals`, `--[no-]row-match-finder`, `--rsyncable`; other formats (`--format=gzip`, `.gz`, `.xz` and `.lz4` files: use `gzip` and `xz`); `--priority`, `--progress`, `--trace`, `--show-default-cparams`; the details of `-lv`; the names `zstdmt` (`zstd -T0`), `zstdless` and `zstdgrep` |
 | cp | `-i/--interactive`, `-b/--backup`, `-S/--suffix`, `--sparse`, `--reflink`, `--attributes-only`, `-x`, `-Z/--context`, `--copy-contents`, `--strip-trailing-slashes` |
 | date | `--debug`; `-d` strings beyond the supported subset (month and weekday names, `next monday`, `1/2/2026`, comments) |
 | env | `--block-signal`, `--default-signal`, `--ignore-signal`, `--list-signal-handling`, `-v/--debug` |

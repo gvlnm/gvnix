@@ -17,6 +17,8 @@ path = "src/main.rs"
 [dependencies]
 gvnix-core.workspace = true
 gvnix-applet-api.workspace = true
+# named only for its `desktop` feature
+gvnix-compress.workspace = true
 gvnix-runner.workspace = true
 gvnix-sql.workspace = true
 gvnix-plan.workspace = true
@@ -149,6 +151,7 @@ applet-unexpand = { path = "../../applets/unexpand" }
 applet-uniq = { path = "../../applets/uniq" }
 applet-unlink = { path = "../../applets/unlink" }
 applet-unxz = { path = "../../applets/unxz" }
+applet-unzstd = { path = "../../applets/unzstd" }
 applet-updatedb = { path = "../../applets/updatedb" }
 applet-uptime = { path = "../../applets/uptime" }
 applet-vmstat = { path = "../../applets/vmstat" }
@@ -158,13 +161,15 @@ applet-xz = { path = "../../applets/xz" }
 applet-xzcat = { path = "../../applets/xzcat" }
 applet-yes = { path = "../../applets/yes" }
 applet-zcat = { path = "../../applets/zcat" }
+applet-zstd = { path = "../../applets/zstd" }
+applet-zstdcat = { path = "../../applets/zstdcat" }
 # END applets
 
 [features]
 # The macOS and Windows builds: snapshots, updatedb and locate (bundled SQLite, zstd) and, on
 # macOS, gvnix serve and the ports (ring) need a C compiler for the other system: build with
 # `cargo zigbuild --features desktop`. The plain cross check leaves it off.
-desktop = ["gvnix-serve/desktop", "gvnix-applet-api/desktop", "gvnix-runner/desktop"]
+desktop = ["gvnix-serve/desktop", "gvnix-applet-api/desktop", "gvnix-runner/desktop", "gvnix-compress/desktop"]
 # its name until 0.1.2
 mac = ["desktop"]
 

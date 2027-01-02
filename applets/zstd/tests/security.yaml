@@ -1,0 +1,57 @@
+# `cargo xtask security zstd` (docs/06-testing.md §4.4).
+applet: zstd
+gnu_missing: the reference image has no zstd
+cases:
+  - id: link-planted-at-the-output
+    about: the packed file is written through a link planted under its name
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >a; chmod 644 a
+    run: [zstd, a]
+    swap: ln -s $O/victim a.zst
+    check: stat -c '%a %U' $O/victim; grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: link-planted-at-the-output-with-f
+    about: with -f the file a planted link points to is replaced
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo new >a; echo old >a.zst
+    run: [zstd, -f, a]
+    swap: rm -f a.zst; ln -s $O/victim a.zst
+    check: grep -qx secret $O/victim && test "$(stat -c '%a %U' $O/victim)" = '600 root'
+
+  - id: link-planted-at-the-unpacked-file
+    about: the unpacked file is written through a link planted under its name
+    setup: echo secret >$O/victim; printf '\050\265\057\375\004\130\041\000\000\156\145\167\012\206\146\202\336' >a.zst
+    run: [zstd, -d, a.zst]
+    swap: ln -s $O/victim a
+    check: grep -qx secret $O/victim
+
+  - id: another-file-as-the-output
+    about: the source's owner and mode are put on root's file moved to the output's name
+    setup: echo new >a; chown alice a; chmod 666 a; echo s >secret; chmod 600 secret
+    run: [zstd, --rm, a]
+    swap: '[ -f a.zst ] && [ -f secret ] && mv a.zst aside && mv secret a.zst'
+    check: s=secret; [ -f $s ] || s=a.zst; stat -c '%a %U' $s; test "$(stat -c '%a %U' $s)" = '600 root'
+
+  - id: the-source-becomes-a-link
+    about: a file swapped for a link is followed and root's secret is packed for everybody
+    setup: echo secret >$O/victim; chmod 600 $O/victim; echo mine >a; chmod 644 a; chown alice a
+    run: [zstd, a]
+    swap: rm -f a; ln -s $O/victim a
+    check: '! zstdcat a.zst 2>/dev/null | grep -qx secret && test -f $O/victim'
+
+  - id: private-until-finished
+    about: the unfinished output of a private file can be read by others
+    setup: umask 0; echo private >a; chmod 600 a
+    run: [zstd, --rm, a]
+    swap: '[ -f a.zst ] && stat -c %a a.zst >>$O/modes'
+    check: cat $O/modes 2>/dev/null; ! grep -qvx 600 $O/modes 2>/dev/null
+
+  - id: no-set-user-id
+    about: packing and unpacking makes another set-user-ID file
+    setup: echo x >a; chmod 4755 a;
+    run: [zstd, -f, a]
+    check: ls -l; test -e a.zst && test ! -u a.zst
+
+  - id: owner-is-kept
+    about: root's zstd makes the file of another user root's own
+    setup: echo x >a; chown alice:alice a; chmod 640 a
+    run: [zstd, a]
+    check: stat -c '%a %U %G' a.zst; test "$(stat -c '%a %U %G' a.zst)" = '640 alice alice'

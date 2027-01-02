@@ -636,7 +636,7 @@ impl<'a> Run<'a> {
         let (force, a) = (self.a.force > 0, self.a);
         match self
             .w
-            .create(out, name, dir, |w| force || overwrite(w, a, out))
+            .create(out, name, dir, true, |w| force || overwrite(w, a, out))
         {
             Ok(p) => Ok(p),
             Err(NotMade::Create(e) | NotMade::Remove(e)) => {

@@ -110,9 +110,11 @@ impl Read for StageReader<'_> {
     }
 }
 
-/// An output file that is not finished: only its owner can read it, and it is removed when it
-/// is dropped before [`Partial::finish`].
+/// An output file that is not finished: it is removed when it is dropped before
+/// [`Partial::finish`].
 pub struct Partial<'a> {
+    /// It was made here; a device or a pipe was not, and is not removed.
+    new: bool,
     w: Option<WriteHandle>,
     fs: &'a AuthFs,
     dir: Option<&'a DirHandle>,
@@ -157,24 +159,52 @@ fn mode_for_another_group(m: u32) -> u32 {
 }
 
 impl<'a> Partial<'a> {
-    /// Creates `path`, which must not exist: a link there is not followed.
+    /// Creates `path`, which must not exist: a link there is not followed. `private`: only its
+    /// owner can read it.
     pub fn create(
         fs: &'a AuthFs,
         dir: Option<&'a DirHandle>,
         path: &Path,
+        private: bool,
     ) -> io::Result<Partial<'a>> {
         let w = fs.at(dir, path).open_write(WriteOpts {
             create: true,
             exclusive: true,
-            mode: Some(0o600),
+            mode: private.then_some(0o600),
             ..WriteOpts::default()
         })?;
         Ok(Partial {
+            new: true,
             w: Some(w),
             fs,
             dir,
             path: path.to_path_buf(),
         })
+    }
+
+    /// Opens the device or the pipe `path`. Nothing is cut off: when a file has taken the name
+    /// meanwhile, it stays as it is, and this is an error.
+    pub fn existing(
+        fs: &'a AuthFs,
+        dir: Option<&'a DirHandle>,
+        path: &Path,
+    ) -> io::Result<Partial<'a>> {
+        let w = fs.at(dir, path).open_write(WriteOpts::default())?;
+        if w.metadata()?.kind == FileKind::File {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        }
+        Ok(Partial {
+            new: false,
+            w: Some(w),
+            fs,
+            dir,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// Whether it is a file made here.
+    pub fn is_new(&self) -> bool {
+        self.new
     }
 
     pub fn path(&self) -> &Path {
@@ -222,6 +252,9 @@ impl<'a> Partial<'a> {
     }
 
     fn remove(&self) {
+        if !self.new {
+            return;
+        }
         let _ = self.fs.at(self.dir, &self.path).remove_file();
     }
 }

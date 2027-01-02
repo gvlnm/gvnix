@@ -1,0 +1,7 @@
+# GNU differential matrix (G5, spec card §9): the reference image has no zstd, so there is
+# nothing to run it against. `applets/zstd/tests/files.rs` compares with the machine's own.
+applet: unzstd
+operand: true
+inputs: [empty]
+matrix:
+  - []

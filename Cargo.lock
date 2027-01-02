@@ -1208,6 +1208,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "applet-unzstd"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
 name = "applet-updatedb"
 version = "0.1.2"
 dependencies = [
@@ -1283,6 +1293,26 @@ dependencies = [
 
 [[package]]
 name = "applet-zcat"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-zstd"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "gvnix-applet-api",
+ "gvnix-compress",
+ "gvnix-test",
+]
+
+[[package]]
+name = "applet-zstdcat"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2409,6 +2439,7 @@ dependencies = [
  "applet-uniq",
  "applet-unlink",
  "applet-unxz",
+ "applet-unzstd",
  "applet-updatedb",
  "applet-uptime",
  "applet-vmstat",
@@ -2418,7 +2449,10 @@ dependencies = [
  "applet-xzcat",
  "applet-yes",
  "applet-zcat",
+ "applet-zstd",
+ "applet-zstdcat",
  "gvnix-applet-api",
+ "gvnix-compress",
  "gvnix-core",
  "gvnix-formats",
  "gvnix-mqtt",
@@ -2450,7 +2484,9 @@ dependencies = [
  "gvnix-applet-api",
  "gvnix-sys",
  "lzma-rust2",
+ "memchr",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]

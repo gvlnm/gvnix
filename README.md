@@ -21,7 +21,7 @@ gvnix df --sql "WHERE use_pct > 90"            # only the full file systems
 gvnix ls --examples                           # commented examples of any command
 ```
 
-Release 0.1 is a preview: 126 commands, each checked against the tool it replaces
+Release 0.1 is a preview: 129 commands, each checked against the tool it replaces
 (differential tests against the real GNU/procps/iproute2 tools, fuzzing, benchmarks).
 Where it differs, [LIMITATIONS](docs/LIMITATIONS.md) says so.
 
@@ -250,9 +250,12 @@ Each links to its page: GNU's options and text, its row fields, and examples.
 | [`to`](applets/to/USAGE.md) | Writes rows as a file or byte stream: JSON lines, CSV, msgpack, … | 0.1.0 |
 | [`triage`](applets/triage/USAGE.md) | Passes rows through and routes them to ports by condition | 0.2.0 |
 | [`unxz`](applets/unxz/USAGE.md) | Unpacks `.xz` and `.lzma` files, each in its own place | 0.1.0 |
+| [`unzstd`](applets/unzstd/USAGE.md) | Unpacks `.zst` files | 0.1.0 |
 | [`xz`](applets/xz/USAGE.md) | Packs files, each in its own place | 0.1.0 |
 | [`xzcat`](applets/xzcat/USAGE.md) | Prints the contents of `.xz` and `.lzma` files | 0.1.0 |
 | [`zcat`](applets/zcat/USAGE.md) | Prints what is in `.gz` files | 0.1.0 |
+| [`zstd`](applets/zstd/USAGE.md) | Packs files: `report.txt` gives `report.txt.zst`, and both stay | 0.1.0 |
+| [`zstdcat`](applets/zstdcat/USAGE.md) | Prints the contents of `.zst` files | 0.1.0 |
 
 ## Contributing
 

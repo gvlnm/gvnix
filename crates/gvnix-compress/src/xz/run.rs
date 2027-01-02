@@ -414,7 +414,7 @@ impl<'a> Run<'a> {
             }
         };
         let to = out.display();
-        let mut p = match self.w.create(&out, name, dir, |_| a.force) {
+        let mut p = match self.w.create(&out, name, dir, true, |_| a.force) {
             Ok(Some(p)) => p,
             Ok(None) => {
                 self.error(&out, format!("{to}: File exists"), None);

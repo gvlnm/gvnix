@@ -1,0 +1,81 @@
+# Golden cases, suite `edge` (06 §4). The reference image has no zstd, so every case is
+# `skip_gnu`: its expectation was compared with zstd 1.5.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: zstd
+suite: edge
+cases:
+  - id: zstd-empty  # an empty file packed
+    args: ["-d", "-c", "e.zst"]
+    files: {"e.zst": {"hex": "28b52ffd240001000099e9d851"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: zstd-empty-input  # nothing at all
+    args: ["-d"]
+    stdin: ""
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: /*stdin*\\: unexpected end of file \n", "code": 1}
+
+  - id: zstd-no-trailing-newline
+    args: ["-d", "-c", "e.zst"]
+    files: {"e.zst": {"hex": "28b52ffd0458190000616263990977ad"}}
+    skip_gnu: true
+    expect: {"stdout": "abc", "stderr": "", "code": 0}
+
+  - id: zstd-invalid-utf8
+    args: ["-d", "-c", "e.zst"]
+    files: {"e.zst": {"hex": "28b52ffd0458010800000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff4b90cd06"}}
+    skip_gnu: true
+    expect: {"stdout": {"hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"}, "stderr": "", "code": 0}
+
+  - id: zstd-long-run  # 1 MiB of one letter in a few bytes
+    args: ["-t"]
+    stdin: {"hex": "28b52ffd04585400001061610100fbff39c00202001061020010610200106102001061020010610200106103001061f11321b5"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "/*stdin*\\           : 1048576 bytes \n", "code": 0}
+
+  - id: zstd-odd-names
+    args: ["-d", "-c", "--", "-x.zst", "a b.zst", "é.zst"]
+    files: {"-x.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "a b.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "é.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\nhello\nhello\n", "stderr": "", "code": 0}
+
+  - id: zstd-magic-only  # a good start and no more
+    args: ["-d"]
+    stdin: {"hex": "28b52ffd"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "/*stdin*\\ : Read error (39) : premature end \n", "code": 1}
+
+  - id: zstd-second-early-end  # a second frame that ends early
+    args: ["-d"]
+    stdin: {"hex": "28b52ffd045831000068656c6c6f0a5388bd9128b52ffd045865000030776f"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "/*stdin*\\ : Read error (39) : premature end \n", "code": 1}
+
+  - id: zstd-only-skipped  # a frame that is no data, and nothing else
+    args: ["-d"]
+    stdin: {"hex": "502a4d1803000000010203"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0}
+
+  - id: zstd-skipped-early-end
+    args: ["-d"]
+    stdin: {"hex": "502a4d180300000001"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "/*stdin*\\ : Read error (39) : premature end \n", "code": 1}
+
+  - id: zstd-window-allowed  # 1 GiB, which the data does not use
+    args: ["-d", "--long=30"]
+    stdin: {"hex": "28b52ffd00a031000068656c6c6f0a"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "", "code": 0}
+
+  - id: zstd-help  # without what gvnix does not have
+    args: ["--help"]
+    skip_gnu: true
+    expect: {"stdout": "*** Zstandard CLI (64-bit) v1.5.5, by Yann Collet ***\n\nCompress or decompress the INPUT file(s); reads from STDIN if INPUT is `-` or not provided.\n\nUsage: zstd [OPTIONS...] [INPUT... | -] [-o OUTPUT]\n\nOptions:\n  -o OUTPUT                     Write output to a single file, OUTPUT.\n  -k, --keep                    Preserve INPUT file(s). [Default] \n  --rm                          Remove INPUT file(s) after successful (de)compression.\n\n  -#                            Desired compression level, where `#` is a number between 1 and 19;\n                                lower numbers provide faster compression, higher numbers yield\n                                better compression ratios. [Default: 3]\n\n  -d, --decompress              Perform decompression.\n\n  -f, --force                   Disable input and output checks. Allows overwriting existing files,\n                                receiving input from the console, printing output to STDOUT, and\n                                operating on links, block devices, etc. Unrecognized formats will be\n                                passed-through through as-is.\n\n  -h                            Display short usage and exit.\n  -H, --help                    Display full help and exit.\n  -V, --version                 Display the program version and exit.\n\nAdvanced options:\n  -c, --stdout                  Write to STDOUT (even if it is a console) and keep the INPUT file(s).\n\n  -v, --verbose                 Enable verbose output; pass multiple times to increase verbosity.\n  -q, --quiet                   Suppress warnings; pass twice to suppress errors.\n\n  --no-progress                 Hide the progress counter; gvnix has none.\n\n  -r                            Operate recursively on directories.\n\n  --[no-]check                  Add XXH64 integrity checksums during compression. [Default: Add, Validate]\n\n  --                            Treat remaining arguments after `--` as files.\n\nAdvanced compression options:\n  --ultra                       Enable levels beyond 19, up to 22; requires more memory.\n  --fast[=#]                    Use to very fast compression levels. [Default: 1]\n  --long[=#]                    Enable long distance matching with window log #. [Default: 27]\n\n  -T#                           Spawn # compression threads. [Default: 1; pass 0 for core count.]\n  --single-thread               Share a single thread for I/O and compression.\n\n  -B#                           Set job size to #. [Default: 0 (automatic)]\n\n  --exclude-compressed          Only compress files that are not already compressed.\n\n  --format=zstd                 Compress files to the `.zst` format. [Default]\n\nAdvanced decompression options:\n  -l                            Print information about Zstandard-compressed files.\n  --test                        Test compressed file integrity.\n  -M#                           Set the memory usage limit to # bytes (K, M: KiB, MiB).\n  --[no-]pass-through           Pass through uncompressed files as-is. [Default: Disabled]\n", "stderr": "", "code": 0}
+
+  - id: zstd-short-help
+    args: ["-h"]
+    skip_gnu: true
+    expect: {"stdout": "Compress or decompress the INPUT file(s); reads from STDIN if INPUT is `-` or not provided.\n\nUsage: zstd [OPTIONS...] [INPUT... | -] [-o OUTPUT]\n\nOptions:\n  -o OUTPUT                     Write output to a single file, OUTPUT.\n  -k, --keep                    Preserve INPUT file(s). [Default] \n  --rm                          Remove INPUT file(s) after successful (de)compression.\n\n  -#                            Desired compression level, where `#` is a number between 1 and 19;\n                                lower numbers provide faster compression, higher numbers yield\n                                better compression ratios. [Default: 3]\n\n  -d, --decompress              Perform decompression.\n\n  -f, --force                   Disable input and output checks. Allows overwriting existing files,\n                                receiving input from the console, printing output to STDOUT, and\n                                operating on links, block devices, etc. Unrecognized formats will be\n                                passed-through through as-is.\n\n  -h                            Display short usage and exit.\n  -H, --help                    Display full help and exit.\n  -V, --version                 Display the program version and exit.\n\n", "stderr": "", "code": 0}

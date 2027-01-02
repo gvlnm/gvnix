@@ -1,0 +1,52 @@
+# Golden cases, suite `structured` (06 §4). The reference image has no zstd, so every case is
+# `skip_gnu`: its expectation was compared with zstd 1.5.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: zstd
+suite: structured
+cases:
+  - id: zstd-jsonl  # h was packed from a pipe: its size is not known
+    args: ["-l", "h.zst", "b.zst", "--select", "archive,name,packed_size,size,method,members,skips,check", "--emit", "jsonl"]
+    files: {"h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "b.zst": {"hex": "28b52ffd6488124d0000106262010083d3032c9eeab1f3"}}
+    skip_gnu: true
+    expect: {"rows": [{"archive": "h.zst", "name": "h", "packed_size": 19, "size": null, "method": "zstd", "members": 1, "skips": 0, "check": "XXH64"}, {"archive": "b.zst", "name": "b", "packed_size": 23, "size": 5000, "method": "zstd", "members": 1, "skips": 0, "check": "XXH64"}], "absent": ["crc", "blocks"], "code": 0}
+
+  - id: zstd-describe
+    describe: ["-l", "h.zst", "b.zst"]
+    skip_gnu: true
+    expect: {"present": ["archive", "name", "packed_size", "size", "ratio", "mtime", "method", "members", "skips", "check"]}
+
+  - id: zstd-sql-1
+    args: ["-l", "h.zst", "b.zst", "--sql", "SELECT name WHERE size > 1000"]
+    files: {"h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "b.zst": {"hex": "28b52ffd6488124d0000106262010083d3032c9eeab1f3"}}
+    skip_gnu: true
+    expect: {"stdout": "b\n", "code": 0}
+
+  - id: zstd-sql-2
+    args: ["-l", "h.zst", "b.zst", "--sql", "SELECT sum(members), sum(packed_size), sum(size)"]
+    files: {"h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "b.zst": {"hex": "28b52ffd6488124d0000106262010083d3032c9eeab1f3"}}
+    skip_gnu: true
+    expect: {"stdout": "2\t42\t5000\n", "code": 0}
+
+  - id: zstd-select
+    args: ["-l", "h.zst", "b.zst", "--select", "name,members", "--emit", "jsonl"]
+    files: {"h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "b.zst": {"hex": "28b52ffd6488124d0000106262010083d3032c9eeab1f3"}}
+    skip_gnu: true
+    expect: {"rows": [{"name": "h", "members": 1}, {"name": "b", "members": 1}], "absent": ["check"], "code": 0}
+
+  - id: zstd-route  # each table has its heading
+    args: ["-l", "h.zst", "b.zst", "--out_A=size > 1000", "--port", "A=a.txt"]
+    files: {"h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "b.zst": {"hex": "28b52ffd6488124d0000106262010083d3032c9eeab1f3"}}
+    skip_gnu: true
+    expect: {"stdout": "Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename\n     1      0      19   B                       XXH64  h.zst\n----------------------------------------------------------------- \n     1      0      19   B                       XXH64  1 files\n", "files": {"a.txt": "Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename\n     1      0      23   B      4.88 KiB  217.391  XXH64  b.zst\n----------------------------------------------------------------- \n     1      0      23   B      4.88 KiB  217.391  XXH64  1 files\n"}, "code": 0}
+
+  - id: zstd-lines  # the lines of the contents
+    args: ["-d", "-c", "l.zst", "--sql", "SELECT line ORDER BY line"]
+    files: {"l.zst": {"hex": "28b52ffd04586100006220320a6120310a6320330acfd92958"}}
+    skip_gnu: true
+    expect: {"stdout": "a 1\nb 2\nc 3\n", "code": 0}
+
+  - id: zstd-unknown-field
+    args: ["-l", "h.zst", "b.zst", "--sql", "WHERE nope = 1"]
+    files: {"h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "b.zst": {"hex": "28b52ffd6488124d0000106262010083d3032c9eeab1f3"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: --sql 'WHERE nope = 1': column 7: unknown field 'nope' (fields: archive, name, packed_size, size, ratio, mtime, method, members, crc, last_size, overhead, blocks, skips, check)\n", "code": 1}

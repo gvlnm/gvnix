@@ -15,6 +15,8 @@ What changed for users of gvnix. Each command has its own version and a detailed
   [bzip2's usage](applets/bzip2/USAGE.md).
 - New commands: `xz`, `unxz` and `xzcat`, compatible with xz 5.4.5, for `.xz` and `.lzma` files, with a limit for the memory
   (`--memlimit`) and packing on several threads (`-T`). `xz -l` gives rows. See [xz's usage](applets/xz/USAGE.md).
+- New commands: `zstd`, `unzstd` and `zstdcat`, compatible with zstd 1.5.5: fast, with levels from `--fast` to `--ultra -22` and
+  packing on several threads (`-T0`). `zstd -l` gives rows. See [zstd's usage](applets/zstd/USAGE.md).
 - `ls --icons` (gvnix's own option): an icon before each name for folders, links, pictures, archives, source code and so on. It needs a
   [Nerd Font](https://www.nerdfonts.com/) in your terminal, or `GVNIX_ICONS=emoji` for emoji. `--icons=auto` shows them only on a
   terminal; JSON, ports and snapshots never get them.

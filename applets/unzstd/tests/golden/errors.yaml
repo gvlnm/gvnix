@@ -1,0 +1,259 @@
+# Golden cases, suite `errors` (06 §4). The reference image has no zstd, so every case is
+# `skip_gnu`: its expectation was compared with zstd 1.5.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: unzstd
+suite: errors
+cases:
+  - id: unzstd-bad  # the other files are worked on; the word is the library's
+    args: ["x.zst", "w.zst"]
+    files: {"x.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd90"}, "w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "x.zst : Decoding error (36) : Restored data doesn't match checksum \n1 files decompressed :     21 bytes total \n", "code": 1, "files": {"x.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd90"}}}
+
+  - id: unzstd-bad-quiet
+    args: ["-qq", "x.zst"]
+    files: {"x.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd90"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 1, "files": {"x.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd90"}}}
+
+  - id: unzstd-early-end
+    args: ["x.zst"]
+    files: {"x.zst": {"hex": "28b52ffd045831000068656c"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "x.zst : Read error (39) : premature end \n", "code": 1, "files": {"x.zst": {"hex": "28b52ffd045831000068656c"}}}
+
+  - id: unzstd-not
+    args: ["--no-pass-through", "p.zst", "w.zst"]
+    files: {"p.zst": "plain\n", "w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: p.zst: unsupported format \n1 files decompressed :     21 bytes total \n", "code": 1, "files": {"p.zst": "plain\n"}}
+
+  - id: unzstd-short
+    args: ["--no-pass-through", "p.zst"]
+    files: {"p.zst": "ab"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: p.zst: unknown header \n", "code": 1, "files": {"p.zst": "ab"}}
+
+  - id: unzstd-empty
+    args: ["p.zst"]
+    files: {"p.zst": ""}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: p.zst: unexpected end of file \n", "code": 1, "files": {"p.zst": ""}}
+
+  - id: unzstd-garbage  # what comes before it is written
+    args: ["-c", "--no-pass-through", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd916a756e6b"}}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "zstd: w.zst: unsupported format \n", "code": 1}
+
+  - id: unzstd-window  # 1 GiB
+    args: ["-c", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd00a031000068656c6c6f0a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst : Decoding error (36) : Frame requires too much memory for decoding \nw.zst : Window size larger than maximum : 1073741824 > 134217728 \nw.zst : Use --long=30 or --memory=1024MB \n", "code": 1}
+
+  - id: unzstd-window-limit
+    args: ["-c", "-M1000", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd00a031000068656c6c6f0a"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst : Decoding error (36) : Frame requires too much memory for decoding \nw.zst : Window size larger than maximum : 1073741824 > 1000 \nw.zst : Use --long=30 or --memory=1024MB \n", "code": 1}
+
+  - id: unzstd-gzip  # not in gvnix
+    args: ["-c", "a.zst"]
+    files: {"a.zst": {"hex": "1f8b0800000000000203"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: a.zst: gzip file cannot be uncompressed by gvnix's zstd -- ignored \n", "code": 1}
+
+  - id: unzstd-exists  # asks; nobody answers
+    args: ["w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "w": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: w already exists; overwrite (y/n) ? Not overwritten  \n \n", "code": 1, "files": {"w": "old\n", "w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}}
+
+  - id: unzstd-exists-no
+    args: ["w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "w": "old\n"}
+    stdin: "n\n"
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: w already exists; overwrite (y/n) ? Not overwritten  \n \n", "code": 1, "files": {"w": "old\n"}}
+
+  - id: unzstd-exists-quiet
+    args: ["-q", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "w": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: w already exists; not overwritten  \n", "code": 1, "files": {"w": "old\n"}}
+
+  - id: unzstd-exists-stdin  # no question when the data comes from standard input
+    args: ["-o", "w"]
+    files: {"w": "old\n"}
+    stdin: {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: w already exists; stdin is an input - not proceeding.\n", "code": 1, "files": {"w": "old\n"}}
+
+  - id: unzstd-suffix
+    args: ["x", "w.zst"]
+    files: {"x": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: x: unknown suffix (.zst/.tzst expected). Can't derive the output file name. Specify it with -o dstFileName. Ignoring.\n1 files decompressed :     21 bytes total \n", "code": 1, "files": {"x": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "w": "worldworldworldworld\n"}}
+
+  - id: unzstd-head-keeps-old  # what is not packed replaces nothing
+    args: ["-f", "x.zst"]
+    files: {"x.zst": "plain\n", "x": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: x.zst: unsupported format \n", "code": 1, "files": {"x": "old\n", "x.zst": "plain\n"}}
+
+  - id: unzstd-same-file
+    args: ["-f", "w.zst", "-o", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: Refusing to open an output file which will overwrite the input file \n", "code": 1, "files": {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}}
+
+  - id: unzstd-output-quiet
+    args: ["-q", "w.zst", "h.zst", "-o", "out"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "Concatenating multiple processed inputs into a single output loses file metadata. \nAborting. \n", "code": 1}
+
+  - id: unzstd-output-dir
+    args: ["w.zst", "-o", "nodir/x"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: nodir/x: No such file or directory\n", "code": 1}
+
+  - id: unzstd-output-no-file
+    args: ["-o"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option requires an argument -- 'o'\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-dir
+    args: ["."]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: .: unknown suffix (.zst/.tzst expected). Can't derive the output file name. Specify it with -o dstFileName. Ignoring.\n", "code": 1}
+
+  - id: unzstd-list-none
+    args: ["-l"]
+    stdin: {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: --list does not support reading from standard input \nNo files given \n", "code": 1}
+
+  - id: unzstd-list-bad
+    args: ["-l", "p", "e", "nope", "x", "w.zst"]
+    files: {"p": "plain text, longer than two headers\n", "e": "", "x": {"hex": "28b52ffd045831000068656c"}, "w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename\n     1      0      25   B                       XXH64  w.zst\n----------------------------------------------------------------- \n     1      0      25   B                       XXH64  1 files\n", "stderr": "zstd: File \"p\" not compressed by zstd \nzstd: File \"e\" not compressed by zstd \nError : nope is not a file \nzstd: File \"x\" is truncated \n", "code": 1}
+
+  - id: unzstd-list-verbose  # not in gvnix
+    args: ["-lv", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--list --verbose' is not supported by gvnix yet\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-dictionary  # not in gvnix
+    args: ["-D", "x", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '-D' is not supported by gvnix yet\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-train  # not in gvnix
+    args: ["--train", "x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--train' is not supported by gvnix yet\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-benchmark  # not in gvnix
+    args: ["-b3", "x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '-b' is not supported by gvnix yet\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-filelist  # not in gvnix
+    args: ["--filelist=x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--filelist' is not supported by gvnix yet\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-patch  # not in gvnix
+    args: ["--patch-from=x", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--patch-from' is not supported by gvnix yet\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-other-format  # not in gvnix
+    args: ["--format=gzip", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--format=gzip' is not supported by gvnix yet\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-value-format
+    args: ["--format=zip", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "Incorrect parameters \nCompress or decompress the INPUT file(s); reads from STDIN if INPUT is `-` or not provided.\n\nUsage: unzstd [OPTIONS...] [INPUT... | -] [-o OUTPUT]\n\nOptions:\n  -o OUTPUT                     Write output to a single file, OUTPUT.\n  -k, --keep                    Preserve INPUT file(s). [Default] \n  --rm                          Remove INPUT file(s) after successful (de)compression.\n\n  -#                            Desired compression level, where `#` is a number between 1 and 19;\n                                lower numbers provide faster compression, higher numbers yield\n                                better compression ratios. [Default: 3]\n\n  -d, --decompress              Perform decompression.\n\n  -f, --force                   Disable input and output checks. Allows overwriting existing files,\n                                receiving input from the console, printing output to STDOUT, and\n                                operating on links, block devices, etc. Unrecognized formats will be\n                                passed-through through as-is.\n\n  -h                            Display short usage and exit.\n  -H, --help                    Display full help and exit.\n  -V, --version                 Display the program version and exit.\n\n", "code": 1}
+
+  - id: unzstd-value-number
+    args: ["--threads=x", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "error: only numeric values with optional suffixes K, KB, KiB, M, MB, MiB are allowed \n", "code": 1}
+
+  - id: unzstd-value-range
+    args: ["-T99999999999", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "error: numeric value overflows 32-bit unsigned int \n", "code": 1}
+
+  - id: unzstd-value-fast
+    args: ["--fast=0", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "Incorrect parameters \nCompress or decompress the INPUT file(s); reads from STDIN if INPUT is `-` or not provided.\n\nUsage: unzstd [OPTIONS...] [INPUT... | -] [-o OUTPUT]\n\nOptions:\n  -o OUTPUT                     Write output to a single file, OUTPUT.\n  -k, --keep                    Preserve INPUT file(s). [Default] \n  --rm                          Remove INPUT file(s) after successful (de)compression.\n\n  -#                            Desired compression level, where `#` is a number between 1 and 19;\n                                lower numbers provide faster compression, higher numbers yield\n                                better compression ratios. [Default: 3]\n\n  -d, --decompress              Perform decompression.\n\n  -f, --force                   Disable input and output checks. Allows overwriting existing files,\n                                receiving input from the console, printing output to STDOUT, and\n                                operating on links, block devices, etc. Unrecognized formats will be\n                                passed-through through as-is.\n\n  -h                            Display short usage and exit.\n  -H, --help                    Display full help and exit.\n  -V, --version                 Display the program version and exit.\n\n", "code": 1}
+
+  - id: unzstd-value-long
+    args: ["--long=9", "a"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "Incorrect parameters \nCompress or decompress the INPUT file(s); reads from STDIN if INPUT is `-` or not provided.\n\nUsage: unzstd [OPTIONS...] [INPUT... | -] [-o OUTPUT]\n\nOptions:\n  -o OUTPUT                     Write output to a single file, OUTPUT.\n  -k, --keep                    Preserve INPUT file(s). [Default] \n  --rm                          Remove INPUT file(s) after successful (de)compression.\n\n  -#                            Desired compression level, where `#` is a number between 1 and 19;\n                                lower numbers provide faster compression, higher numbers yield\n                                better compression ratios. [Default: 3]\n\n  -d, --decompress              Perform decompression.\n\n  -f, --force                   Disable input and output checks. Allows overwriting existing files,\n                                receiving input from the console, printing output to STDOUT, and\n                                operating on links, block devices, etc. Unrecognized formats will be\n                                passed-through through as-is.\n\n  -h                            Display short usage and exit.\n  -H, --help                    Display full help and exit.\n  -V, --version                 Display the program version and exit.\n\n", "code": 1}
+
+  - id: unzstd-value-missing
+    args: ["--threads"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: option '--threads' requires an argument\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-env  # a variable that is no number
+    args: ["-c", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    env: {"ZSTD_CLEVEL": "x"}
+    skip_gnu: true
+    expect: {"stdout": "worldworldworldworld\n", "stderr": "Ignore environment variable setting ZSTD_CLEVEL=x: not a valid integer value \n", "code": 0}
+
+  - id: unzstd-err-missing-file
+    args: ["nope.zst"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: can't stat nope.zst : No such file or directory -- ignored \n", "code": 1}
+
+  - id: unzstd-err-permission
+    args: ["a.zst"]
+    files: {"a.zst": {"content": "x\n", "mode": "0000"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: a.zst: Permission denied \n", "code": 1}
+
+  - id: unzstd-err-usage
+    args: ["-x"]
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "<prog>: invalid option -- 'x'\n<prog>: Try `unzstd --help' for more information.\n", "code": 1}
+
+  - id: unzstd-auth-denied  # nothing is made, nothing is removed
+    args: ["--rm", "a.zst"]
+    files: {"a.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    env: {"GVNIX_TEST_POLICY": "deny"}
+    skip_gnu: true
+    expect: {"stdout": "", "files": {"a.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}, "code": 126}
+
+  - id: unzstd-actions-1  # -t only reads
+    actions: ["-t", "a.zst"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzstd.read", "class": "Read", "resources": [{"path": "a.zst"}]}]}
+
+  - id: unzstd-actions-2
+    actions: ["a.zst"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzstd.read", "class": "Read", "resources": [{"path": "a.zst"}]}, {"name": "unzstd.write", "class": "Write", "resources": [{"path": "a"}]}]}
+
+  - id: unzstd-actions-3
+    actions: ["--rm", "a.zst"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzstd.read", "class": "Read", "resources": [{"path": "a.zst"}]}, {"name": "unzstd.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "unzstd.remove_source", "class": "Delete", "resources": [{"path": "a.zst"}]}]}
+
+  - id: unzstd-actions-4
+    actions: ["-f", "--rm", "a.zst"]
+    skip_gnu: true
+    expect: {"actions": [{"name": "unzstd.read", "class": "Read", "resources": [{"path": "a.zst"}]}, {"name": "unzstd.write", "class": "Write", "resources": [{"path": "a"}]}, {"name": "unzstd.remove_source", "class": "Delete", "resources": [{"path": "a.zst"}]}, {"name": "unzstd.overwrite", "class": "Delete", "resources": [{"path": "a"}]}]}

@@ -389,7 +389,7 @@ impl<'a> Run<'a> {
                 return Ok(());
             }
         }
-        let p = match self.w.create(&out, name, dir, |_| a.force) {
+        let p = match self.w.create(&out, name, dir, true, |_| a.force) {
             Ok(Some(p)) => p,
             Ok(None) => {
                 self.exists(&out);

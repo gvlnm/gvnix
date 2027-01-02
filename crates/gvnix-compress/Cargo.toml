@@ -1,6 +1,6 @@
 [package]
 name = "gvnix-compress"
-description = "What gvnix's compression commands share: options, file handling, suffixes, messages and the formats (gzip, bzip2, xz)"
+description = "What gvnix's compression commands share: options, file handling, suffixes, messages and the formats (gzip, bzip2, xz, zstd)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,17 @@ gvnix-sys.workspace = true
 bzip2.workspace = true
 flate2.workspace = true
 lzma-rust2.workspace = true
+memchr.workspace = true
+
+# The zstd library is C: on Linux always, elsewhere behind `desktop` (cargo zigbuild), as in
+# gvnix-store. `zstdmt`: packing on several threads.
+[target.'cfg(target_os = "linux")'.dependencies]
+zstd = { workspace = true, features = ["zstdmt"] }
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+zstd = { workspace = true, features = ["zstdmt"], optional = true }
+
+[features]
+desktop = ["dep:zstd"]
 
 [dev-dependencies]
 tempfile.workspace = true

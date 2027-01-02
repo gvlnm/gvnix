@@ -1,0 +1,145 @@
+# Golden cases, suite `text` (06 §4). The reference image has no zstd, so every case is
+# `skip_gnu`: its expectation was compared with zstd 1.5.5 on a machine that has it. Packed
+# bytes may differ from the original's, so no case holds ours.
+applet: unzstd
+suite: text
+cases:
+  - id: unzstd-keeps  # both are there
+    args: ["w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst               : 21 bytes \n", "code": 0, "files": {"w": "worldworldworldworld\n", "w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}}
+
+  - id: unzstd-rm  # the file is replaced
+    args: ["--rm", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst               : 21 bytes \n", "code": 0, "files": {"w": "worldworldworldworld\n"}}
+
+  - id: unzstd-quiet
+    args: ["-q", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0, "files": {"w": "worldworldworldworld\n"}}
+
+  - id: unzstd-several  # one line for all
+    args: ["w.zst", "h.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "2 files decompressed :     27 bytes total \n", "code": 0, "files": {"w": "worldworldworldworld\n", "h": "hello\n"}}
+
+  - id: unzstd-verbose
+    args: ["-v", "w.zst", "h.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "*** Zstandard CLI (64-bit) v1.5.5, by Yann Collet ***\nw.zst               : 21 bytes \nh.zst               : 6 bytes \n2 files decompressed :     27 bytes total \n", "code": 0, "files": {"w": "worldworldworldworld\n", "h": "hello\n"}}
+
+  - id: unzstd-tar
+    args: ["-q", "x.tzst"]
+    files: {"x.tzst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "", "code": 0, "files": {"x.tar": "hello\n"}}
+
+  - id: unzstd-output
+    args: ["w.zst", "-o", "out"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst               : 21 bytes \n", "code": 0, "files": {"out": "worldworldworldworld\n", "w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}}
+
+  - id: unzstd-output-several  # a warning, and both in one
+    args: ["-f", "w.zst", "h.zst", "-o", "out"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: WARNING: all input files will be processed and concatenated into a single output file: out \nThe concatenated output CANNOT regenerate original file names nor directory structure. \n2 files decompressed :     27 bytes total \n", "code": 0, "files": {"out": "worldworldworldworld\nhello\n"}}
+
+  - id: unzstd-output-asks
+    args: ["w.zst", "h.zst", "-o", "out"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    stdin: "y\n"
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: WARNING: all input files will be processed and concatenated into a single output file: out \nThe concatenated output CANNOT regenerate original file names nor directory structure. \nProceed? (y/n): 2 files decompressed :     27 bytes total \n", "code": 0, "files": {"out": "worldworldworldworld\nhello\n"}}
+
+  - id: unzstd-overwrite-yes
+    args: ["w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "w": "old\n"}
+    stdin: "y\n"
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "zstd: w already exists; overwrite (y/n) ? w.zst               : 21 bytes \n", "code": 0, "files": {"w": "worldworldworldworld\n"}}
+
+  - id: unzstd-overwrite-force
+    args: ["-f", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "w": "old\n"}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst               : 21 bytes \n", "code": 0, "files": {"w": "worldworldworldworld\n"}}
+
+  - id: unzstd-recursive
+    args: ["-r", "t"]
+    files: {"t/w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "t/u/h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "2 files decompressed :     27 bytes total \n", "code": 0, "files": {"t/w": "worldworldworldworld\n", "t/u/h": "hello\n"}}
+
+  - id: unzstd-test
+    args: ["-t", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst               : 21 bytes \n", "code": 0}
+
+  - id: unzstd-test-several
+    args: ["-t", "w.zst", "h.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "2 files decompressed :     27 bytes total \n", "code": 0}
+
+  - id: unzstd-threads  # unpacking has one thread
+    args: ["-T2", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "Warning : decompression does not support multi-threading\nw.zst               : 21 bytes \n", "code": 0, "files": {"w": "worldworldworldworld\n"}}
+
+  - id: unzstd-long
+    args: ["--uncompress", "--keep", "--threads=1", "--no-sparse", "--memory=20MiB", "--no-progress", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "", "stderr": "w.zst               : 21 bytes \n", "code": 0, "files": {"w": "worldworldworldworld\n"}}
+
+  - id: unzstd-c
+    args: ["-c", "w.zst", "h.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "worldworldworldworld\nhello\n", "stderr": "", "code": 0, "files": {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}}
+
+  - id: unzstd-stdin  # frames, one of them without data
+    args: []
+    stdin: {"hex": "28b52ffd045831000068656c6c6f0a5388bd91502a4d180300000001020328b52ffd045865000030776f726c640a0100e88a1612673490"}
+    skip_gnu: true
+    expect: {"stdout": "hello\nworldworldworldworld\n", "stderr": "", "code": 0}
+
+  - id: unzstd-dash
+    args: ["-"]
+    stdin: {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}
+    skip_gnu: true
+    expect: {"stdout": "hello\n", "stderr": "", "code": 0}
+
+  - id: unzstd-no-check  # a file without checksums
+    args: []
+    stdin: {"hex": "28b52ffd00584100006e6f636865636b0a"}
+    skip_gnu: true
+    expect: {"stdout": "nocheck\n", "stderr": "", "code": 0}
+
+  - id: unzstd-pass-through
+    args: ["-c", "--pass-through", "p", "h.zst"]
+    files: {"p": "plain\n", "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}}
+    skip_gnu: true
+    expect: {"stdout": "plain\nhello\n", "stderr": "", "code": 0}
+
+  - id: unzstd-list
+    args: ["-l", "w.zst", "h.zst", "m.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}, "h.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91"}, "m.zst": {"hex": "28b52ffd045831000068656c6c6f0a5388bd91502a4d180300000001020328b52ffd00584100006e6f636865636b0a"}}
+    skip_gnu: true
+    expect: {"stdout": "Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename\n     1      0      25   B                       XXH64  w.zst\n     1      0      19   B                       XXH64  h.zst\n     3      1      47   B                       XXH64  m.zst\n----------------------------------------------------------------- \n     5      1      91   B                       XXH64  3 files\n", "stderr": "", "code": 0}
+
+  - id: unzstd-list-one  # no totals
+    args: ["-l", "w.zst"]
+    files: {"w.zst": {"hex": "28b52ffd045865000030776f726c640a0100e88a1612673490"}}
+    skip_gnu: true
+    expect: {"stdout": "Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename\n     1      0      25   B                       XXH64  w.zst\n", "stderr": "", "code": 0}
