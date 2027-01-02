@@ -37,7 +37,7 @@ struct SchemeDef {
 const SCHEMES: &[SchemeDef] = &[
     SchemeDef {
         name: "file",
-        keys: &["path", "schema", "schemas"],
+        keys: &["path", "schema", "schemas", "select"],
         secret_keys: &[],
     },
     SchemeDef {
@@ -73,13 +73,14 @@ const SCHEMES: &[SchemeDef] = &[
             "ca",
             "schema",
             "schemas",
+            "select",
         ],
         secret_keys: &[],
     },
     // 02 §7.1.5: input only; the credential is a reference
     SchemeDef {
         name: "http",
-        keys: &["url", "credential", "ca", "schema", "schemas"],
+        keys: &["url", "credential", "ca", "schema", "schemas", "select"],
         secret_keys: &[],
     },
     // 02 §7.1.2 (a preview in 0.1): output only; the credential is a reference
@@ -214,8 +215,17 @@ fn s3_target(merged: &Mapping, base: &Path) -> Result<PortTarget, String> {
     })))
 }
 
+/// A `select:` line, checked.
+fn select(v: &Value) -> Result<String, String> {
+    let Some(text) = v.as_str().filter(|t| !t.trim().is_empty()) else {
+        return Err(format!("select is a list of fields, not {}", show(v)));
+    };
+    crate::reshape::parse(text)?;
+    Ok(text.to_string())
+}
+
 /// `schema: "@NAME"`, or `schemas:`, a list from the top: `{schema: "@NAME", from: DATE,
-/// key: PATTERN, has: [FIELD, …]}` (F47: versions of a log).
+/// key: PATTERN, has: [FIELD, …], select: LIST}` (F47: versions of a log).
 fn schemas(merged: &Mapping, base: &Path) -> Result<Vec<gvnix_ports::SchemaFor>, String> {
     use gvnix_ports::SchemaFor;
     let bad = |m: String| format!("{}: {m}", base.display());
@@ -278,15 +288,16 @@ fn schemas(merged: &Mapping, base: &Path) -> Result<Vec<gvnix_ports::SchemaFor>,
                         .filter(|f| !f.is_empty())
                         .ok_or_else(|| bad(format!("has is a list of fields, not {}", show(v))))?;
                 }
+                "select" => one.select = Some(select(v).map_err(bad)?),
                 other => {
                     return Err(bad(format!(
-                        "unknown key '{other}' (keys: schema, from, key, has)"
+                        "unknown key '{other}' (keys: schema, from, key, has, select)"
                     )));
                 }
             }
         }
-        if one.schema.is_empty() {
-            return Err(bad("no schema:".into()));
+        if one.schema.is_empty() && one.select.is_none() {
+            return Err(bad("no schema: and no select:".into()));
         }
         all.push(one);
     }
@@ -673,6 +684,9 @@ pub fn resolve(uri: &str, profile: Option<&str>, dirs: &[PathBuf]) -> Result<Res
     };
     let mut spec = PortSpec::to(target);
     spec.schemas = schemas(&merged, &base)?;
+    if let Some(v) = at("select") {
+        spec.select = Some(select(v).map_err(|m| format!("{}: {m}", base.display()))?);
+    }
     if let Some(o) = at("options") {
         let Value::Mapping(o) = o else {
             return Err(format!("{}: 'options' is a mapping", base.display()));
@@ -1000,7 +1014,7 @@ mod tests {
         let e = resolve("@file/t", None, &dirs).unwrap_err();
         assert!(
             e.contains(
-                "unknown key 'pathh' for a file profile (keys: kind, version, options, path, schema, schemas)"
+                "unknown key 'pathh' for a file profile (keys: kind, version, options, path, schema, schemas, select)"
             ),
             "{e}"
         );

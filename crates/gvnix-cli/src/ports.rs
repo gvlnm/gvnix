@@ -202,7 +202,7 @@ fn show_dirs(dirs: &[PathBuf]) -> String {
 /// Reads the schema files that a port names.
 fn schemas(sess: &Session, spec: &gvnix_ports::PortSpec) -> Result<(), String> {
     let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
-    for s in &spec.schemas {
+    for s in spec.schemas.iter().filter(|s| !s.schema.is_empty()) {
         gvnix_runner::schema_file::load(&s.schema, &sess.cwd, &env)?;
     }
     Ok(())

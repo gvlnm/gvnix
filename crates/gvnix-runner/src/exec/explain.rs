@@ -246,7 +246,8 @@ fn reads(ports: &[super::InPort]) -> String {
         };
         let skip = if p.skip { " (skipped if it fails)" } else { "" };
         let _ = writeln!(s, "  input: {}{how}{skip}", p.name());
-        for (w, _) in p.schemas.iter() {
+        for c in p.schemas.iter() {
+            let w = &c.when;
             let mut when = Vec::new();
             when.extend(w.from.iter().map(|d| format!("dated {d} or later")));
             when.extend(w.key.iter().map(|k| format!("named {k}")));
@@ -257,7 +258,17 @@ fn reads(ports: &[super::InPort]) -> String {
                 true => "any other".to_string(),
                 false => when.join(" and "),
             };
-            let _ = writeln!(s, "    schema {}: {when}", w.schema);
+            let schema = match w.schema.as_str() {
+                "" => "no schema".to_string(),
+                n => format!("schema {n}"),
+            };
+            let _ = writeln!(s, "    {schema}: {when}");
+            if let Some(r) = &c.select {
+                let _ = writeln!(s, "      select: {}", r.text);
+            }
+        }
+        if let Some(r) = &p.select {
+            let _ = writeln!(s, "    select: {}", r.text);
         }
     }
     s

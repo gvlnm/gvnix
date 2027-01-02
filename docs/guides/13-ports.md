@@ -152,6 +152,16 @@ gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://
   by its first records; with `--schema-required` it is an error, before any row is written. `?schema=@NAME` on the command line goes
   before `--schema`, and that before the profile; `?schema=none` turns the profile's off. `gvnix ports check` reads the schema files too, and
   `gvnix explain` lists which schema is for what.
+- **Different names for the same thing** are put right once, in the profile, with `select:`. Every query then sees one set of names:
+
+  ```yaml
+  select: '"@timestamp" AS time, LOWER(level) AS severity, *'
+  ```
+
+  It is the list of a `SELECT`, for each record of an input by itself, before the inputs are put together. `*` is every other field; one that the
+  list makes itself is not there twice. A field that an input does not have is NULL, so `COALESCE(status, code) AS status, *` fits
+  all versions; a note names a field that no input has. `source` can be used in it. An entry of `schemas:` can have a `select:` of its own, which goes before the one for all, and may
+  then leave the schema out: `{ key: "nginx/**", select: "msg AS text, *" }`. On the command line: `?select=…` (write `&` as `%26`).
 - **Web addresses** are inputs too, alone or among others: `'in=https://h/logs/day1.jsonl.gz?day=1#cred=web&on_error=skip'`. What comes after
   `?` is the server's; **our settings come after `#`**, which is never sent. In a profile (`gvnix ports new http/NAME`) the address is
   `url:`, and `@http/NAME?order=any` takes settings as usual.

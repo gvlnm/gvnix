@@ -653,7 +653,7 @@ fn plan_once(
                         // `--schema` (02 §13.2), or the schema of the port: declared fields
                         // for the decoded records
                         let records = in_spec.is_some() || applet.output_format(&parsed).is_some();
-                        let (one, port_schemas) = schemas(sess, &name, &gvnix, records)?;
+                        let (one, port_fields) = schemas(sess, &name, &gvnix, records)?;
                         let mut load = |a: &str| -> Result<_, Refusal> {
                             let env = |k: &str| sess.env.get(&OsString::from(k)).cloned();
                             let d = crate::schema_file::load(a, &sess.cwd, &env)
@@ -666,15 +666,26 @@ fn plan_once(
                             Ok(Arc::new(d))
                         };
                         let declared = one.as_deref().map(&mut load).transpose()?;
-                        let port_schemas = port_schemas
-                            .into_iter()
-                            .map(|l| {
-                                l.into_iter()
-                                    .map(|w| Ok((w.clone(), load(&w.schema)?)))
-                                    .collect::<Result<Vec<_>, Refusal>>()
-                                    .map(Arc::new)
-                            })
-                            .collect::<Result<Vec<_>, Refusal>>()?;
+                        let select = |s: &Option<String>| {
+                            let r = s.as_deref().map(crate::reshape::parse).transpose();
+                            r.map(|r| r.map(Arc::new))
+                                .map_err(|m| refuse(format!("{name}: --port in: {m}"), 2))
+                        };
+                        let mut port_choices = Vec::new();
+                        for (list, by_port) in &port_fields {
+                            let mut all = Vec::new();
+                            for w in list {
+                                all.push(crate::schema_file::Choice {
+                                    when: w.clone(),
+                                    declared: match w.schema.as_str() {
+                                        "" => None,
+                                        n => Some(load(n)?),
+                                    },
+                                    select: select(&w.select)?,
+                                });
+                            }
+                            port_choices.push((Arc::new(all), select(by_port)?));
+                        }
                         if let (Some(i), Some(At::Input)) = (&in_spec, in_at) {
                             // A decode stage in front: it reads what the applet would have
                             // (`<` included) and hands it records.
@@ -772,8 +783,8 @@ fn plan_once(
                         actions.extend(applet.actions(&parsed, &plan));
                         let mut routing = route_plan(sess, &name, &gvnix, &mut actions)?;
                         in_ports[spec_i] = std::mem::take(&mut routing.input);
-                        for (p, l) in in_ports[spec_i].iter_mut().zip(port_schemas) {
-                            p.schemas = l;
+                        for (p, l) in in_ports[spec_i].iter_mut().zip(port_choices) {
+                            (p.schemas, p.select) = l;
                         }
                         if in_spec.is_none() && wants_packed(applet.meta()) {
                             if in_ports[spec_i].len() > 1
@@ -1253,7 +1264,7 @@ fn plan_once(
                             });
                             let n = in_ports[spec_i].len();
                             let many = in_ports[spec_i].iter().any(InPort::is_pattern);
-                            let own = in_ports[spec_i].iter().any(|p| !p.schemas.is_empty());
+                            let own = in_ports[spec_i].iter().any(InPort::has_own_fields);
                             n > 1 || many || own || (n == 1 && asked && !unbounded)
                         });
                         if by_source && applet.output_format(&parsed).is_none() {
@@ -1587,6 +1598,9 @@ fn resolve_port(
     crate::profile::resolve(uri, prof.as_deref(), &dirs)
 }
 
+/// The entries of `schemas:` for a port, and the select for what they leave without one.
+type PortFields = (Vec<gvnix_ports::SchemaFor>, Option<String>);
+
 /// The schemas of a stage's inputs (F47): one for all, or a list for each `--port in=`.
 /// `?schema=` goes before `--schema`, and that before the port's profile.
 fn schemas(
@@ -1594,7 +1608,7 @@ fn schemas(
     name: &str,
     o: &GvnixOpts,
     records: bool,
-) -> Result<(Option<String>, Vec<Vec<gvnix_ports::SchemaFor>>), Refusal> {
+) -> Result<(Option<String>, Vec<PortFields>), Refusal> {
     use gvnix_ports::SchemaFor;
     let no_records = |what: &str| {
         refuse(
@@ -1610,7 +1624,7 @@ fn schemas(
             return Err(no_records("--schema-required"));
         }
     }
-    let mut all: Vec<Vec<SchemaFor>> = Vec::new();
+    let mut all: Vec<PortFields> = Vec::new();
     for (_, uri) in o.ports.iter().filter(|(p, _)| p == "in") {
         let spec = match uri.starts_with('@') {
             true => resolve_port(sess, o, uri).map(|r| r.spec),
@@ -1623,12 +1637,15 @@ fn schemas(
         if spec.schema.is_some() && !records {
             return Err(no_records("--port in: schema="));
         }
+        if spec.select.is_some() && !records && !uri.starts_with('@') {
+            return Err(no_records("--port in: select="));
+        }
         let list = match (spec.schema.as_deref(), o.schema.as_deref()) {
             (Some("none"), _) => Vec::new(),
             (Some(s), _) | (None, Some(s)) => vec![SchemaFor::all(s)],
             (None, None) => spec.schemas,
         };
-        if list.is_empty() && o.schema_required {
+        if list.iter().all(|s| s.schema.is_empty()) && o.schema_required {
             return Err(refuse(
                 format!(
                     "{name}: --port in: no schema for {} (--schema-required): schema= in the \
@@ -1638,7 +1655,7 @@ fn schemas(
                 2,
             ));
         }
-        all.push(list);
+        all.push((list, spec.select));
     }
     if !records {
         return Ok((None, Vec::new()));
@@ -1649,10 +1666,13 @@ fn schemas(
             2,
         ));
     }
-    match all.first().map(Vec::as_slice) {
+    let plain = all
+        .iter()
+        .all(|(l, s)| s.is_none() && l.iter().all(|e| e.select.is_none()));
+    match all.first().map(|(l, _)| l.as_slice()) {
         None => Ok((o.schema.clone(), Vec::new())),
         // the same for all: as --schema
-        Some([s]) if s.is_for_all() && all.iter().all(|l| l[..] == all[0][..]) => {
+        Some([s]) if plain && s.is_for_all() && all.iter().all(|a| *a == all[0]) => {
             Ok((Some(s.schema.clone()), Vec::new()))
         }
         _ => Ok((None, all)),
@@ -1822,6 +1842,7 @@ fn route_plan(
                 any: spec.any_order,
                 parallel: spec.parallel,
                 schemas: Arc::default(),
+                select: None,
             });
             if input.len() > 1 && input.iter().any(|i| matches!(i.from, InFrom::Nats(_))) {
                 return Err(refuse(
@@ -1833,9 +1854,15 @@ fn route_plan(
             }
             continue;
         }
-        if spec.any_order || spec.parallel.is_some() || spec.schema.is_some() {
+        if spec.any_order
+            || spec.parallel.is_some()
+            || spec.schema.is_some()
+            || (spec.select.is_some() && !uri.starts_with('@'))
+        {
             return Err(refuse(
-                format!("{name}: --port {p}: order=, parallel= and schema= are for --port in="),
+                format!(
+                    "{name}: --port {p}: order=, parallel=, schema= and select= are for --port in="
+                ),
                 2,
             ));
         }
@@ -2967,7 +2994,7 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
         let mut in_s3: Option<Box<dyn io::Read + Send>> = None;
         let mut by_input = None;
         if !ports.is_empty() {
-            let own = ports.iter().any(|p| !p.schemas.is_empty());
+            let own = ports.iter().any(InPort::has_own_fields);
             let several = sources.len() > 1 || own || !st.argv.is_empty();
             in_s3 = Some(match &st.kind {
                 Kind::Decode(_) if several => {

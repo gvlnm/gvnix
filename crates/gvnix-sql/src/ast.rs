@@ -258,6 +258,48 @@ impl Expr {
         }
     }
 
+    /// Hands every field reference in it to `f`, which may put something else in its place.
+    pub fn map_fields(&mut self, f: &mut dyn FnMut(&mut Expr)) {
+        let more: Vec<&mut Expr> = match self {
+            Expr::Field { .. } => return f(self),
+            Expr::Lit(..) => Vec::new(),
+            Expr::Index { base, index, .. } => vec![base, index],
+            Expr::Binary { l, r, .. } => vec![l, r],
+            Expr::Like { expr, pattern, .. } | Expr::Regexp { expr, pattern, .. } => {
+                vec![expr, pattern]
+            }
+            Expr::Between {
+                expr, low, high, ..
+            } => vec![expr, low, high],
+            Expr::InList { expr, list, .. } => {
+                let mut v: Vec<&mut Expr> = vec![expr];
+                v.extend(list);
+                v
+            }
+            Expr::Unary { expr, .. }
+            | Expr::IsNull { expr, .. }
+            | Expr::IsAbsent { expr, .. }
+            | Expr::IsBool { expr, .. }
+            | Expr::Cast { expr, .. } => vec![expr],
+            Expr::Call { args, .. } => args.iter_mut().collect(),
+            Expr::Case {
+                operand,
+                whens,
+                otherwise,
+                ..
+            } => {
+                let mut v: Vec<&mut Expr> = Vec::new();
+                v.extend(operand.as_deref_mut());
+                v.extend(whens.iter_mut().flat_map(|(a, b)| [a, b]));
+                v.extend(otherwise.as_deref_mut());
+                v
+            }
+        };
+        for e in more {
+            e.map_fields(f);
+        }
+    }
+
     /// The direct sub-expressions, in source order.
     pub fn children(&self) -> Vec<&Expr> {
         match self {

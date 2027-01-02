@@ -244,7 +244,10 @@ fn mistakes_in_a_profile() {
             "schemas:\n  - { schema: \"@web-v1\" }\n  - { schema: \"@web-v2\" }\n",
             "entry 2: never used",
         ),
-        ("schemas:\n  - { from: 2026-07-01 }\n", "entry 1: no schema"),
+        (
+            "schemas:\n  - { from: 2026-07-01 }\n",
+            "entry 1: no schema: and no select:",
+        ),
         (
             "schemas:\n  - { schema: \"@web-v1\", from: July }\n",
             "from is a date",
@@ -262,5 +265,168 @@ fn mistakes_in_a_profile() {
         assert!(c == 1 && o.contains(want), "{lines}: {o}");
     }
     let (_, e, c) = t.run(&["seq", "2", "--port", "out=file:x?schema=@web-v1"]);
-    assert!(c == 2 && e.contains("schema= are for --port in="), "{e}");
+    assert!(
+        c == 2 && e.contains("schema= and select= are for --port in="),
+        "{e}"
+    );
+}
+
+const SAME: &str = "SELECT time, status, path ORDER BY path";
+
+/// A renamed field is written once, in the profile.
+#[test]
+fn a_select_gives_all_versions_the_same_names() {
+    let t = T::new();
+    let want = (
+        "{\"time\":1782777600000000000,\"status\":500,\"path\":\"/a\"}\n\
+         {\"time\":1782864001000000000,\"status\":404,\"path\":\"/b\"}\n"
+            .to_string(),
+        String::new(),
+        0,
+    );
+    let v = "schemas:\n  - { schema: \"@web-v2\", from: 2026-07-01 }\n  - { schema: \"@web-v1\"";
+    // in the entry of one version, or for all
+    for lines in [
+        format!("{v}, select: \"code AS status, *\" }}\n"),
+        format!("{v} }}\nselect: \"COALESCE(status, code) AS status, *\"\n"),
+    ] {
+        t.profile(&lines);
+        assert_eq!(t.sql("in=@file/web", &[], SAME), want, "{lines}");
+        assert_eq!(
+            t.sql("in=@file/web?order=any", &["--schema-required"], SAME),
+            want
+        );
+    }
+    let (o, _, _) = t.run(&["explain", "from", "jsonl", "--port", "in=@file/web"]);
+    assert!(
+        o.contains("    select: COALESCE(status, code) AS status, *\n"),
+        "{o}"
+    );
+    // everything, without --sql: the names of the select first, nothing twice
+    let (o, e, c) = t.run(&["from", "jsonl", "--port", "in=@file/web"]);
+    assert_eq!((e.as_str(), c), ("", 0));
+    let first = o.lines().next().unwrap();
+    assert!(first.starts_with("{\"status\":500,\"time\":"), "{first}");
+    assert_eq!(first.matches("\"status\"").count(), 1);
+    // the command line goes before the profile; text is read as ever
+    let (o, e, c) = t.sql("in=@file/web?select=path", &[], "SELECT *");
+    assert_eq!(
+        (o.as_str(), e.as_str(), c),
+        ("{\"path\":\"/a\"}\n{\"path\":\"/b\"}\n", "", 0)
+    );
+    assert_eq!(t.run(&["wc", "-l", "--port", "in=@file/web"]).0, "2\n");
+}
+
+#[test]
+fn a_select_without_a_schema() {
+    let t = T::new();
+    t.put(
+        "x/a.jsonl",
+        "{\"@timestamp\":\"t1\",\"level\":\"WARN\",\"id\":1}\n",
+    );
+    t.put(
+        "x/b.jsonl",
+        "{\"time\":\"t2\",\"severity\":\"info\",\"id\":[2]}\n",
+    );
+    let a = "in=file:x/a.jsonl?select=\"@timestamp\" AS time, LOWER(level) AS severity, *";
+    let all = [
+        "from",
+        "jsonl",
+        "--port",
+        a,
+        "--port",
+        "in=file:x/b.jsonl",
+        "--sql",
+    ];
+    let (o, e, c) = t.run(&[&all[..], &["SELECT time, severity"]].concat());
+    let want = "{\"time\":\"t1\",\"severity\":\"warn\"}\n{\"time\":\"t2\",\"severity\":\"info\"}\n";
+    assert_eq!((o.as_str(), e.as_str(), c), (want, "", 0));
+    // what nobody reads still stops nothing, and what is read does
+    let (_, e, c) = t.run(&[&all[..], &["SELECT id"]].concat());
+    assert!(c == 1 && e.contains("‘id’"), "{e}");
+    // one name for both: "@timestamp" is no text where the field is missing
+    let both = "in=file:x/*.jsonl?select=COALESCE(time, \"@timestamp\") AS time, source AS file";
+    let (o, e, c) = t.sql(both, &[], "SELECT file, time");
+    let want =
+        "{\"file\":\"x/a.jsonl\",\"time\":\"t1\"}\n{\"file\":\"x/b.jsonl\",\"time\":\"t2\"}\n";
+    assert_eq!((o.as_str(), e.as_str(), c), (want, "", 0));
+    // a typing mistake is told
+    let (o, e, c) = t.sql(
+        "in=file:x/a.jsonl?select=levle AS l, id",
+        &[],
+        "SELECT l, id",
+    );
+    assert_eq!((o.as_str(), c), ("{\"l\":null,\"id\":1}\n", 0));
+    assert!(
+        e.contains("no input of select") && e.contains("‘levle’"),
+        "{e}"
+    );
+    // entries without a schema
+    t.put(
+        "home/ports/file/x.yml",
+        "kind: file\nversion: 1\npath: \"x/*.jsonl\"\nschemas:\n  - { key: \"*/a*\", select: \"id AS n\" }\n  - { select: \"time AS n\" }\n",
+    );
+    let (_, e, c) = t.sql("in=@file/x", &[], "SELECT n");
+    assert!(
+        c == 1 && e.contains("‘n’ is a whole number in x/a.jsonl and text in x/b.jsonl"),
+        "{e}"
+    );
+    let (_, e, c) = t.sql("in=@file/x", &["--schema-required"], "SELECT n");
+    assert!(c == 2 && e.contains("--schema-required"), "{e}");
+}
+
+/// A field that comes after the records that were looked at, and more inputs than stay open.
+#[test]
+fn a_select_over_many_inputs_and_late_fields() {
+    let t = T::new();
+    for i in 0..230 {
+        t.put(
+            &format!("m/{i:03}.jsonl"),
+            &format!("{{\"v\":{i}}}\n").repeat(3),
+        );
+    }
+    let (o, e, c) = t.sql(
+        "in=file:m/*.jsonl?select=v + 1 AS w",
+        &[],
+        "SELECT count(*) AS n, sum(w) AS s",
+    );
+    assert_eq!(
+        (o.as_str(), e.as_str(), c),
+        ("{\"n\":690,\"s\":79695}\n", "", 0)
+    );
+    let late = format!("{}{{\"a\":1,\"b\":2}}\n", "{\"a\":1}\n".repeat(150));
+    t.put("late.jsonl", &late);
+    let p = "in=file:late.jsonl?select=COALESCE(b, a) AS c, a";
+    let (_, e, c) = t.sql(p, &[], "SELECT sum(c) AS s");
+    assert!(
+        c == 1 && e.contains("record 151: field ‘b’ first appears here"),
+        "{e}"
+    );
+    let (o, _, c) = t.sql(p, &[], "SELECT sum(a) AS s");
+    assert_eq!((o.as_str(), c), ("{\"s\":151}\n", 0));
+}
+
+#[test]
+fn mistakes_in_a_select() {
+    let t = T::new();
+    for (lines, want) in [
+        ("select: \"count(*) AS n\"\n", "for each record"),
+        ("select: \"a AS x, b AS x\"\n", "two fields named 'x'"),
+        ("select: \"nofunc(a)\"\n", "nofunc"),
+        ("select: [a]\n", "select is a list of fields, not"),
+        (
+            "schemas:\n  - { select: \"a WHERE b\" }\n",
+            "entry 1: select 'a WHERE b'",
+        ),
+    ] {
+        t.profile(lines);
+        let (_, e, c) = t.run(&["from", "jsonl", "--port", "in=@file/web"]);
+        assert!(c == 2 && e.contains(want), "{lines}: {e}");
+    }
+    let (_, e, c) = t.run(&["cat", "--port", "in=file:x?select=a"]);
+    assert!(c == 2 && e.contains("describes decoded records"), "{e}");
+    let (_, e, c) = t.run(&["seq", "2", "--port", "out=file:x?select=a"]);
+    assert!(c == 2 && e.contains("select= are for --port in="), "{e}");
+    let (_, e, c) = t.run(&["from", "jsonl", "--port", "in=nats://h/s?select=a"]);
+    assert!(c == 2 && e.contains("select= is for files"), "{e}");
 }

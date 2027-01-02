@@ -209,27 +209,32 @@ pub fn date_in(name: &str) -> Option<String> {
     })
 }
 
-/// A schema and the inputs it is for.
-pub type Choice = (gvnix_ports::SchemaFor, Arc<Declared>);
+/// An entry of `schemas:`, ready for use.
+#[derive(Debug)]
+pub struct Choice {
+    pub when: gvnix_ports::SchemaFor,
+    /// `None`: the first records decide.
+    pub declared: Option<Arc<Declared>>,
+    pub select: Option<Arc<crate::reshape::Reshape>>,
+}
 
 /// The first schema for an input. `key`: its key or path. `fields`: of its first records.
 pub fn choose<'a>(
     all: &'a [Choice],
     key: &str,
     fields: &dyn Fn(&str) -> bool,
-) -> Option<&'a Arc<Declared>> {
+) -> Option<&'a Choice> {
     let date = date_in(key);
-    all.iter()
-        .find(|(w, _)| {
-            w.from
+    all.iter().find(|c| {
+        let w = &c.when;
+        w.from
+            .as_ref()
+            .is_none_or(|f| date.as_ref().is_some_and(|d| d >= f))
+            && w.key
                 .as_ref()
-                .is_none_or(|f| date.as_ref().is_some_and(|d| d >= f))
-                && w.key
-                    .as_ref()
-                    .is_none_or(|p| crate::inputs::fits(p.as_bytes(), key.as_bytes()))
-                && w.has.iter().all(|f| fields(f))
-        })
-        .map(|(_, d)| d)
+                .is_none_or(|p| crate::inputs::fits(p.as_bytes(), key.as_bytes()))
+            && w.has.iter().all(|f| fields(f))
+    })
 }
 
 impl Declared {

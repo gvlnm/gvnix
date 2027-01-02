@@ -826,6 +826,11 @@ of which each input takes the first that fits: `from` is the earliest date in it
 when the inputs are open, and are put together by name as those of any inputs; declared text stays text. `--schema-required`: an input that no
 schema is for is an error (`on_error=skip` passes it over). Every schema file named is read at plan time (`gvnix.schema.read`).
 
+`select: LIST` (profile, an entry of `schemas:`, or `?select=`; not for `nats`) is a select list that runs on each record of one input before the
+merge. Expressions row by row only: no aggregates, `WHERE` or `LIMIT`. Unlike in `--sql`, `*` leaves out the names that the list makes, and a field that the
+input lacks is NULL even in double quotes (never the text). Only what the query reads is computed; only that has to agree between inputs.
+Precedence: `?select=`, the entry's, the profile's.
+
 #### 7.1.5 Web inputs (since 0.1.9)
 
 `--port in=https://HOST/PATH?QUERY#cred=NAME&ca=PATH&on_error=skip` (or `http://`), and profiles of kind `http` (`url:`, `credential:`,

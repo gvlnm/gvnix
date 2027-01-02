@@ -385,12 +385,14 @@ pub struct PortSpec {
     pub schema: Option<String>,
     /// A profile's `schema:` or `schemas:`: the first that fits an input counts.
     pub schemas: Vec<SchemaFor>,
+    /// `?select=LIST`, or a profile's `select:`: what each record of an input becomes.
+    pub select: Option<String>,
 }
 
 /// A schema, and the inputs it is for (all conditions that are given have to hold).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SchemaFor {
-    /// `@NAME`, or a file.
+    /// `@NAME`, or a file; empty: an entry with `select` only.
     pub schema: String,
     /// `YYYY-MM-DD`: the date in the name of the input is this or a later one.
     pub from: Option<String>,
@@ -398,6 +400,8 @@ pub struct SchemaFor {
     pub key: Option<String>,
     /// Fields that the first records have.
     pub has: Vec<String>,
+    /// As [`PortSpec::select`], for these inputs.
+    pub select: Option<String>,
 }
 
 impl SchemaFor {
@@ -427,6 +431,7 @@ impl PortSpec {
             parallel: None,
             schema: None,
             schemas: Vec::new(),
+            select: None,
         }
     }
 
@@ -456,7 +461,7 @@ fn parse_web(uri: &str) -> Result<PortSpec, String> {
     let mut spec = PortSpec::to(PortTarget::Http(Box::new(t)));
     for kv in query.iter().flat_map(|q| q.split('&')) {
         let k = kv.split('=').next().unwrap_or("");
-        if !matches!(k, "" | "format" | "append" | "schema")
+        if !matches!(k, "" | "format" | "append" | "schema" | "select")
             && apply_params(&mut spec.clone(), kv).is_ok()
         {
             return Err(format!(
@@ -833,6 +838,11 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                 spec.parallel = n.parse().ok();
             }
             Some(("schema", n)) if !n.is_empty() => spec.schema = Some(pct_decode(n)?),
+            Some(("select", l)) if !l.is_empty() => {
+                spec.select = Some(pct_decode(l)?);
+                // it goes before those of a profile
+                spec.schemas.iter_mut().for_each(|s| s.select = None);
+            }
             Some(("on_error", "skip")) => spec.on_error = OnError::Skip,
             Some(("on_error", "fail")) => spec.on_error = OnError::Fail,
             Some(("on_error", "drop")) => spec.on_error = OnError::Drop,
@@ -865,7 +875,7 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                     "unknown parameter '{kv}' (parameters: format=FMT, append=true, \
                      on_error=fail|drop|port:NAME (in: fail|skip), \
                      compress=auto|none|gzip|bzip2|xz|zstd; in: order=input|any, \
-                     parallel=1..64, schema=@NAME|FILE|none{s3})"
+                     parallel=1..64, schema=@NAME|FILE|none, select=LIST{s3})"
                 ));
             }
         }
@@ -946,6 +956,12 @@ pub fn check(spec: &PortSpec) -> Result<(), String> {
         }
         if spec.append {
             return Err(format!("{}: append= is for files", t.uri()));
+        }
+        if spec.select.is_some() {
+            return Err(format!(
+                "{}: select= is for files, S3 objects and web addresses",
+                t.uri()
+            ));
         }
         if t.ca.is_some() && t.tls == Some(false) {
             return Err(format!("{}: ca= needs TLS (tls=false given)", t.uri()));

@@ -13,6 +13,7 @@ mod nats;
 pub mod pipeline;
 pub mod profile;
 pub mod query;
+pub mod reshape;
 pub mod routes;
 mod s3;
 pub mod schema_file;

@@ -16,12 +16,15 @@ What changed for users of gvnix. Each command has its own version and a detailed
   together by name; only those a query reads have to agree. They are read at the same time (`?parallel=N`), in order or, faster, with `?order=any`. `*` stands for all
   objects or files that fit (`in=s3://logs/2027/01/*.gz`). The profile of a port can name the schema of its
   records, or one for each version of a log (`schemas:`, by date, name or fields), and `--schema-required` refuses an input without one.
+  Its `select:` gives fields of different names one name, for every query.
   Web addresses are inputs as well
   (`'in=https://HOST/PATH?QUERY#cred=NAME'`, our settings after the `#`). `source` names the input of a row, and `?on_error=skip` goes on without an
   input that fails. Before, only the last `--port in=` was read, without a word. See [guide 13](docs/guides/13-ports.md).
 - **Changed:** when an input breaks (a cut download, a damaged record), an S3 output is not written, in the whole pipeline. Before, the
   result from half the input took the place of the object that was there. A file keeps what was written, as after `>`.
 - **Changed:** a field that first appears after the first 100 records, or that a `--schema` file lacks, is an error only when the query reads it.
+- **Changed:** the audit log no longer has the query of a web address (`https://host/path?***`), for `curl` and all other commands: it may hold
+  a key, as in a signed link.
 - Fixed: `--port out=…` added a newline when the output did not end with one. Text was not harmed; packed and other binary files
   were: `gzip` reported them as damaged. A command whose whole output goes to a file or an S3 object now writes its own bytes
   there, as `> FILE` does. To write such files with 0.1.8 or older, use `> FILE`.

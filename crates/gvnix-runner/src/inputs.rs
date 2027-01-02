@@ -5,6 +5,7 @@
 //! joined ([`Joined`]); records are decoded by input, each with its own fields
 //! ([`crate::decode`]).
 
+use crate::reshape::Reshape;
 use crate::schema_file::Choice;
 use gvnix_ports::{HttpTarget, NatsTarget, S3Target, Unpacking};
 use std::collections::VecDeque;
@@ -35,6 +36,8 @@ pub(crate) struct InPort {
     pub parallel: Option<usize>,
     /// The schemas its inputs choose from; empty: the first records decide.
     pub schemas: Arc<Vec<Choice>>,
+    /// `select:` for those whose schema brings none.
+    pub select: Option<Arc<Reshape>>,
 }
 
 impl InPort {
@@ -63,6 +66,11 @@ impl InPort {
             From::Http(t) => t.url.target.split('?').next().unwrap_or("").to_string(),
             _ => self.plain(),
         }
+    }
+
+    /// Its records are not taken as they come: the decoder has to know each input.
+    pub fn has_own_fields(&self) -> bool {
+        !self.schemas.is_empty() || self.select.is_some()
     }
 
     /// A subscription with no `max=`, `idle=` or `for=` never ends (02 §13.2).
@@ -96,6 +104,7 @@ struct Found {
     skip: bool,
     client: Option<gvnix_s3::Client>,
     schemas: Arc<Vec<Choice>>,
+    select: Option<Arc<Reshape>>,
 }
 
 /// Finds what the `*` of a port stands for, in the order of the names.
@@ -106,6 +115,7 @@ fn found(p: &InPort, st: &crate::s3::Stage<'_>) -> Result<Vec<Found>, String> {
         skip: p.skip,
         client,
         schemas: p.schemas.clone(),
+        select: p.select.clone(),
     };
     let too_many = || format!("{}: more than {MOST} fit", p.name());
     let all = match &p.from {
@@ -225,6 +235,7 @@ impl Found {
             any: false,
             parallel: None,
             schemas: self.schemas.clone(),
+            select: self.select.clone(),
         }
     }
 
@@ -314,6 +325,7 @@ pub(crate) fn open_all(
             open: None,
             key: String::new(),
             schemas: Arc::default(),
+            select: None,
         }]);
     }
     let mut all = Vec::new();
@@ -347,6 +359,7 @@ pub(crate) fn open_all(
                 open: Some(open),
                 key: f.port().key(),
                 schemas: f.schemas.clone(),
+                select: f.select.clone(),
             }),
             Err(m) if f.skip => skipped.add(format!("{} (skipped)", named(&name, &m))),
             Err(m) => return Err(m),
@@ -445,6 +458,7 @@ pub struct Source {
     /// Its key or path, and the schemas to choose from.
     pub key: String,
     pub schemas: Arc<Vec<Choice>>,
+    pub select: Option<Arc<Reshape>>,
 }
 
 /// How several inputs are read.
@@ -622,6 +636,7 @@ pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<So
             open: None,
             key: String::new(),
             schemas: Arc::default(),
+            select: None,
         })
         .collect())
 }
@@ -734,6 +749,7 @@ mod tests {
             open: None,
             key: String::new(),
             schemas: Arc::default(),
+            select: None,
         }
     }
 

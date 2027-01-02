@@ -15,6 +15,7 @@
 //! skipped silently. Messages quote names and never echo raw input.
 
 use crate::inputs::{Skipped, Source, Together, named, spread};
+use crate::reshape::{Made, Reshape};
 use gvnix_applet_api::{Flow, Input, StageIo, TextFormatter, quote_arg};
 use gvnix_core::{ErrRecord, FieldCost, FieldDef, LogicalType, Schema, SchemaId, Status, Value};
 use gvnix_formats::Record;
@@ -290,6 +291,11 @@ fn schema_of(fields: &[(String, Option<LogicalType>)]) -> Arc<Schema> {
     {
         return Schema::text();
     }
+    plain_schema(fields)
+}
+
+/// `gvnix.in@1` with these fields.
+pub(crate) fn plain_schema(fields: &[(String, Option<LogicalType>)]) -> Arc<Schema> {
     let fields = fields
         .iter()
         .map(|(n, t)| {
@@ -635,11 +641,83 @@ struct Head {
     first: VecDeque<Record>,
     /// The schema it chose from those of its port.
     declared: Option<Arc<crate::schema_file::Declared>>,
+    select: Option<Arc<Reshape>>,
+    made: Option<Own>,
+    /// What it gives: its own fields, or those of the select.
     fields: Vec<(String, Option<LogicalType>)>,
     /// Nothing comes after `first`, or this error.
     end: bool,
     failed: Option<String>,
     n: u64,
+}
+
+/// The select of one input, and the rows it is made from.
+struct Own {
+    made: Made,
+    fit: Fit,
+    /// The input's name is the last value of its rows.
+    source: Option<Value>,
+}
+
+impl Own {
+    fn row(&self, rec: Record) -> Result<Vec<Value>, String> {
+        let mut row = self.fit.row(rec)?;
+        row.extend(self.source.clone());
+        Ok(self.made.row(&row))
+    }
+}
+
+impl Head {
+    /// Fits its select to its fields, and takes those of the result. `want`: what is read.
+    fn reshape(&mut self, want: Option<&[String]>, env: &gvnix_sql::Env) -> Result<(), String> {
+        let Some(s) = &self.select else {
+            return Ok(());
+        };
+        let own = std::mem::take(&mut self.fields);
+        let source = s.names().iter().any(|n| n == SOURCE) && !own.iter().any(|(n, _)| n == SOURCE);
+        let made = s
+            .for_input(&own, source, want, env.clone())
+            .map_err(|m| format!("{}: select: {m}", self.name))?;
+        // a field that comes later and is read is an error, as without a select
+        let read = match want {
+            None if s.star() => None,
+            _ => {
+                let later = want.unwrap_or_default().iter().filter(|n| s.hands_on(n));
+                Some(made.reads.iter().chain(later).cloned().collect())
+            }
+        };
+        self.fields = made.fields.clone();
+        self.made = Some(Own {
+            made,
+            fit: Fit {
+                declared: self.declared.clone(),
+                follow: false,
+                schema: plain_schema(&own),
+                read,
+                infer_n: INFER,
+            },
+            source: source.then(|| Value::Str(self.plain.as_str().into())),
+        });
+        Ok(())
+    }
+
+    /// The values of the field `n` in its first records.
+    fn values(&self, n: &str) -> Vec<Result<Value, String>> {
+        if let Some(own) = &self.made {
+            let i = own.made.fields.iter().position(|(m, _)| m == n);
+            let value = |i: usize, r: &Record| Ok(own.row(r.clone())?.swap_remove(i));
+            return match i {
+                Some(i) => self.first.iter().map(|r| value(i, r)).collect(),
+                None => Vec::new(),
+            };
+        }
+        let of = self.first.iter().flatten().filter(|(k, _)| k == n);
+        of.map(|(k, v)| match &self.declared {
+            Some(d) => d.value(k, v.clone()),
+            None => Ok(v.clone()),
+        })
+        .collect()
+    }
 }
 
 fn type_word(t: LogicalType) -> &'static str {
@@ -699,13 +777,9 @@ fn together(
             let fits = |t: LogicalType| {
                 let s = schema_of_one(n, t);
                 heads[..=i].iter().all(|h| {
-                    let mut of = h.first.iter().flatten().filter(|(k, _)| k == n);
-                    of.all(|(k, v)| {
-                        let v = match &h.declared {
-                            Some(d) => d.value(k, v.clone()),
-                            None => Ok(v.clone()),
-                        };
-                        v.is_ok_and(|v| gvnix_formats::fit(&s, vec![(k.clone(), v)]).is_ok())
+                    let mut all = h.values(n).into_iter();
+                    all.all(|v| {
+                        v.is_ok_and(|v| gvnix_formats::fit(&s, vec![(n.clone(), v)]).is_ok())
                     })
                 })
             };
@@ -733,11 +807,33 @@ fn schema_of_one(n: &str, t: LogicalType) -> Schema {
     Schema::new(SchemaId::new("gvnix.in", "1"), vec![f])
 }
 
+/// Fields that a select names and none of its inputs has, as by a typing mistake. An input with
+/// no records does not count.
+fn unknown(heads: &[Head]) -> Vec<(String, String)> {
+    let mut seen: Vec<(&Arc<Reshape>, Vec<String>)> = Vec::new();
+    for h in heads.iter().filter(|h| !h.first.is_empty()) {
+        let (Some(s), Some(own)) = (&h.select, &h.made) else {
+            continue;
+        };
+        let has = |n: &String| {
+            own.source.is_some() && n == SOURCE || own.fit.schema.field_id(n).is_some()
+        };
+        match seen.iter_mut().find(|(r, _)| Arc::ptr_eq(r, s)) {
+            Some((_, left)) => left.retain(|n| !has(n)),
+            None => seen.push((s, s.names().into_iter().filter(|n| !has(n)).collect())),
+        }
+    }
+    let all = seen.into_iter();
+    all.flat_map(|(s, left)| left.into_iter().map(|n| (s.text.clone(), n)))
+        .collect()
+}
+
 /// Opens the decoder of an input and reads its first records.
 ///
 /// `look`: otherwise its fields are not asked. `keep`: it stays open until its rows are read.
 fn head(s: Source, fmt: &str, look: bool, keep: bool, required: bool) -> Head {
-    let look = look || s.schemas.iter().any(|(w, _)| !w.has.is_empty());
+    let selects = s.select.is_some() || s.schemas.iter().any(|c| c.select.is_some());
+    let look = look || selects || s.schemas.iter().any(|c| !c.when.has.is_empty());
     let mut h = Head {
         name: s.name,
         plain: s.plain,
@@ -748,6 +844,8 @@ fn head(s: Source, fmt: &str, look: bool, keep: bool, required: bool) -> Head {
         open: s.open,
         first: VecDeque::new(),
         declared: None,
+        select: None,
+        made: None,
         fields: Vec::new(),
         end: false,
         failed: None,
@@ -762,7 +860,9 @@ fn head(s: Source, fmt: &str, look: bool, keep: bool, required: bool) -> Head {
         }
     }
     let has = |f: &str| h.first.iter().flatten().any(|(k, _)| k == f);
-    h.declared = crate::schema_file::choose(&s.schemas, &s.key, &has).cloned();
+    let choice = crate::schema_file::choose(&s.schemas, &s.key, &has);
+    h.declared = choice.and_then(|c| c.declared.clone());
+    h.select = choice.and_then(|c| c.select.clone()).or(s.select);
     let fields = match &h.declared {
         Some(d) => Ok(d.fields()),
         // one that failed already says why
@@ -816,28 +916,31 @@ fn rows_of(mut h: Head, fmt: &str, fit: &Fit, column: Option<usize>, to: &SyncSe
     }
     let name: Value = Value::Str(h.plain.as_str().into());
     let width = fit.schema.fields.len();
-    // where the fields of its own schema go, and as what
-    let own = h.declared.clone().map(|d| {
-        let to: Vec<_> = d
-            .schema
-            .fields
-            .iter()
-            .map(|f| {
-                let i = fit.schema.field_id(&f.path)? as usize;
-                Some((i, fit.schema.fields[i].ty))
-            })
-            .collect();
-        (d, to)
+    // its rows have their own fields: where these go, and as what
+    let own = (h.declared.is_some() || h.made.is_some()).then(|| {
+        let place = |(n, _): &(String, _)| {
+            let i = fit.schema.field_id(n)? as usize;
+            Some((i, fit.schema.fields[i].ty))
+        };
+        h.fields.iter().map(place).collect::<Vec<_>>()
     });
+    let (made, declared) = (h.made.take(), h.declared.clone());
     let row_of = |mut rec: Record| {
-        let Some((d, places)) = &own else {
+        let Some(places) = &own else {
             return fit.row(rec);
         };
-        if let Some(read) = &fit.read {
-            rec.retain(|(k, _)| read.iter().any(|r| r == k));
-        }
+        let values = match (&made, &declared) {
+            (Some(own), _) => own.row(rec)?,
+            (None, Some(d)) => {
+                if let Some(read) = &fit.read {
+                    rec.retain(|(k, _)| read.iter().any(|r| r == k));
+                }
+                d.fit(rec)?
+            }
+            (None, None) => return fit.row(rec),
+        };
         let mut row = vec![Value::Absent; width];
-        for (v, place) in d.fit(rec)?.into_iter().zip(places) {
+        for (v, place) in values.into_iter().zip(places) {
             if let Some((i, ty)) = place {
                 row[*i] = gvnix_formats::coerce(*ty, v)?;
             }
@@ -926,6 +1029,20 @@ fn run_sources(
     }
     let mut read = read_by(job);
     let mut column = None;
+    for h in &mut heads {
+        if let Err(m) = h.reshape(read.as_deref(), &job.env) {
+            return fail(prog, io, format!("{what}: {m}"));
+        }
+    }
+    for (select, field) in unknown(&heads) {
+        let _ = io.err().line(
+            format!(
+                "{prog}: note: {what}: no input of select '{select}' has the field {}: NULL there",
+                quote_arg(&field)
+            )
+            .as_bytes(),
+        );
+    }
     let schema = match &job.declared {
         Some(d) => d.schema.clone(),
         None => {
