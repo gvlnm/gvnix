@@ -79,7 +79,7 @@ without starting it:
 ```yaml
 form: 1
 name: hosts
-version: 0.1.8                 # of your gvnix
+version: 0.1.9                 # of your gvnix
 kind: command                  # or data
 platform: linux-x86_64
 license: MIT
@@ -138,8 +138,8 @@ cargo xtask packages make --key ~/keys/me.key --id me --out ~/release ~/hosts
 install it:
 
 ```console
-$ gvnix pkg install ~/release/gvnix-pkg-hosts-0.1.8-linux-x86_64.tgz
-pkg: /home/you/release/gvnix-pkg-hosts-0.1.8-linux-x86_64.tgz: signed by key "me", which is not trusted here
+$ gvnix pkg install ~/release/gvnix-pkg-hosts-0.1.9-linux-x86_64.tgz
+pkg: /home/you/release/gvnix-pkg-hosts-0.1.9-linux-x86_64.tgz: signed by key "me", which is not trusted here
 ```
 
 Trust it by copying `me.pub` to `~/.gvnix/keys/`, or to `/etc/gvnix/keys/` for all users. Others must not be able
@@ -148,8 +148,8 @@ to write there.
 ## 4. Use it
 
 ```console
-$ gvnix pkg install ~/release/gvnix-pkg-hosts-0.1.8-linux-x86_64.tgz
-hosts            0.1.8      user   installed the names in a hosts file
+$ gvnix pkg install ~/release/gvnix-pkg-hosts-0.1.9-linux-x86_64.tgz
+hosts            0.1.9      user   installed the names in a hosts file
 $ gvnix hosts h
 127.0.0.1        localhost
 192.168.1.10     nas
@@ -165,7 +165,7 @@ $ gvnix hosts h
 hosts: the package is not used: bin/gvnix-hosts was changed
 $ gvnix pkg verify
 pkg: hosts: bin/gvnix-hosts was changed
-hosts            0.1.8      user   bad       bin/gvnix-hosts was changed
+hosts            0.1.9      user   bad       bin/gvnix-hosts was changed
 ```
 
 `gvnix pkg install` with the same file puts it right.

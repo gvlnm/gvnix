@@ -3,7 +3,7 @@
 What changed for users of gvnix. Each command has its own version and a detailed
 `applets/NAME/CHANGELOG.md`; `gvnix NAME --gvnix-version` prints the version you have.
 
-## Not released yet
+## 0.1.9 (2027-01-02)
 
 - New commands: `gzip`, `gunzip` and `zcat`, compatible with GNU gzip 1.12. `gzip -l` gives rows, so `--sql`, `--emit jsonl` and
   ports work with it. An unfinished file is private and goes when something fails; the source stays until its replacement is
