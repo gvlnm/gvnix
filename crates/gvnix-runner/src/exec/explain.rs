@@ -207,6 +207,11 @@ fn port(name: &str, spec: &gvnix_ports::PortSpec) -> String {
     if spec.append {
         q.push("append=true".into());
     }
+    match (spec.packing(), spec.compress) {
+        (Some((p, _)), _) => q.push(format!("compress={}", p.name())),
+        (None, gvnix_ports::Unpacking::None) => q.push("compress=none".into()),
+        (None, _) => {}
+    }
     match &spec.on_error {
         gvnix_ports::OnError::Fail => {}
         gvnix_ports::OnError::Drop => q.push("on_error=drop".into()),
@@ -262,7 +267,12 @@ pub(super) fn render(stages: &[Stage], actions: &[Action]) -> String {
                 };
                 let _ = writeln!(out, "  output: {output}");
                 if let Some((n, s)) = &st.out_port {
-                    let _ = writeln!(out, "  written to {}, as it is", port(n, s));
+                    let how = match s.packing() {
+                        None => ", as it is",
+                        Some((_, true)) => "",
+                        Some((_, false)) => " (packed, unless it is already)",
+                    };
+                    let _ = writeln!(out, "  written to {}{how}", port(n, s));
                 }
                 let _ = writeln!(out, "  lowering: {}", fragment(&st.lowering));
                 if let Some(f) = early {

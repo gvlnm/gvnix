@@ -287,6 +287,53 @@ pub enum OnError {
     Port(String),
 }
 
+/// A compression format of `?compress=`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Packing {
+    Gzip,
+    Bzip2,
+    Xz,
+    Zstd,
+}
+
+impl Packing {
+    pub fn name(self) -> &'static str {
+        match self {
+            Packing::Gzip => "gzip",
+            Packing::Bzip2 => "bzip2",
+            Packing::Xz => "xz",
+            Packing::Zstd => "zstd",
+        }
+    }
+
+    /// The format a name ends in (`.tgz` is a packed name too).
+    pub fn of_name(name: &str) -> Option<Packing> {
+        let (stem, end) = name.rsplit('/').next()?.rsplit_once('.')?;
+        if stem.is_empty() {
+            return None;
+        }
+        Some(match end {
+            "gz" | "tgz" => Packing::Gzip,
+            "bz2" | "tbz2" => Packing::Bzip2,
+            "xz" | "txz" => Packing::Xz,
+            "zst" | "tzst" => Packing::Zstd,
+            _ => return None,
+        })
+    }
+}
+
+/// `?compress=`: how a port packs what it writes or unpacks what it reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Unpacking {
+    /// Written: as the name ends, unless the data is packed already. Read: by the first bytes.
+    #[default]
+    Auto,
+    /// Never.
+    None,
+    /// Always, in this format.
+    As(Packing),
+}
+
 /// A parsed port URI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortSpec {
@@ -297,6 +344,24 @@ pub struct PortSpec {
     pub append: bool,
     /// `?on_error=fail|drop|port:NAME`.
     pub on_error: OnError,
+    /// `?compress=auto|none|gzip|bzip2|xz|zstd`.
+    pub compress: Unpacking,
+}
+
+impl PortSpec {
+    /// How this output packs, and whether also data that is packed already.
+    pub fn packing(&self) -> Option<(Packing, bool)> {
+        match (self.compress, &self.target) {
+            (Unpacking::As(p), _) => Some((p, true)),
+            (Unpacking::None, _) => None,
+            // a name that is not UTF-8 may still end in .gz
+            (Unpacking::Auto, PortTarget::File(f)) => {
+                Packing::of_name(&f.to_string_lossy()).map(|p| (p, false)) // lint: allow(lossy) only the ending counts
+            }
+            (Unpacking::Auto, PortTarget::S3(t)) => Packing::of_name(&t.key).map(|p| (p, false)),
+            _ => None,
+        }
+    }
 }
 
 /// Parses one URI. A scheme is letters/digits/`+-.` of length ≥ 2 before `:` (so `C:\x` and
@@ -407,6 +472,7 @@ pub fn parse_port_uri(uri: &str) -> Result<PortSpec, String> {
         format: None,
         append: false,
         on_error: OnError::Fail,
+        compress: Unpacking::Auto,
     };
     if let Some(q) = query {
         apply_params(&mut spec, q).map_err(|m| format!("'{uri}': {m}"))?;
@@ -638,6 +704,12 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
             Some(("format", f)) if !f.is_empty() => spec.format = Some(f.to_string()),
             Some(("append", "true")) => spec.append = true,
             Some(("append", "false")) => spec.append = false,
+            Some(("compress", "auto")) => spec.compress = Unpacking::Auto,
+            Some(("compress", "none")) => spec.compress = Unpacking::None,
+            Some(("compress", "gzip")) => spec.compress = Unpacking::As(Packing::Gzip),
+            Some(("compress", "bzip2")) => spec.compress = Unpacking::As(Packing::Bzip2),
+            Some(("compress", "xz")) => spec.compress = Unpacking::As(Packing::Xz),
+            Some(("compress", "zstd")) => spec.compress = Unpacking::As(Packing::Zstd),
             Some(("on_error", "fail")) => spec.on_error = OnError::Fail,
             Some(("on_error", "drop")) => spec.on_error = OnError::Drop,
             Some(("on_error", p)) if p.strip_prefix("port:").is_some_and(|n| !n.is_empty()) => {
@@ -666,7 +738,8 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
                 };
                 return Err(format!(
                     "unknown parameter '{kv}' (parameters: format=FMT, append=true, \
-                     on_error=fail|drop|port:NAME{s3})"
+                     on_error=fail|drop|port:NAME, \
+                     compress=auto|none|gzip|bzip2|xz|zstd{s3})"
                 ));
             }
         }
@@ -676,6 +749,14 @@ pub fn apply_params(spec: &mut PortSpec, query: &str) -> Result<(), String> {
 
 /// What a whole spec must satisfy (after a profile's settings and the command line's).
 pub fn check(spec: &PortSpec) -> Result<(), String> {
+    if let Unpacking::As(_) = spec.compress
+        && matches!(
+            spec.target,
+            PortTarget::Mqtt(_) | PortTarget::Nats(_) | PortTarget::Telegram(_)
+        )
+    {
+        return Err("compress= is for files and S3 objects, not for messages".into());
+    }
     if let PortTarget::Mqtt(t) = &spec.target {
         if t.topic.is_empty() {
             return Err(format!(

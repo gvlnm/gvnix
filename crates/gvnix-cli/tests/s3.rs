@@ -87,6 +87,62 @@ fn a_stage_reads_an_object_through_in() {
     assert_eq!((out.as_str(), err.as_str(), code), ("apple\npear\n", "", 0));
 }
 
+/// `compress=`, by the name and by the first bytes, in both directions.
+#[test]
+fn ports_pack_and_unpack() {
+    let t = T::new();
+    for (end, magic) in [
+        ("gz", &b"\x1f\x8b"[..]),
+        ("bz2", b"BZh"),
+        ("xz", b"\xfd7zXZ"),
+        ("zst", b"\x28\xb5\x2f\xfd"),
+    ] {
+        let uri = t.uri(&format!("bkt/n.{end}"));
+        let r = t.run(&["seq", "9000", "--port", &format!("out={uri}")]);
+        assert_eq!(r, (String::new(), String::new(), 0), "{end}");
+        let o = t.s3.object("bkt", &format!("n.{end}")).unwrap();
+        assert!(o.starts_with(magic) && o.len() < 30_000, "{end}");
+        let (out, err, code) = t.run(&["tail", "-n", "1", "--port", &format!("in={uri}")]);
+        assert_eq!((out.as_str(), err.as_str(), code), ("9000\n", "", 0));
+        // the name does not matter for reading
+        t.s3.put_object("bkt", "plain-name", &o);
+        let uri = format!("in={}", t.uri("bkt/plain-name"));
+        assert_eq!(t.run(&["wc", "-l", "--port", &uri]).0, "9000\n");
+        // cut short: an error, never a short result without one
+        t.s3.put_object("bkt", "plain-name", &o[..o.len() - 3]);
+        let (_, err, code) = t.run(&["wc", "-l", "--port", &uri]);
+        assert!(
+            code == 1 && err.contains("unpacking"),
+            "{end}: {code} {err}"
+        );
+    }
+}
+
+/// Commands about the bytes themselves get a packed object as it is.
+#[test]
+fn a_checksum_and_gunzip_get_the_packed_bytes() {
+    let t = T::new();
+    let gz = format!("in={}", t.uri("bkt/a.gz"));
+    t.run(&["seq", "5", "--port", &format!("out={}", t.uri("bkt/a.gz"))]);
+    std::fs::write(t.d.path().join("copy"), t.s3.object("bkt", "a.gz").unwrap()).unwrap();
+    let list = t.run(&["--list"]).0;
+    let sums: Vec<&str> = list.lines().filter(|n| n.ends_with("sum")).collect();
+    assert!(sums.len() >= 9, "{sums:?}");
+    for c in sums {
+        let want = t.run(&[c, "copy"]).0;
+        let got = t.run(&[c, "--port", &gz]).0;
+        assert_eq!(got.split(' ').next(), want.split(' ').next(), "{c}");
+    }
+    let got = t.run(&["sha256sum", "--port", &gz]).0;
+    assert_eq!(t.run(&["gunzip", "-c", "--port", &gz]).0, "1\n2\n3\n4\n5\n");
+    // asked for, both can have the other
+    let un = format!("{gz}&compress=gzip");
+    let plain = t.run(&["sha256sum", "--port", &un]).0;
+    assert_ne!(plain, got);
+    let (out, _, _) = t.run(&["head", "-c", "2", "--port", &format!("{gz}&compress=none")]);
+    assert!(out.starts_with('\u{1f}'));
+}
+
 /// Until 0.1.8 the last one was read and the others were not, without a word.
 #[test]
 fn a_second_input_is_refused() {

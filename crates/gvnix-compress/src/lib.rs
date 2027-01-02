@@ -6,6 +6,7 @@
 //!   complete and removed when it is not;
 //! - [`work`]: opening the sources, creating and finishing the outputs, directories;
 //! - [`packed`]: the rows of `-l`;
+//! - [`stream`]: packing and unpacking on the way, for ports (`compress=`);
 //! - one module per format ([`gzip`], [`bzip2`], [`xz`], [`zstd`]): its arguments, its codec and its run.
 //!
 //! An applet is a thin wrapper around one [`program::Program`]. The codecs know nothing of files
@@ -18,6 +19,7 @@ pub mod gzip;
 pub mod opts;
 pub mod packed;
 pub mod program;
+pub mod stream;
 pub mod work;
 pub mod xz;
 pub mod zstd;

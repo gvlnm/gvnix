@@ -584,3 +584,58 @@ fn port_out_alone_keeps_every_byte() {
     let twice = std::fs::read(d.path().join("twice")).unwrap();
     assert_eq!(twice, [&data[..], data].concat());
 }
+
+/// Each port packs for itself; what is packed already is not packed again.
+#[test]
+fn ports_pack_by_name() {
+    let d = tmp();
+    ok(
+        d.path(),
+        &[
+            "seq",
+            "5",
+            "--out_Big=n > 3",
+            "--port",
+            "Big=file:big.csv.zst?format=csv",
+            "--port",
+            "out=file:rest.gz",
+        ],
+        b"",
+    );
+    assert_eq!(
+        ok(d.path(), &["zstdcat", "big.csv.zst"], b""),
+        "n,line\n4,4\n5,5\n"
+    );
+    assert_eq!(ok(d.path(), &["zcat", "rest.gz"], b""), "1\n2\n3\n");
+    // more at the end, as another part
+    ok(
+        d.path(),
+        &["seq", "2", "--port", "out=file:rest.gz?append=true"],
+        b"",
+    );
+    assert_eq!(ok(d.path(), &["zcat", "rest.gz"], b""), "1\n2\n3\n1\n2\n");
+    ok(
+        d.path(),
+        &["gzip", "-c", "--port", "out=file:once.gz"],
+        b"hello\n",
+    );
+    assert_eq!(ok(d.path(), &["zcat", "once.gz"], b""), "hello\n");
+    ok(
+        d.path(),
+        &["seq", "2", "--port", "out=file:no.gz?compress=none"],
+        b"",
+    );
+    assert_eq!(read(d.path(), "no.gz"), "1\n2\n");
+    refused(
+        d.path(),
+        &["seq", "2", "--port", "out=file:x?compress=lz4"],
+        2,
+        "compress=auto|none|gzip|bzip2|xz|zstd",
+    );
+    refused(
+        d.path(),
+        &["cat", "nope", "--err_E=TRUE", "--port", "E=file:e.gz"],
+        2,
+        "error records are not packed",
+    );
+}

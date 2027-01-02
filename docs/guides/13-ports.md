@@ -21,7 +21,7 @@ has **ports**: `--port out=URI` sends its rows to that URI instead of standard o
 | `@scheme/name` | a saved profile (section 6) |
 
 Common parameters: `?format=jsonl` (any `--emit` format), `?append=true`,
-`?on_error=fail|drop|port:Y`. A topic or subject may contain `{field}`: one message per row, to a
+`?on_error=fail|drop|port:Y`, `?compress=…` ([packed files](#packed-files-and-objects)). A topic or subject may contain `{field}`: one message per row, to a
 subject built from the row (`alarms.{host}.disk`).
 
 ## 1. Files and descriptors
@@ -85,6 +85,27 @@ project/backups/db-2026-12-01.dump,2147483648
 AWS, MinIO, Ceph, Garage, RustFS: any S3-compatible store. `endpoint=` is left out for AWS
 (`region=` then matters); other stores use path-style addressing by default. Large outputs are
 uploaded in parts as they are produced, not held in memory.
+
+### Packed files and objects
+
+*From 0.1.9.* A file or object whose name ends in `.gz`, `.bz2`, `.xz` or `.zst` is packed on the way out, each port for itself:
+
+```
+gvnix from jsonl access.jsonl --out_Err='status >= 500' --port 'Err=file:errors.csv.gz?format=csv' --port 'out=file:rest.jsonl.zst'
+```
+
+On the way in, an object is unpacked when its first bytes say that it is packed, whatever its name:
+
+```
+gvnix from jsonl --port 'in=s3://demo-bucket/day1.jsonl.gz?endpoint=http://localhost:9000&cred=s3' --sql "SELECT status, count(*) AS n GROUP BY status"
+```
+
+- Nothing is stored in between, and memory stays small: the data is packed and unpacked as it flows.
+- What is packed already is not packed again: `gvnix gzip -9 -c log --port out=file:log.gz` is packed once.
+- Commands about the bytes themselves, such as `sha256sum`, `gunzip` and `split`, get a packed object as it is.
+- A download that is cut short or damaged is an error, with status 1.
+- `?compress=none` turns all this off; `?compress=gzip`, `bzip2`, `xz` or `zstd` asks for a format, whatever the name.
+- With `?append=true` the new part follows the old one in the same file; `gunzip` and the others read both.
 
 ## 3. MQTT: an alarm per host, to a broker
 

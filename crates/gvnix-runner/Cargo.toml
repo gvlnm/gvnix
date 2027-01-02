@@ -11,6 +11,7 @@ publish.workspace = true
 gvnix-secrets.workspace = true
 gvnix-core.workspace = true
 gvnix-applet-api.workspace = true
+gvnix-compress.workspace = true
 gvnix-ports.workspace = true
 gvnix-s3.workspace = true
 gvnix-mqtt.workspace = true
@@ -32,7 +33,7 @@ bytes.workspace = true
 
 [features]
 # TLS on macOS for the ports (S3, MQTT, NATS)
-desktop = ["gvnix-s3/desktop"]
+desktop = ["gvnix-s3/desktop", "gvnix-compress/desktop"]
 
 [lints]
 workspace = true

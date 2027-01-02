@@ -165,6 +165,9 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
 - **S3:** one object per port (no prefixes or listings), no anonymous reads, a fixed 8 MiB part
   size. A process killed by SIGKILL leaves an incomplete multipart upload behind (a bucket
   lifecycle rule removes those); Ctrl-C aborts it.
+- **Packed ports** (`compress=`): not for error records (`--err_X`) and messages. Rows that are packed are on the disk
+  only when the command ends or a block is full, so a packed file is not for following a log. Killed by SIGKILL, it has no end: `gunzip`
+  gives what is there and reports an error. Bytes after the end of a packed input are an error.
 - **MQTT:** publish only (no subscribing), MQTT 3.1.1, QoS 0 or 1 (no QoS 2), a will only on a
   topic without `{field}`s, no persistent session: messages not yet acknowledged when the process ends are lost, and after
   a reconnect some may arrive twice (at-least-once). Error records (`--err_X`) cannot go to an

@@ -302,14 +302,15 @@ struct ErrRoutes {
 /// `--port in=URI` (02 §7.1, §7.1.3): what the first stage reads instead of stdin.
 #[derive(Clone, Debug)]
 pub(crate) enum InPort {
-    S3(Box<gvnix_ports::S3Target>),
+    /// The object, and how it is unpacked.
+    S3(Box<gvnix_ports::S3Target>, gvnix_ports::Unpacking),
     Nats(Box<gvnix_ports::NatsTarget>),
 }
 
 impl InPort {
     fn uri(&self) -> String {
         match self {
-            InPort::S3(t) => t.uri(),
+            InPort::S3(t, _) => t.uri(),
             InPort::Nats(t) => t.uri(),
         }
     }
@@ -788,6 +789,13 @@ fn plan_once(
                         actions.extend(applet.actions(&parsed, &plan));
                         let mut routing = route_plan(sess, &name, &gvnix, &mut actions)?;
                         in_ports[spec_i] = routing.input.take();
+                        if in_spec.is_none()
+                            && wants_packed(applet.meta())
+                            && let Some(InPort::S3(_, how)) = &mut in_ports[spec_i]
+                            && *how == gvnix_ports::Unpacking::Auto
+                        {
+                            *how = gvnix_ports::Unpacking::None;
+                        }
                         let mut query = stage_query(sess, &name, &gvnix, &mut actions)?;
                         // `--snapshot`/`--diff` (01 M5.7): the applet's own rows, stored or
                         // compared, before the stage's query
@@ -1623,7 +1631,7 @@ fn route_plan(
                             .class(ActionClass::Read)
                             .resource(Resource::Host(t.uri())),
                     );
-                    InPort::S3(t)
+                    InPort::S3(t, spec.compress)
                 }
                 gvnix_ports::PortTarget::Nats(t) => {
                     gvnix_nats::valid_filter(&t.subject).map_err(|m| {
@@ -1853,6 +1861,23 @@ fn port_writer(
     })
 }
 
+/// `out`, packed as the port wants it (`compress=`, or the ending of its name). `keep`: what
+/// was written stays when the command fails.
+fn packed(
+    spec: &gvnix_ports::PortSpec,
+    keep: bool,
+    out: Box<dyn gvnix_applet_api::Committing>,
+    name: &str,
+) -> Result<OutputTarget, Refusal> {
+    Ok(OutputTarget::Committing(match spec.packing() {
+        None => out,
+        Some((p, always)) => Box::new(
+            gvnix_compress::stream::Packed::new(p, always, keep, out)
+                .map_err(|e| refuse(format!("{name}: {e}"), 1))?,
+        ),
+    }))
+}
+
 fn open_port(
     authz: &Arc<Authz>,
     cwd: &Path,
@@ -1861,7 +1886,7 @@ fn open_port(
 ) -> Result<OutputTarget, Refusal> {
     if let gvnix_ports::PortTarget::S3(t) = &spec.target {
         let w = crate::s3::writer(s3, t).map_err(|m| refuse(format!("{}: {m}", s3.name), 1))?;
-        return Ok(OutputTarget::Committing(w));
+        return packed(spec, false, w, s3.name);
     }
     if let gvnix_ports::PortTarget::Mqtt(t) = &spec.target {
         let p =
@@ -1927,6 +1952,10 @@ fn open_port(
     }
     Ok(match port_writer(authz, cwd, spec)? {
         None => OutputTarget::Null,
+        Some(w) if spec.packing().is_some() => {
+            let w = Box::new(gvnix_compress::stream::Kept(w));
+            packed(spec, true, w, s3.name)?
+        }
         Some(w) => OutputTarget::Writer {
             w,
             // a port backed by a dead-letter port writes through, so a failure is seen at
@@ -1955,7 +1984,17 @@ fn err_router(
     }
     let schema = Schema::err();
     let mut sinks = Vec::new();
-    for (_, spec, fmt) in &r.ports {
+    for (n, spec, fmt) in &r.ports {
+        if let Some((p, _)) = spec.packing() {
+            return Err(refuse(
+                format!(
+                    "gvnix: --port {n}: error records are not packed with {} (in this release); \
+                     use another name or compress=none",
+                    p.name()
+                ),
+                2,
+            ));
+        }
         let enc = match fmt {
             Some(f) => gvnix_formats::encoder(f, &schema).map_err(|m| refuse(m, 2))?,
             None => None,
@@ -2179,6 +2218,15 @@ fn stage_seed(sess: &Session, name: &str, o: &GvnixOpts) -> Result<Option<u64>, 
             2,
         )
     })
+}
+
+/// Whether a command gets a packed object as it is, unless `compress=` says otherwise: one
+/// that works on the bytes themselves (`gunzip`, `sha256sum`, `split`), for which unpacking
+/// on the way would be a surprise. `tr` and `from` are about text and records.
+fn wants_packed(m: &gvnix_applet_api::AppletMeta) -> bool {
+    // a checksum is that of the object, although some of these can read rows too
+    let checksum = m.name.ends_with("sum");
+    checksum || (m.input == gvnix_applet_api::InputKind::Bytes && !["from", "tr"].contains(&m.name))
 }
 
 /// The port that simply takes the place of stdout: `--port out=URI` alone, with no query,
@@ -2662,7 +2710,10 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                 };
                 Some(
                     match &t {
-                        InPort::S3(t) => crate::s3::reader(&stage, t),
+                        InPort::S3(t, how) => crate::s3::reader(&stage, t).map(|r| match how {
+                            gvnix_ports::Unpacking::None => r,
+                            how => Box::new(gvnix_compress::stream::Unpacked::new(*how, r)),
+                        }),
                         InPort::Nats(t) => crate::nats::reader(&stage, t),
                     }
                     .map_err(|m| refuse(format!("{}: {m}", st.prog), 1))?,

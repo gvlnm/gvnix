@@ -8,6 +8,10 @@ What changed for users of gvnix. Each command has its own version and a detailed
 - New commands: `gzip`, `gunzip` and `zcat`, compatible with GNU gzip 1.12. `gzip -l` gives rows, so `--sql`, `--emit jsonl` and
   ports work with it. An unfinished file is private and goes when something fails; the source stays until its replacement is
   complete. See [gzip's usage](applets/gzip/USAGE.md).
+- **Changed:** ports pack and unpack. `--port out=file:log.jsonl.gz` (or `.bz2`, `.xz`, `.zst`; files and S3 objects) writes a packed
+  file; before, it wrote plain text under that name. What is packed already is not packed again. `--port in=s3://…` unpacks by
+  the first bytes, except for commands about the bytes themselves, such as `gunzip` and `sha256sum`. `?compress=none` turns it
+  off, `?compress=gzip|bzip2|xz|zstd` asks for a format. See [guide 13](docs/guides/13-ports.md).
 - Fixed: `--port out=…` added a newline when the output did not end with one. Text was not harmed; packed and other binary files
   were: `gzip` reported them as damaged. A command whose whole output goes to a file or an S3 object now writes its own bytes
   there, as `> FILE` does. To write such files with 0.1.8 or older, use `> FILE`.
