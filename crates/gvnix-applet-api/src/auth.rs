@@ -198,6 +198,22 @@ impl Authz {
         self.hooks.check_net(&self.grant.principal, command, t)
     }
 
+    /// An object found at run time (api-0.171, `--port in=s3://…/*.gz`): the policy, audited
+    /// like a planned action.
+    pub fn check_object(
+        &self,
+        command: &str,
+        action: &'static str,
+        uri: &str,
+    ) -> Result<(), String> {
+        let a = gvnix_core::Action::new(action)
+            .class(ActionClass::Read)
+            .resource(gvnix_core::Resource::Host(uri.to_string()));
+        self.hooks
+            .authorize(&gvnix_auth::Credential::None, command, &[a])
+            .map(|_| ())
+    }
+
     /// `secret.read` on `resource` (api-0.119, `RunCtx::cred`): the policy, audited like
     /// a planned action; the fuzz sandbox reads no secret.
     pub fn check_secret(&self, command: &str, resource: &str) -> Result<(), String> {

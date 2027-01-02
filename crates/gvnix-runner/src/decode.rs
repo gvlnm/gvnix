@@ -623,9 +623,12 @@ fn run_rows(
 /// The beginning of one of several inputs.
 struct Head {
     name: String,
+    plain: String,
     skip: bool,
     dec: Box<dyn gvnix_formats::Decoder>,
-    r: BufReader<Box<dyn Read + Send>>,
+    /// `None`: not open now, `open` opens it again.
+    r: Option<BufReader<Box<dyn Read + Send>>>,
+    open: Option<crate::inputs::Open>,
     first: VecDeque<Record>,
     fields: Vec<(String, Option<LogicalType>)>,
     /// Nothing comes after `first`, or this error.
@@ -722,21 +725,26 @@ fn schema_of_one(n: &str, t: LogicalType) -> Schema {
 }
 
 /// Opens the decoder of an input and reads its first records.
-fn head(s: Source, fmt: &str) -> Head {
+///
+/// `look`: otherwise its fields are not asked. `keep`: it stays open until its rows are read.
+fn head(s: Source, fmt: &str, look: bool, keep: bool) -> Head {
     let mut h = Head {
         name: s.name,
+        plain: s.plain,
         skip: s.skip,
         // the name was checked when the command line was read
         dec: gvnix_formats::decoder(fmt).expect("a known format"),
-        r: BufReader::with_capacity(64 * 1024, s.r),
+        r: None,
+        open: s.open,
         first: VecDeque::new(),
         fields: Vec::new(),
         end: false,
         failed: None,
         n: 0,
     };
-    while h.first.len() < INFER && !h.end {
-        match h.dec.next(&mut h.r) {
+    let mut r = BufReader::with_capacity(BUF, s.r);
+    while look && h.first.len() < INFER && !h.end {
+        match h.dec.next(&mut r) {
             Ok(Some(r)) => h.first.push_back(r),
             Ok(None) => h.end = true,
             Err(e) => (h.end, h.failed) = (true, Some(e.to_string())),
@@ -748,6 +756,9 @@ fn head(s: Source, fmt: &str) -> Head {
             h.first.clear();
             (h.end, h.failed) = (true, Some(m));
         }
+    }
+    if !h.end && (keep || h.open.is_none()) {
+        h.r = Some(r);
     }
     h
 }
@@ -761,19 +772,35 @@ enum Part {
     Failed(String, bool),
 }
 
+/// The inputs whose first records are looked at for fields: with more, a field that only the
+/// others have is an error if it is read.
+const LOOKED_AT: usize = 200;
+
+const BUF: usize = 64 * 1024;
+
 /// Rows that are sent at once.
 const ROWS: usize = 256;
 
 /// The rows of one input. `column`: where its name goes.
-fn rows_of(mut h: Head, fit: &Fit, column: Option<usize>, to: &SyncSender<Part>) {
-    let name: Value = Value::Str(h.name.as_str().into());
+fn rows_of(mut h: Head, fmt: &str, fit: &Fit, column: Option<usize>, to: &SyncSender<Part>) {
+    if h.r.is_none() && !h.end {
+        // from its start again, without what was read of it
+        h.first.clear();
+        h.dec = gvnix_formats::decoder(fmt).expect("a known format");
+        match h.open.as_ref().map(|o| o()) {
+            Some(Ok(r)) => h.r = Some(BufReader::with_capacity(BUF, r)),
+            Some(Err(e)) => (h.end, h.failed) = (true, Some(e.to_string())),
+            None => h.end = true,
+        }
+    }
+    let name: Value = Value::Str(h.plain.as_str().into());
     let width = fit.schema.fields.len();
     let (mut rows, mut count) = (Vec::with_capacity(ROWS * width), 0);
     let m = loop {
         let rec = match h.first.pop_front() {
             Some(r) => r,
             None if h.end => break h.failed,
-            None => match h.dec.next(&mut h.r) {
+            None => match h.r.as_mut().map_or(Ok(None), |r| h.dec.next(r)) {
                 Ok(Some(r)) => r,
                 Ok(None) => break None,
                 Err(e) => break Some(e.to_string()),
@@ -821,8 +848,12 @@ fn run_sources(
     let (prog, what) = (job.prog, &job.label);
     let fmt = job.fmt.clone();
     let in_order = Together { any: false, ..how };
-    let begin = spread(sources, in_order, move |s, to| {
-        let _ = to.send(head(s, &fmt));
+    let keep = sources.len() <= crate::inputs::ALL_OPEN;
+    let numbered: Vec<(usize, Source)> = sources.into_iter().enumerate().collect();
+    let declared = job.declared.is_some();
+    let begin = spread(numbered, in_order, move |(i, s), to| {
+        let look = i < LOOKED_AT && (keep || !declared);
+        let _ = to.send(head(s, &fmt, look, keep));
     });
     let mut heads = Vec::new();
     match begin {
@@ -895,7 +926,8 @@ fn run_sources(
         read,
         infer_n: INFER,
     };
-    let mut parts = match spread(heads, how, move |h, to| rows_of(h, &fit, column, to)) {
+    let fmt = job.fmt.clone();
+    let mut parts = match spread(heads, how, move |h, to| rows_of(h, &fmt, &fit, column, to)) {
         Ok(p) => p,
         Err(e) => return fail(prog, io, format!("{what}: {e}")),
     };

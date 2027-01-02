@@ -873,3 +873,64 @@ fn inputs_are_read_at_the_same_time() {
         "parallel=1..64",
     );
 }
+
+/// `*` in the name of a file, as a shell reads it; also for more files than are looked at for
+/// their fields.
+#[test]
+fn a_star_stands_for_files() {
+    let d = tmp();
+    for m in ["01", "02"] {
+        std::fs::create_dir_all(d.path().join(m)).unwrap();
+        for i in 0..110 {
+            let p = d.path().join(format!("{m}/{i:03}.jsonl"));
+            let late = if m == "02" && i == 109 {
+                ",\"late\":1"
+            } else {
+                ""
+            };
+            std::fs::write(p, format!("{{\"m\":\"{m}\",\"i\":{i}{late}}}\n")).unwrap();
+        }
+    }
+    std::fs::write(
+        d.path().join("01/.hidden.jsonl"),
+        "{\"m\":\"no\",\"i\":0}\n",
+    )
+    .unwrap();
+    std::fs::create_dir(d.path().join("01/dir.jsonl")).unwrap();
+    let q = [
+        "--sql",
+        "SELECT m, count(*) AS n, sum(i) AS s GROUP BY m ORDER BY m",
+    ];
+    let all = [&["from", "jsonl", "--port", "in=file:*/*.jsonl"], &q[..]].concat();
+    let want = "{\"m\":\"01\",\"n\":110,\"s\":5995}\n{\"m\":\"02\",\"n\":110,\"s\":5995}\n";
+    assert_eq!(ok(d.path(), &all, b""), want);
+    // a field of the 220th file that nobody looked at: an error only when it is read
+    let (_, err, code) = told(
+        d.path(),
+        &["from", "jsonl", "--port", "in=file:*/*.jsonl"],
+        b"",
+    );
+    assert!(
+        code == 1 && err.contains("02/109.jsonl: record 1: field ‘late’"),
+        "{err}"
+    );
+    // in the order of the names
+    let out = ok(
+        d.path(),
+        &["head", "-n", "2", "--port", "in=file:02/*.jsonl"],
+        b"",
+    );
+    assert!(out.starts_with("{\"m\":\"02\",\"i\":0}"), "{out}");
+    refused(
+        d.path(),
+        &["cat", "--port", "in=file:03/*"],
+        1,
+        "'03/*': nothing fits",
+    );
+    refused(
+        d.path(),
+        &["cat", "--port", "in=file:**/x"],
+        1,
+        "for keys in S3 only",
+    );
+}

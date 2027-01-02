@@ -174,10 +174,11 @@ pub(crate) fn writer(st: &Stage<'_>, t: &S3Target) -> Result<Box<dyn Committing>
     )))
 }
 
-/// Opens the target object for reading (the first request is made here, so a missing
-/// object or a refused credential is reported before the stage starts).
-pub(crate) fn reader(st: &Stage<'_>, t: &S3Target) -> Result<Box<dyn io::Read + Send>, String> {
-    let c = client(st, t)?;
-    let r = c.get(&t.bucket, &t.key).map_err(|e| e.to_string())?;
-    Ok(Box::new(r))
+/// Opens an object of a store whose client is there already.
+pub(crate) fn open(
+    c: &gvnix_s3::Client,
+    bucket: &str,
+    key: &str,
+) -> io::Result<Box<dyn io::Read + Send>> {
+    Ok(Box::new(c.get(bucket, key)?))
 }

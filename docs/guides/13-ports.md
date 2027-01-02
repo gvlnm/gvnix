@@ -115,13 +115,16 @@ gvnix from jsonl --port 'in=s3://demo-bucket/day1.jsonl.gz?endpoint=http://local
 gvnix from jsonl --port 'in=s3://logs-a/day1.jsonl.gz?cred=aws' --port 'in=s3://logs-b/day1.jsonl.zst?cred=b&endpoint=https://s3.example' --port in=file:today.jsonl --sql "SELECT source, count(*) AS n WHERE status >= 500 GROUP BY source"
 ```
 
+- **`*` stands for all that fit**: `in=s3://logs/2027/01/*.gz`, in the order of their names. It does not go into deeper folders; `**` does
+  (`2027/**.gz`, S3 only). A `file:` name can have it as well, in quotes: `'in=file:logs/*.jsonl'`. When nothing fits, it is an error.
 - Four are read, unpacked and decoded at the same time (`?parallel=N`, up to 64), and the rows keep the order of the inputs. All are opened
   first: when one is not there, nothing is written.
 - **`?order=any` on one of them is much faster** when the order does not matter, as for counts and sums: no input waits for another.
   Four packed logs with 3.2 million records were counted in 0.23 s, and in 0.9 s in order.
 - `source` is the input a row came from. It is there only when the query names it (and a field of that name in the data goes first).
 - **The fields may differ.** They are put together by name, from the first 100 records of each input, or its own CSV header. A field that
-  an input does not have is NULL in its rows; a note tells it when the query names that field.
+  an input does not have is NULL in its rows; a note tells it when the query names that field. With more than 200 inputs, the first 200
+  are looked at.
 - **Only the fields a query reads have to agree.** An `id` that is a number here and a list there stops `SELECT *`, but not
   `SELECT time, level`. Whole numbers and fractions go together, and so do numbers and texts that are numbers.
 - When an input fails, the command stops with status 1, and an S3 output is not written. With `?on_error=skip` on that input, the others
@@ -337,8 +340,8 @@ names a credential.
 The network ports are **previews** in 0.1; their URIs and profile keys may still change.
 
 - TLS (`https://`, `mqtts://`, NATS TLS) on Linux only.
-- Several inputs: no `*`, `http://` or NATS among them yet.
-- S3: one object per port (no prefixes or listings), no anonymous reads, a fixed 8 MiB part size.
+- Several inputs: no `http://` or NATS among them yet.
+- S3: one object per out port, no anonymous reads, a fixed 8 MiB part size.
 - MQTT: publish only, MQTT 3.1.1, QoS 0 or 1.
 - NATS: user/password or token (no NKEY or JWT `.creds`), no cluster failover, no request-reply.
 - Telegram: sending only.

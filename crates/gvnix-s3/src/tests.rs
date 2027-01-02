@@ -224,3 +224,43 @@ fn a_private_ca_is_trusted_for_its_endpoint_only() {
         .unwrap();
     assert!(e.to_string().contains("no PEM certificate"), "{e}");
 }
+
+#[test]
+fn a_listing_has_all_pages() {
+    let s = FakeS3::start().unwrap();
+    let names = [
+        "l/a b+c%.gz",
+        "l/1",
+        "l/2",
+        "l/3",
+        "l/4&<x>",
+        "l/5",
+        "l/6",
+        "m/1",
+    ];
+    for n in names {
+        s.put_object("bkt", n, b"data");
+    }
+    let mut want: Vec<&str> = names[..7].to_vec();
+    want.sort_unstable();
+    for path_style in [true, false] {
+        let (c, _) = client(&s, path_style);
+        let mut got = Vec::new();
+        c.list("bkt", "l/", &mut |o| {
+            assert_eq!(o.size, Some(4));
+            assert!(o.etag.is_some());
+            got.push(o.key);
+            true
+        })
+        .unwrap();
+        assert_eq!(got, want);
+    }
+    let (c, _) = client(&s, true);
+    let mut n = 0;
+    c.list("bkt", "", &mut |_| {
+        n += 1;
+        n < 2
+    })
+    .unwrap();
+    assert_eq!(n, 2);
+}

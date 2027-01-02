@@ -289,6 +289,44 @@ fn serve<S: Read + Write>(c: S, st: &Mutex<State>) -> std::io::Result<()> {
     let id = (bucket.clone(), key.clone());
     let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
     match method.as_str() {
+        "GET" if key.is_empty() && q("list-type").as_deref() == Some("2") => {
+            // pages of three, so that every test of a listing has several
+            let prefix = q("prefix").unwrap_or_default();
+            let after = q("continuation-token").unwrap_or_default();
+            let mut keys: Vec<(String, usize, String)> = s
+                .objects
+                .iter()
+                .filter(|((b, k), _)| *b == bucket && k.starts_with(&prefix) && *k > after)
+                .map(|((_, k), (d, e))| (k.clone(), d.len(), e.clone()))
+                .collect();
+            drop(s);
+            keys.sort();
+            let more = keys.len() > 3;
+            keys.truncate(3);
+            let mut x = format!(
+                "<?xml version=\"1.0\"?><ListBucketResult><EncodingType>url</EncodingType>\
+                 <IsTruncated>{more}</IsTruncated>"
+            );
+            if more && let Some((k, ..)) = keys.last() {
+                x.push_str(&format!(
+                    "<NextContinuationToken>{}</NextContinuationToken>",
+                    k.replace('&', "&amp;")
+                ));
+            }
+            for (k, n, e) in keys {
+                let k = sign::uri_encode(&k, true).replace("%20", "+");
+                let e = e.replace('"', "&quot;");
+                x.push_str(&format!(
+                    "<Contents><Key>{k}</Key><ETag>{e}</ETag><Size>{n}</Size></Contents>"
+                ));
+            }
+            x.push_str("</ListBucketResult>");
+            let _ = write!(
+                c,
+                "HTTP/1.1 200 X\r\ncontent-length: {}\r\n\r\n{x}",
+                x.len()
+            );
+        }
         "GET" => {
             let Some((data, etag)) = s.objects.get(&id).cloned() else {
                 drop(s);

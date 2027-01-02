@@ -444,3 +444,80 @@ fn a_broken_input_leaves_the_old_result() {
         assert!(t.s3.object("bkt", "o").unwrap() == b"old", "{args:?}");
     }
 }
+
+/// `*` in a key: every object that fits, in the order of the keys, over several pages.
+#[test]
+fn a_star_stands_for_all_objects_that_fit() {
+    let t = T::new();
+    // more than stay open at once, and more records than are looked at first
+    for i in 0..20 {
+        let text: String = (0..150)
+            .map(|n| format!("{{\"i\":{i},\"n\":{n}}}\n"))
+            .collect();
+        t.s3.put_object("bkt", &format!("l/{i:02}.jsonl"), text.as_bytes());
+    }
+    t.s3.put_object("bkt", "l/deep/x.jsonl", b"{\"i\":99,\"n\":1}\n");
+    t.s3.put_object("bkt", "l/00.jsonl.tmp", b"no record\n");
+    let all = format!("in={}", t.uri("bkt/l/*.jsonl"));
+    let q = "SELECT count(*) AS n, min(i) AS a, max(i) AS b, count(DISTINCT source) AS s";
+    let (out, err, code) = t.run(&["from", "jsonl", "--port", &all, "--sql", q]);
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("{\"n\":3000,\"a\":0,\"b\":19,\"s\":20}\n", "", 0)
+    );
+    let (out, _, _) = t.run(&[
+        "from",
+        "jsonl",
+        "--port",
+        &all,
+        "--sql",
+        "SELECT DISTINCT i",
+    ]);
+    let want: String = (0..20).map(|i| format!("{{\"i\":{i}}}\n")).collect();
+    assert_eq!(out, want);
+    // text, and deeper folders with two stars
+    let deep = format!("in={}", t.uri("bkt/l/**.jsonl"));
+    assert_eq!(t.run(&["wc", "-l", "--port", &deep]).0, "3001\n");
+
+    let none = format!("in={}", t.uri("bkt/l/*.csv"));
+    let (_, err, code) = t.run(&["from", "jsonl", "--port", &none]);
+    assert_eq!(err, "from: s3://bkt/l/*.csv: nothing fits\n");
+    assert_eq!(code, 1);
+    let some = format!("{none}&on_error=skip");
+    let (_, err, code) = t.run(&["wc", "-l", "--port", &some, "--port", &deep]);
+    assert!(code == 1 && err.contains("nothing fits (skipped)"), "{err}");
+    let (_, err, code) = t.run(&["sha256sum", "--port", &all]);
+    assert!(code == 2 && err.contains("one input"), "{err}");
+    let to = format!("out={}", t.uri("bkt/o*"));
+    let (_, err, code) = t.run(&["seq", "2", "--port", &to]);
+    assert!(code == 2 && err.contains("* is for --port in="), "{err}");
+}
+
+/// The policy is asked for every object that is found, not for the pattern only.
+#[test]
+fn objects_that_are_found_are_audited() {
+    let t = T::new();
+    t.s3.put_object("bkt", "l/a", b"1\n");
+    t.s3.put_object("bkt", "l/b", b"2\n");
+    let log = t.d.path().join("audit.log");
+    let rules = t.d.path().join("home/policies");
+    std::fs::create_dir_all(&rules).unwrap();
+    std::fs::write(
+        rules.join("t.policy.json"),
+        format!("{{\"version\":1,\"audit\":{{\"file\":{log:?}}}}}"),
+    )
+    .unwrap();
+    for (p, m) in [("", 0o755), ("t.policy.json", 0o644)] {
+        let p = rules.join(p);
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    }
+    let home = t.d.path().join("home");
+    std::fs::set_permissions(home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let all = format!("in={}", t.uri("bkt/l/*"));
+    let got = t.run(&["cat", "--port", &all]);
+    assert_eq!(got, ("1\n2\n".into(), String::new(), 0));
+    let log = std::fs::read_to_string(&log).unwrap();
+    for k in ["s3://bkt/l/*", "s3://bkt/l/a", "s3://bkt/l/b"] {
+        assert!(log.contains(k), "{k}: {log}");
+    }
+}

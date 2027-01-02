@@ -772,7 +772,9 @@ fn plan_once(
                         let mut routing = route_plan(sess, &name, &gvnix, &mut actions)?;
                         in_ports[spec_i] = std::mem::take(&mut routing.input);
                         if in_spec.is_none() && wants_packed(applet.meta()) {
-                            if in_ports[spec_i].len() > 1 {
+                            if in_ports[spec_i].len() > 1
+                                || in_ports[spec_i].iter().any(InPort::is_pattern)
+                            {
                                 return Err(refuse(
                                     format!(
                                         "{name}: --port in: {name} is about the bytes of one \
@@ -1246,7 +1248,8 @@ fn plan_once(
                                 Need::All => false,
                             });
                             let n = in_ports[spec_i].len();
-                            n > 1 || (n == 1 && asked && !unbounded)
+                            let many = in_ports[spec_i].iter().any(InPort::is_pattern);
+                            n > 1 || many || (n == 1 && asked && !unbounded)
                         });
                         if by_source && applet.output_format(&parsed).is_none() {
                             return Err(refuse(
@@ -1737,6 +1740,14 @@ fn route_plan(
         if spec.on_error == gvnix_ports::OnError::Skip {
             return Err(refuse(
                 format!("{name}: --port {p}: on_error=skip is for --port in="),
+                2,
+            ));
+        }
+        if let gvnix_ports::PortTarget::S3(t) = &spec.target
+            && t.key.contains('*')
+        {
+            return Err(refuse(
+                format!("{name}: --port {p}: {}: * is for --port in=", t.uri()),
                 2,
             ));
         }
@@ -2814,7 +2825,17 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
         let skipped = crate::inputs::Skipped::new(broken.clone());
         let ports = std::mem::take(&mut in_port);
         let mut sources = Vec::new();
-        for p in &ports {
+        if !ports.is_empty() {
+            let many = ports.len() > 1 || ports[0].is_pattern();
+            // an archive is not a log: names and folders, not lines
+            let only = match &st.kind {
+                _ if many => Some(crate::inputs::Only::Streams),
+                Kind::Decode(_) => Some(crate::inputs::Only::Records),
+                Kind::Native { applet, parsed, .. } if applet.output_format(parsed).is_some() => {
+                    Some(crate::inputs::Only::Records)
+                }
+                _ => None,
+            };
             let stage = crate::s3::Stage {
                 authz: &authz,
                 env: &sess.env,
@@ -2823,33 +2844,13 @@ fn run_inner(sess: &Session, specs: Vec<StageSpec>, opts: RunOpts) -> Result<Sta
                 cancel: &cancel,
                 cwd: &sess.cwd,
             };
-            // an archive is not a log: names and folders, not lines
-            let only = match (&st.kind, ports.len()) {
-                (_, 2..) => Some(crate::inputs::Only::Streams),
-                (Kind::Decode(_), _) => Some(crate::inputs::Only::Records),
-                (Kind::Native { applet, parsed, .. }, _)
-                    if applet.output_format(parsed).is_some() =>
-                {
-                    Some(crate::inputs::Only::Records)
-                }
-                _ => None,
-            };
-            match p.open(&stage, only) {
-                Ok(r) => sources.push(crate::inputs::Source {
-                    name: p.name(),
-                    skip: p.skip,
-                    r,
-                }),
-                Err(m) if p.skip => {
-                    skipped.add(format!("{} (skipped)", crate::inputs::named(&p.name(), &m)));
-                }
-                Err(m) => return Err(refuse(format!("{}: {m}", st.prog), 1)),
-            }
+            sources = crate::inputs::open_all(&ports, &stage, only, &skipped)
+                .map_err(|m| refuse(format!("{}: {m}", st.prog), 1))?;
         }
         let mut in_s3: Option<Box<dyn io::Read + Send>> = None;
         let mut by_input = None;
         if !ports.is_empty() {
-            let several = ports.len() > 1 || !st.argv.is_empty();
+            let several = sources.len() > 1 || !st.argv.is_empty();
             in_s3 = Some(match &st.kind {
                 Kind::Decode(_) if several => {
                     by_input = Some((

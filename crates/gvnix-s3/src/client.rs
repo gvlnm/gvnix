@@ -117,6 +117,28 @@ fn xml_field(xml: &str, tag: &str) -> Option<String> {
     )
 }
 
+/// `encoding-type=url`: as in a form, with `+` for a space.
+fn url_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let hex = |i: usize| {
+        let d = b.get(i..i + 2)?;
+        u8::from_str_radix(std::str::from_utf8(d).ok()?, 16).ok()
+    };
+    let (mut v, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        match (b[i], hex(i + 1)) {
+            (b'%', Some(x)) => {
+                v.push(x);
+                i += 2;
+            }
+            (b'+', _) => v.push(b' '),
+            (c, _) => v.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&v).into_owned()
+}
+
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -172,6 +194,14 @@ impl Obj {
             what: format!("s3://{bucket}/{key}"),
         }
     }
+}
+
+/// An object in a listing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub key: String,
+    pub size: Option<u64>,
+    pub etag: Option<String>,
 }
 
 /// A client for one store.
@@ -287,7 +317,8 @@ impl Client {
             };
             let status = r.status;
             let headers = r.headers.clone();
-            let text = r.text(1 << 20)?;
+            // a page of a listing: up to 1000 keys of 1024 bytes, encoded
+            let text = r.text(8 << 20)?;
             if (200..300).contains(&status) {
                 // CompleteMultipartUpload may answer 200 with an error document
                 if text.contains("<Error>") {
@@ -320,6 +351,61 @@ impl Client {
         };
         r.open()?;
         Ok(r)
+    }
+
+    /// The objects whose keys start with `prefix`, in the order of their keys, page by page
+    /// (ListObjectsV2). `each` says whether to go on.
+    pub fn list(
+        &self,
+        bucket: &str,
+        prefix: &str,
+        each: &mut dyn FnMut(Listed) -> bool,
+    ) -> io::Result<()> {
+        let mut o = Obj::new(bucket, "");
+        o.what = format!("s3://{bucket}/{prefix}*");
+        let broken = || {
+            io::Error::other(format!(
+                "s3://{bucket}/{prefix}*: a listing without its end"
+            ))
+        };
+        let mut token: Option<String> = None;
+        loop {
+            let mut q = vec![
+                ("encoding-type".to_string(), "url".to_string()),
+                ("list-type".to_string(), "2".to_string()),
+                ("prefix".to_string(), prefix.to_string()),
+            ];
+            if let Some(t) = &token {
+                q.push(("continuation-token".to_string(), t.clone()));
+            }
+            let (_, text) = self.call(&o, "GET", &q, &[], b"")?;
+            let encoded = xml_field(&text, "EncodingType").is_some_and(|e| e == "url");
+            for c in text.split("<Contents>").skip(1) {
+                let c = c.split("</Contents>").next().unwrap_or("");
+                let Some(key) = xml_field(c, "Key") else {
+                    continue;
+                };
+                let one = Listed {
+                    key: if encoded { url_decoded(&key) } else { key },
+                    size: xml_field(c, "Size").and_then(|s| s.parse().ok()),
+                    etag: xml_field(c, "ETag"),
+                };
+                if !each(one) {
+                    return Ok(());
+                }
+            }
+            match xml_field(&text, "IsTruncated").as_deref() {
+                Some("true") => {}
+                Some("false") => return Ok(()),
+                // not a listing at all
+                _ => return Err(broken()),
+            }
+            let next = xml_field(&text, "NextContinuationToken").ok_or_else(broken)?;
+            if token.as_ref() == Some(&next) {
+                return Err(broken());
+            }
+            token = Some(next);
+        }
     }
 
     /// Starts writing an object. Nothing is visible until [`ObjectWriter::finish`]; an

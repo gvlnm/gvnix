@@ -162,7 +162,7 @@ suites pass under it (B11). Checked against bash 5.2 on 2026-12-06 (docs/07). Wh
 - **TLS on macOS and Windows needs the build with `--features desktop`.** Another build refuses an
   `https://` endpoint or `mqtts://` broker
   (`http://`, `mqtt://`, a `nats://` server without TLS work). A private CA is given per endpoint with `ca=PATH`.
-- **S3:** one object per port (no prefixes or listings), no anonymous reads, a fixed 8 MiB part
+- **S3:** one object per out port, no anonymous reads, a fixed 8 MiB part
   size. A process killed by SIGKILL leaves an incomplete multipart upload behind (a bucket
   lifecycle rule removes those); Ctrl-C aborts it.
 - **Packed ports** (`compress=`): not for error records (`--err_X`) and messages. Rows that are packed are on the disk

@@ -34,7 +34,7 @@ pub(crate) struct InPort {
 }
 
 impl InPort {
-    /// As messages and the column `source` have it: no parameters, no credential.
+    /// As messages have it: no parameters, no credential.
     pub fn name(&self) -> String {
         match &self.from {
             From::S3(t) => t.uri(),
@@ -43,45 +43,298 @@ impl InPort {
         }
     }
 
+    /// As the column `source` has it.
+    fn plain(&self) -> String {
+        match &self.from {
+            From::File(p) => p.to_string_lossy().into_owned(), // lint: allow(lossy) a column of text
+            _ => self.name(),
+        }
+    }
+
     /// A subscription with no `max=`, `idle=` or `for=` never ends (02 §13.2).
     pub fn unbounded(&self) -> bool {
         matches!(&self.from, From::Nats(t) if !t.bounded())
     }
 
+    /// Whether it stands for all that fit.
+    pub fn is_pattern(&self) -> bool {
+        match &self.from {
+            From::S3(t) => t.key.contains('*'),
+            From::File(p) => p.as_os_str().as_encoded_bytes().contains(&b'*'),
+            From::Nats(_) => false,
+        }
+    }
+}
+
+/// How an input is opened, and opened again.
+pub type Open = Arc<dyn Fn() -> io::Result<Box<dyn Read + Send>> + Send + Sync>;
+
+/// With more inputs than this, each is opened when it is its turn: not all stay open.
+pub const ALL_OPEN: usize = 16;
+
+/// The most inputs that `*` may stand for.
+const MOST: usize = 100_000;
+
+/// One input behind a port, before it is opened.
+struct Found {
+    from: From,
+    how: Unpacking,
+    skip: bool,
+    client: Option<gvnix_s3::Client>,
+}
+
+/// Finds what the `*` of a port stands for, in the order of the names.
+fn found(p: &InPort, st: &crate::s3::Stage<'_>) -> Result<Vec<Found>, String> {
+    let one = |from: From, client: Option<gvnix_s3::Client>| Found {
+        from,
+        how: p.how,
+        skip: p.skip,
+        client,
+    };
+    let too_many = || format!("{}: more than {MOST} fit", p.name());
+    let all = match &p.from {
+        From::S3(t) => {
+            let client = crate::s3::client(st, t)?;
+            if !p.is_pattern() {
+                return Ok(vec![one(p.from.clone(), Some(client))]);
+            }
+            let prefix = t.key.split('*').next().unwrap_or("");
+            let mut keys = Vec::new();
+            client
+                .list(&t.bucket, prefix, &mut |o| {
+                    if fits(t.key.as_bytes(), o.key.as_bytes()) && !o.key.ends_with('/') {
+                        keys.push(o.key);
+                    }
+                    keys.len() <= MOST && !st.cancel.load(Ordering::Relaxed)
+                })
+                .map_err(|e| e.to_string())?;
+            if keys.len() > MOST {
+                return Err(too_many());
+            }
+            let mut v = Vec::new();
+            for key in keys {
+                let mut t = t.clone();
+                t.key = key;
+                st.authz.check_object(st.name, "s3.get", &t.uri())?;
+                v.push(one(From::S3(t), Some(client.clone())));
+            }
+            v
+        }
+        From::File(f) if p.is_pattern() && !gvnix_sys::absolutize(st.cwd, f).exists() => {
+            let v = files(st, f)?;
+            if v.len() > MOST {
+                return Err(too_many());
+            }
+            v.into_iter().map(|f| one(From::File(f), None)).collect()
+        }
+        _ => return Ok(vec![one(p.from.clone(), None)]),
+    };
+    if all.is_empty() {
+        return Err(format!("{}: nothing fits", p.name()));
+    }
+    Ok(all)
+}
+
+/// Whether `name` fits `pattern`: `*` is any text without a `/`, `**` any text.
+fn fits(pattern: &[u8], name: &[u8]) -> bool {
+    // the places in `name` that the pattern can have reached so far
+    let mut at = vec![false; name.len() + 1];
+    at[0] = true;
+    let mut i = 0;
+    while i < pattern.len() {
+        if pattern[i] == b'*' {
+            let deep = pattern.get(i + 1) == Some(&b'*');
+            for j in 1..=name.len() {
+                at[j] |= at[j - 1] && (deep || name[j - 1] != b'/');
+            }
+            i += 1 + usize::from(deep);
+        } else {
+            for j in (1..=name.len()).rev() {
+                at[j] = at[j - 1] && name[j - 1] == pattern[i];
+            }
+            at[0] = false;
+            i += 1;
+        }
+    }
+    at[name.len()]
+}
+
+/// The files that fit a path with `*`, as a shell finds them: no hidden ones.
+fn files(st: &crate::s3::Stage<'_>, pattern: &std::path::Path) -> Result<Vec<PathBuf>, String> {
+    let mut all = vec![PathBuf::new()];
+    for part in pattern.components() {
+        let text = part.as_os_str().as_encoded_bytes();
+        if !text.contains(&b'*') {
+            all.iter_mut().for_each(|p| p.push(part));
+            continue;
+        }
+        if text == b"**" {
+            return Err(format!(
+                "{}: ** is for keys in S3 only",
+                gvnix_applet_api::quote_path(pattern)
+            ));
+        }
+        let mut next = Vec::new();
+        for dir in all {
+            let abs = gvnix_sys::absolutize(st.cwd, &dir);
+            st.authz.check_path(&abs, gvnix_core::ActionClass::Read)?;
+            let Ok(list) = std::fs::read_dir(&abs) else {
+                continue; // not a folder, or not ours: nothing fits there
+            };
+            for e in list {
+                let e = e.map_err(|e| gvnix_sys::error_text(&e))?;
+                let n = e.file_name();
+                let n8 = n.as_encoded_bytes();
+                if fits(text, n8) && (n8.first() != Some(&b'.') || text.first() == Some(&b'.')) {
+                    next.push(dir.join(&n));
+                }
+            }
+        }
+        next.sort_unstable();
+        all = next;
+    }
+    all.retain(|p| {
+        let m = std::fs::metadata(gvnix_sys::absolutize(st.cwd, p));
+        m.is_ok_and(|m| !m.is_dir())
+    });
+    Ok(all)
+}
+
+impl Found {
+    fn port(&self) -> InPort {
+        InPort {
+            from: self.from.clone(),
+            how: self.how,
+            skip: false,
+            any: false,
+            parallel: None,
+        }
+    }
+
     /// `only`: an archive is refused.
-    pub fn open(
-        &self,
-        st: &crate::s3::Stage<'_>,
-        only: Option<Only>,
-    ) -> Result<Box<dyn Read + Send>, String> {
-        let r = match &self.from {
-            From::S3(t) => crate::s3::reader(st, t)?,
-            From::Nats(t) => return crate::nats::reader(st, t),
-            From::File(p) => {
+    fn opener(&self, st: &crate::s3::Stage<'_>, only: Option<Only>) -> Result<Open, String> {
+        let raw: Open = match (&self.from, &self.client) {
+            (From::S3(t), Some(c)) => {
+                let (c, bucket, key) = (c.clone(), t.bucket.clone(), t.key.clone());
+                Arc::new(move || crate::s3::open(&c, &bucket, &key))
+            }
+            (From::File(p), _) => {
                 let abs = gvnix_sys::absolutize(st.cwd, p);
                 st.authz.check_path(&abs, gvnix_core::ActionClass::Read)?;
-                let told = |e: &io::Error| format!("{}: {}", self.name(), gvnix_sys::error_text(e));
-                let f = std::fs::File::open(&abs).map_err(|e| told(&e))?;
-                if f.metadata().is_ok_and(|m| m.is_dir()) {
-                    return Err(told(&io::ErrorKind::IsADirectory.into()));
-                }
-                Box::new(f)
+                let name = self.port().name();
+                Arc::new(move || {
+                    let told = |e: &io::Error| {
+                        io::Error::new(e.kind(), format!("{name}: {}", gvnix_sys::error_text(e)))
+                    };
+                    let f = std::fs::File::open(&abs).map_err(|e| told(&e))?;
+                    if f.metadata().is_ok_and(|m| m.is_dir()) {
+                        return Err(told(&io::ErrorKind::IsADirectory.into()));
+                    }
+                    Ok(Box::new(f))
+                })
             }
+            _ => return Err(format!("{}: cannot be opened", self.port().name())),
         };
-        let r = match self.how {
-            Unpacking::None => r,
-            how => Box::new(gvnix_compress::stream::Unpacked::new(how, r)),
-        };
-        Ok(match only {
-            Some(only) => Box::new(NoArchive {
-                r,
-                only,
-                head: Some(Vec::new()),
-                at: 0,
-            }),
-            None => r,
-        })
+        let how = self.how;
+        Ok(Arc::new(move || {
+            let r = raw()?;
+            let r = match how {
+                Unpacking::None => r,
+                how => Box::new(gvnix_compress::stream::Unpacked::new(how, r)),
+            };
+            Ok(match only {
+                Some(only) => Box::new(NoArchive {
+                    r,
+                    only,
+                    head: Some(Vec::new()),
+                    at: 0,
+                }),
+                None => r,
+            })
+        }))
     }
+}
+
+/// Opens when it is first read.
+struct Late {
+    open: Open,
+    r: Option<Box<dyn Read + Send>>,
+}
+
+impl Read for Late {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if self.r.is_none() {
+            self.r = Some((self.open)()?);
+        }
+        match &mut self.r {
+            Some(r) => r.read(b),
+            None => Ok(0),
+        }
+    }
+}
+
+/// Finds and opens the inputs of a stage. One that is not there is an error before anything is
+/// read, or is skipped.
+pub(crate) fn open_all(
+    ports: &[InPort],
+    st: &crate::s3::Stage<'_>,
+    only: Option<Only>,
+    skipped: &Skipped,
+) -> Result<Vec<Source>, String> {
+    if let [
+        p @ InPort {
+            from: From::Nats(t),
+            ..
+        },
+    ] = ports
+    {
+        return Ok(vec![Source {
+            name: p.name(),
+            plain: p.plain(),
+            skip: false,
+            r: crate::nats::reader(st, t)?,
+            open: None,
+        }]);
+    }
+    let mut all = Vec::new();
+    for p in ports {
+        match found(p, st) {
+            Ok(v) => all.extend(v),
+            Err(m) if p.skip => skipped.add(format!("{} (skipped)", named(&p.name(), &m))),
+            Err(m) => return Err(m),
+        }
+    }
+    let now = all.len() <= ALL_OPEN;
+    let mut v = Vec::new();
+    for f in &all {
+        let (name, plain) = (f.port().name(), f.port().plain());
+        let r = f.opener(st, only).and_then(|open| {
+            let r = match now {
+                true => open().map_err(|e| e.to_string())?,
+                false => Box::new(Late {
+                    open: open.clone(),
+                    r: None,
+                }),
+            };
+            Ok((open, r))
+        });
+        match r {
+            Ok((open, r)) => v.push(Source {
+                name,
+                plain,
+                skip: f.skip,
+                r,
+                open: Some(open),
+            }),
+            Err(m) if f.skip => skipped.add(format!("{} (skipped)", named(&name, &m))),
+            Err(m) => return Err(m),
+        }
+    }
+    if v.is_empty() {
+        let m = skipped.take().join("; ");
+        return Err(format!("no input is left: {m}"));
+    }
+    Ok(v)
 }
 
 /// What an input has to be.
@@ -159,9 +412,14 @@ impl Read for NoArchive {
 
 /// An input that is open.
 pub struct Source {
+    /// As messages have it.
     pub name: String,
+    /// As the column `source` has it: not quoted.
+    pub plain: String,
     pub skip: bool,
     pub r: Box<dyn Read + Send>,
+    /// To read it from its start again.
+    pub open: Option<Open>,
 }
 
 /// How several inputs are read.
@@ -300,7 +558,7 @@ pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<So
     let mut named = Vec::new();
     let mut inputs = Vec::new();
     for s in sources {
-        named.push((s.name, s.skip));
+        named.push((s.name, s.plain, s.skip));
         inputs.push(s.r);
     }
     let t = Together { any: false, ..t };
@@ -327,8 +585,9 @@ pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<So
     Ok(named
         .into_iter()
         .zip(all)
-        .map(|((name, skip), from)| Source {
+        .map(|((name, plain, skip), from)| Source {
             name,
+            plain,
             skip,
             r: Box::new(Ahead {
                 from,
@@ -336,6 +595,7 @@ pub(crate) fn read_ahead(sources: Vec<Source>, t: Together) -> io::Result<Vec<So
                 piece: Vec::new(),
                 at: 0,
             }),
+            open: None,
         })
         .collect())
 }
@@ -442,9 +702,43 @@ mod tests {
     fn src(name: &str, skip: bool, r: impl Read + Send + 'static) -> Source {
         Source {
             name: name.into(),
+            plain: name.into(),
             skip,
             r: Box::new(r),
+            open: None,
         }
+    }
+
+    #[test]
+    fn stars() {
+        let yes = [
+            ("a/*.gz", "a/b.gz"),
+            ("a/*.gz", "a/.gz"),
+            ("a/**.gz", "a/b/c.gz"),
+            ("*", ""),
+            ("a*b*c", "aXbYbZc"),
+            ("2027/*/x", "2027/01/x"),
+            ("a", "a"),
+        ];
+        for (p, n) in yes {
+            assert!(fits(p.as_bytes(), n.as_bytes()), "{p} {n}");
+        }
+        let no = [
+            ("a/*.gz", "a/b/c.gz"),
+            ("a/*.gz", "a/b.gz.tmp"),
+            ("a/*", "b/a/x"),
+            ("a", "ab"),
+            ("", "a"),
+            ("*a", "b"),
+        ];
+        for (p, n) in no {
+            assert!(!fits(p.as_bytes(), n.as_bytes()), "{p} {n}");
+        }
+        let long = "a".repeat(5000);
+        assert!(!fits(
+            "*a".repeat(40).as_bytes(),
+            format!("{long}b").as_bytes()
+        ));
     }
 
     #[test]
